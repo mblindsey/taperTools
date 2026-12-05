@@ -1,6 +1,11 @@
 //! Lossy output for listening copies: MP3 (LAME), Ogg Vorbis (aoTuV libvorbis)
 //! and Opus (libopus in Ogg). These are write-only; TaperTools never treats
 //! a lossy file as a source.
+//!
+//! All three encoders take floating-point samples, so integer PCM is converted
+//! to f32 on the way in (`SampleBuf`), and Opus, which only runs at 48 kHz,
+//! gets other rates resampled first. Tags for these files are written
+//! afterwards by [`crate::tags`].
 
 use std::fs::File;
 use std::io::{BufWriter, Seek, SeekFrom, Write};
@@ -41,10 +46,13 @@ impl std::str::FromStr for Mp3Mode {
     }
 }
 
+// The bitrates MPEG-1 Layer III allows.
 const CBR_RATES: [u16; 14] = [32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320];
 
+/// Quality settings for the lossy encoders.
 #[derive(Clone, Copy, Debug)]
 pub struct LossyOptions {
+    /// MP3 VBR quality or CBR bitrate (default V0).
     pub mp3: Mp3Mode,
     /// Vorbis quality, -1 to 10 (oggenc's -q scale).
     pub vorbis_quality: f32,
@@ -88,12 +96,14 @@ impl SampleBuf {
     }
 }
 
+/// An encoder error naming the output file.
 fn enc_err(path: &Path, what: &str, e: impl std::fmt::Debug) -> Error {
     Error::format(path, format!("{what}: {e:?}"))
 }
 
 // ---------------------------------------------------------------- MP3
 
+/// Encodes PCM to MP3 with LAME (mono or stereo only).
 pub struct Mp3Writer {
     path: PathBuf,
     file: File,
@@ -104,6 +114,7 @@ pub struct Mp3Writer {
 }
 
 impl Mp3Writer {
+    /// Create `path` and set LAME up for `fmt` and `opts.mp3`.
     pub fn create(path: &Path, fmt: PcmFormat, opts: &LossyOptions) -> Result<Mp3Writer> {
         use mp3lame_encoder::{Bitrate, Builder, Quality, VbrMode};
         if fmt.channels > 2 {
@@ -212,6 +223,7 @@ impl PcmWrite for Mp3Writer {
 
 // ---------------------------------------------------------------- Vorbis
 
+/// Encodes PCM to Ogg Vorbis with the aoTuV-tuned libvorbis.
 pub struct VorbisWriter {
     path: PathBuf,
     enc: Option<vorbis_rs::VorbisEncoder<BufWriter<File>>>,
@@ -221,6 +233,7 @@ pub struct VorbisWriter {
 }
 
 impl VorbisWriter {
+    /// Create `path` and start a VBR Vorbis stream at `opts.vorbis_quality`.
     pub fn create(path: &Path, fmt: PcmFormat, opts: &LossyOptions) -> Result<VorbisWriter> {
         use vorbis_rs::{VorbisBitrateManagementStrategy, VorbisEncoderBuilder};
         let file = BufWriter::new(File::create(path).at(path)?);
@@ -279,10 +292,13 @@ impl PcmWrite for VorbisWriter {
 
 // ---------------------------------------------------------------- Opus
 
+/// Opus always encodes at 48 kHz internally; other rates are resampled.
 const OPUS_RATE: u32 = 48000;
 /// 20 ms frames.
+/// Samples per channel in one Opus frame (20 ms at 48 kHz).
 const OPUS_FRAME: usize = 960;
 
+/// Encodes PCM to Opus in an Ogg container (`.opus`), resampling to 48 kHz.
 pub struct OpusWriter {
     path: PathBuf,
     ogg: ogg::PacketWriter<'static, BufWriter<File>>,
@@ -305,11 +321,14 @@ pub struct OpusWriter {
     packet: Vec<u8>,
 }
 
+/// A libopus error naming the output file.
 fn opus_err(path: &Path, e: opus::Error) -> Error {
     enc_err(path, "Opus", e)
 }
 
 impl OpusWriter {
+    /// Create `path`, write the Ogg Opus headers (`OpusHead`, `OpusTags`) and set
+    /// the encoder up at `opts.opus_kbps`.
     pub fn create(path: &Path, fmt: PcmFormat, opts: &LossyOptions) -> Result<OpusWriter> {
         let channels = match fmt.channels {
             1 => opus::Channels::Mono,
