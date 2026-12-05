@@ -269,3 +269,23 @@ fn process_levels_and_polywav_commands() {
     let (ok, out) = taper(&["process", "t1.wav", "-c", "3"], d);
     assert!(!ok && out.contains("doesn't exist"), "{out}");
 }
+
+#[test]
+fn tracks_width_and_combine() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    write_cd_wav(&d.join("st.wav"), 2352 * 75, 5);
+    let (ok, out) = taper(&["process", "st.wav", "-t", "1,eq=low-shelf:200:+3", "-t", "2,pan=C", "-w", "0.8"], d);
+    assert!(ok, "{out}");
+    assert!(d.join("st-processed.wav").exists());
+    let (ok, out) = taper(&["polywav", "split", "st.wav"], d);
+    assert!(ok, "{out}");
+    let (ok, out) = taper(&["process", "--combine", "st_1.wav", "st_2.wav", "-o", "back.flac"], d);
+    assert!(ok, "{out}");
+    assert!(out.contains("st_1.wav + st_2.wav"), "{out}");
+    // Split and recombined hard left/right: identical audio.
+    let (ok, out) = taper(&["cmp", "st.wav", "back.flac"], d);
+    assert!(ok, "{out}");
+    let (ok, out) = taper(&["process", "st.wav", "-t", "1,wobble"], d);
+    assert!(!ok && out.contains("unknown track setting"), "{out}");
+}

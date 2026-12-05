@@ -258,7 +258,13 @@ impl std::str::FromStr for Chans {
 the fade out on the last, and normalization uses one gain for the set unless --per-track.\n\n\
 Examples:\n  taper process d1t*.flac --fade-in 3 --fade-out 8 --normalize lufs:-16 --true-peak -1\n  \
 taper process show.wav --eq highpass:40 --eq low-shelf:120:-2 --eq peak:3k:-1.5:1.4 -b 16 --dither shaped\n  \
-taper process SD_0001.wav --channels 7,8 -f flac -b 24")]
+taper process SD_0001.wav --channels 7,8 -f flac -b 24\n  \
+taper process show.wav --track 1,eq=low-shelf:200:+3 --track 2 --width 1.2\n  \
+taper process --combine left.wav right.wav --track 1,pan=-0.8 --track 2,pan=0.8 -o show.wav\n\n\
+Tracks: --track CH[,pan=P][,gain=DB][,eq=BAND]...[,mute][,solo][,invert] makes channel CH (from 1) a track \
+with its own settings, mixed to stereo (or --mono). P is -1 (left) to 1 (right), or L, C, R, L30, R75. \
+Without pan= a channel stays where it is. Channels without a --track are left out. \
+With --combine the inputs' channels are numbered one after another.")]
 struct ProcessArgs {
     #[arg(required = true)]
     files: Vec<PathBuf>,
@@ -290,6 +296,21 @@ struct ProcessArgs {
     /// Keep only these channels, e.g. 7,8 or 1-4 (count from 1)
     #[arg(short = 'c', long)]
     channels: Option<Chans>,
+    /// A channel as a track with its own pan, gain, EQ, mute, solo, polarity (repeatable; see below)
+    #[arg(short = 't', long, allow_hyphen_values = true)]
+    track: Vec<taper_core::effects::Track>,
+    /// Mix to mono
+    #[arg(long)]
+    mono: bool,
+    /// Stereo width: 0 mono, 1 unchanged, 1.5 wider, up to 3
+    #[arg(short = 'w', long)]
+    width: Option<f64>,
+    /// Combine all inputs side by side into one output (e.g. two mono mic files into stereo)
+    #[arg(long)]
+    combine: bool,
+    /// Output file for --combine (default: <first input>-mix next to it or in -d)
+    #[arg(short = 'o', long, requires = "combine")]
+    output: Option<PathBuf>,
     /// New sample rate in Hz
     #[arg(short = 'r', long)]
     rate: Option<u32>,
@@ -1503,6 +1524,9 @@ fn process_cmd(a: ProcessArgs) -> Result<bool> {
     let files = audio_inputs(&a.files)?;
     let opts = ProcessOptions {
         channels: a.channels.clone().map(|c| c.0),
+        mixer: (!a.track.is_empty() || a.mono || a.combine)
+            .then(|| taper_core::effects::Mixer { tracks: a.track.clone(), mono: a.mono }),
+        width: a.width,
         rate: a.rate,
         sample: a.bits,
         fade_in: a.fade_in,
@@ -1517,7 +1541,7 @@ fn process_cmd(a: ProcessArgs) -> Result<bool> {
     };
     if opts.is_noop() {
         bail!(
-            "nothing to do: give --fade-in, --fade-out, --eq, --normalize, --true-peak, --gain, --channels, -r or -b"
+            "nothing to do: give --fade-in, --fade-out, --eq, --track, --width, --normalize, --true-peak, --gain, --channels, -r or -b"
         );
     }
     if a.dry_run {
@@ -1541,11 +1565,24 @@ fn process_cmd(a: ProcessArgs) -> Result<bool> {
     }
     let out = a.out.clone();
     let suffix = a.suffix.clone();
-    let results = effects::process(
-        &files,
+    let items: Vec<Vec<PathBuf>> =
+        if a.combine { vec![files.clone()] } else { files.iter().map(|f| vec![f.clone()]).collect() };
+    let suffix = if a.combine && suffix == "-processed" { "-mix".to_string() } else { suffix };
+    let output = a.output.clone();
+    let results = effects::process_items(
+        &items,
         &opts,
-        |f| spec_like_input(&out, f).map_err(|e| taper_core::Error::msg(e.to_string())),
-        |f, spec| spec.path_for(f, &suffix),
+        |f| {
+            let mut spec = spec_like_input(&out, f).map_err(|e| taper_core::Error::msg(e.to_string()))?;
+            // -o show.flac picks the format when -f isn't given.
+            if let (None, Some(ext)) = (out.format, output.as_ref().and_then(|o| o.extension())) {
+                if let Ok(fmt) = ext.to_string_lossy().parse::<OutputFormat>() {
+                    spec.format = fmt;
+                }
+            }
+            Ok(spec)
+        },
+        |f, spec| output.clone().unwrap_or_else(|| spec.path_for(f, &suffix)),
         |msg| {
             eprintln!("{msg}");
             Ok(())
@@ -1569,7 +1606,12 @@ fn process_cmd(a: ProcessArgs) -> Result<bool> {
         if r.faded_out {
             notes.push("faded out".into());
         }
-        println!("{} -> {}  {}", r.input.display(), r.output.display(), notes.join(", "));
+        let input = if a.combine {
+            files.iter().map(|f| f.display().to_string()).collect::<Vec<_>>().join(" + ")
+        } else {
+            r.input.display().to_string()
+        };
+        println!("{input} -> {}  {}", r.output.display(), notes.join(", "));
         if let Some(t) = r.true_peak_after() {
             let int_out = !opts.sample.is_some_and(|s| s.float);
             if t > 0.0 && int_out {

@@ -326,6 +326,19 @@ impl Quantizer {
             let c = self.pos;
             self.pos = if c + 1 == self.channels { 0 } else { c + 1 };
             let mut v = s as f64 * scale;
+            // Samples already on the output grid (untouched audio at the same
+            // bit depth) pass through bit-exact instead of getting noise.
+            if v.fract() == 0.0 && (!self.shape || self.err[c] == [0.0; 5]) {
+                let q = v.clamp(lo, hi) as i64;
+                match self.bits {
+                    8 => out.push((q + 128) as u8),
+                    16 => out.extend_from_slice(&(q as i16).to_le_bytes()),
+                    24 => out.extend_from_slice(&(q as i32).to_le_bytes()[..3]),
+                    32 => out.extend_from_slice(&(q as i32).to_le_bytes()),
+                    _ => unreachable!("validated bit depth"),
+                }
+                continue;
+            }
             if self.shape {
                 let e = &self.err[c];
                 v -= SHAPE_44K.iter().zip(e).map(|(k, e)| k * e).sum::<f64>();

@@ -3,7 +3,7 @@
 
 use super::*;
 use taper_core::dsp::Dither;
-use taper_core::effects::{self, EqBand, EqKind, FadeCurve, Normalize, ProcessOptions};
+use taper_core::effects::{self, EqBand, EqKind, FadeCurve, Mixer, Normalize, ProcessOptions, Track};
 use taper_core::polywav;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -33,6 +33,13 @@ pub(crate) struct ProcessState {
     dither: Dither,
     channels: String,
     use_convert_format: bool,
+    mixer_on: bool,
+    combine: bool,
+    mono: bool,
+    tracks: Vec<Track>,
+    labels: Vec<String>,
+    width_on: bool,
+    width: f64,
 }
 
 impl Default for ProcessState {
@@ -56,6 +63,13 @@ impl Default for ProcessState {
             dither: Dither::Tpdf,
             channels: String::new(),
             use_convert_format: false,
+            mixer_on: false,
+            combine: false,
+            mono: false,
+            tracks: Vec::new(),
+            labels: Vec::new(),
+            width_on: false,
+            width: 1.0,
         }
     }
 }
@@ -101,8 +115,14 @@ impl App {
             "" => None,
             r => Some(r.parse::<u32>().map_err(|_| format!("bad sample rate {r:?}"))?),
         };
+        if p.mixer_on && p.tracks.is_empty() {
+            return Err("press \"Make tracks\" to set up the mixer".into());
+        }
         Ok(ProcessOptions {
             channels,
+            mixer: (p.mixer_on || p.combine)
+                .then(|| Mixer { tracks: if p.mixer_on { p.tracks.clone() } else { Vec::new() }, mono: p.mono }),
+            width: p.width_on.then_some(p.width),
             rate,
             sample,
             fade_in: if p.fade_in_on { p.fade_in } else { 0.0 },
@@ -155,40 +175,71 @@ impl App {
             });
 
             ui.separator();
-            ui.strong("EQ");
-            let mut remove = None;
-            for (i, b) in p.eq.iter_mut().enumerate() {
+            ui.strong("Tracks");
+            ui.horizontal(|ui| {
+                ui.checkbox(&mut p.mixer_on, "Split channels into tracks")
+                    .on_hover_text("Each channel gets its own EQ, gain, pan, polarity, mute and solo, then they are mixed back to stereo. The source files are not changed.");
+                ui.checkbox(&mut p.combine, "Combine the files into one")
+                    .on_hover_text("Read the selected files side by side as one recording, e.g. separate left and right mic files, and write one output.");
+                ui.checkbox(&mut p.mono, "mono output");
+            });
+            if p.mixer_on {
+                let sources: Vec<PathBuf> = if p.combine { files.clone() } else { files.iter().take(1).cloned().collect() };
                 ui.horizontal(|ui| {
-                    egui::ComboBox::from_id_salt(("eqk", i)).selected_text(b.kind.name()).show_ui(ui, |ui| {
-                        for k in EqKind::ALL {
-                            if ui.selectable_value(&mut b.kind, k, k.name()).changed() {
-                                b.q = k.default_q();
+                    if ui.add_enabled(!sources.is_empty(), egui::Button::new("Make tracks")).clicked() {
+                        match effects::track_labels(&sources) {
+                            Ok(labels) => {
+                                let n = labels.len();
+                                p.tracks = (0..n)
+                                    .map(|c| Track { pan: Some(Mixer::default_pan(c, n)), ..Track::new(c) })
+                                    .collect();
+                                p.labels = labels;
                             }
+                            Err(e) => p.labels = vec![format!("error: {e}")],
                         }
-                    });
-                    let speed = b.freq * 0.01;
-                    ui.add(egui::DragValue::new(&mut b.freq).range(10.0..=40_000.0).speed(speed).suffix(" Hz"));
-                    if b.kind.has_gain() {
-                        ui.add(egui::DragValue::new(&mut b.gain_db).range(-24.0..=24.0).speed(0.1).suffix(" dB"));
                     }
-                    ui.label("Q");
-                    ui.add(egui::DragValue::new(&mut b.q).range(0.1..=20.0).speed(0.01));
-                    if ui.small_button("✕").clicked() {
-                        remove = Some(i);
+                    ui.label(if p.combine {
+                        "from the channels of all selected files"
+                    } else {
+                        "from the first file's channels; the same settings apply to every file in the set"
+                    });
+                });
+                egui::Grid::new("tracks").striped(true).show(ui, |ui| {
+                    for (i, t) in p.tracks.iter_mut().enumerate() {
+                        let label = p.labels.get(i).cloned().unwrap_or_else(|| format!("ch {}", t.channel + 1));
+                        ui.label(format!("{}  {label}", t.channel + 1));
+                        ui.toggle_value(&mut t.mute, "M").on_hover_text("mute");
+                        ui.toggle_value(&mut t.solo, "S").on_hover_text("solo");
+                        ui.toggle_value(&mut t.invert, "Ø").on_hover_text("flip polarity");
+                        ui.add(egui::DragValue::new(&mut t.gain_db).range(-60.0..=24.0).speed(0.1).suffix(" dB"));
+                        let mut pan = t.pan.unwrap_or(0.0);
+                        let text = match pan {
+                            x if x.abs() < 0.005 => "C".to_string(),
+                            x if x < 0.0 => format!("L{:.0}", -x * 100.0),
+                            x => format!("R{:.0}", x * 100.0),
+                        };
+                        if ui.add(egui::Slider::new(&mut pan, -1.0..=1.0).show_value(false).text(text)).changed() {
+                            t.pan = Some(pan);
+                        }
+                        ui.collapsing(format!("EQ ({})", t.eq.len()), |ui| {
+                            eq_editor(ui, &format!("t{i}"), &mut t.eq);
+                            if !t.eq.is_empty() {
+                                eq_curve(ui, &t.eq);
+                            }
+                        });
+                        ui.end_row();
                     }
                 });
             }
-            if let Some(i) = remove {
-                p.eq.remove(i);
-            }
             ui.horizontal(|ui| {
-                if ui.button("+ band").clicked() {
-                    p.eq.push(EqBand::new(EqKind::Peak, 1000.0, 0.0));
-                }
-                if ui.button("+ rumble filter (high-pass 40 Hz)").clicked() {
-                    p.eq.push(EqBand::new(EqKind::HighPass, 40.0, 0.0));
-                }
+                ui.checkbox(&mut p.width_on, "Stereo width");
+                ui.add_enabled(p.width_on, egui::Slider::new(&mut p.width, 0.0..=3.0).fixed_decimals(2));
+                ui.label("0 = mono, 1 = as recorded, above 1 = wider");
             });
+
+            ui.separator();
+            ui.strong("EQ (all channels)");
+            eq_editor(ui, "master", &mut p.eq);
             if !p.eq.is_empty() {
                 eq_curve(ui, &p.eq);
             }
@@ -296,15 +347,19 @@ impl App {
                 let convert_spec = self.spec();
                 let like_input = self.spec_like_input();
                 let use_convert = self.process.use_convert_format;
+                let combine = self.process.combine;
                 self.start(ctx, "Process", move |r| {
-                    let total =
-                        files.len() * if opts.normalize.is_some() || opts.true_peak_ceiling.is_some() { 2 } else { 1 };
+                    let total = if combine { 1 } else { files.len() }
+                        * if opts.normalize.is_some() || opts.true_peak_ceiling.is_some() { 2 } else { 1 };
                     let mut step = 0;
-                    let res = effects::process(
-                        &files,
+                    let items: Vec<Vec<PathBuf>> =
+                        if combine { vec![files.clone()] } else { files.iter().map(|f| vec![f.clone()]).collect() };
+                    let suffix = if combine { "-mix" } else { "-processed" };
+                    let res = effects::process_items(
+                        &items,
                         &opts,
                         |f| Ok(if use_convert { convert_spec.clone() } else { like_input(f) }),
-                        |f, spec| spec.path_for(f, "-processed"),
+                        |f, spec| spec.path_for(f, suffix),
                         |msg| {
                             if r.cancelled() {
                                 return Err(taper_core::Error::msg("stopped"));
@@ -495,6 +550,43 @@ impl App {
             );
         });
     }
+}
+
+/// Rows of EQ bands with add/remove buttons.
+fn eq_editor(ui: &mut egui::Ui, id: &str, eq: &mut Vec<EqBand>) {
+    let mut remove = None;
+    for (i, b) in eq.iter_mut().enumerate() {
+        ui.horizontal(|ui| {
+            egui::ComboBox::from_id_salt((id, "eqk", i)).selected_text(b.kind.name()).show_ui(ui, |ui| {
+                for k in EqKind::ALL {
+                    if ui.selectable_value(&mut b.kind, k, k.name()).changed() {
+                        b.q = k.default_q();
+                    }
+                }
+            });
+            let speed = b.freq * 0.01;
+            ui.add(egui::DragValue::new(&mut b.freq).range(10.0..=40_000.0).speed(speed).suffix(" Hz"));
+            if b.kind.has_gain() {
+                ui.add(egui::DragValue::new(&mut b.gain_db).range(-24.0..=24.0).speed(0.1).suffix(" dB"));
+            }
+            ui.label("Q");
+            ui.add(egui::DragValue::new(&mut b.q).range(0.1..=20.0).speed(0.01));
+            if ui.small_button("✕").clicked() {
+                remove = Some(i);
+            }
+        });
+    }
+    if let Some(i) = remove {
+        eq.remove(i);
+    }
+    ui.horizontal(|ui| {
+        if ui.button("+ band").clicked() {
+            eq.push(EqBand::new(EqKind::Peak, 1000.0, 0.0));
+        }
+        if ui.button("+ rumble filter (high-pass 40 Hz)").clicked() {
+            eq.push(EqBand::new(EqKind::HighPass, 40.0, 0.0));
+        }
+    });
 }
 
 /// Draw the combined EQ response, 20 Hz to 20 kHz, ±18 dB.

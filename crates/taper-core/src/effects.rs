@@ -300,13 +300,236 @@ impl std::str::FromStr for Normalize {
     }
 }
 
+// ---------------------------------------------------------------- mixer
+
+/// One input channel as a track with its own EQ, gain, polarity, pan, mute
+/// and solo. Nothing changes in the source file: tracks are mixed into the
+/// output.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Track {
+    /// Input channel, 0-based. When several files are combined, their
+    /// channels are numbered one after another (file 1 L, file 1 R, file 2...).
+    pub channel: usize,
+    /// Label for lists (optional).
+    pub name: String,
+    pub gain_db: f64,
+    /// −1 hard left to +1 hard right; `None` leaves the channel where it
+    /// sits (left of a pair left, right right, mono centre).
+    pub pan: Option<f64>,
+    pub mute: bool,
+    pub solo: bool,
+    /// Flip polarity (for a mic wired backwards or a cancelling pair).
+    pub invert: bool,
+    pub eq: Vec<EqBand>,
+}
+
+impl Track {
+    pub fn new(channel: usize) -> Track {
+        Track {
+            channel,
+            name: String::new(),
+            gain_db: 0.0,
+            pan: None,
+            mute: false,
+            solo: false,
+            invert: false,
+            eq: Vec::new(),
+        }
+    }
+}
+
+impl std::str::FromStr for Track {
+    type Err = String;
+    /// `CH[,pan=P][,gain=DB][,mute][,solo][,invert][,eq=BAND]...[,name=N]`
+    /// with CH counted from 1 and P from −1 (left) to 1 (right), or L, C, R.
+    /// Example: `2,pan=0.3,gain=-2,eq=low-shelf:200:+3,eq=hp:60`.
+    fn from_str(s: &str) -> std::result::Result<Self, String> {
+        let mut parts = s.split(',').map(str::trim).filter(|p| !p.is_empty());
+        let first = parts.next().ok_or("empty track")?;
+        let ch = first.strip_prefix("ch=").unwrap_or(first);
+        let ch: usize = ch.parse().map_err(|_| format!("track {s:?} must start with a channel number"))?;
+        if ch == 0 {
+            return Err("channels count from 1".into());
+        }
+        let mut t = Track::new(ch - 1);
+        for p in parts {
+            let (k, v) = p.split_once('=').unwrap_or((p, ""));
+            match (k.to_ascii_lowercase().as_str(), v) {
+                ("mute", "") => t.mute = true,
+                ("solo", "") => t.solo = true,
+                ("invert" | "phase" | "polarity", "") => t.invert = true,
+                ("pan", v) => t.pan = Some(parse_pan(v)?),
+                ("gain", v) => {
+                    t.gain_db = v
+                        .trim_end_matches("dB")
+                        .trim_start_matches('+')
+                        .parse()
+                        .map_err(|_| format!("bad gain {v:?}"))?
+                }
+                ("eq", v) => t.eq.push(v.parse()?),
+                ("name", v) => t.name = v.to_string(),
+                _ => {
+                    return Err(format!(
+                        "unknown track setting {p:?} (use pan=, gain=, eq=, name=, mute, solo, invert)"
+                    ))
+                }
+            }
+        }
+        Ok(t)
+    }
+}
+
+/// `-1`..`1`, or `L`, `C`, `R`, or `L30` / `R75` (percent).
+pub fn parse_pan(v: &str) -> std::result::Result<f64, String> {
+    let u = v.trim().to_ascii_uppercase();
+    let p = match u.as_str() {
+        "L" | "LEFT" => -1.0,
+        "R" | "RIGHT" => 1.0,
+        "C" | "CENTER" | "CENTRE" | "0" => 0.0,
+        _ if u.starts_with('L') => -u[1..].parse::<f64>().map_err(|_| format!("bad pan {v:?}"))? / 100.0,
+        _ if u.starts_with('R') => u[1..].parse::<f64>().map_err(|_| format!("bad pan {v:?}"))? / 100.0,
+        _ => u.parse::<f64>().map_err(|_| format!("bad pan {v:?} (use -1 to 1, or L, C, R)"))?,
+    };
+    if !(-1.0..=1.0).contains(&p) {
+        return Err(format!("pan {v:?} is out of range"));
+    }
+    Ok(p)
+}
+
+/// Mixes input channels (as tracks) down to a stereo (or mono) output.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Mixer {
+    /// The tracks to mix; channels without a track are left out. Empty
+    /// means every channel, each where it sits.
+    pub tracks: Vec<Track>,
+    /// Mono output (the average of left and right) instead of stereo.
+    pub mono: bool,
+}
+
+impl Mixer {
+    /// One track per input channel, each where it sits: the plain split of a
+    /// stereo file into L and R tracks, which mixes back to the original.
+    pub fn split(channels: usize) -> Mixer {
+        Mixer { tracks: (0..channels).map(Track::new).collect(), mono: false }
+    }
+
+    /// Where a channel sits when not panned: centre for mono, left/right
+    /// for a pair, spread evenly for more.
+    pub fn default_pan(channel: usize, total: usize) -> f64 {
+        match total {
+            0 | 1 => 0.0,
+            n => 2.0 * channel as f64 / (n - 1) as f64 - 1.0,
+        }
+    }
+}
+
+struct MixState {
+    in_ch: usize,
+    out_ch: usize,
+    /// channel, gain left, gain right, EQ.
+    tracks: Vec<(usize, f64, f64, Vec<Biquad>)>,
+}
+
+impl MixState {
+    fn new(m: &Mixer, in_ch: usize, rate: u32) -> Result<MixState> {
+        // No tracks: every channel as a track, where it sits.
+        let all;
+        let list = if m.tracks.is_empty() {
+            all = Mixer::split(in_ch).tracks;
+            &all
+        } else {
+            &m.tracks
+        };
+        let any_solo = list.iter().any(|t| t.solo);
+        let mut tracks = Vec::new();
+        for t in list {
+            if t.channel >= in_ch {
+                return Err(Error::msg(format!(
+                    "track channel {} doesn't exist (the input has {in_ch})",
+                    t.channel + 1
+                )));
+            }
+            for b in &t.eq {
+                b.check(rate).map_err(Error::msg)?;
+            }
+            if t.mute || (any_solo && !t.solo) {
+                continue;
+            }
+            let pan = t.pan.unwrap_or_else(|| Mixer::default_pan(t.channel, in_ch)).clamp(-1.0, 1.0);
+            // Constant power: hard left is 1/0, centre −3 dB each side.
+            let theta = (pan + 1.0) * std::f64::consts::FRAC_PI_4;
+            let g = 10f64.powf(t.gain_db / 20.0) * if t.invert { -1.0 } else { 1.0 };
+            // Exact zeros at the extremes, so hard-panned pairs don't leak.
+            let (gl, gr) = match pan {
+                p if p <= -1.0 => (1.0, 0.0),
+                p if p >= 1.0 => (0.0, 1.0),
+                _ => (theta.cos(), theta.sin()),
+            };
+            tracks.push((t.channel, g * gl, g * gr, t.eq.iter().map(|b| b.biquad(rate)).collect()));
+        }
+        Ok(MixState { in_ch, out_ch: if m.mono { 1 } else { 2 }, tracks })
+    }
+
+    fn mix(&mut self, input: &[f32], out: &mut Vec<f32>) {
+        out.clear();
+        for frame in input.chunks_exact(self.in_ch) {
+            let (mut l, mut r) = (0.0, 0.0);
+            for (c, gl, gr, eq) in &mut self.tracks {
+                let mut x = frame[*c] as f64;
+                for b in eq.iter_mut() {
+                    x = b.run(x);
+                }
+                l += x * *gl;
+                r += x * *gr;
+            }
+            if self.out_ch == 1 {
+                out.push(((l + r) * 0.5) as f32);
+            } else {
+                out.push(l as f32);
+                out.push(r as f32);
+            }
+        }
+    }
+}
+
+/// Labels for the channels of one or more inputs, numbered as tracks are:
+/// iXML track names when there are any, otherwise L/R for a pair.
+pub fn track_labels(paths: &[PathBuf]) -> Result<Vec<String>> {
+    let mut out = Vec::new();
+    for p in paths {
+        let ch = audio::open(p)?.format().channels as usize;
+        let names = crate::polywav::track_names(p).unwrap_or_default();
+        let stem = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        for c in 0..ch {
+            let side = match (ch, c) {
+                (1, _) => String::new(),
+                (2, 0) => " L".into(),
+                (2, _) => " R".into(),
+                _ => format!(" ch {}", c + 1),
+            };
+            let named = names.iter().find(|(i, _)| *i == c).map(|(_, n)| format!(" ({n})")).unwrap_or_default();
+            out.push(if paths.len() == 1 && ch > 1 {
+                format!("{}{named}", side.trim())
+            } else {
+                format!("{stem}{side}{named}")
+            });
+        }
+    }
+    Ok(out)
+}
+
 // ---------------------------------------------------------------- chain
 
 /// Everything `process` can do. The default does nothing but copy.
 #[derive(Clone, Debug, Default)]
 pub struct ProcessOptions {
-    /// Keep only these channels (0-based), in this order.
+    /// Keep only these channels of each input (0-based), in this order.
     pub channels: Option<Vec<usize>>,
+    /// Treat the channels as tracks and mix them (per-track EQ, gain, pan,
+    /// mute, solo) to stereo or mono.
+    pub mixer: Option<Mixer>,
+    /// Stereo width: 0 mono, 1 unchanged, up to 3 wider (mid/side).
+    pub width: Option<f64>,
     /// Output sample rate.
     pub rate: Option<u32>,
     /// Output sample format (bit depth / float).
@@ -316,6 +539,7 @@ pub struct ProcessOptions {
     /// Fade out at the end of the last file, in seconds.
     pub fade_out: f64,
     pub fade_curve: FadeCurve,
+    /// EQ on every output channel (after the mixer).
     pub eq: Vec<EqBand>,
     pub normalize: Option<Normalize>,
     /// Normalize each file on its own instead of the set as one (album).
@@ -331,6 +555,8 @@ impl ProcessOptions {
     /// Whether this changes the audio (beyond copying).
     pub fn is_noop(&self) -> bool {
         self.channels.is_none()
+            && self.mixer.is_none()
+            && self.width.map_or(true, |w| w == 1.0)
             && self.rate.is_none()
             && self.sample.is_none()
             && self.fade_in <= 0.0
@@ -342,9 +568,10 @@ impl ProcessOptions {
     }
 }
 
-/// What happened to one file.
+/// What happened to one output file.
 #[derive(Clone, Debug)]
 pub struct ProcessResult {
+    /// The (first) input.
     pub input: PathBuf,
     pub output: PathBuf,
     /// Loudness after EQ and fades, before gain (when it was measured).
@@ -366,9 +593,103 @@ impl ProcessResult {
     }
 }
 
-/// One file's place in the set and the processing state for it.
+/// One or more files read side by side as one multichannel source (shorter
+/// ones are padded with silence).
+struct Source {
+    readers: Vec<(Box<dyn PcmRead>, PcmFormat, bool)>,
+    fmt: PcmFormat,
+    frames: u64,
+    raw: Vec<u8>,
+    floats: Vec<f32>,
+}
+
+const CHUNK_FRAMES: usize = 16384;
+
+impl Source {
+    fn open(paths: &[PathBuf], opts: &ProcessOptions) -> Result<Source> {
+        let mut readers = Vec::new();
+        for p in paths {
+            let r = crate::polywav::open_channels(p, opts.channels.as_deref())?;
+            let f = r.format();
+            readers.push((r, f, false));
+        }
+        let first = readers.first().map(|r| r.1).ok_or_else(|| Error::msg("no input"))?;
+        if let Some((i, _)) = readers.iter().enumerate().find(|(_, r)| r.1.sample_rate != first.sample_rate) {
+            return Err(Error::msg(format!(
+                "{} is {} Hz but {} is {} Hz; resample one first",
+                paths[i].display(),
+                readers[i].1.sample_rate,
+                paths[0].display(),
+                first.sample_rate
+            )));
+        }
+        let channels: u32 = readers.iter().map(|r| r.1.channels as u32).sum();
+        if channels > u16::MAX as u32 {
+            return Err(Error::msg("too many channels"));
+        }
+        let fmt = PcmFormat {
+            channels: channels as u16,
+            bits_per_sample: readers.iter().map(|r| r.1.bits_per_sample).max().unwrap_or(16),
+            float: readers.iter().any(|r| r.1.float),
+            ..first
+        };
+        let frames = readers.iter().map(|r| r.0.data_len() / r.1.block_align() as u64).max().unwrap_or(0);
+        Ok(Source { readers, fmt, frames, raw: Vec::new(), floats: Vec::new() })
+    }
+
+    /// Next chunk of interleaved floats; empty at the end.
+    fn next(&mut self, out: &mut Vec<f32>) -> Result<()> {
+        out.clear();
+        if self.readers.len() == 1 {
+            let (r, f, done) = &mut self.readers[0];
+            if *done {
+                return Ok(());
+            }
+            let align = f.block_align() as usize;
+            self.raw.resize(align * CHUNK_FRAMES, 0);
+            let n = audio::read_full(r.as_mut(), &mut self.raw)?;
+            if n < self.raw.len() {
+                *done = true;
+            }
+            crate::resample::pcm_to_f32(f, &self.raw[..n / align * align], out);
+            return Ok(());
+        }
+        let total_ch = self.fmt.channels as usize;
+        let mut frames = 0;
+        let mut per: Vec<Vec<f32>> = Vec::with_capacity(self.readers.len());
+        for (r, f, done) in &mut self.readers {
+            self.floats.clear();
+            if !*done {
+                let align = f.block_align() as usize;
+                self.raw.resize(align * CHUNK_FRAMES, 0);
+                let n = audio::read_full(r.as_mut(), &mut self.raw)?;
+                if n < self.raw.len() {
+                    *done = true;
+                }
+                crate::resample::pcm_to_f32(f, &self.raw[..n / align * align], &mut self.floats);
+            }
+            frames = frames.max(self.floats.len() / f.channels as usize);
+            per.push(self.floats.clone());
+        }
+        out.resize(frames * total_ch, 0.0);
+        let mut base = 0;
+        for ((_, f, _), data) in self.readers.iter().zip(&per) {
+            let ch = f.channels as usize;
+            for (i, frame) in data.chunks_exact(ch).enumerate() {
+                out[i * total_ch + base..i * total_ch + base + ch].copy_from_slice(frame);
+            }
+            base += ch;
+        }
+        Ok(())
+    }
+}
+
+/// One output's place in the set and the processing state for it.
 struct Stage {
+    mixer: Option<MixState>,
+    mixed: Vec<f32>,
     rs: Option<Resampler>,
+    width: Option<f64>,
     eq: Vec<Vec<Biquad>>,
     channels: usize,
     rate: u32,
@@ -382,8 +703,19 @@ struct Stage {
 
 impl Stage {
     fn new(src: PcmFormat, frames: u64, opts: &ProcessOptions, first: bool, last: bool) -> Result<Stage> {
+        let mixer =
+            opts.mixer.as_ref().map(|m| MixState::new(m, src.channels as usize, src.sample_rate)).transpose()?;
+        let channels = mixer.as_ref().map_or(src.channels as usize, |m| m.out_ch);
+        let width = opts.width.filter(|&w| w != 1.0);
+        if let Some(w) = width {
+            if channels != 2 {
+                return Err(Error::msg(format!("stereo width needs stereo audio (this has {channels} channels)")));
+            }
+            if !(0.0..=3.0).contains(&w) {
+                return Err(Error::msg(format!("stereo width {w} is out of range (0 to 3)")));
+            }
+        }
         let rate = opts.rate.unwrap_or(src.sample_rate);
-        let channels = src.channels as usize;
         let rs = (rate != src.sample_rate).then(|| Resampler::new(src.sample_rate, rate, channels));
         let total = rs.as_ref().map_or(frames, |r| r.output_len(frames));
         for b in &opts.eq {
@@ -392,7 +724,10 @@ impl Stage {
         let eq = opts.eq.iter().map(|b| vec![b.biquad(rate); channels]).collect();
         let secs = |s: f64| ((s.max(0.0) * rate as f64).round() as u64).min(total);
         Ok(Stage {
+            mixer,
+            mixed: Vec::new(),
             rs,
+            width,
             eq,
             channels,
             rate,
@@ -404,9 +739,25 @@ impl Stage {
         })
     }
 
+    fn out_format(&self, src: PcmFormat, opts: &ProcessOptions) -> PcmFormat {
+        PcmFormat {
+            sample_rate: self.rate,
+            channels: self.channels as u16,
+            bits_per_sample: opts.sample.map_or(src.bits_per_sample, |s| s.bits),
+            float: opts.sample.map_or(src.float, |s| s.float),
+        }
+    }
+
     /// Run the chain (up to but not including gain) over a chunk of input.
     fn run(&mut self, input: &[f32], out: &mut Vec<f32>) {
         out.clear();
+        let input = match &mut self.mixer {
+            Some(m) => {
+                m.mix(input, &mut self.mixed);
+                &self.mixed[..]
+            }
+            None => input,
+        };
         match &mut self.rs {
             Some(rs) => rs.process(input, out),
             None => out.extend_from_slice(input),
@@ -427,6 +778,15 @@ impl Stage {
 
     fn effects(&mut self, buf: &mut [f32]) {
         let ch = self.channels;
+        if let Some(w) = self.width {
+            for f in buf.chunks_exact_mut(2) {
+                let (l, r) = (f[0] as f64, f[1] as f64);
+                let m = (l + r) * 0.5;
+                let s = (l - r) * 0.5 * w;
+                f[0] = (m + s) as f32;
+                f[1] = (m - s) as f32;
+            }
+        }
         if !self.eq.is_empty() {
             for frame in buf.chunks_exact_mut(ch) {
                 for (c, s) in frame.iter_mut().enumerate() {
@@ -462,51 +822,28 @@ impl Stage {
     }
 }
 
-fn open(path: &Path, opts: &ProcessOptions) -> Result<Box<dyn PcmRead>> {
-    crate::polywav::open_channels(path, opts.channels.as_deref())
-}
-
-/// Read a whole source through `f` as interleaved float chunks.
-fn for_each_chunk(r: &mut dyn PcmRead, mut f: impl FnMut(&[f32]) -> Result<()>) -> Result<()> {
-    let fmt = r.format();
-    let align = fmt.block_align() as usize;
-    let mut buf = vec![0u8; align * 16384];
-    let mut floats = Vec::new();
-    loop {
-        let n = audio::read_full(r, &mut buf)?;
-        let whole = n / align * align;
-        if whole > 0 {
-            floats.clear();
-            crate::resample::pcm_to_f32(&fmt, &buf[..whole], &mut floats);
-            f(&floats)?;
-        }
-        if n < buf.len() {
-            return Ok(());
-        }
-    }
-}
-
-/// Loudness and true peak of one file after EQ and fades.
+/// Loudness and true peak of one output after EQ and fades.
 pub struct Analysis {
     pub loudness: Loudness,
     pub true_peak: f64,
 }
 
-fn analyze(path: &Path, opts: &ProcessOptions, first: bool, last: bool) -> Result<Analysis> {
-    let mut r = open(path, opts)?;
-    let src = r.format();
-    let frames = r.data_len() / src.block_align() as u64;
-    let mut st = Stage::new(src, frames, opts, first, last)?;
-    let mfmt = PcmFormat { sample_rate: st.rate, ..src };
+fn analyze(item: &[PathBuf], opts: &ProcessOptions, first: bool, last: bool) -> Result<Analysis> {
+    let mut src = Source::open(item, opts)?;
+    let mut st = Stage::new(src.fmt, src.frames, opts, first, last)?;
+    let mfmt = st.out_format(src.fmt, opts);
     let mut lm = LoudnessMeter::new(mfmt);
     let mut tp = TruePeakMeter::new(mfmt);
-    let mut work = Vec::new();
-    for_each_chunk(r.as_mut(), |chunk| {
-        st.run(chunk, &mut work);
+    let (mut chunk, mut work) = (Vec::new(), Vec::new());
+    loop {
+        src.next(&mut chunk)?;
+        if chunk.is_empty() {
+            break;
+        }
+        st.run(&chunk, &mut work);
         lm.process(&work);
         tp.process(&work);
-        Ok(())
-    })?;
+    }
     st.finish(&mut work);
     lm.process(&work);
     tp.process(&work);
@@ -530,30 +867,46 @@ fn pick_gain(opts: &ProcessOptions, lufs: Option<f64>, sample_peak: f64, true_pe
 }
 
 /// Process a set of files in order (the first gets the fade in, the last
-/// the fade out). `dest` gives each output path. `progress` is called with
-/// the file index after each file (twice as many calls when normalizing).
+/// the fade out), one output per file. `dest` gives each output path.
+/// `progress` is called before each pass over a file.
 pub fn process(
     files: &[PathBuf],
     opts: &ProcessOptions,
     spec_for: impl Fn(&Path) -> Result<OutputSpec>,
     dest: impl Fn(&Path, &OutputSpec) -> PathBuf,
+    progress: impl FnMut(&str) -> Result<()>,
+) -> Result<Vec<ProcessResult>> {
+    let items: Vec<Vec<PathBuf>> = files.iter().map(|f| vec![f.clone()]).collect();
+    process_items(&items, opts, spec_for, dest, progress)
+}
+
+/// Like [`process`], but each output comes from one or more inputs read
+/// side by side (for example `L.wav` and `R.wav`), their channels numbered
+/// one after another for the mixer. `spec_for` and `dest` get the first input.
+pub fn process_items(
+    items: &[Vec<PathBuf>],
+    opts: &ProcessOptions,
+    spec_for: impl Fn(&Path) -> Result<OutputSpec>,
+    dest: impl Fn(&Path, &OutputSpec) -> PathBuf,
     mut progress: impl FnMut(&str) -> Result<()>,
 ) -> Result<Vec<ProcessResult>> {
-    if files.is_empty() {
+    let items: Vec<&Vec<PathBuf>> = items.iter().filter(|i| !i.is_empty()).collect();
+    if items.is_empty() {
         return Ok(Vec::new());
     }
-    let last = files.len() - 1;
+    let name = |item: &[PathBuf]| item.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(" + ");
+    let last = items.len() - 1;
     let measure = opts.normalize.is_some() || opts.true_peak_ceiling.is_some();
     // Pass 1: measure.
     let mut analyses = Vec::new();
     if measure {
-        for (i, f) in files.iter().enumerate() {
-            progress(&format!("measuring {}", f.display()))?;
-            analyses.push(analyze(f, opts, i == 0, i == last)?);
+        for (i, item) in items.iter().enumerate() {
+            progress(&format!("measuring {}", name(item)))?;
+            analyses.push(analyze(item, opts, i == 0, i == last)?);
         }
     }
     let gains: Vec<f64> = if !measure {
-        vec![opts.gain_db; files.len()]
+        vec![opts.gain_db; items.len()]
     } else if opts.per_track {
         analyses
             .iter()
@@ -563,35 +916,28 @@ pub fn process(
         let lufs = dsp::integrated(analyses.iter().map(|a| &a.loudness));
         let sp = analyses.iter().map(|a| a.loudness.peak as f64).fold(0.0, f64::max);
         let tp = analyses.iter().map(|a| a.true_peak).fold(0.0, f64::max);
-        vec![pick_gain(opts, lufs, sp, tp); files.len()]
+        vec![pick_gain(opts, lufs, sp, tp); items.len()]
     };
     // Pass 2: write.
     let mut results = Vec::new();
-    for (i, f) in files.iter().enumerate() {
-        progress(&format!("processing {}", f.display()))?;
+    for (i, item) in items.iter().enumerate() {
+        progress(&format!("processing {}", name(item)))?;
+        let f = &item[0];
         let spec = spec_for(f)?;
         let out_path = dest(f, &spec);
-        if out_path == *f {
-            return Err(Error::msg(format!("{} would overwrite its input", f.display())));
+        if item.contains(&out_path) {
+            return Err(Error::msg(format!("{} would overwrite an input", out_path.display())));
         }
-        let mut r = open(f, opts)?;
-        let src = r.format();
-        let frames = r.data_len() / src.block_align() as u64;
-        let mut st = Stage::new(src, frames, opts, i == 0, i == last)?;
-        let out = PcmFormat {
-            sample_rate: st.rate,
-            bits_per_sample: opts.sample.map_or(src.bits_per_sample, |s| s.bits),
-            float: opts.sample.map_or(src.float, |s| s.float),
-            ..src
-        };
+        let mut src = Source::open(item, opts)?;
+        let mut st = Stage::new(src.fmt, src.frames, opts, i == 0, i == last)?;
+        let out = st.out_format(src.fmt, opts);
         out.validate().map_err(|m| Error::format(f, m))?;
         let gain = 10f64.powf(gains[i] / 20.0);
         let mut q = Quantizer::with_dither(out, opts.dither);
         let total = st.total;
         let (faded_in, faded_out) = (st.fade_in > 0, st.fade_out > 0);
         ops::write_audio(&out_path, &spec, out, Some(total * out.block_align() as u64), |w| {
-            let mut work = Vec::new();
-            let mut bytes = Vec::new();
+            let (mut chunk, mut work, mut bytes) = (Vec::new(), Vec::new(), Vec::new());
             let mut emit = |work: &mut Vec<f32>, w: &mut dyn audio::PcmWrite| -> Result<()> {
                 if gain != 1.0 {
                     work.iter_mut().for_each(|s| *s = (*s as f64 * gain) as f32);
@@ -600,15 +946,18 @@ pub fn process(
                 q.quantize(work, &mut bytes);
                 w.write(&bytes)
             };
-            for_each_chunk(r.as_mut(), |chunk| {
-                st.run(chunk, &mut work);
-                emit(&mut work, w)
-            })?;
+            loop {
+                src.next(&mut chunk)?;
+                if chunk.is_empty() {
+                    break;
+                }
+                st.run(&chunk, &mut work);
+                emit(&mut work, w)?;
+            }
             st.finish(&mut work);
             emit(&mut work, w)
         })?;
-        let a = analyses.get(i);
-        let (lufs_before, true_peak_before) = match a {
+        let (lufs_before, true_peak_before) = match analyses.get(i) {
             Some(a) => (dsp::integrated([&a.loudness]), Some(dsp::to_db(a.true_peak))),
             None => (None, None),
         };
@@ -638,7 +987,7 @@ pub fn measure(files: &[PathBuf], channels: Option<&[usize]>) -> Result<LevelRep
     let mut out = Vec::new();
     let mut all = Vec::new();
     for f in files {
-        let a = analyze(f, &opts, false, false)?;
+        let a = analyze(std::slice::from_ref(f), &opts, false, false)?;
         out.push((
             f.clone(),
             dsp::integrated([&a.loudness]),

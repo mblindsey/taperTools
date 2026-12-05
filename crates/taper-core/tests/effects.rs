@@ -291,3 +291,135 @@ fn polywav_names_levels_split_and_process() {
 
     assert!(polywav::open_channels(&f, Some(&[8])).is_err());
 }
+
+// ---------------------------------------------------------------- mixer
+
+use taper_core::effects::{Mixer, Track};
+
+fn stereo_test_file(path: &Path) {
+    // Left: 100 Hz at 0.3. Right: 3 kHz at 0.2.
+    write_float(path, 48_000, 2, 48_000, |i, c| {
+        let t = i as f64 / 48_000.0;
+        if c == 0 {
+            (0.3 * (2.0 * std::f64::consts::PI * 100.0 * t).sin()) as f32
+        } else {
+            (0.2 * (2.0 * std::f64::consts::PI * 3000.0 * t).sin()) as f32
+        }
+    });
+}
+
+fn peaks(v: &[f32]) -> (f32, f32) {
+    v.chunks_exact(2).fold((0f32, 0f32), |(l, r), f| (l.max(f[0].abs()), r.max(f[1].abs())))
+}
+
+#[test]
+fn split_stereo_mixes_back_to_the_original() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("st.wav");
+    stereo_test_file(&f);
+    let opts = ProcessOptions { mixer: Some(Mixer::split(2)), ..Default::default() };
+    let res = run(std::slice::from_ref(&f), &opts, dir.path());
+    let (_, a) = read_float(&f);
+    let (fmt, b) = read_float(&res[0].output);
+    assert_eq!(fmt.channels, 2);
+    let worst = a.iter().zip(&b).map(|(x, y)| (x - y).abs()).fold(0f32, f32::max);
+    assert!(worst < 1e-6, "{worst}");
+}
+
+#[test]
+fn eq_and_mute_solo_on_one_channel() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("st.wav");
+    stereo_test_file(&f);
+    // +6 dB low shelf on the left only: left grows, right doesn't.
+    let mut m = Mixer::split(2);
+    m.tracks[0].eq.push("low-shelf:300:+6".parse().unwrap());
+    let opts = ProcessOptions { mixer: Some(m), ..Default::default() };
+    let (_, v) = read_float(&run(std::slice::from_ref(&f), &opts, dir.path())[0].output);
+    let (l, r) = peaks(&v[4800..]);
+    assert!((l / 0.3 - 2.0).abs() < 0.05, "{l}");
+    assert!((r - 0.2).abs() < 0.002, "{r}");
+
+    // Mute the left.
+    let mut m = Mixer::split(2);
+    m.tracks[0].mute = true;
+    let opts = ProcessOptions { mixer: Some(m), ..Default::default() };
+    let (_, v) = read_float(&run(std::slice::from_ref(&f), &opts, dir.path())[0].output);
+    let (l, r) = peaks(&v);
+    assert_eq!(l, 0.0);
+    assert!((r - 0.2).abs() < 0.002);
+
+    // Solo the left (the right goes silent), centred: both sides at -3 dB.
+    let mut m = Mixer::split(2);
+    m.tracks[0].solo = true;
+    m.tracks[0].pan = Some(0.0);
+    let opts = ProcessOptions { mixer: Some(m), ..Default::default() };
+    let (_, v) = read_float(&run(std::slice::from_ref(&f), &opts, dir.path())[0].output);
+    let (l, r) = peaks(&v);
+    assert!((l - 0.3 * std::f32::consts::FRAC_1_SQRT_2).abs() < 0.002, "{l}");
+    assert!((l - r).abs() < 1e-6);
+}
+
+#[test]
+fn combine_two_mono_files_panned() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = dir.path().join("left mic.wav");
+    let b = dir.path().join("right mic.wav");
+    write_float(&a, 44_100, 1, 44_100, |_, _| 0.5);
+    write_float(&b, 44_100, 1, 22_050, |_, _| -0.25); // shorter: padded with silence
+    let item = vec![a.clone(), b.clone()];
+    assert_eq!(effects::track_labels(&item).unwrap(), ["left mic", "right mic"]);
+    let mut m = Mixer::split(2); // L hard left, R hard right by default
+    m.tracks[1].pan = Some(0.5);
+    let opts = ProcessOptions { mixer: Some(m), ..Default::default() };
+    let spec = OutputSpec { dir: Some(dir.path().join("out")), overwrite: true, ..Default::default() };
+    let res =
+        effects::process_items(&[item], &opts, |_| Ok(spec.clone()), |f, s| s.path_for(f, "-mix"), |_| Ok(())).unwrap();
+    let (fmt, v) = read_float(&res[0].output);
+    assert_eq!((fmt.channels, v.len()), (2, 44_100 * 2));
+    let theta = 1.5 * std::f64::consts::FRAC_PI_4;
+    assert!((v[0] as f64 - (0.5 - 0.25 * theta.cos())).abs() < 1e-6, "{}", v[0]);
+    assert!((v[1] as f64 + 0.25 * theta.sin()).abs() < 1e-6, "{}", v[1]);
+    assert_eq!(&v[44_100..44_102], &[0.5, 0.0]); // after the right file ends
+                                                 // Mismatched rates are refused.
+    let c = dir.path().join("c.wav");
+    write_float(&c, 48_000, 1, 100, |_, _| 0.0);
+    let bad = vec![a, c];
+    assert!(
+        effects::process_items(&[bad], &opts, |_| Ok(spec.clone()), |f, s| s.path_for(f, "-mix"), |_| Ok(())).is_err()
+    );
+}
+
+#[test]
+fn stereo_width() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("w.wav");
+    write_float(&f, 48_000, 2, 1000, |_, c| if c == 0 { 0.6 } else { 0.2 });
+    let go = |w: f64| {
+        let opts = ProcessOptions { width: Some(w), ..Default::default() };
+        let (_, v) = read_float(&run(std::slice::from_ref(&f), &opts, dir.path())[0].output);
+        (v[0], v[1])
+    };
+    assert_eq!(go(0.0), (0.4, 0.4)); // mono
+    let (l, r) = go(2.0); // mid 0.4, side 0.2 -> 0.4
+    assert!((l - 0.8).abs() < 1e-6 && r.abs() < 1e-6, "{l} {r}");
+    let mono = dir.path().join("m.wav");
+    write_float(&mono, 48_000, 1, 10, |_, _| 0.1);
+    let opts = ProcessOptions { width: Some(1.5), ..Default::default() };
+    let spec = OutputSpec { dir: Some(dir.path().join("out")), overwrite: true, ..Default::default() };
+    assert!(effects::process(&[mono], &opts, |_| Ok(spec.clone()), |f, s| s.path_for(f, ""), |_| Ok(())).is_err());
+}
+
+#[test]
+fn track_specs_parse() {
+    let t: Track = "2,pan=L50,gain=-3,eq=hp:80,eq=peak:1k:-2,mute,invert,name=Vox".parse().unwrap();
+    assert_eq!(t.channel, 1);
+    assert_eq!(t.pan, Some(-0.5));
+    assert_eq!(t.gain_db, -3.0);
+    assert_eq!(t.eq.len(), 2);
+    assert!(t.mute && t.invert && !t.solo);
+    assert_eq!(t.name, "Vox");
+    assert!("0".parse::<Track>().is_err());
+    assert!("1,pan=2".parse::<Track>().is_err());
+    assert!("1,wobble".parse::<Track>().is_err());
+}

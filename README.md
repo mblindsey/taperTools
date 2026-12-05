@@ -99,17 +99,31 @@ one set, in order:
   go over -1 dBTP. `--gain DB` adds a fixed change. `-n` measures without writing.
 - **Dither**: `-b 16 --dither shaped` (or `none`, `rpdf`, `tpdf`). Noise shaping
   moves the dither noise above 15 kHz at 44.1/48 kHz.
+- **Tracks** (`-t`, repeatable): `-t CH[,pan=P][,gain=DB][,eq=BAND]...[,mute][,solo][,invert]`
+  splits a recording into per-channel tracks, each with its own EQ, gain, pan
+  (-1 to 1, or L, C, R, L30, R75), polarity, mute and solo, then mixes them back
+  to stereo (or `--mono`). The source files are never changed. Without `pan=` a
+  channel stays where it is, so `-t 1,eq=low-shelf:200:+3 -t 2` changes only the
+  left side of a stereo file. Channels without a `-t` are left out.
+- **Combine files** (`--combine`): reads the inputs side by side as one
+  recording, for example separate left and right mic files, with their channels
+  numbered one after another for `-t`. `-o show.flac` names the output.
+- **Stereo width** (`-w`): 0 is mono, 1 as recorded, above 1 wider (mid/side).
 - **Polywav ISO tracks**: `-c 7,8` keeps only those channels of a multitrack
   recorder file (count from 1), for example the audience pair from a 32-bit
   float polywav.
 
 Loudness and true peak match ffmpeg's `ebur128` filter. Order of processing:
-channels, sample rate, EQ, fades, gain, dither.
+channels, tracks (per-track EQ, gain, pan), sample rate, width, EQ, fades, gain,
+dither. Samples that come through untouched stay bit-exact (no dither is added
+to them).
 
 ```sh
 taper process d1t*.flac d2t*.flac --fade-in 2 --fade-out 10 \
     --eq highpass:30 --normalize lufs:-16 --true-peak -1 -d mastered
 taper process SD_0001.wav -c 7,8 -b 24 -f flac -d aud   # 32-bit float poly to 24-bit FLAC
+taper process show.wav -t 1,eq=hp:120 -t 2 -w 1.2       # EQ the left channel only, widen a little
+taper process --combine L.wav R.wav -t 1,pan=L80 -t 2,pan=R80 -o show.flac
 ```
 
 ### Example: prepare a show for trading
@@ -127,7 +141,7 @@ taper torrent create flac16 -t https://tracker.example/announce --private
 1. **Command-line core** (done): WAV, AIFF and FLAC; checksums; all shntool functions; torrents.
 2. **More formats and tags** (done): SHN, APE, WavPack, TTA; MP3, Opus, Vorbis; tag editing with album art; ReplayGain, de-emphasis, resampling, batch rename, MP3-source detection; fades, EQ, LUFS/true-peak normalization, dither, polywav ISO tracks. Still to come: SHN seek tables (.skt), ALAC.
 3. **Info files and naming** (command line done): etree-style info .txt generation, taper file naming, band abbreviation lookup, setlist lookup, saved taper profiles (name, email, gear).
-4. **Desktop GUI** (first version done): tabbed window with drag and drop and a job queue; Process and Polywav tabs for fades, EQ, normalization, dither and ISO tracks.
+4. **Desktop GUI** (first version done): tabbed window with drag and drop and a job queue; Process and Polywav tabs for fades, EQ, a track mixer (per-channel EQ, gain, pan, mute, solo), stereo width, combining files, normalization, dither and ISO tracks.
 5. **Waveform editor**: zoom, play, split markers, auto-split on silence, cue sheets, recording.
 6. **CD extraction and desktop integration**: secure ripping, MusicBrainz/GnuDB lookup, right-click menus.
 7. **Archive.org upload**: Live Music Archive and Taper's Section uploads with pre-upload checks.
