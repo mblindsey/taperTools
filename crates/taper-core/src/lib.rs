@@ -39,7 +39,8 @@
 //! - [`naming`], [`bands`]: etree / archive.org style names
 //!   (`gd1977-05-08.sbd.miller.flac16`) and band abbreviations.
 //! - [`infofile`]: the show's info `.txt` file. [`online`]: setlist.fm and
-//!   archive.org lookups. [`profile`]: saved taper profiles and settings.
+//!   archive.org lookups. [`setlists`]: setlists from setlist.fm, phish.net,
+//!   band fan sites and pasted links. [`profile`]: saved taper profiles and settings.
 //! - [`util`]: small helpers (natural sorting, safe file names, ...).
 //!
 //! # Untrusted input
@@ -75,6 +76,7 @@ pub mod preview;
 pub mod profile;
 pub mod recenter;
 pub mod resample;
+pub mod setlists;
 pub mod spectrum;
 pub mod tags;
 pub mod timefmt;

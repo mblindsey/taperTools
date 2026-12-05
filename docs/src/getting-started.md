@@ -26,7 +26,7 @@ Here is one common path from recorder to trade:
    normalize the loudness. Press **Process**.
 4. On **Convert**, choose **FLAC**, tick **.ffp** and **.md5**, and convert.
 5. Make a [taper profile](profiles.md) once, then build the
-   [info file](info-file.md) with the set list from setlist.fm.
+   [info file](info-file.md) with the set list from the band's fan site or setlist.fm.
 6. On **Tools**, make a torrent of the show folder.
 
 ## The log {#the-log}

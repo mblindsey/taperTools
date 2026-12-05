@@ -1,7 +1,8 @@
 //! Etree-style info files: the plain-text sheet that travels with a show
 //! (artist, date, venue, source, lineage, taper, track list with times,
 //! notes, checksums). Filled in from the audio, its tags and names, a saved
-//! profile and, when available, a setlist.fm setlist.
+//! profile and, when available, a setlist from setlist.fm or another
+//! [setlist source](crate::setlists), whose show notes go into the notes.
 
 use std::path::{Path, PathBuf};
 
@@ -56,8 +57,10 @@ pub struct ShowInfo {
     pub tracks: Vec<TrackInfo>,
     /// Setlist shown separately when it could not be matched to the tracks.
     pub setlist: Option<Setlist>,
-    /// setlist.fm attribution link.
+    /// Attribution: the site the setlist came from and its page.
     pub setlist_url: Option<String>,
+    /// The site named in the attribution line ("setlist.fm", "phish.net").
+    pub setlist_source: Option<String>,
     /// Checksum files to include, as (file name, contents).
     pub checksums: Vec<(String, String)>,
 }
@@ -152,13 +155,15 @@ impl ShowInfo {
         if self.city.is_none() {
             self.city.clone_from(&s.city);
         }
-        if self.artist.is_none() {
+        if self.artist.is_none() && !s.artist.trim().is_empty() {
             self.artist = Some(s.artist.clone());
         }
         if self.date.is_none() {
             self.date = Some(s.date);
         }
         self.setlist_url = Some(s.url.clone());
+        self.setlist_source = Some(if s.source.is_empty() { "setlist.fm".into() } else { s.source.clone() });
+        self.notes.extend(setlist_notes(&s));
         let untitled = self.tracks.iter().all(|t| t.title.is_none());
         let matched = (untitled || overwrite_titles) && s.song_count() == self.tracks.len() && !self.tracks.is_empty();
         if matched {
@@ -268,7 +273,7 @@ impl ShowInfo {
             line("");
         }
         if let Some(u) = &self.setlist_url {
-            line(&format!("Setlist from setlist.fm: {u}"));
+            line(&format!("Setlist from {}: {u}", self.setlist_source.as_deref().unwrap_or("setlist.fm")));
             line("");
         }
         for (name, text) in &self.checksums {
@@ -279,6 +284,40 @@ impl ShowInfo {
         line(&format!("Info file made with TaperTools {}", env!("CARGO_PKG_VERSION")));
         out
     }
+}
+
+/// Note lines from a setlist: the show's notes, then each song note (sites
+/// often give several songs the same footnote, so songs sharing one are
+/// listed together), guests and covers.
+pub fn setlist_notes(s: &Setlist) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    if let Some(i) = &s.info {
+        out.extend(i.lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_string));
+    }
+    let mut grouped: Vec<(String, Vec<&str>)> = Vec::new();
+    for so in s.songs() {
+        let mut add = |note: String| match grouped.iter_mut().find(|(n, _)| *n == note) {
+            Some((_, songs)) => {
+                if !songs.contains(&so.name.as_str()) {
+                    songs.push(&so.name);
+                }
+            }
+            None => grouped.push((note, vec![&so.name])),
+        };
+        if let Some(i) = so.info.as_deref().map(str::trim).filter(|i| !i.is_empty()) {
+            add(i.to_string());
+        }
+        if let Some(g) = &so.guest {
+            add(format!("with {g}"));
+        }
+        if let Some(c) = &so.cover_of {
+            add(format!("{c} cover"));
+        }
+    }
+    for (note, songs) in grouped {
+        out.push(format!("{}: {note}", songs.join(", ")));
+    }
+    out
 }
 
 /// `m:ss` or `h:mm:ss`, rounded to the nearest second.
@@ -333,6 +372,7 @@ mod tests {
             sets.push(Set { name: "Encore".into(), songs: vec![song("One More Saturday Night", false)] });
         }
         Setlist {
+            source: "setlist.fm".into(),
             artist: "Grateful Dead".into(),
             date: ShowDate::parse("1977-05-08").unwrap(),
             venue: Some("Barton Hall".into()),
@@ -341,6 +381,7 @@ mod tests {
             sets,
             info: None,
             url: "https://www.setlist.fm/setlist/x.html".into(),
+            guessed: false,
         }
     }
 
@@ -375,6 +416,25 @@ mod tests {
         let text = s.render();
         assert!(text.contains("d1t01  Track 1"), "{text}");
         assert!(text.contains("Set 1: Scarlet Begonias > Fire on the Mountain"), "{text}");
+    }
+
+    #[test]
+    fn setlist_notes_go_into_notes() {
+        let mut s = show();
+        let mut sl = setlist(4);
+        sl.source = "phish.net".into();
+        sl.info = Some("First show of the tour.".into());
+        sl.sets[0].songs[0].info = Some("acoustic".into());
+        sl.sets[0].songs[1].info = Some("acoustic".into());
+        sl.sets[1].songs[0].guest = Some("Branford Marsalis".into());
+        s.apply_setlist(sl, false);
+        let text = s.render();
+        for want in [
+            "Notes:\nFirst show of the tour.\nScarlet Begonias, Fire on the Mountain: acoustic\nEstimated Prophet: with Branford Marsalis\n",
+            "Setlist from phish.net: https://www.setlist.fm/setlist/x.html",
+        ] {
+            assert!(text.contains(want), "missing {want:?} in\n{text}");
+        }
     }
 
     #[test]

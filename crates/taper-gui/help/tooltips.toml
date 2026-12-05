@@ -509,8 +509,12 @@ tip = "Anything else to say about the recording, such as problems, patches or th
 doc = "info-file.md#show-details"
 
 [info.setlist]
-tip = "Get the song titles from setlist.fm and match them to the tracks. Needs a free setlist.fm API key in your profile."
+tip = "Get the setlist and show notes online and match the songs to the tracks. Band and fan sites (phish.net, elgoose.net, allthings.umphreys.com and others) are tried first, then setlist.fm. Setlists found are saved on this computer."
 doc = "info-file.md#set-list"
+
+[info.setlist_url]
+tip = "A link to the show's page on any setlist site. TaperTools reads it instead of searching. Pages from sites it doesn't know are a best guess, so check the preview."
+doc = "info-file.md#setlist-link"
 
 [info.checksums]
 tip = "Paste the contents of the folder's .ffp, .md5 and .st5 files at the end of the info file."
@@ -851,6 +855,10 @@ doc = "profiles.md#folder-tags"
 [profiles.setlistfm_key]
 tip = "Your own free setlist.fm API key, used to look up set lists. Stays on this computer."
 doc = "profiles.md#setlistfm-key"
+
+[profiles.phishnet_key]
+tip = "Your own free phish.net API key, used to look up Phish set lists and notes. Stays on this computer."
+doc = "profiles.md#phishnet-key"
 
 [profiles.save]
 tip = "Save this profile on this computer."
