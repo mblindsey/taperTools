@@ -346,9 +346,44 @@ pub fn find(query: &str, extra: &[PathBuf]) -> Result<PluginInfo> {
 
 /// Load a plugin instance.
 pub fn load(info: &PluginInfo) -> Result<Box<dyn Plugin>> {
-    match info.format {
-        Format::Vst3 => Ok(Box::new(vst3::Vst3Plugin::load(info)?)),
-        f => Err(Error::msg(format!("{f} plugins aren't supported in this build yet"))),
+    let info = info.clone();
+    on_main_thread(move || -> Result<Box<dyn Plugin>> {
+        match info.format {
+            Format::Vst3 => Ok(Box::new(vst3::Vst3Plugin::load(&info)?)),
+            f => Err(Error::msg(format!("{f} plugins aren't supported in this build yet"))),
+        }
+    })
+}
+
+// ---------------------------------------------------------------- main thread
+
+type Task = Box<dyn FnOnce() + Send>;
+type Runner = Box<dyn Fn(Task) + Send + Sync>;
+
+static MAIN_RUNNER: std::sync::OnceLock<(std::thread::ThreadId, Runner)> = std::sync::OnceLock::new();
+
+/// Many plugins (Qt- and Cocoa-based ones on macOS especially) must be
+/// loaded, created, activated and destroyed on the program's main thread.
+/// A GUI that keeps its main thread busy with an event loop registers a
+/// `runner` here that executes tasks on that thread (for example from its
+/// frame update). Call this from the main thread. Without a runner, plugin
+/// work happens on whichever thread asks, which is right for the command
+/// line, where everything runs on the main thread.
+pub fn set_main_thread_runner(runner: impl Fn(Box<dyn FnOnce() + Send>) + Send + Sync + 'static) {
+    let _ = MAIN_RUNNER.set((std::thread::current().id(), Box::new(runner)));
+}
+
+/// Run `f` on the main thread (see [`set_main_thread_runner`]) and wait for it.
+pub fn on_main_thread<R: Send + 'static>(f: impl FnOnce() -> R + Send + 'static) -> R {
+    match MAIN_RUNNER.get() {
+        Some((main, runner)) if *main != std::thread::current().id() => {
+            let (tx, rx) = std::sync::mpsc::sync_channel(1);
+            runner(Box::new(move || {
+                let _ = tx.send(f());
+            }));
+            rx.recv().expect("the main thread ran the plugin task")
+        }
+        _ => f(),
     }
 }
 
@@ -456,14 +491,18 @@ pub struct Chain {
 impl Chain {
     pub fn new(slots: &[PluginSlot], rate: f64, channels: usize) -> Result<Chain> {
         let block = 2048;
-        let mut plugins = Vec::new();
-        let mut latency = 0u64;
-        for s in slots.iter().filter(|s| !s.bypass) {
-            let mut p = s.instantiate()?;
-            p.activate(rate, channels, block).map_err(|e| Error::msg(format!("{}: {e}", s.plugin.name)))?;
-            latency += p.latency() as u64;
-            plugins.push(p);
-        }
+        let slots: Vec<PluginSlot> = slots.iter().filter(|s| !s.bypass).cloned().collect();
+        let (plugins, latency) = on_main_thread(move || -> Result<(Vec<Box<dyn Plugin>>, u64)> {
+            let mut plugins = Vec::new();
+            let mut latency = 0u64;
+            for s in &slots {
+                let mut p = s.instantiate()?;
+                p.activate(rate, channels, block).map_err(|e| Error::msg(format!("{}: {e}", s.plugin.name)))?;
+                latency += p.latency() as u64;
+                plugins.push(p);
+            }
+            Ok((plugins, latency))
+        })?;
         Ok(Chain {
             plugins,
             channels,
@@ -530,9 +569,16 @@ impl Chain {
 
 impl Drop for Chain {
     fn drop(&mut self) {
-        for p in &mut self.plugins {
-            p.deactivate();
+        let plugins = std::mem::take(&mut self.plugins);
+        if plugins.is_empty() {
+            return;
         }
+        on_main_thread(move || {
+            for mut p in plugins {
+                p.deactivate();
+                drop(p);
+            }
+        });
     }
 }
 

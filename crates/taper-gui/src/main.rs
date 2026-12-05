@@ -41,8 +41,17 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "TaperTools",
         options,
-        Box::new(move |_cc| {
+        Box::new(move |cc| {
             let mut app = App::new();
+            // Plugins that must be created on the main thread get there
+            // through the frame loop (see App::ui).
+            let (tx, rx) = channel::<Box<dyn FnOnce() + Send>>();
+            let ctx = cc.egui_ctx.clone();
+            taper_core::plugins::set_main_thread_runner(move |task| {
+                let _ = tx.send(task);
+                ctx.request_repaint();
+            });
+            app.main_tasks = Some(rx);
             if !args.is_empty() {
                 app.add_paths(args);
             }
@@ -214,6 +223,8 @@ struct App {
     process: ProcessState,
     poly: PolyState,
     editor: editor::EditorState,
+    /// Work that must run on the main thread (plugin creation).
+    main_tasks: Option<Receiver<Box<dyn FnOnce() + Send>>>,
     store: Store,
     profile_edit: Profile,
     selected_profile: Option<String>,
@@ -279,6 +290,7 @@ impl App {
             process: ProcessState::default(),
             poly: PolyState::default(),
             editor: editor::EditorState::default(),
+            main_tasks: None,
             store,
             profile_edit,
             selected_profile,
@@ -400,6 +412,11 @@ fn describe(p: &Path) -> (String, String) {
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        if let Some(rx) = &self.main_tasks {
+            while let Ok(task) = rx.try_recv() {
+                task();
+            }
+        }
         self.poll_job();
         let ctx = ui.ctx().clone();
         let dropped: Vec<PathBuf> = ctx.input(|i| {
