@@ -1132,9 +1132,6 @@ fn split_cmd(a: SplitArgs) -> Result<bool> {
         a.at.iter().map(|l| parse_split_point(l, fmt).map_err(|e| anyhow!(e))).collect::<Result<_>>()?
     } else if let Some(c) = &a.cue {
         let sheet = cue::read(c)?;
-        if !fmt.is_cd_quality() {
-            bail!("cue sheet positions are in CD frames; the audio is {fmt}");
-        }
         names.titles = sheet.tracks.iter().map(|t| t.title.clone()).collect();
         names.performers =
             sheet.tracks.iter().map(|t| t.performer.clone().or_else(|| sheet.performer.clone())).collect();
@@ -1142,7 +1139,8 @@ fn split_cmd(a: SplitArgs) -> Result<bool> {
         if a.names.is_none() && names.titles.iter().any(Option::is_some) {
             names.pattern = "%n %t".into();
         }
-        sheet.split_points()
+        // Cue times are CD frames (1/75 s); converted exactly for hi-res audio too.
+        sheet.split_points_for(&fmt)
     } else if let Some(m) = a.every {
         if m <= 0.0 {
             bail!("--every must be positive");

@@ -150,9 +150,15 @@ impl WavpackReader {
                 return Err(Error::format(path, "DSD WavPack files cannot be decoded to PCM yet"));
             }
             let bytes = WavpackGetBytesPerSample(wpc) as u16;
+            // The unpack buffer is sized from this count, so it must not be
+            // truncated by the cast below (WavPack itself allows 4096).
+            let channels = WavpackGetNumChannels(wpc);
+            if !(1..=u16::MAX as i32).contains(&channels) {
+                return Err(Error::format(path, format!("WavPack file claims {channels} channels")));
+            }
             r.format = PcmFormat {
                 sample_rate: WavpackGetSampleRate(wpc),
-                channels: WavpackGetNumChannels(wpc) as u16,
+                channels: channels as u16,
                 bits_per_sample: bytes * 8,
                 float,
             };
@@ -192,7 +198,8 @@ impl crate::audio::PcmRead for WavpackReader {
         self.format
     }
     fn data_len(&self) -> u64 {
-        self.total_samples * self.format.block_align() as u64
+        // Saturating: the sample count comes from the file's header.
+        self.total_samples.saturating_mul(self.format.block_align() as u64)
     }
     fn read(&mut self, buf: &mut [u8]) -> Result<usize> {
         if self.out_pos == self.out.len() {
@@ -212,7 +219,8 @@ impl crate::audio::PcmRead for WavpackReader {
             self.out_pos = 0;
             for &v in &self.ibuf[..got * ch] {
                 match bps {
-                    1 => self.out.push((v + 128) as u8),
+                    // 8-bit WAV is unsigned.
+                    1 => self.out.push(v.wrapping_add(128) as u8),
                     2 => self.out.extend_from_slice(&(v as i16).to_le_bytes()),
                     3 => self.out.extend_from_slice(&v.to_le_bytes()[..3]),
                     _ => self.out.extend_from_slice(&v.to_le_bytes()),

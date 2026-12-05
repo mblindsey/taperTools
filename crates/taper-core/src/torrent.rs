@@ -203,30 +203,79 @@ impl Torrent {
     }
 }
 
+/// True when `c` is safe to use as one component of a path on any of the
+/// systems TaperTools runs on.
+///
+/// A torrent comes from anyone, and its file names are later joined onto a
+/// folder on this computer (see [`verify`]). A name like `..`, one holding a
+/// slash or backslash, or a Windows drive (`C:`) could point outside that
+/// folder. BitTorrent clients refuse such torrents, and so do we. A colon
+/// is legal in Linux and macOS names (`Song: Reprise.flac`), but on Windows
+/// it names a drive or a hidden data stream, so it is refused there only.
+fn safe_component(c: &str) -> bool {
+    !c.is_empty() && c != "." && c != ".." && !c.contains(['/', '\\', '\0']) && !(cfg!(windows) && c.contains(':'))
+}
+
+/// Read a `.torrent` file's bytes. Checks everything later code relies on:
+/// sizes are positive and add up without overflowing, and every file name
+/// is safe to join onto a folder.
 pub fn parse(data: &[u8]) -> std::result::Result<Torrent, String> {
     let (root, _) = decode(data)?;
     let info = root.get("info").ok_or("no info dictionary")?;
     let name = info.get("name").and_then(Value::as_str).ok_or("no name")?;
-    let piece_length = info.get("piece length").and_then(Value::as_int).ok_or("no piece length")? as u64;
+    if !safe_component(&name) {
+        return Err(format!("unsafe torrent name {name:?}"));
+    }
+    let piece_length = info.get("piece length").and_then(Value::as_int).ok_or("no piece length")?;
+    // Real torrents use 16 KiB to 64 MiB pieces; anything outside 1 byte to
+    // 1 GiB is damage (and a negative value would wrap to a huge size).
+    if !(1..=1 << 30).contains(&piece_length) {
+        return Err(format!("bad piece length {piece_length}"));
+    }
+    let piece_length = piece_length as u64;
     let pieces_raw = info.get("pieces").and_then(Value::as_bytes).ok_or("no pieces")?;
     if pieces_raw.len() % 20 != 0 {
         return Err("pieces field is not a multiple of 20 bytes".into());
     }
     let pieces = pieces_raw.chunks_exact(20).map(|c| c.try_into().unwrap()).collect();
-    let single_file_length = info.get("length").and_then(Value::as_int).map(|l| l as u64);
+    // A file length must not be negative (it would wrap to a huge number).
+    let length_of = |v: Option<i64>| -> std::result::Result<u64, String> {
+        match v {
+            Some(l) if l >= 0 => Ok(l as u64),
+            Some(l) => Err(format!("negative file length {l}")),
+            None => Err("file without length".into()),
+        }
+    };
+    let single_file_length = match info.get("length") {
+        Some(v) => Some(length_of(v.as_int())?),
+        None => None,
+    };
     let mut files = Vec::new();
+    let mut total = single_file_length.unwrap_or(0);
     if let Some(list) = info.get("files").and_then(Value::as_list) {
         for f in list {
-            let length = f.get("length").and_then(Value::as_int).ok_or("file without length")? as u64;
-            let path = f
+            let length = length_of(f.get("length").and_then(Value::as_int))?;
+            total = total.checked_add(length).ok_or("file lengths add up to more than 16 EiB")?;
+            let path: Vec<String> = f
                 .get("path")
                 .and_then(Value::as_list)
                 .ok_or("file without path")?
                 .iter()
                 .filter_map(Value::as_str)
                 .collect();
+            if path.is_empty() {
+                return Err("file with an empty path".into());
+            }
+            if let Some(bad) = path.iter().find(|c| !safe_component(c)) {
+                return Err(format!("unsafe file name {bad:?} in {}", path.join("/")));
+            }
             files.push(TorrentFile { path, length });
         }
+    }
+    // Every piece index times the piece length must fit in a u64 (verify
+    // computes piece offsets that way).
+    if (pieces_raw.len() as u64 / 20).checked_mul(piece_length).is_none() {
+        return Err("too many pieces".into());
     }
     let announce_list = root
         .get("announce-list")
@@ -505,6 +554,33 @@ mod tests {
         let bytes = v.to_bytes();
         assert_eq!(bytes, b"d1:ai-3e1:bl1:xi0eee");
         assert_eq!(decode(&bytes).unwrap().0, v);
+    }
+
+    #[test]
+    fn refuses_unsafe_torrents() {
+        // Builds a one-file multi-file torrent with the given name, path and sizes.
+        let make = |name: &str, path: &[&str], length: i64, piece: i64| {
+            let mut file = BTreeMap::new();
+            file.insert(b"length".to_vec(), Value::Int(length));
+            file.insert(b"path".to_vec(), Value::List(path.iter().map(|p| Value::str(p)).collect()));
+            let mut info = BTreeMap::new();
+            info.insert(b"files".to_vec(), Value::List(vec![Value::Dict(file)]));
+            info.insert(b"name".to_vec(), Value::str(name));
+            info.insert(b"piece length".to_vec(), Value::Int(piece));
+            info.insert(b"pieces".to_vec(), Value::Bytes(vec![0; 20]));
+            let mut root = BTreeMap::new();
+            root.insert(b"info".to_vec(), Value::Dict(info));
+            Value::Dict(root).to_bytes()
+        };
+        assert!(parse(&make("show", &["d1", "t01.flac"], 10, 16384)).is_ok());
+        assert!(parse(&make("show", &["..", "..", "evil"], 10, 16384)).is_err());
+        assert!(parse(&make("show", &["a/b"], 10, 16384)).is_err());
+        assert!(parse(&make("show", &["a\\b"], 10, 16384)).is_err());
+        assert!(parse(&make("..", &["x"], 10, 16384)).is_err());
+        assert!(parse(&make("show", &[], 10, 16384)).is_err());
+        assert!(parse(&make("show", &["x"], -1, 16384)).is_err());
+        assert!(parse(&make("show", &["x"], 10, 0)).is_err());
+        assert!(parse(&make("show", &["x"], 10, -16384)).is_err());
     }
 
     #[test]

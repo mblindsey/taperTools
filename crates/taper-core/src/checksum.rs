@@ -220,7 +220,17 @@ pub fn verify(path: &Path, mut progress: impl FnMut(&VerifyLine)) -> Result<Vec<
     let base = path.parent().map(Path::to_path_buf).unwrap_or_default();
     let mut out = Vec::new();
     for e in entries {
-        let file = resolve_listed(&base, &e.name);
+        let Some(file) = resolve_listed(&base, &e.name) else {
+            // A name like `../../x`: refuse it rather than read outside the folder.
+            let line = VerifyLine {
+                name: e.name,
+                path: base.clone(),
+                status: Status::Error("the name points outside this folder; not checked".into()),
+            };
+            progress(&line);
+            out.push(line);
+            continue;
+        };
         let status = if !file.exists() {
             Status::Missing
         } else {

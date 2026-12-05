@@ -42,7 +42,10 @@ impl PcmFormat {
         *self == Self::CD
     }
     pub fn validate(&self) -> Result<(), String> {
-        if self.channels == 0 || self.channels > 8 {
+        // 64 covers the largest field recorders' polywav files (32 tracks
+        // plus mixes). Formats with a lower limit (FLAC: 8, MP3: 2) check
+        // it when writing.
+        if self.channels == 0 || self.channels > 64 {
             return Err(format!("unsupported channel count {}", self.channels));
         }
         if self.float {

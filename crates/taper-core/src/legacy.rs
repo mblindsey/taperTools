@@ -15,12 +15,24 @@ use crate::format::PcmFormat;
 
 // ---------------------------------------------------------------- helpers
 
+/// Run a third-party decoder call, turning a panic inside it into an error.
+///
+/// These codec crates are young and assume well-formed input; a damaged or
+/// hostile file can make them hit an out-of-range index or an arithmetic
+/// overflow. Reading one bad file must report that file, not take the whole
+/// program down (in the GUI that would lose the user's other work).
+fn guard<T>(path: &Path, codec: &str, f: impl FnOnce() -> T) -> Result<T> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f))
+        .map_err(|_| Error::format(path, format!("{codec}: the file is damaged (the decoder gave up)")))
+}
+
 /// Interleaved i32 samples (right-justified) to WAV-layout bytes.
 pub fn samples_to_bytes(samples: &[i32], bytes_per_sample: usize, out: &mut Vec<u8>) {
     out.reserve(samples.len() * bytes_per_sample);
     for &v in samples {
         match bytes_per_sample {
-            1 => out.push((v + 128) as u8),
+            // 8-bit WAV is unsigned: shift the signed value up by 128.
+            1 => out.push(v.wrapping_add(128) as u8),
             2 => out.extend_from_slice(&(v as i16).to_le_bytes()),
             3 => out.extend_from_slice(&v.to_le_bytes()[..3]),
             _ => out.extend_from_slice(&v.to_le_bytes()),
@@ -90,7 +102,7 @@ fn format_from_wav_header(h: &[u8]) -> Option<PcmFormat> {
                 float: false,
             });
         }
-        p += 8 + size + (size & 1);
+        p = p.saturating_add(8).saturating_add(size).saturating_add(size & 1);
     }
     None
 }
@@ -99,7 +111,8 @@ fn format_from_wav_header(h: &[u8]) -> Option<PcmFormat> {
 
 pub fn open_shn(path: &Path) -> Result<MemoryReader> {
     let bytes = read_file(path)?;
-    let d = oxideav_shorten::decode_stream(&bytes).map_err(|e| Error::format(path, format!("Shorten: {e}")))?;
+    let d = guard(path, "Shorten", || oxideav_shorten::decode_stream(&bytes))?
+        .map_err(|e| Error::format(path, format!("Shorten: {e}")))?;
     let h = &d.header;
     let bits: u16 = match h.filetype {
         1 | 2 => 8, // s8 / u8
@@ -118,7 +131,7 @@ pub fn open_shn(path: &Path) -> Result<MemoryReader> {
     for i in 0..n {
         for c in &d.channels {
             // Unsigned 8-bit Shorten streams carry the raw unsigned byte value.
-            inter.push(if h.filetype == 2 { c[i] - 128 } else { c[i] });
+            inter.push(if h.filetype == 2 { c[i].wrapping_sub(128) } else { c[i] });
         }
     }
     let mut data = Vec::new();
@@ -141,7 +154,8 @@ pub struct ApeReader {
 impl ApeReader {
     pub fn open(path: &Path) -> Result<Self> {
         let f = BufReader::with_capacity(1 << 16, File::open(path).at(path)?);
-        let dec = ape_decoder::ApeDecoder::new(f).map_err(|e| Error::format(path, format!("Monkey's Audio: {e}")))?;
+        let dec = guard(path, "Monkey's Audio", || ape_decoder::ApeDecoder::new(f))?
+            .map_err(|e| Error::format(path, format!("Monkey's Audio: {e}")))?;
         let i = dec.info();
         if i.is_floating_point {
             return Err(Error::format(path, "floating-point Monkey's Audio files are not supported"));
@@ -153,13 +167,17 @@ impl ApeReader {
             float: false,
         };
         format.validate().map_err(|m| Error::format(path, m))?;
-        let total = i.total_samples * format.block_align() as u64;
+        // A damaged header can claim any sample count; don't let it wrap.
+        let total = i.total_samples.saturating_mul(format.block_align() as u64);
         Ok(ApeReader { dec, format, total, frame: 0, out: Vec::new(), pos: 0, path: path.to_path_buf() })
     }
 
     /// Check the MD5 Monkey's Audio stores over the compressed file (3.98+).
     pub fn verify_md5(&mut self) -> Result<bool> {
-        self.dec.verify_md5().map_err(|e| Error::format(&self.path, format!("Monkey's Audio: {e}")))
+        let path = self.path.clone();
+        let dec = &mut self.dec;
+        guard(&path, "Monkey's Audio", || dec.verify_md5())?
+            .map_err(|e| Error::format(&path, format!("Monkey's Audio: {e}")))
     }
 }
 
@@ -175,9 +193,8 @@ impl PcmRead for ApeReader {
             if self.frame >= self.dec.total_frames() {
                 return Ok(0);
             }
-            self.out = self
-                .dec
-                .decode_frame(self.frame)
+            let (dec, frame) = (&mut self.dec, self.frame);
+            self.out = guard(&self.path, "Monkey's Audio", || dec.decode_frame(frame))?
                 .map_err(|e| Error::format(&self.path, format!("Monkey's Audio frame {}: {e}", self.frame)))?;
             self.frame += 1;
             self.pos = 0;
@@ -193,7 +210,8 @@ impl PcmRead for ApeReader {
 
 pub fn open_tta(path: &Path) -> Result<MemoryReader> {
     let bytes = read_file(path)?;
-    let (h, samples) = oxideav_tta::decode(&bytes).map_err(|e| Error::format(path, format!("TTA: {e}")))?;
+    let (h, samples) =
+        guard(path, "TTA", || oxideav_tta::decode(&bytes))?.map_err(|e| Error::format(path, format!("TTA: {e}")))?;
     let format = PcmFormat {
         sample_rate: h.sample_rate,
         channels: h.channels,

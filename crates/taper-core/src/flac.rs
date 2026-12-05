@@ -459,6 +459,16 @@ unsafe impl Send for FlacWriter {}
 impl FlacWriter {
     pub fn create(path: &Path, format: PcmFormat, total_bytes_hint: Option<u64>, opts: &FlacOptions) -> Result<Self> {
         format.validate().map_err(|m| Error::format(path, m))?;
+        // Checked before the file is created, so a refused job leaves nothing behind.
+        if format.channels > 8 {
+            return Err(Error::format(
+                path,
+                format!(
+                    "FLAC holds at most 8 channels and this audio has {}; pick fewer channels (polywav split) or write WAV or WavPack",
+                    format.channels
+                ),
+            ));
+        }
         let file = File::create(path).at(path)?;
         let mut state = Box::new(EncState { file: BufWriter::with_capacity(1 << 16, file), error: None });
         unsafe {

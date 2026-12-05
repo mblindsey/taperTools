@@ -71,7 +71,9 @@ impl fmt::Display for ShowDate {
 
 /// Reduce text to the characters taper names and archive.org identifiers
 /// allow: letters, digits, `.`, `_` and `-`; spaces and other characters
-/// are dropped, accents folded.
+/// are dropped, accents folded. Leading dots are dropped too: archive.org
+/// identifiers can't start with one, and as a file or folder name it would
+/// hide the file or (for `.` and `..`) point at another folder.
 pub fn sanitize(s: &str) -> String {
     let mut out = String::new();
     for c in s.chars() {
@@ -80,7 +82,7 @@ pub fn sanitize(s: &str) -> String {
             out.push(c);
         }
     }
-    out
+    out.trim_start_matches('.').to_string()
 }
 
 fn fold_accent(c: char) -> char {

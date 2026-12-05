@@ -94,6 +94,11 @@ pub fn parse_channel_list(s: &str) -> std::result::Result<Vec<usize>, String> {
         if a == 0 || b == 0 || b < a {
             return Err(format!("bad channel range {part:?} (channels count from 1)"));
         }
+        // No file has more than 64 channels; this also stops a typo like
+        // `1-1000000000` from building a billion-entry list.
+        if b > 64 {
+            return Err(format!("bad channel {part:?} (files have at most 64 channels)"));
+        }
         out.extend((a..=b).map(|c| c - 1));
     }
     if out.is_empty() {
@@ -168,7 +173,9 @@ fn read_ixml(path: &Path) -> Result<Option<String>> {
             f.read_exact(&mut b).at(path)?;
             return Ok(Some(String::from_utf8_lossy(&b).trim_end_matches('\0').to_string()));
         }
-        pos += 8 + size + (size & 1);
+        // Saturating: a damaged RF64 size near 2^64 must end the walk, not
+        // wrap around and restart it.
+        pos = pos.saturating_add(8).saturating_add(size).saturating_add(size & 1);
     }
     Ok(None)
 }

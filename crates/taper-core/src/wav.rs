@@ -159,10 +159,12 @@ pub fn parse_layout(path: &Path) -> Result<WavLayout> {
             }
             b"data" => {
                 if rf64 && size == 0xFFFF_FFFF {
-                    size = ds64_data.unwrap_or(file_size - body);
+                    size = ds64_data.unwrap_or(file_size.saturating_sub(body));
                 }
                 data = Some((body, size));
-                let end = body + size + (size & 1);
+                // Saturating: a damaged RF64 size can be near 2^64, and a
+                // wrapped sum would send the walk backwards (forever).
+                let end = body.saturating_add(size).saturating_add(size & 1);
                 parsed_end = end.min(file_size);
                 if end >= file_size {
                     break;
@@ -173,7 +175,7 @@ pub fn parse_layout(path: &Path) -> Result<WavLayout> {
             }
             _ => {}
         }
-        pos = body + size + (size & 1);
+        pos = body.saturating_add(size).saturating_add(size & 1);
         parsed_end = pos.min(file_size);
     }
 
@@ -253,7 +255,8 @@ pub struct WavWriter {
 }
 
 pub fn canonical_header(format: PcmFormat, data_len: u64) -> Result<[u8; 44]> {
-    if data_len + 36 > u32::MAX as u64 {
+    // The RIFF size field (36 + data + pad byte) must fit in 32 bits.
+    if data_len + (data_len & 1) + 36 > u32::MAX as u64 {
         return Err(Error::msg("output is larger than 4 GB, which a WAV file cannot hold"));
     }
     let mut h = [0u8; 44];

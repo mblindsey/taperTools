@@ -34,6 +34,23 @@ impl CueSheet {
     pub fn split_points(&self) -> Vec<u64> {
         self.tracks.iter().skip(1).map(|t| t.index1 * SECTOR_BYTES).filter(|&b| b > 0).collect()
     }
+
+    /// The same split points for audio in any format. Cue times count CD
+    /// frames (1/75 second); every common rate (44.1, 48, 88.2, 96, 176.4,
+    /// 192 kHz) is a whole number of samples per frame, so the positions are
+    /// exact. For other rates they round down to the sample before.
+    pub fn split_points_for(&self, fmt: &crate::format::PcmFormat) -> Vec<u64> {
+        if fmt.is_cd_quality() {
+            return self.split_points();
+        }
+        let align = fmt.block_align() as u64;
+        self.tracks
+            .iter()
+            .skip(1)
+            .map(|t| t.index1.saturating_mul(fmt.sample_rate as u64) / 75 * align)
+            .filter(|&b| b > 0)
+            .collect()
+    }
 }
 
 /// Split a cue line into its keyword and arguments, honouring quotes.
@@ -209,5 +226,7 @@ FILE "show.wav" WAVE
         let c = parse(&s).unwrap();
         assert_eq!(c.tracks.len(), 2);
         assert_eq!(c.split_points(), vec![2352 * 75 * 10]);
+        let hires = crate::format::PcmFormat { sample_rate: 96000, channels: 2, bits_per_sample: 24, float: false };
+        assert_eq!(c.split_points_for(&hires), vec![96000 * 6 * 10]);
     }
 }

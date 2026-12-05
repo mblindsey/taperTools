@@ -297,16 +297,15 @@ impl Default for SplitNames {
     }
 }
 
+/// A split track's file name, safe on every system (see
+/// [`crate::util::safe_file_name`]); `_` when nothing is left.
 pub fn sanitize_file_name(s: &str) -> String {
-    let cleaned: String = s
-        .chars()
-        .map(|c| match c {
-            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '-',
-            c if c.is_control() => '_',
-            c => c,
-        })
-        .collect();
-    cleaned.trim().trim_end_matches('.').to_string()
+    let s = crate::util::safe_file_name(s, '-');
+    if s.is_empty() {
+        "_".into()
+    } else {
+        s
+    }
 }
 
 impl SplitNames {
@@ -866,16 +865,18 @@ pub fn loudness(input: &Path) -> Result<crate::dsp::Loudness> {
 
 /// Characters not allowed in file names on at least one of Windows, macOS
 /// and Linux.
+/// A tag value going into a renamed file's name: separators and other
+/// characters Windows forbids become `_`, so a title like `AC/DC` can't
+/// add a folder level. The whole name then goes through
+/// [`crate::util::safe_file_name`].
 fn clean_name_part(s: &str) -> String {
-    let s: String = s
-        .chars()
+    s.chars()
         .map(|c| match c {
             '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
             c if c.is_control() => '_',
             c => c,
         })
-        .collect();
-    s.trim().trim_end_matches('.').to_string()
+        .collect()
 }
 
 /// New names for `files` (kept in their folders, extensions kept) from a
@@ -911,7 +912,7 @@ pub fn rename_plan(files: &[PathBuf], pattern: &str) -> Result<Vec<(PathBuf, Pat
             };
             name.push_str(&clean_name_part(&part));
         }
-        let name = clean_name_part(&name);
+        let name = crate::util::safe_file_name(&name, '_');
         if name.is_empty() {
             return Err(Error::format(f, "the rename pattern gives an empty name"));
         }
@@ -945,17 +946,48 @@ fn same_path(a: &Path, b: &Path) -> bool {
     }
 }
 
-/// Carry out a plan from `rename_plan`, safely even when names swap.
+/// Carry out a plan from `rename_plan`, safely even when names swap
+/// (`a`→`b` and `b`→`a`).
+///
+/// Every file is first moved to a temporary hidden name, then to its new
+/// name, so no step lands on a name another file still has. If a step fails
+/// (a file is locked by another program on Windows, a disk error), the files
+/// not yet renamed are put back under their old names, so nothing is left
+/// behind under a temporary name; the error is still returned.
 pub fn rename_apply(plan: &[(PathBuf, PathBuf)]) -> Result<()> {
     let moves: Vec<_> = plan.iter().filter(|(s, d)| s != d).collect();
-    let mut temps = Vec::new();
+    let mut temps: Vec<PathBuf> = Vec::new();
     for (i, (src, _)) in moves.iter().enumerate() {
         let tmp = src.with_file_name(format!(".taper-rename-{i}-{}", std::process::id()));
-        std::fs::rename(src, &tmp).map_err(|e| Error::Io { path: src.clone(), source: e })?;
+        if let Err(e) = std::fs::rename(src, &tmp) {
+            // Undo the moves to temporary names made so far.
+            for (t, (s, _)) in temps.iter().zip(&moves) {
+                let _ = std::fs::rename(t, s);
+            }
+            return Err(Error::Io { path: src.clone(), source: e });
+        }
         temps.push(tmp);
     }
-    for (tmp, (_, dest)) in temps.iter().zip(&moves) {
-        std::fs::rename(tmp, dest).map_err(|e| Error::Io { path: dest.clone(), source: e })?;
+    for (k, (tmp, (_, dest))) in temps.iter().zip(&moves).enumerate() {
+        if let Err(e) = std::fs::rename(tmp, dest) {
+            // Files from here on haven't reached their new names: give them
+            // their old names back, unless another file already took that
+            // name (a swap); rename would replace it on macOS and Linux.
+            let mut stranded = Vec::new();
+            for (t, (s, _)) in temps.iter().zip(&moves).skip(k) {
+                if s.exists() || std::fs::rename(t, s).is_err() {
+                    stranded.push(t.display().to_string());
+                }
+            }
+            if !stranded.is_empty() {
+                return Err(Error::msg(format!(
+                    "couldn't rename {} ({e}); these files are left under temporary names: {}",
+                    dest.display(),
+                    stranded.join(", ")
+                )));
+            }
+            return Err(Error::Io { path: dest.clone(), source: e });
+        }
     }
     Ok(())
 }
