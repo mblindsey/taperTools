@@ -1,6 +1,6 @@
 //! Real-time preview of the processing chain, for auditioning settings
 //! while audio plays: channel selection, the track mixer (EQ, gain, pan,
-//! polarity, mute, solo), stereo width, master EQ and extra gain, resampled
+//! polarity, mute, solo), recentering, stereo width, master EQ and extra gain, resampled
 //! to the output device's rate.
 //!
 //! Fades and normalization are left out: they depend on where the whole
@@ -39,6 +39,7 @@ impl Preview {
         let chain = ProcessOptions {
             channels: None,
             mixer: Some(mixer),
+            recenter: opts.recenter.clone(),
             width: opts.width,
             rate: (out_rate != src.sample_rate).then_some(out_rate),
             eq: opts.eq.clone(),
@@ -53,6 +54,21 @@ impl Preview {
     /// Channels in each output frame (2, or 1 for mono).
     pub fn out_channels(&self) -> usize {
         self.out_ch
+    }
+
+    /// Recentering readout: how far the incoming image leans and the
+    /// correction applied, both in dB (positive lean = louder left).
+    /// `None` when recentering is off; the lean is `None` while it's too
+    /// quiet to tell.
+    pub fn recenter_status(&self) -> Option<(Option<f64>, f64)> {
+        self.stage.recenter().map(|r| (r.lean_db(), r.correction_db()))
+    }
+
+    /// Carry the recentering state over from the chain this one replaces.
+    pub fn continue_from(&mut self, old: &Preview) {
+        if let (Some(new), Some(old)) = (self.stage.recenter_mut(), old.stage.recenter()) {
+            new.continue_from(old);
+        }
     }
 
     /// Run a chunk of interleaved input through the chain into `out`

@@ -411,6 +411,32 @@ fn stereo_width() {
 }
 
 #[test]
+fn recenter_evens_out_a_lean() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("lean.wav");
+    let rate = 48_000;
+    // A 330 Hz tone 6 dB louder on the left, for 4 seconds.
+    let tone = sine(330.0, rate, 0.4);
+    write_float(&f, rate, 2, 4 * rate as usize, |i, c| tone(i, c) * if c == 0 { 1.0 } else { 0.5 });
+    let opts = ProcessOptions {
+        recenter: Some(taper_core::recenter::Recenter { response: 0.5, ..Default::default() }),
+        ..Default::default()
+    };
+    assert!(!opts.is_noop());
+    let (_, v) = read_float(&run(std::slice::from_ref(&f), &opts, dir.path())[0].output);
+    let last = &v[v.len() - rate as usize * 2..];
+    let rms = |c: usize| (last.iter().skip(c).step_by(2).map(|s| (*s as f64).powi(2)).sum::<f64>()).sqrt();
+    let diff = 20.0 * (rms(0) / rms(1)).log10();
+    assert!(diff.abs() < 0.5, "still leans {diff:.2} dB");
+
+    // Needs stereo.
+    let mono = dir.path().join("m.wav");
+    write_float(&mono, rate, 1, 10, |_, _| 0.1);
+    let spec = OutputSpec { dir: Some(dir.path().join("out")), overwrite: true, ..Default::default() };
+    assert!(effects::process(&[mono], &opts, |_| Ok(spec.clone()), |f, s| s.path_for(f, ""), |_| Ok(())).is_err());
+}
+
+#[test]
 fn track_specs_parse() {
     let t: Track = "2,pan=L50,gain=-3,eq=hp:80,eq=peak:1k:-2,mute,invert,name=Vox".parse().unwrap();
     assert_eq!(t.channel, 1);

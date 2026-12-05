@@ -136,6 +136,7 @@ impl App {
             channels,
             mixer: (p.mixer_on || p.combine)
                 .then(|| Mixer { tracks: if p.mixer_on { p.tracks.clone() } else { Vec::new() }, mono: p.mono }),
+            recenter: self.editor.recenter_settings(),
             width: p.width_on.then_some(p.width),
             rate,
             sample,
@@ -268,6 +269,10 @@ impl App {
                 ui.add_enabled(p.width_on, egui::Slider::new(&mut p.width, 0.0..=3.0).fixed_decimals(2))
                     .help("process.width");
                 ui.label("0 = mono, 1 = as recorded, above 1 = wider");
+            });
+            ui.horizontal(|ui| {
+                ui.checkbox(&mut self.editor.recenter_on, "Recenter stereo").help("process.recenter");
+                ui.weak("set up on the Editor tab, where you can hear it");
             });
 
             ui.separator();

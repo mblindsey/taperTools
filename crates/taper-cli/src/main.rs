@@ -272,6 +272,7 @@ Examples:\n  taper process d1t*.flac --fade-in 3 --fade-out 8 --normalize lufs:-
 taper process show.wav --eq highpass:40 --eq low-shelf:120:-2 --eq peak:3k:-1.5:1.4 -b 16 --dither shaped\n  \
 taper process SD_0001.wav --channels 7,8 -f flac -b 24\n  \
 taper process show.wav --track 1,eq=low-shelf:200:+3 --track 2 --width 1.2\n  \
+taper process aud.flac --recenter --recenter-bands --mono-bass 100\n  \
 taper process --combine left.wav right.wav --track 1,pan=-0.8 --track 2,pan=0.8 -o show.wav\n\n\
 Tracks: --track CH[,pan=P][,gain=DB][,eq=BAND]...[,mute][,solo][,invert] makes channel CH (from 1) a track \
 with its own settings, mixed to stereo (or --mono). P is -1 (left) to 1 (right), or L, C, R, L30, R75. \
@@ -320,6 +321,18 @@ struct ProcessArgs {
     /// Stereo width: 0 mono, 1 unchanged, 1.5 wider, up to 3
     #[arg(short = 'w', long)]
     width: Option<f64>,
+    /// Recenter an off-center stereo image automatically; optionally how much, in percent (0-150, default 100)
+    #[arg(long, value_name = "PERCENT", num_args = 0..=1, default_missing_value = "100")]
+    recenter: Option<f64>,
+    /// Seconds the recentering averages over: longer is steadier, shorter follows faster (0.1-30)
+    #[arg(long, value_name = "SECS", default_value_t = 2.0, requires = "recenter")]
+    recenter_response: f64,
+    /// Recenter four frequency bands separately (below 150 Hz, to 1.2 kHz, to 5.5 kHz, above)
+    #[arg(long, requires = "recenter")]
+    recenter_bands: bool,
+    /// With --recenter, make everything below this frequency mono, in Hz (20-500)
+    #[arg(long, value_name = "HZ", requires = "recenter")]
+    mono_bass: Option<f64>,
     /// Combine all inputs side by side into one output (e.g. two mono mic files into stereo)
     #[arg(long)]
     combine: bool,
@@ -1565,6 +1578,12 @@ fn process_cmd(a: ProcessArgs) -> Result<bool> {
         channels: a.channels.clone().map(|c| c.0),
         mixer: (!a.track.is_empty() || a.mono || a.combine)
             .then(|| taper_core::effects::Mixer { tracks: a.track.clone(), mono: a.mono }),
+        recenter: a.recenter.map(|pct| taper_core::recenter::Recenter {
+            amount: pct / 100.0,
+            response: a.recenter_response,
+            multiband: a.recenter_bands,
+            mono_bass: a.mono_bass,
+        }),
         width: a.width,
         rate: a.rate,
         sample: a.bits,
@@ -1581,7 +1600,7 @@ fn process_cmd(a: ProcessArgs) -> Result<bool> {
     };
     if opts.is_noop() {
         bail!(
-            "nothing to do: give --fade-in, --fade-out, --eq, --track, --width, --normalize, --true-peak, --gain, --channels, -r or -b"
+            "nothing to do: give --fade-in, --fade-out, --eq, --track, --recenter, --width, --normalize, --true-peak, --gain, --channels, -r or -b"
         );
     }
     if a.dry_run {

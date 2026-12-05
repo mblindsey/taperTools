@@ -1,5 +1,15 @@
 # Changes
 
+## Unreleased
+
+### New
+- **Recenter stereo** in the Editor tab: automatically pulls a lopsided
+  stereo image back to the middle and keeps following it, with an on/off
+  switch, amount, response time, optional four-band mode and mono bass, and
+  a gauge showing the lean while playing. Separate from the mixer's pan.
+  Also applied by the Process tab when on, and by `taper process
+  --recenter` on the command line.
+
 ## 0.1.1
 
 New features, plus fixes found by the first testers and a full review of

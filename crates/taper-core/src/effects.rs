@@ -567,6 +567,9 @@ pub struct ProcessOptions {
     /// Treat the channels as tracks and mix them (per-track EQ, gain, pan,
     /// mute, solo) to stereo or mono.
     pub mixer: Option<Mixer>,
+    /// Automatic recentering of an off-center stereo image (after the
+    /// mixer, before width).
+    pub recenter: Option<crate::recenter::Recenter>,
     /// Stereo width: 0 mono, 1 unchanged, up to 3 wider (mid/side).
     pub width: Option<f64>,
     /// Output sample rate.
@@ -600,6 +603,7 @@ impl ProcessOptions {
     pub fn is_noop(&self) -> bool {
         self.channels.is_none()
             && self.mixer.is_none()
+            && self.recenter.is_none()
             && self.width.map_or(true, |w| w == 1.0)
             && self.rate.is_none()
             && self.sample.is_none()
@@ -739,6 +743,7 @@ pub(crate) struct Stage {
     mixer: Option<MixState>,
     mixed: Vec<f32>,
     rs: Option<Resampler>,
+    recenter: Option<crate::recenter::Processor>,
     width: Option<f64>,
     eq: Vec<Vec<Biquad>>,
     plugins: Option<crate::plugins::Chain>,
@@ -774,6 +779,10 @@ impl Stage {
             Resampler::check(src.sample_rate, rate).map_err(Error::msg)?;
         }
         let rs = (rate != src.sample_rate).then(|| Resampler::new(src.sample_rate, rate, channels));
+        if opts.recenter.is_some() && channels != 2 {
+            return Err(Error::msg(format!("recentering needs stereo audio (this has {channels} channels)")));
+        }
+        let recenter = opts.recenter.as_ref().map(|r| crate::recenter::Processor::new(r, rate)).transpose()?;
         let total = rs.as_ref().map_or(frames, |r| r.output_len(frames));
         for b in &opts.eq {
             b.check(rate).map_err(Error::msg)?;
@@ -789,6 +798,7 @@ impl Stage {
             mixer,
             mixed: Vec::new(),
             rs,
+            recenter,
             width,
             eq,
             plugins,
@@ -839,8 +849,20 @@ impl Stage {
         self.effects(out, true)
     }
 
+    /// The recentering processor, when it's on (for its lean readout).
+    pub(crate) fn recenter(&self) -> Option<&crate::recenter::Processor> {
+        self.recenter.as_ref()
+    }
+
+    pub(crate) fn recenter_mut(&mut self) -> Option<&mut crate::recenter::Processor> {
+        self.recenter.as_mut()
+    }
+
     fn effects(&mut self, buf: &mut Vec<f32>, last: bool) -> Result<()> {
         let ch = self.channels;
+        if let Some(r) = &mut self.recenter {
+            r.process(buf);
+        }
         if let Some(w) = self.width {
             for f in buf.chunks_exact_mut(2) {
                 let (l, r) = (f[0] as f64, f[1] as f64);

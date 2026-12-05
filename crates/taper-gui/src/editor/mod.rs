@@ -20,6 +20,7 @@ use source::SeekSource;
 use taper_core::cue::{self, CueSheet, CueTrack};
 use taper_core::effects::ProcessOptions;
 use taper_core::ops::SplitNames;
+use taper_core::recenter::{Recenter, MAX_CORRECTION_DB};
 use taper_core::PcmFormat;
 
 /// A track start. The first is always at frame 0.
@@ -86,6 +87,13 @@ pub(crate) struct EditorState {
     /// Silence finder: level (dBFS) and shortest gap (seconds).
     gap_db: f64,
     gap_secs: f64,
+    /// Stereo recentering: on/off, and its settings (amount in percent).
+    pub(crate) recenter_on: bool,
+    rc_amount: f64,
+    rc_response: f64,
+    rc_bands: bool,
+    rc_bass_on: bool,
+    rc_bass_hz: f64,
 }
 
 impl Default for EditorState {
@@ -116,6 +124,12 @@ impl Default for EditorState {
             redo: Vec::new(),
             gap_db: -40.0,
             gap_secs: 2.0,
+            recenter_on: false,
+            rc_amount: 100.0,
+            rc_response: Recenter::default().response,
+            rc_bands: false,
+            rc_bass_on: false,
+            rc_bass_hz: 100.0,
         }
     }
 }
@@ -151,20 +165,32 @@ fn from_cd_frames(cd: u64, rate: u32) -> u64 {
 }
 
 /// The settings live playback uses, and a key that changes when they do.
-fn preview_options(o: &ProcessOptions) -> (ProcessOptions, String) {
+/// Recentering comes from the editor itself, whatever `o` says.
+fn preview_options(o: &ProcessOptions, recenter: Option<Recenter>) -> (ProcessOptions, String) {
     let p = ProcessOptions {
         channels: o.channels.clone(),
         mixer: o.mixer.clone(),
+        recenter,
         width: o.width,
         eq: o.eq.clone(),
         gain_db: o.gain_db,
         ..Default::default()
     };
-    let key = format!("{:?}|{:?}|{:?}|{:?}|{}", p.channels, p.mixer, p.width, p.eq, p.gain_db);
+    let key = format!("{:?}|{:?}|{:?}|{:?}|{:?}|{}", p.channels, p.mixer, p.recenter, p.width, p.eq, p.gain_db);
     (p, key)
 }
 
 impl EditorState {
+    /// The recentering settings, when it's turned on.
+    pub(crate) fn recenter_settings(&self) -> Option<Recenter> {
+        self.recenter_on.then(|| Recenter {
+            amount: self.rc_amount / 100.0,
+            response: self.rc_response,
+            multiband: self.rc_bands,
+            mono_bass: self.rc_bass_on.then_some(self.rc_bass_hz),
+        })
+    }
+
     fn snap_frame(&self, frame: f64, rate: u32) -> u64 {
         let f = frame.max(0.0);
         if self.snap {
@@ -545,8 +571,8 @@ impl App {
 
         // ---- keep live playback in step with the Process tab
         let (popts, key) = match (&options, ed.audition) {
-            (Some(o), true) => preview_options(o),
-            _ => preview_options(&ProcessOptions::default()),
+            (Some(o), true) => preview_options(o, ed.recenter_settings()),
+            _ => preview_options(&ProcessOptions::default(), ed.recenter_settings()),
         };
         if let Some(p) = &ed.player {
             if key != ed.options_key {
@@ -712,6 +738,40 @@ impl App {
         if let Some(forward) = jump {
             ed.jump_to_clip(forward);
         }
+
+        // ---- stereo recentering
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut ed.recenter_on, "Recenter stereo").help("editor.recenter");
+            ui.add_enabled_ui(ed.recenter_on, |ui| {
+                ui.label("amount");
+                ui.add(egui::Slider::new(&mut ed.rc_amount, 0.0..=150.0).suffix(" %").fixed_decimals(0))
+                    .help("editor.recenter_amount");
+                ui.label("reacts over");
+                ui.add(
+                    egui::DragValue::new(&mut ed.rc_response)
+                        .range(0.1..=30.0)
+                        .speed(0.05)
+                        .fixed_decimals(1)
+                        .suffix(" s"),
+                )
+                .help("editor.recenter_response");
+                ui.checkbox(&mut ed.rc_bands, "4 bands").help("editor.recenter_bands");
+                ui.checkbox(&mut ed.rc_bass_on, "Mono bass below").help("editor.recenter_mono_bass");
+                ui.add_enabled(
+                    ed.rc_bass_on,
+                    egui::DragValue::new(&mut ed.rc_bass_hz).range(20.0..=500.0).speed(1.0).suffix(" Hz"),
+                )
+                .help("editor.recenter_mono_bass");
+            });
+            if ed.recenter_on {
+                ui.separator();
+                let status = ed.player.as_ref().filter(|p| p.is_playing()).and_then(|p| p.recenter_status());
+                lean_gauge(ui, status).help("editor.recenter_lean");
+                if status.is_some() {
+                    ctx.request_repaint_after(std::time::Duration::from_millis(100));
+                }
+            }
+        });
 
         // ---- split tools
         ui.horizontal(|ui| {
@@ -1093,6 +1153,41 @@ fn hear_split(ed: &mut EditorState, opts: &ProcessOptions, key: &str, ctx: &egui
     let Some(rate) = ed.file.as_ref().map(|f| f.format.sample_rate) else { return };
     let from = ed.marks[i].frame.saturating_sub(3 * rate as u64);
     play_from(ed, from, opts, key, ctx);
+}
+
+/// A small left/right gauge: the grey mark is where the recording leans, the
+/// green one where it sits after recentering, with a line for the middle.
+fn lean_gauge(ui: &mut egui::Ui, status: Option<(Option<f64>, f64)>) -> egui::Response {
+    ui.horizontal(|ui| {
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(110.0, 14.0), Sense::hover());
+        let p = ui.painter();
+        p.rect_filled(rect, 2.0, ui.visuals().extreme_bg_color);
+        p.line_segment([rect.center_top(), rect.center_bottom()], Stroke::new(1.0, ui.visuals().weak_text_color()));
+        // Louder on the left puts the mark left of the middle.
+        let x = |db: f64| {
+            let t = (-db / MAX_CORRECTION_DB).clamp(-1.0, 1.0) as f32;
+            rect.center().x + t * (rect.width() / 2.0 - 3.0)
+        };
+        let mark = |db: f64, color: Color32| {
+            p.rect_filled(Rect::from_center_size(Pos2::new(x(db), rect.center().y), Vec2::new(4.0, 12.0)), 1.0, color)
+        };
+        let text = match status {
+            None => "play to see the lean".to_string(),
+            Some((None, _)) => "too quiet to tell".to_string(),
+            Some((Some(lean), corr)) => {
+                mark(lean, Color32::GRAY);
+                mark(lean + corr, PLAYHEAD_COLOR);
+                let side = |db: f64| if db > 0.0 { "left" } else { "right" };
+                if lean.abs() < 0.5 {
+                    "centered".to_string()
+                } else {
+                    format!("leans {:.1} dB {}", lean.abs(), side(lean))
+                }
+            }
+        };
+        ui.weak(text);
+    })
+    .response
 }
 
 /// Per channel levels and clip counts, for a hover.

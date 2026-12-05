@@ -122,6 +122,66 @@ gain, EQ), stereo width, EQ and extra gain, so you can hear your changes
 before writing anything. Fades, loudness normalization and plugins are
 applied only when the files are written, not while playing.
 
+## Recenter stereo {#recenter}
+
+Audience recordings often lean to one side: one mic was closer to the PA,
+one channel's level was set hotter, or you were standing off to the side.
+**Recenter stereo** fixes this automatically. It keeps listening to the
+recording and evens out the two sides, so it also fixes a lean that comes
+and goes, such as a soloist who moves across the stage.
+
+It is separate from the [track mixer](process.md#track-mixer)'s pan. Pan
+puts each track where you choose; recentering then moves the whole picture
+back to the middle. Turn it on and off at any time to compare.
+
+When it's on:
+
+- you hear it as you play here, whether or not **Hear Process tab settings**
+  is ticked;
+- files written on the [Process](process.md) tab are recentered too (its
+  **Recenter stereo** box is the same switch);
+- **Split into N tracks** still copies the audio exactly as recorded. To
+  get recentered tracks, split first, then process the tracks.
+
+It needs a stereo recording (or a track mixer that makes stereo). It only
+turns each side up or down: it never mixes one side into the other, so the
+stereo width is kept and the result still sounds right in mono. It holds its
+setting through quiet gaps between songs instead of chasing the hiss, and it
+won't correct more than 15 dB, because a bigger difference usually means a
+channel is dead, which turning it up can't fix.
+
+### Amount {#recenter-amount}
+
+How much of the lean to fix. **100%** centers it. Less leaves some of the
+original lean, which can sound more natural if you were really standing off
+to the side. Above 100% pushes past the middle.
+
+### Reacts over {#recenter-reacts-over}
+
+How many seconds of sound it listens to before deciding where the middle
+is. The default, 2 seconds, suits most recordings. Longer is smoother and
+steadier. Shorter follows a moving sound faster but can make the image
+wobble.
+
+### 4 bands {#recenter-bands}
+
+Fixes four frequency ranges separately: below 150 Hz, 150 Hz to 1.2 kHz,
+1.2 to 5.5 kHz, and above 5.5 kHz. Try it when different parts of the
+sound lean different ways, such as the bass coming from one side of the
+stage and the vocals from the other.
+
+### Mono bass below {#recenter-mono-bass}
+
+Makes everything below the frequency you set mono. Low bass carries little
+sense of direction, and when it is louder on one side, that side reaches the
+maximum level sooner. 80 to 120 Hz is a good place to start.
+
+### The lean gauge {#recenter-gauge}
+
+While it plays, the small gauge shows where the sound sits. The grey mark
+is the recording as it is and the green mark is after recentering. The
+text beside it says how far the recording leans.
+
 ## Cue sheets {#cue-sheets}
 
 A cue sheet (`.cue`) is a small text file listing where each track starts
