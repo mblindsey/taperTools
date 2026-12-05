@@ -84,7 +84,7 @@ impl Drop for Player {
 
 impl Player {
     pub fn new(rec: &super::Recording, opts: ProcessOptions, ctx: eframe::egui::Context) -> Result<Player, String> {
-        let src = rec.open()?;
+        let src = super::open_recording(rec)?;
         let host = cpal::default_host();
         let device = host.default_output_device().ok_or("no audio output device")?;
         let name = device.description().map(|d| d.name().to_string()).unwrap_or_else(|_| "audio output".into());

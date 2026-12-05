@@ -75,6 +75,7 @@ pub mod plugins;
 pub mod polywav;
 pub mod preview;
 pub mod profile;
+pub mod project;
 pub mod recenter;
 pub mod render;
 pub mod resample;

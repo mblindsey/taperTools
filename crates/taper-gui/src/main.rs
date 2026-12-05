@@ -217,16 +217,7 @@ struct TagState {
 }
 
 /// How the Files tab's files become the Editor's recording.
-#[derive(Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-enum Arrange {
-    /// Join only files that stopped at the 2 GB / 4 GB limit with the next.
-    #[default]
-    Auto,
-    /// Every file on one track, end to end, in list order.
-    OneTrack,
-    /// Each file on its own track, side by side.
-    Separate,
-}
+use taper_core::project::Arrange;
 
 /// Tools › Info file for a finished folder.
 #[derive(Default)]

@@ -7,8 +7,9 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver};
 
 use super::*;
-use taper_core::infofile::{ShowInfo, TrackInfo};
+use taper_core::infofile::ShowInfo;
 use taper_core::online::Setlist;
+use taper_core::project::Show as SavedShow;
 
 /// A setlist found online, or why not.
 type Lookup = Result<Setlist, String>;
@@ -62,24 +63,6 @@ fn opt(v: &str) -> Option<String> {
 }
 
 impl ShowState {
-    /// A copy of the details (not the lookup in progress), for a job.
-    pub fn clone_for_info(&self) -> ShowState {
-        let mut s = ShowState::default();
-        s.artist.clone_from(&self.artist);
-        s.album.clone_from(&self.album);
-        s.date.clone_from(&self.date);
-        s.venue.clone_from(&self.venue);
-        s.city.clone_from(&self.city);
-        s.source.clone_from(&self.source);
-        s.lineage.clone_from(&self.lineage);
-        s.taper.clone_from(&self.taper);
-        s.transfer.clone_from(&self.transfer);
-        s.notes.clone_from(&self.notes);
-        s.setlist_site.clone_from(&self.setlist_site);
-        s.setlist_page.clone_from(&self.setlist_page);
-        s
-    }
-
     /// Fill empty fields from a recording's tags, or the date from a
     /// taper-style file or folder name.
     pub fn prefill(&mut self, path: &Path) {
@@ -191,76 +174,20 @@ impl ShowState {
         }
     }
 
-    /// The album title for the tags: as typed, or "date venue".
+    /// The album title: as typed, or "date venue".
     pub fn album_title(&self) -> Option<String> {
-        opt(&self.album).or_else(|| opt(&format!("{} {}", self.date.trim(), self.venue.trim())))
+        SavedShow::from(self).album_title()
     }
 
     /// The show's info: these details, a profile filling the gaps, and the
-    /// tracks as (title, seconds).
+    /// tracks as (title, seconds). The same as Render writes.
     pub fn info(
         &self,
         profile: Option<&taper_core::profile::Profile>,
         tracks: &[(String, f64)],
         format: Option<String>,
     ) -> ShowInfo {
-        let mut info = ShowInfo {
-            artist: opt(&self.artist),
-            date: ShowDate::parse(self.date.trim()),
-            venue: opt(&self.venue),
-            city: opt(&self.city),
-            source: opt(&self.source),
-            lineage: opt(&self.lineage),
-            taper: opt(&self.taper),
-            transfer: opt(&self.transfer),
-            format,
-            notes: self.notes.lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_string).collect(),
-            setlist_url: opt(&self.setlist_page),
-            setlist_source: opt(&self.setlist_page).and(opt(&self.setlist_site)),
-            ..Default::default()
-        };
-        if let Some(p) = profile {
-            info.apply_profile(p);
-        }
-        info.tracks = tracks
-            .iter()
-            .enumerate()
-            .map(|(i, (title, secs))| {
-                let t = title.trim();
-                let (title, segue) = match t.strip_suffix('>') {
-                    Some(rest) => (rest.trim_end().trim_end_matches('-').trim_end(), true),
-                    None => (t, false),
-                };
-                TrackInfo { track: i as u32 + 1, title: opt(title), segue, seconds: *secs, ..Default::default() }
-            })
-            .collect();
-        info
-    }
-
-    /// Tags every rendered track shares (titles and numbers are added per track).
-    pub fn tags(&self, profile: Option<&taper_core::profile::Profile>) -> TagSet {
-        let mut t = TagSet {
-            artist: opt(&self.artist),
-            album_artist: opt(&self.artist),
-            album: self.album_title(),
-            date: opt(&self.date),
-            genre: opt(&self.genre),
-            comment: opt(&self.notes),
-            ..Default::default()
-        };
-        let from_profile = |v: &str, p: Option<&Option<String>>| opt(v).or_else(|| p.cloned().flatten());
-        for (k, v) in [
-            ("VENUE", opt(&self.venue)),
-            ("LOCATION", opt(&self.city)),
-            ("SOURCE", from_profile(&self.source, profile.map(|p| &p.source))),
-            ("LINEAGE", from_profile(&self.lineage, profile.map(|p| &p.lineage))),
-            ("TAPER", from_profile(&self.taper, profile.map(|p| &p.taper))),
-        ] {
-            if let Some(v) = v {
-                t.extra.push((k.into(), v));
-            }
-        }
-        t
+        SavedShow::from(self).info(profile, tracks, format)
     }
 }
 

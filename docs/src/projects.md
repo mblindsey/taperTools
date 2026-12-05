@@ -51,3 +51,26 @@ If the show's folder has moved (to another disk, or another computer),
 TaperTools looks for the files in the same place relative to the project
 file, then next to it. If a file still can't be found, the status line at
 the bottom says which; put it back, or add it again on the Files tab.
+
+## Rendering from the command line {#command-line}
+
+The `taper` command-line tool renders a project exactly as the Render tab
+does, which is handy for rendering again in another format, or for many
+shows at once:
+
+```sh
+taper render "1977-05-08 Grateful Dead.ttproj"
+taper render show.ttproj -f mp3 -d ~/Music/mp3s --no-project
+taper render show.ttproj --dry-run     # list what it would write
+```
+
+Options change only what they name: `-f` the format, `-d` the folder, `-b`
+and `-r` the bit depth and sample rate, `--force` replaces tracks already
+there. Everything else (the splits, the processing, the show details) comes
+from the project; change those in the app.
+
+`taper render` can also start from the recording's files, without a
+project: `taper render ZOOM0001.WAV ZOOM0001_002.WAV --at 4:12 9:30
+--titles songs.txt --artist "The Band" --date 2024-05-04` joins the parts,
+cuts the tracks and saves a project with them that the app can open. Run
+`taper render --help` for every option.

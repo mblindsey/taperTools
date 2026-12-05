@@ -505,3 +505,57 @@ __attribute__((destructor)) static void boom(void) { *(volatile int *)0 = 0; }
     assert!(ok, "{out}");
     assert!(d.join("t-processed.wav").exists());
 }
+
+/// `taper render` joins a recorder's parts, cuts them into named tracks and
+/// saves a project with them, which renders again (only with --force over
+/// what is there, or into another folder in another format).
+#[test]
+fn render_files_and_then_the_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = dir.path().join("cfg");
+    let d = dir.path();
+    write_cd_wav(&d.join("ZOOM0001.WAV"), 176400 * 3, 1);
+    write_cd_wav(&d.join("ZOOM0001_002.WAV"), 176400 * 2, 2);
+    std::fs::write(d.join("songs.txt"), "Intro\nScarlet Begonias >\n").unwrap();
+    let args = [
+        "render",
+        "ZOOM0001.WAV",
+        "ZOOM0001_002.WAV",
+        "--at",
+        "0:02",
+        "--titles",
+        "songs.txt",
+        "--artist",
+        "The Band",
+        "--date",
+        "2024-05-04",
+    ];
+    let (ok, out) = taper_env(&[&args[..], &["--dry-run"]].concat(), d, &cfg);
+    assert!(ok, "{out}");
+    assert!(out.contains("0:00.00    0:02.00  01 Intro.flac"), "{out}");
+    assert!(out.contains("0:02.00    0:03.00  02 Scarlet Begonias.flac"), "{out}");
+    assert!(!d.join("2024-05-04 The Band flac").exists(), "a dry run writes nothing");
+
+    let (ok, out) = taper_env(&args, d, &cfg);
+    assert!(ok, "{out}");
+    let folder = d.join("2024-05-04 The Band flac");
+    for f in ["01 Intro.flac", "02 Scarlet Begonias.flac", "2024-05-04 The Band flac.ffp", "2024-05-04 The Band.ttproj"]
+    {
+        assert!(folder.join(f).exists(), "{f} missing: {out}");
+    }
+    let (ok, out) = taper_env(&["tags", "show", "2024-05-04 The Band flac/02 Scarlet Begonias.flac"], d, &cfg);
+    assert!(ok && out.contains("Scarlet Begonias >") && out.contains("The Band"), "{out}");
+
+    // The saved project renders again: not over the tracks without --force.
+    let project = "2024-05-04 The Band flac/2024-05-04 The Band.ttproj";
+    let (ok, out) = taper_env(&["render", project], d, &cfg);
+    assert!(!ok && out.contains("--force"), "{out}");
+    let (ok, out) = taper_env(&["render", project, "--force"], d, &cfg);
+    assert!(ok, "{out}");
+    let (ok, out) = taper_env(&["render", project, "-f", "wav", "-d", "wavs", "--no-project"], d, &cfg);
+    assert!(ok, "{out}");
+    assert!(d.join("wavs/01 Intro.wav").exists() && !d.join("wavs/2024-05-04 The Band.ttproj").exists(), "{out}");
+    // A project's splits are its own.
+    let (ok, out) = taper_env(&["render", project, "--at", "0:01"], d, &cfg);
+    assert!(!ok && out.contains("are for audio files"), "{out}");
+}

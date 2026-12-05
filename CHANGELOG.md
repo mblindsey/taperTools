@@ -33,6 +33,12 @@ The tabs are now **1 Files → 2 Editor → 3 Render**, plus **Show info** and
   .ttproj file, and Render saves one with the tracks. Open it later to fix
   a split, the EQ or a misspelled tag and render again. Projects follow
   their files when the show folder is moved.
+- **`taper render`**: the Render tab from the command line. `taper render
+  show.ttproj` renders a project exactly as the app does (`-f mp3 -d DIR`
+  for listening copies, `--dry-run` to see what it would write), and
+  `taper render PARTS... --at 4:12 9:30 --titles songs.txt` joins a
+  recorder's parts, cuts the tracks and saves a project the app can open.
+  The app and the command share one implementation.
 
 ## 0.1.4
 

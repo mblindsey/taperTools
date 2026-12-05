@@ -167,6 +167,8 @@ enum Cmd {
     },
     /// Fade in/out, EQ, normalize (LUFS / peak / true peak), dither, pick polywav channels
     Process(Box<ProcessArgs>),
+    /// Render a show to finished tracks: an app project (.ttproj), or audio files and split points
+    Render(Box<RenderArgs>),
     /// Measure loudness (LUFS), sample peak and true peak
     Levels {
         #[arg(required = true)]
@@ -379,6 +381,106 @@ struct ProcessArgs {
     no_tags: bool,
     #[command(flatten)]
     out: OutArgs,
+}
+
+#[derive(Args)]
+#[command(after_help = "Render does in one pass what the app's Render tab does: it joins the recording's files \
+end to end (sample for sample, as a recorder split them at the 2 GB limit), applies the processing, cuts the \
+tracks at the splits and writes them, then their tags, checksum files, info file and a project file to open \
+in the app later. The recording's own files are only read.\n\n\
+With a project file, everything comes from the project as the app saved it; the options here change \
+only what they name. With audio files, give the splits with --at, --points or --cue (none makes one track).\n\n\
+Examples:\n  taper render \"1977-05-08 Grateful Dead.ttproj\"\n  \
+taper render show.ttproj -f mp3 -d ~/Music/mp3s --no-project\n  \
+taper render ZOOM0001.WAV ZOOM0001_002.WAV --at 4:12 9:30.5 --titles songs.txt --artist \"The Band\" --date 2024-05-04\n  \
+taper render SD_0001.wav --channels 7,8 --cue show.cue -b 16 --dither shaped\n  \
+taper render show.ttproj --dry-run")]
+struct RenderArgs {
+    /// A project file (.ttproj) saved by the app, or the recording's audio files in play order
+    #[arg(required = true)]
+    inputs: Vec<PathBuf>,
+    /// Audio files: put each file on its own track, played side by side (separate mics),
+    /// instead of joining them end to end
+    #[arg(long)]
+    side_by_side: bool,
+    /// Audio files: use only these channels, e.g. 7,8 (count from 1)
+    #[arg(short = 'c', long)]
+    channels: Option<Chans>,
+    /// Audio files: where tracks start (m:ss, m:ss.ff or m:ss.nnn), after the first
+    #[arg(long, group = "how", num_args = 1..)]
+    at: Vec<String>,
+    /// Audio files: a text file with one split point per line
+    #[arg(short = 'p', long, group = "how")]
+    points: Option<PathBuf>,
+    /// Audio files: split by a cue sheet (its titles name the tracks)
+    #[arg(long, group = "how")]
+    cue: Option<PathBuf>,
+    /// A text file with one track name per line (end a name with > for a segue)
+    #[arg(long)]
+    titles: Option<PathBuf>,
+    /// File names: %n track number, %t title, %p performer (default "%n %t")
+    #[arg(short = 'n', long)]
+    names: Option<String>,
+    /// The band or performer (for the tags, the info file and the folder name)
+    #[arg(long)]
+    artist: Option<String>,
+    /// The show date, e.g. 1977-05-08
+    #[arg(long)]
+    date: Option<String>,
+    /// Where the show was
+    #[arg(long)]
+    venue: Option<String>,
+    /// The city and state or country
+    #[arg(long)]
+    city: Option<String>,
+    /// Taper profile to fill in source, lineage and taper (default: the project's, or your default)
+    #[arg(short = 'P', long)]
+    profile: Option<String>,
+    /// Output folder (default: the project's, or a folder named after the show next to the recording)
+    #[arg(short = 'd', long)]
+    dir: Option<PathBuf>,
+    /// Output format: flac, wav, aiff, wv, ape, shn, tta, or (for listening copies) mp3, ogg, opus
+    #[arg(short = 'f', long)]
+    format: Option<OutputFormat>,
+    /// Sample format: 16, 24, 32 or 32f (default: as recorded)
+    #[arg(short = 'b', long)]
+    bits: Option<ops::SampleFormat>,
+    /// Sample rate in Hz (default: as recorded)
+    #[arg(short = 'r', long)]
+    rate: Option<u32>,
+    /// Dither when reducing bit depth: none, rpdf, tpdf or shaped
+    #[arg(long)]
+    dither: Option<taper_core::dsp::Dither>,
+    /// FLAC compression level, 0 (fast) to 8 (small)
+    #[arg(short = 'l', long, value_parser = clap::value_parser!(u32).range(0..=8))]
+    flac_level: Option<u32>,
+    /// MP3 mode: V0..V9 (VBR) or a CBR bitrate such as 320
+    #[arg(long)]
+    mp3: Option<taper_core::lossy::Mp3Mode>,
+    /// Also write an .md5 checksum file
+    #[arg(long)]
+    md5: bool,
+    /// Don't write an .ffp checksum file (FLAC)
+    #[arg(long)]
+    no_ffp: bool,
+    /// Also write a cue sheet for the tracks
+    #[arg(long)]
+    write_cue: bool,
+    /// Don't write the info file
+    #[arg(long)]
+    no_info: bool,
+    /// Don't write tags
+    #[arg(long)]
+    no_tags: bool,
+    /// Don't save a project file with the tracks
+    #[arg(long)]
+    no_project: bool,
+    /// Replace files that already exist in the output folder
+    #[arg(long)]
+    force: bool,
+    /// Show what would be written, without writing anything
+    #[arg(long)]
+    dry_run: bool,
 }
 
 #[derive(Subcommand)]
@@ -846,6 +948,7 @@ fn run(cmd: Cmd) -> Result<bool> {
             Ok(format!("-> {}", dest.display()))
         }),
         Cmd::Process(a) => process_cmd(*a),
+        Cmd::Render(a) => render_cmd(*a),
         Cmd::Levels { files, channels } => levels_cmd(&files, channels.as_ref().map(|c| c.0.as_slice())),
         Cmd::Clips { files, list } => clips_cmd(&files, list),
         Cmd::Polywav(c) => polywav_cmd(c),
@@ -1677,6 +1780,233 @@ fn process_cmd(a: ProcessArgs) -> Result<bool> {
         }
     }
     Ok(ok)
+}
+
+/// The project `taper render` works on: the one given, or one made from
+/// audio files and split points.
+fn render_project(a: &RenderArgs) -> Result<taper_core::project::Project> {
+    use taper_core::project::{Mark, Project, Recording, EXT};
+    let is_project = |p: &PathBuf| taper_core::util::has_ext(p, &[EXT]);
+    let mut p = if a.inputs.iter().any(is_project) {
+        if a.inputs.len() > 1 {
+            bail!("give one project file, or audio files, not both");
+        }
+        let only_files = [
+            (a.side_by_side, "--side-by-side"),
+            (a.channels.is_some(), "--channels"),
+            (!a.at.is_empty() || a.points.is_some() || a.cue.is_some(), "--at, --points and --cue"),
+        ];
+        if let Some((_, what)) = only_files.iter().find(|(on, _)| *on) {
+            bail!("{what} are for audio files; a project keeps its own (change them in the app)");
+        }
+        Project::open(&a.inputs[0])?
+    } else {
+        // Absolute, so the project saved with the tracks finds them from anywhere.
+        let files: Vec<PathBuf> =
+            audio_inputs(&a.inputs)?.into_iter().map(|f| std::path::absolute(&f).unwrap_or(f)).collect();
+        let first = audio::info(&files[0])?;
+        let fmt = first.format;
+        let block = fmt.block_align() as u64;
+        let mut p = Project {
+            files: files.clone(),
+            recording: if a.side_by_side {
+                Recording { layout: files.iter().map(|f| vec![f.clone()]).collect(), channels: None }
+            } else {
+                Recording::joined(files.clone())
+            },
+            ..Default::default()
+        };
+        p.recording.channels = a.channels.clone().map(|c| c.0);
+        p.render.info = false;
+        let mut marks = vec![Mark::at(0)];
+        let parse = |l: &str| parse_split_point(l, fmt).map(|b| b / block).map_err(|e| anyhow!(e));
+        if let Some(c) = &a.cue {
+            let sheet = cue::read(c)?;
+            let starts: Vec<u64> = sheet.split_points_for(&fmt).iter().map(|b| b / block).collect();
+            marks = sheet
+                .tracks
+                .iter()
+                .enumerate()
+                .map(|(i, t)| Mark {
+                    frame: if i == 0 { 0 } else { starts.get(i - 1).copied().unwrap_or(0) },
+                    title: t.title.clone().unwrap_or_default(),
+                    performer: t.performer.clone().unwrap_or_default(),
+                })
+                .collect();
+            if let Some(perf) = &sheet.performer {
+                p.show.artist = perf.clone();
+            }
+            if let Some(title) = &sheet.title {
+                p.show.album = title.clone();
+            }
+        } else {
+            let lines: Vec<String> = if let Some(f) = &a.points {
+                let text = std::fs::read_to_string(f).with_context(|| f.display().to_string())?;
+                text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).map(String::from).collect()
+            } else {
+                a.at.clone()
+            };
+            for l in lines {
+                let frame = parse(&l)?;
+                if frame > 0 {
+                    marks.push(Mark::at(frame));
+                }
+            }
+        }
+        p.splits = marks;
+        p
+    };
+    if let Some(t) = &a.titles {
+        let text = std::fs::read_to_string(t).with_context(|| t.display().to_string())?;
+        let mut names = text.lines().map(str::trim);
+        let mut marks = p.marks();
+        for m in &mut marks {
+            match names.next() {
+                Some(n) => m.title = n.to_string(),
+                None => break,
+            }
+        }
+        if names.any(|n| !n.is_empty()) {
+            eprintln!("warning: more names in {} than tracks ({})", t.display(), marks.len());
+        }
+        p.splits = marks;
+    }
+    let show = &mut p.show;
+    for (field, v) in [
+        (&mut show.artist, &a.artist),
+        (&mut show.date, &a.date),
+        (&mut show.venue, &a.venue),
+        (&mut show.city, &a.city),
+    ] {
+        if let Some(v) = v {
+            *field = v.clone();
+        }
+    }
+    let r = &mut p.render;
+    if let Some(d) = &a.dir {
+        r.out_dir = Some(d.clone());
+    }
+    if let Some(f) = a.format {
+        if !taper_core::project::FORMATS.contains(&f) {
+            bail!("render can't write {}", f.extension());
+        }
+        r.format = f.extension().into();
+    }
+    if let Some(b) = a.bits {
+        r.bits = if b.float { format!("{}f", b.bits) } else { b.bits.to_string() };
+    }
+    if let Some(rate) = a.rate {
+        r.rate = rate.to_string();
+    }
+    if let Some(d) = a.dither {
+        r.dither = d;
+    }
+    if let Some(l) = a.flac_level {
+        r.flac_level = l;
+    }
+    if let Some(m) = a.mp3 {
+        r.mp3 = match m {
+            taper_core::lossy::Mp3Mode::Vbr(q) => format!("V{q}"),
+            taper_core::lossy::Mp3Mode::Cbr(k) => k.to_string(),
+        };
+    }
+    if let Some(n) = &a.names {
+        r.file_names = n.clone();
+    }
+    r.md5 |= a.md5;
+    r.ffp &= !a.no_ffp;
+    r.cue |= a.write_cue;
+    r.info &= !a.no_info;
+    r.tags &= !a.no_tags;
+    r.save_project &= !a.no_project;
+    r.overwrite |= a.force;
+    if let Some(name) = &a.profile {
+        p.profile = Some(name.clone());
+    }
+    Ok(p)
+}
+
+fn render_cmd(a: RenderArgs) -> Result<bool> {
+    use taper_core::project::{self, Note};
+    let p = render_project(&a)?;
+    let store = Store::load()?;
+    let profile = match &p.profile {
+        Some(name) => match store.get(name) {
+            Some(pr) => Some(pr.clone()),
+            None if a.profile.is_some() => bail!("no profile named {name:?} (see `taper profile list`)"),
+            None => {
+                eprintln!("warning: the project's profile {name:?} isn't saved on this computer");
+                None
+            }
+        },
+        None => store.default.as_deref().and_then(|n| store.get(n)).cloned(),
+    };
+    let folder = p.output_folder().ok_or_else(|| anyhow!("the project has no recording"))?;
+    if a.dry_run {
+        let rec_frames = taper_core::layout::track_frames(&p.recording.layout)?.into_iter().max().unwrap_or(0);
+        let first = p.recording.first().ok_or_else(|| anyhow!("the project has no recording"))?;
+        let src = audio::info(first)?.format;
+        let len = |frames: u64| format_length(frames * src.block_align() as u64, src);
+        for (i, t) in p.recording.layout.iter().enumerate() {
+            let label =
+                if p.recording.layout.len() > 1 { format!("recording track {}", i + 1) } else { "recording".into() };
+            println!("{label}: {}", taper_core::layout::describe_track(t));
+        }
+        let opts = p.render_options().map_err(|e| anyhow!(e))?;
+        let fmt = taper_core::render::output_format(&p.recording.layout, &opts)?;
+        println!("writes:    {}", p.render.format_line(Some(fmt)).unwrap_or_default());
+        println!("into:      {}", folder.display());
+        let marks = p.marks();
+        for (i, (m, path)) in marks.iter().zip(p.track_paths(&folder)).enumerate() {
+            let end = marks.get(i + 1).map_or(rec_frames, |n| n.frame);
+            println!(
+                "{:>9}  {:>9}  {}{}",
+                len(m.frame),
+                len(end.saturating_sub(m.frame)),
+                path.file_name().unwrap_or_default().to_string_lossy(),
+                if path.exists() && !p.render.overwrite { "  (already there: --force replaces it)" } else { "" }
+            );
+        }
+        let r = &p.render;
+        let mut also = Vec::new();
+        for (on, what) in [
+            (r.tags, "tags"),
+            (r.ffp && r.output_format() == OutputFormat::Flac, ".ffp"),
+            (r.md5, ".md5"),
+            (r.cue, "cue sheet"),
+            (r.info, "info file"),
+            (r.save_project, "project file"),
+        ] {
+            if on {
+                also.push(what);
+            }
+        }
+        println!("also:      {}", if also.is_empty() { "nothing".to_string() } else { also.join(", ") });
+        if let Some(pr) = &profile {
+            println!("profile:   {}", pr.name);
+        }
+        return Ok(true);
+    }
+    let rep = project::render(
+        &p,
+        profile.as_ref(),
+        |n| match n {
+            Note::Step(m) => eprintln!("{m}"),
+            Note::Done(m) => println!("{m}"),
+            Note::Failed(m) => eprintln!("warning: {m}"),
+        },
+        |_, _, _| Ok(()),
+    )
+    .map_err(|e| {
+        let e = anyhow!(e);
+        if e.to_string().ends_with("already exists") {
+            e.context("tracks are already in the output folder; add --force to replace them, or use --dir")
+        } else {
+            e
+        }
+    })?;
+    eprintln!("{} track(s) written to {}", rep.tracks.len(), rep.folder.display());
+    Ok(rep.ok)
 }
 
 /// "NAME|PARAM=VALUE|..." into a plugin slot (PARAM by name or ID, VALUE 0-1).
