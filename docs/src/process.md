@@ -161,6 +161,13 @@ skipped (and listed in the log) instead of crashing TaperTools. Choose one
 from the list and press **Add**. **Rescan** looks again after you install
 more.
 
+The first time a plugin is added or used after TaperTools starts, it is
+also tried out in a separate copy of TaperTools: switched on, given a few
+moments of silence, and its settings saved and restored. This takes a
+second or two. If the plugin crashes or stops responding there, it isn't
+loaded, and a red note says so, instead of the plugin taking TaperTools and
+your unsaved work down with it.
+
 ### The plugin chain {#plugin-chain}
 
 Plugins run in order from the top. **Up** and **Down** change the order,

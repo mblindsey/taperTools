@@ -11,7 +11,7 @@ use std::str::FromStr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::{ptr, slice};
 
-use vst3::{uid, Class, ComRef, ComWrapper, Steinberg::Vst::*, Steinberg::*};
+use vst3::{uid, Class, ComPtr, ComRef, ComWrapper, Interface, Steinberg::Vst::*, Steinberg::*};
 
 fn copy_cstring(src: &str, dst: &mut [c_char]) {
     let c_string = CString::new(src).unwrap_or_else(|_| CString::default());
@@ -56,10 +56,52 @@ const PLUGIN_NAME: &'static str = "Gain (vst3-rs example plugin)";
 
 struct GainProcessor {
     gain: AtomicU64,
+    /// The host context from `initialize` (not add-ref'd: the host keeps it
+    /// alive while the plugin is loaded).
+    host: Cell<*mut FUnknown>,
 }
 
 impl Class for GainProcessor {
-    type Interfaces = (IComponent, IAudioProcessor, IProcessContextRequirements);
+    type Interfaces = (IComponent, IAudioProcessor, IProcessContextRequirements, IConnectionPoint);
+}
+
+/// The processor and controller talk the way many commercial plugins do:
+/// on `connect`, the processor asks the host for a message and uses it
+/// without checking for null (as iZotope's plugins do), then sends it.
+impl IConnectionPointTrait for GainProcessor {
+    unsafe fn connect(&self, other: *mut IConnectionPoint) -> tresult {
+        let host = ComRef::from_raw(self.host.get()).and_then(|h| h.cast::<IHostApplication>());
+        let Some(host) = host else { return kResultFalse };
+        let mut obj: *mut c_void = ptr::null_mut();
+        let mut cid = IMessage::IID;
+        let mut iid = IMessage::IID;
+        host.createInstance(
+            &mut cid as *mut _ as *mut TUID,
+            &mut iid as *mut _ as *mut TUID,
+            &mut obj,
+        );
+        // Deliberately unchecked, like the plugins this stands in for.
+        let msg = ComPtr::from_raw_unchecked(obj as *mut IMessage);
+        msg.setMessageID(b"hello\0".as_ptr() as FIDString);
+        let attrs = ComRef::from_raw_unchecked(msg.getAttributes());
+        attrs.setFloat(b"gain\0".as_ptr() as *const c_char, 0.5);
+        attrs.setInt(b"count\0".as_ptr() as *const c_char, 7);
+        let text: Vec<u16> = "Gain".encode_utf16().chain([0]).collect();
+        attrs.setString(b"name\0".as_ptr() as *const c_char, text.as_ptr());
+        attrs.setBinary(b"blob\0".as_ptr() as *const c_char, b"abc".as_ptr() as *const c_void, 3);
+        if let Some(other) = ComRef::from_raw(other) {
+            other.notify(msg.as_ptr());
+        }
+        kResultOk
+    }
+
+    unsafe fn disconnect(&self, _other: *mut IConnectionPoint) -> tresult {
+        kResultOk
+    }
+
+    unsafe fn notify(&self, _message: *mut IMessage) -> tresult {
+        kResultOk
+    }
 }
 
 impl GainProcessor {
@@ -68,12 +110,18 @@ impl GainProcessor {
     fn new() -> GainProcessor {
         GainProcessor {
             gain: AtomicU64::new(1.0f64.to_bits()),
+            host: Cell::new(ptr::null_mut()),
         }
     }
 }
 
 impl IPluginBaseTrait for GainProcessor {
-    unsafe fn initialize(&self, _context: *mut FUnknown) -> tresult {
+    unsafe fn initialize(&self, context: *mut FUnknown) -> tresult {
+        // For the tests of crash-safe loading: crash like a broken plugin.
+        if std::env::var_os("TAPERTOOLS_TEST_PLUGIN_CRASH").is_some() {
+            ptr::read_volatile(ptr::null::<u8>());
+        }
+        self.host.set(context);
         kResultOk
     }
 
@@ -334,7 +382,48 @@ struct GainController {
 }
 
 impl Class for GainController {
-    type Interfaces = (IEditController,);
+    type Interfaces = (IEditController, IConnectionPoint);
+}
+
+/// Checks the processor's message arrived intact through the host's
+/// message objects; anything else ends the process, failing the test.
+impl IConnectionPointTrait for GainController {
+    unsafe fn connect(&self, _other: *mut IConnectionPoint) -> tresult {
+        kResultOk
+    }
+
+    unsafe fn disconnect(&self, _other: *mut IConnectionPoint) -> tresult {
+        kResultOk
+    }
+
+    unsafe fn notify(&self, message: *mut IMessage) -> tresult {
+        let Some(msg) = ComRef::from_raw(message) else { std::process::abort() };
+        let id = msg.getMessageID();
+        if id.is_null() || std::ffi::CStr::from_ptr(id as *const c_char).to_bytes() != b"hello" {
+            std::process::abort();
+        }
+        let Some(attrs) = ComRef::from_raw(msg.getAttributes()) else { std::process::abort() };
+        let mut gain = 0.0;
+        let mut count = 0;
+        let mut name = [0u16; 8];
+        let mut blob: *const c_void = ptr::null();
+        let mut blob_len = 0u32;
+        let ok = attrs.getFloat(b"gain\0".as_ptr() as *const c_char, &mut gain) == kResultOk
+            && attrs.getInt(b"count\0".as_ptr() as *const c_char, &mut count) == kResultOk
+            && attrs.getString(b"name\0".as_ptr() as *const c_char, name.as_mut_ptr(), 16) == kResultOk
+            && attrs.getBinary(b"blob\0".as_ptr() as *const c_char, &mut blob, &mut blob_len) == kResultOk
+            && attrs.getFloat(b"missing\0".as_ptr() as *const c_char, &mut gain) != kResultOk;
+        let text: Vec<u16> = "Gain".encode_utf16().chain([0]).collect();
+        if !ok
+            || gain != 0.5
+            || count != 7
+            || name[..5] != text[..]
+            || slice::from_raw_parts(blob as *const u8, blob_len as usize) != b"abc"
+        {
+            std::process::abort();
+        }
+        kResultOk
+    }
 }
 
 impl GainController {

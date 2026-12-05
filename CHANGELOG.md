@@ -13,6 +13,19 @@
   Intro, Crowd, Banter, Tuning, Story, Encore Break, Outro or any setlist
   song. Songs not on a split yet are listed to click onto one.
 
+### Fixed
+- **Crash when adding some VST3 plugins** (iZotope Ozone 10, RX 11 and
+  others whose two halves talk to each other): TaperTools now gives plugins
+  the message objects and edit handler the VST3 standard says a host
+  provides, instead of none.
+- **Black, flickering window on macOS** after adding some plugins (Native
+  Instruments' and others that draw with OpenGL): TaperTools now puts its
+  own drawing context back after a plugin changes it.
+- **A plugin that crashes can't take TaperTools down any more**: the first
+  time each plugin is loaded, it is tried in a separate copy of the program
+  (loaded, switched on, given some silence, settings saved and restored).
+  One that crashes or hangs there is refused with a message instead.
+
 ## 0.1.2
 
 ### New

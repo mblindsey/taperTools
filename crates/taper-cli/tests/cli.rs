@@ -336,6 +336,13 @@ fn tracks_width_and_combine() {
 
 /// Build the VST3 test plugin and return its single-file bundle.
 fn gain_plugin() -> std::path::PathBuf {
+    // Built once: tests run in parallel, and a second build can replace
+    // the library while another test is copying it.
+    static P: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    P.get_or_init(build_gain_plugin).clone()
+}
+
+fn build_gain_plugin() -> std::path::PathBuf {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let target = root.join("target/test-plugin");
     let st = Command::new(env!("CARGO"))
@@ -374,6 +381,38 @@ fn plugin_scan_survives_broken_plugins() {
     let (ok, out) = taper(&["process", "t.wav", "--plugin", &spec], d);
     assert!(ok, "{out}");
     assert!(d.join("t-processed.wav").exists());
+}
+
+/// A plugin that crashes when loaded is tried in a helper copy first, so
+/// TaperTools reports it instead of crashing.
+#[test]
+fn plugin_that_crashes_on_load_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let gain = d.join("Gain.vst3");
+    std::fs::copy(gain_plugin(), &gain).unwrap();
+    write_cd_wav(&d.join("t.wav"), 2352 * 75, 6);
+    let run = |args: &[&str], crash: bool| {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_taper"));
+        c.args(args).current_dir(d);
+        if crash {
+            c.env("TAPERTOOLS_TEST_PLUGIN_CRASH", "1");
+        }
+        let out = c.output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
+        (out.status, text)
+    };
+    let g = gain.to_str().unwrap();
+    let (st, out) = run(&["plugins", "params", g], false);
+    assert!(st.success(), "{out}");
+    assert!(out.contains("Gain"), "{out}");
+    for args in [vec!["plugins", "params", g], vec!["process", "t.wav", "--plugin", g]] {
+        let (st, out) = run(&args, true);
+        // An ordinary failure with a message, not a crash of taper itself.
+        assert!(matches!(st.code(), Some(c) if c != 0), "{out}");
+        assert!(out.contains("crashed when TaperTools tried it"), "{out}");
+    }
+    assert!(!d.join("t-processed.wav").exists());
 }
 
 #[test]
