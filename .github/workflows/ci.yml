@@ -54,7 +54,7 @@ jobs:
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
         with:
-          key: ${{ matrix.target }}
+          key: ${{ matrix.target }}-v2
       - name: Install musl tools
         if: matrix.musl
         run: sudo apt-get update && sudo apt-get install -y musl-tools
@@ -64,8 +64,8 @@ jobs:
           # Fully static binaries: musl on Linux, static C runtime on Windows.
           RUSTFLAGS: ${{ runner.os == 'Windows' && '-C target-feature=+crt-static' || '' }}
           MACOSX_DEPLOYMENT_TARGET: "11.0"
-          # Let CMake honour the static MSVC runtime that crt-static asks for when building libFLAC.
-          CMAKE_POLICY_DEFAULT_CMP0091: NEW
+          # Build libFLAC with the static MSVC runtime to match crt-static.
+          CMAKE_TOOLCHAIN_FILE_x86_64_pc_windows_msvc: ${{ github.workspace }}/ci/msvc-static-crt.cmake
         run: |
           if [ "${{ matrix.musl }}" = "true" ]; then
             t=$(echo "${{ matrix.target }}" | tr '-' '_')
