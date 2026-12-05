@@ -5,17 +5,12 @@
 //! Processing never changes a file: Render applies it to new files.
 
 use super::*;
-use taper_core::effects::{self, EqBand, EqKind, FadeCurve, Mixer, Normalize, ProcessOptions, Track};
+use taper_core::effects::{self, EqBand, EqKind, FadeCurve, Mixer, ProcessOptions, Track};
 use taper_core::plugins::{self as plug, Plugin, PluginInfo, PluginSlot};
 use taper_core::polywav;
 
-#[derive(Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub(crate) enum NormKind {
-    Off,
-    Lufs,
-    Peak,
-    TruePeak,
-}
+pub(crate) use taper_core::project::NormKind;
+use taper_core::project::{Processing as SavedProcessing, RecenterSettings};
 
 pub(crate) struct ProcessState {
     pub(crate) fade_in_on: bool,
@@ -56,29 +51,31 @@ pub(crate) struct ProcessState {
 
 impl Default for ProcessState {
     fn default() -> Self {
+        // The starting values are the project file's, so the two agree.
+        let d = SavedProcessing::default();
         ProcessState {
-            fade_in_on: false,
-            fade_in: 3.0,
-            fade_out_on: false,
-            fade_out: 8.0,
-            curve: FadeCurve::Sine,
-            eq: Vec::new(),
-            norm: NormKind::Off,
-            lufs: -16.0,
-            peak: -1.0,
-            per_track: false,
-            ceiling_on: true,
-            ceiling: -1.0,
-            gain: 0.0,
-            mixer_on: false,
-            mono: false,
-            tracks: Vec::new(),
-            labels: Vec::new(),
-            width_on: false,
-            width: 1.0,
-            plugins: Vec::new(),
+            fade_in_on: d.fade_in_on,
+            fade_in: d.fade_in,
+            fade_out_on: d.fade_out_on,
+            fade_out: d.fade_out,
+            curve: d.curve,
+            eq: d.eq,
+            norm: d.normalize,
+            lufs: d.lufs,
+            peak: d.peak,
+            per_track: d.per_track,
+            ceiling_on: d.ceiling_on,
+            ceiling: d.ceiling,
+            gain: d.gain,
+            mixer_on: d.mixer_on,
+            mono: d.mono,
+            tracks: d.tracks,
+            labels: d.labels,
+            width_on: d.width_on,
+            width: d.width,
+            plugins: d.plugins,
             live: Vec::new(),
-            master_fx_on: true,
+            master_fx_on: d.master_fx_on,
             track_live: Vec::new(),
             windows: Vec::new(),
             fx_open: None,
@@ -173,36 +170,9 @@ fn db(v: f64) -> String {
 
 impl App {
     pub(crate) fn process_options(&self) -> Result<ProcessOptions, String> {
-        let p = &self.process;
-        if p.mixer_on && p.tracks.is_empty() {
-            return Err("the mixer has no tracks yet: open the recording in the Editor".into());
-        }
-        // Channels, sample rate, bit depth and dither are the recording's and
-        // Render's business; these are the processing settings alone.
-        Ok(ProcessOptions {
-            channels: None,
-            mixer: (p.mixer_on || p.mono)
-                .then(|| Mixer { tracks: if p.mixer_on { p.tracks.clone() } else { Vec::new() }, mono: p.mono }),
-            recenter: self.editor.recenter_settings(),
-            width: p.width_on.then_some(p.width),
-            rate: None,
-            sample: None,
-            fade_in: if p.fade_in_on { p.fade_in } else { 0.0 },
-            fade_out: if p.fade_out_on { p.fade_out } else { 0.0 },
-            fade_curve: p.curve,
-            eq: p.eq.clone(),
-            plugins: if p.master_fx_on { p.plugins.clone() } else { Vec::new() },
-            normalize: match p.norm {
-                NormKind::Off => None,
-                NormKind::Lufs => Some(Normalize::Lufs(p.lufs)),
-                NormKind::Peak => Some(Normalize::Peak(p.peak)),
-                NormKind::TruePeak => Some(Normalize::TruePeak(p.peak)),
-            },
-            per_track: p.per_track,
-            true_peak_ceiling: p.ceiling_on.then_some(p.ceiling),
-            gain_db: p.gain,
-            dither: Default::default(),
-        })
+        // The same settings a project file keeps, turned into the chain the
+        // same way `taper render` does.
+        SavedProcessing::from(&self.process).options(&RecenterSettings::from(&self.editor))
     }
 
     /// The Editor's processing panel: everything that shapes the sound

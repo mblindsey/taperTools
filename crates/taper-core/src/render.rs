@@ -33,6 +33,8 @@ pub struct RenderedTrack {
     pub lufs: Option<f64>,
     /// True peak of the track as written, dBTP (when it was measured).
     pub true_peak_db: Option<f64>,
+    /// The audio format written.
+    pub format: PcmFormat,
 }
 
 const CHUNK: usize = 16384;
@@ -150,6 +152,16 @@ fn bounds(cuts: &[u64], in_rate: u32, out: PcmFormat, total: u64) -> Result<Vec<
     }
     b.push(total);
     Ok(b)
+}
+
+/// The format `render` writes for this recording and processing.
+pub fn output_format(layout: &[Vec<PathBuf>], opts: &ProcessOptions) -> Result<PcmFormat> {
+    let layout: Vec<Vec<PathBuf>> = layout.iter().filter(|t| !t.is_empty()).cloned().collect();
+    if layout.is_empty() {
+        return Err(Error::msg("nothing to render"));
+    }
+    let (feed, staged) = Feed::open(&layout, opts)?;
+    Ok(feed.stage.out_format(staged, opts))
 }
 
 /// Render `layout` (see [`crate::layout`]) through `opts` and cut it into
@@ -276,7 +288,14 @@ pub fn render(
             Some((l, tp)) => (dsp::integrated([l]).map(|v| v + gains[i]), Some(dsp::to_db(*tp) + gains[i])),
             None => (None, None),
         };
-        written.push(RenderedTrack { path: dests[i].clone(), frames, gain_db: gains[i], lufs, true_peak_db });
+        written.push(RenderedTrack {
+            path: dests[i].clone(),
+            frames,
+            gain_db: gains[i],
+            lufs,
+            true_peak_db,
+            format: out,
+        });
     }
     Ok(written)
 }

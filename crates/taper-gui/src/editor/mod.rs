@@ -27,59 +27,14 @@ use taper_core::effects::ProcessOptions;
 use taper_core::recenter::{Recenter, Status, MAX_CORRECTION_DB};
 use taper_core::PcmFormat;
 
-/// A track start. The first is always at frame 0.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Mark {
-    pub frame: u64,
-    pub title: String,
-    pub performer: String,
-}
+/// A track start (the first is always at frame 0), and the recording:
+/// tracks side by side, each one or more files end to end, and the
+/// channels picked from them. Both are saved in project files as they are.
+pub(crate) use taper_core::project::{Mark, Recording};
 
-impl Mark {
-    fn at(frame: u64) -> Mark {
-        Mark { frame, title: String::new(), performer: String::new() }
-    }
-}
-
-/// What the editor works on: the recording's tracks (side by side), each
-/// one or more files end to end, and the channels picked from them
-/// (numbered across all tracks; `None` for all).
-#[derive(Clone, Debug, PartialEq, Default, serde::Serialize, serde::Deserialize)]
-pub(crate) struct Recording {
-    pub layout: Vec<Vec<PathBuf>>,
-    #[serde(default)]
-    pub channels: Option<Vec<usize>>,
-}
-
-impl Recording {
-    /// One file.
-    #[allow(dead_code)]
-    pub fn file(p: &Path) -> Recording {
-        Recording { layout: vec![vec![p.to_path_buf()]], channels: None }
-    }
-
-    pub fn open(&self) -> Result<SeekSource, String> {
-        SeekSource::open_layout(&self.layout, self.channels.as_deref())
-    }
-
-    /// The first file (named in messages and cue sheets).
-    pub fn first(&self) -> Option<&PathBuf> {
-        self.layout.iter().flatten().next()
-    }
-
-    pub fn files(&self) -> impl Iterator<Item = &PathBuf> {
-        self.layout.iter().flatten()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.layout.iter().all(|t| t.is_empty())
-    }
-
-    /// Without empty tracks.
-    fn tidy(mut self) -> Recording {
-        self.layout.retain(|t| !t.is_empty());
-        self
-    }
+/// Open a recording for playing and drawing.
+pub(crate) fn open_recording(rec: &Recording) -> Result<SeekSource, String> {
+    SeekSource::open_layout(&rec.layout, rec.channels.as_deref())
 }
 
 /// A file being dragged between the recording's tracks.
@@ -228,6 +183,7 @@ pub(crate) struct EditorState {
 
 impl Default for EditorState {
     fn default() -> Self {
+        let rc = taper_core::project::RecenterSettings::default();
         EditorState {
             rec: Recording::default(),
             file: None,
@@ -259,12 +215,12 @@ impl Default for EditorState {
             show_splits: true,
             tracks_for: None,
             fill_from: 0,
-            recenter_on: false,
-            rc_amount: 100.0,
-            rc_response: Recenter::default().response,
-            rc_bands: false,
-            rc_bass_on: false,
-            rc_bass_hz: 100.0,
+            recenter_on: rc.on,
+            rc_amount: rc.amount,
+            rc_response: rc.response,
+            rc_bands: rc.bands,
+            rc_bass_on: rc.mono_bass_on,
+            rc_bass_hz: rc.mono_bass_hz,
         }
     }
 }
@@ -321,12 +277,7 @@ fn preview_options(o: &ProcessOptions, recenter: Option<Recenter>) -> (ProcessOp
 impl EditorState {
     /// The recentering settings, when it's turned on.
     pub(crate) fn recenter_settings(&self) -> Option<Recenter> {
-        self.recenter_on.then(|| Recenter {
-            amount: self.rc_amount / 100.0,
-            response: self.rc_response,
-            multiband: self.rc_bands,
-            mono_bass: self.rc_bass_on.then_some(self.rc_bass_hz),
-        })
+        taper_core::project::RecenterSettings::from(self).settings()
     }
 
     fn snap_frame(&self, frame: f64, rate: u32) -> u64 {
@@ -454,7 +405,7 @@ impl EditorState {
         self.detail_want = None;
         self.selected = None;
         let rec = self.rec.clone();
-        match rec.open() {
+        match open_recording(&rec) {
             Ok(src) => {
                 let joins =
                     rec.layout.iter().flat_map(|t| taper_core::layout::part_starts(t).unwrap_or_default()).collect();
@@ -673,7 +624,7 @@ impl EditorState {
         self.detail_rx = Some(rx);
         let rec = f.rec.clone();
         std::thread::spawn(move || {
-            if let Ok(mut src) = rec.open() {
+            if let Ok(mut src) = open_recording(&rec) {
                 let mut samples = Vec::new();
                 if src.seek(from).is_ok() && src.read(len as usize, &mut samples).is_ok() {
                     let _ = tx.send(Detail { start: from, channels: src.format.channels as usize, samples });

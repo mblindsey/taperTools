@@ -77,6 +77,7 @@ system warns you once:
 | Tags | `taper tags show\|set\|copy\|remove FILES` | FLAC, WavPack, APE, MP3, M4A, Ogg, Opus, WAV, AIFF. Album art (`--cover`), taper fields (`--venue`, `--source`, `--lineage`, `--taper`, `--field KEY=VALUE`), `--number`, `--titles FILE`, `--from-cue` |
 | ReplayGain | `taper replaygain FILES [-n]` | ReplayGain 2.0 (EBU R128 loudness); album gain per folder |
 | Resample | `taper resample FILES -r 44100 -b 16 [--dither shaped]` | High-quality sinc resampler; dither `none`, `rpdf`, `tpdf` (default) or `shaped` (noise-shaped) |
+| Render a show | `taper render show.ttproj`, `taper render PARTS... --at 4:12 9:30 --titles songs.txt` | The app's Render in one command: joins a recorder's 2 GB parts, applies the processing, cuts the tracks and writes them with tags, `.ffp`, info file and a project file. See [Rendering a show](#rendering-a-show) |
 | Fades, EQ, normalize | `taper process FILES --fade-in 3 --fade-out 8 --eq highpass:40 --normalize lufs:-16 --true-peak -1` | See [Mastering a set](#mastering-a-set) |
 | VST3 plugins | `taper plugins list`, `taper plugins params NAME`, `taper process FILES --plugin "NAME\|PARAM=0.5"` | Effect plugins in the processing chain, with latency compensated |
 | Loudness and peaks | `taper levels FILES [-c 7,8]` | Integrated LUFS, sample peak and true peak (dBTP) per file and for the set |
@@ -164,25 +165,58 @@ taper process show.wav -t 1,eq=hp:120 -t 2 -w 1.2       # EQ the left channel on
 taper process --combine L.wav R.wav -t 1,pan=L80 -t 2,pan=R80 -o show.flac
 ```
 
+### Rendering a show
+
+The desktop app follows a taping session: **1 Files** (the recording: one
+WAV, the parts a recorder split at the 2 GB limit, or a polywav), **2 Editor**
+(listen, fix the sound, mark the songs) and **3 Render** (write the finished
+tracks), with **Show info** for the tags and the info file. Nothing is written
+until you render, and your original files are never changed. **Save project**
+keeps all of it in a `.ttproj` file, and Render saves one with the tracks.
+
+`taper render` does the same render from the command line, so a project can be
+rendered again (after fixing a split or a tag in the app), in another format,
+or on another computer:
+
+```sh
+taper render "1977-05-08 Grateful Dead.ttproj"               # as the app saved it
+taper render show.ttproj -f mp3 -d ~/Music/mp3s --no-project  # listening copies
+taper render show.ttproj --dry-run                            # what it would write
+```
+
+Or give it the recording's files and the splits, without the app:
+
+```sh
+taper render ZOOM0001.WAV ZOOM0001_002.WAV --at 4:12 9:30.5 \
+    --titles songs.txt --artist "The Band" --date 2024-05-04
+taper render SD_0001.wav --channels 7,8 --cue show.cue -b 16 --dither shaped
+```
+
+Files are joined end to end (`--side-by-side` puts each on its own track
+instead, for separate mic files). Tracks go into a new folder named after the
+show, next to the recording (`-d` to choose), with tags, an `.ffp` and a
+project file to open in the app; `--md5`, `--write-cue`, `--no-info`,
+`--no-tags` and `--no-project` change what goes with them, and `--force`
+replaces tracks already there.
+
 ### Splitting a show into tracks (desktop app)
 
 The Editor tab is laid out like a recording program: one waveform lane per
 track (channel) with mute, solo, polarity, pan, level and FX at its left end, a
-mixer dock along the bottom (a strip per track plus the master), and the split
-list on the right. Scroll to zoom, scroll sideways (or drag the overview strip)
-to move, click to place the playhead and press Space to play. While it plays,
-the mixer, every track's and the master's **FX chain** (VST3 plugins, switched
-on and off live), stereo width, EQ and extra gain are heard live, so settings
-can be auditioned before processing. The tracks are the Process tab's mixer. **Recenter stereo** fixes a
-recording that leans to one side, live while it plays, with a gauge showing
-the lean.
+mixer dock along the bottom (a strip per track plus the master), the
+processing panel (fades, EQ, plugins, level) on the left, and the split list on
+the right. Scroll to zoom, scroll sideways (or drag the overview strip) to
+move, click to place the playhead and press Space to play. While it plays, the
+mixer, every track's and the master's **FX chain** (VST3 plugins, switched on
+and off live), stereo width, EQ and extra gain are heard live. **Recenter
+stereo** fixes a recording that leans to one side, live while it plays, with a
+gauge showing the lean.
 
-Press M (or double-click) to start a new track, drag a split to move it, and
+Press S (or double-click) to start a new track, drag a split to move it, and
 Delete to remove it. Splits snap to CD frames (1/75 s) by default. A cue sheet
 next to the file is loaded automatically; **Import cue…** and **Export cue…**
-read and write single-file cue sheets. **Split into N tracks** writes one file
-per track, named from the titles (`%n %t` by default), in the file's own format
-or the Convert tab's.
+read and write single-file cue sheets. The Render tab writes one file per
+track, named from the titles (`%n %t` by default).
 
 ### Levels and clipping (desktop app)
 

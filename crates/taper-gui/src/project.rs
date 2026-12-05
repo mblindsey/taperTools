@@ -1,103 +1,19 @@
-//! Project files: everything set up for one recording (its files and how
-//! they fit together, the processing and plugin settings, the splits and
-//! their names, the show details and the render settings), saved as a
-//! `.ttproj` file so the work can be opened again, fixed and rendered anew.
-//! The audio files themselves are not in it, only where they are.
+//! Project files in the app: the shared project model
+//! ([`taper_core::project`]) filled from what is set up now, and set up
+//! again from a project file. The audio files themselves are not in a
+//! project, only where they are.
 
 use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
-
 use super::*;
-use crate::editor::{Mark, Recording};
-use crate::processing::NormKind;
-use taper_core::dsp::Dither;
-use taper_core::effects::{EqBand, FadeCurve, Track};
-use taper_core::plugins::PluginSlot;
-
-/// The file extension of project files.
-pub(crate) const EXT: &str = "ttproj";
-
-#[derive(Serialize, Deserialize)]
-#[serde(default)]
-pub(crate) struct Project {
-    /// Always "TaperTools project", to recognise the file.
-    pub app: String,
-    pub version: u32,
-    /// The folder the project was saved in: paths under it are looked for
-    /// under the project's new folder if it has moved.
-    pub base: Option<PathBuf>,
-    pub files: Vec<PathBuf>,
-    pub arrange: Arrange,
-    pub recording: Recording,
-    pub splits: Vec<SavedMark>,
-    pub snap: bool,
-    pub processing: SavedProcessing,
-    pub recenter: SavedRecenter,
-    pub show: SavedShow,
-    pub render: SavedRender,
-    pub profile: Option<String>,
-}
-
-impl Default for Project {
-    fn default() -> Self {
-        Project {
-            app: "TaperTools project".into(),
-            version: 1,
-            base: None,
-            files: Vec::new(),
-            arrange: Arrange::Auto,
-            recording: Recording::default(),
-            splits: Vec::new(),
-            snap: true,
-            processing: SavedProcessing::from(&ProcessState::default()),
-            recenter: SavedRecenter::from(&editor::EditorState::default()),
-            show: SavedShow::default(),
-            render: SavedRender::from(&RenderState::default()),
-            profile: None,
-        }
-    }
-}
-
-#[derive(Serialize, Deserialize, Default)]
-#[serde(default)]
-pub(crate) struct SavedMark {
-    pub frame: u64,
-    pub title: String,
-    pub performer: String,
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(default)]
-pub(crate) struct SavedProcessing {
-    pub fade_in_on: bool,
-    pub fade_in: f64,
-    pub fade_out_on: bool,
-    pub fade_out: f64,
-    pub curve: FadeCurve,
-    pub eq: Vec<EqBand>,
-    pub normalize: NormKind,
-    pub lufs: f64,
-    pub peak: f64,
-    pub per_track: bool,
-    pub ceiling_on: bool,
-    pub ceiling: f64,
-    pub gain: f64,
-    pub mixer_on: bool,
-    pub mono: bool,
-    pub tracks: Vec<Track>,
-    pub labels: Vec<String>,
-    pub width_on: bool,
-    pub width: f64,
-    pub plugins: Vec<PluginSlot>,
-    pub master_fx_on: bool,
-}
-
-impl Default for SavedProcessing {
-    fn default() -> Self {
-        SavedProcessing::from(&ProcessState::default())
-    }
-}
+use crate::processing::ProcessState;
+use crate::render_tab::RenderState;
+use crate::show::ShowState;
+pub(crate) use taper_core::project::EXT;
+use taper_core::project::{
+    self as shared, Processing as SavedProcessing, Project, RecenterSettings as SavedRecenter,
+    RenderSettings as SavedRender, Show as SavedShow,
+};
 
 impl From<&ProcessState> for SavedProcessing {
     fn from(p: &ProcessState) -> Self {
@@ -127,48 +43,30 @@ impl From<&ProcessState> for SavedProcessing {
     }
 }
 
-impl SavedProcessing {
-    fn apply(self, p: &mut ProcessState) {
-        p.reset_live();
-        p.fade_in_on = self.fade_in_on;
-        p.fade_in = self.fade_in;
-        p.fade_out_on = self.fade_out_on;
-        p.fade_out = self.fade_out;
-        p.curve = self.curve;
-        p.eq = self.eq;
-        p.norm = self.normalize;
-        p.lufs = self.lufs;
-        p.peak = self.peak;
-        p.per_track = self.per_track;
-        p.ceiling_on = self.ceiling_on;
-        p.ceiling = self.ceiling;
-        p.gain = self.gain;
-        p.mixer_on = self.mixer_on;
-        p.mono = self.mono;
-        p.tracks = self.tracks;
-        p.labels = self.labels;
-        p.width_on = self.width_on;
-        p.width = self.width;
-        p.plugins = self.plugins;
-        p.master_fx_on = self.master_fx_on;
-    }
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(default)]
-pub(crate) struct SavedRecenter {
-    pub on: bool,
-    pub amount: f64,
-    pub response: f64,
-    pub bands: bool,
-    pub mono_bass_on: bool,
-    pub mono_bass_hz: f64,
-}
-
-impl Default for SavedRecenter {
-    fn default() -> Self {
-        SavedRecenter::from(&editor::EditorState::default())
-    }
+/// Set the processing up as saved.
+fn apply_processing(s: SavedProcessing, p: &mut ProcessState) {
+    p.reset_live();
+    p.fade_in_on = s.fade_in_on;
+    p.fade_in = s.fade_in;
+    p.fade_out_on = s.fade_out_on;
+    p.fade_out = s.fade_out;
+    p.curve = s.curve;
+    p.eq = s.eq;
+    p.norm = s.normalize;
+    p.lufs = s.lufs;
+    p.peak = s.peak;
+    p.per_track = s.per_track;
+    p.ceiling_on = s.ceiling_on;
+    p.ceiling = s.ceiling;
+    p.gain = s.gain;
+    p.mixer_on = s.mixer_on;
+    p.mono = s.mono;
+    p.tracks = s.tracks;
+    p.labels = s.labels;
+    p.width_on = s.width_on;
+    p.width = s.width;
+    p.plugins = s.plugins;
+    p.master_fx_on = s.master_fx_on;
 }
 
 impl From<&editor::EditorState> for SavedRecenter {
@@ -182,28 +80,6 @@ impl From<&editor::EditorState> for SavedRecenter {
             mono_bass_hz: e.rc_bass_hz,
         }
     }
-}
-
-#[derive(Serialize, Deserialize, Default)]
-#[serde(default)]
-pub(crate) struct SavedShow {
-    pub artist: String,
-    pub album: String,
-    pub date: String,
-    pub venue: String,
-    pub city: String,
-    pub genre: String,
-    pub source: String,
-    pub lineage: String,
-    pub taper: String,
-    pub transfer: String,
-    pub notes: String,
-    pub cover: Option<PathBuf>,
-    pub setlist_url: String,
-    pub setlist: String,
-    pub segues: bool,
-    pub setlist_site: String,
-    pub setlist_page: String,
 }
 
 impl From<&ShowState> for SavedShow {
@@ -230,56 +106,27 @@ impl From<&ShowState> for SavedShow {
     }
 }
 
-impl SavedShow {
-    fn into_state(self) -> ShowState {
+impl From<SavedShow> for ShowState {
+    fn from(v: SavedShow) -> Self {
         let mut s = ShowState::default();
-        s.artist = self.artist;
-        s.album = self.album;
-        s.date = self.date;
-        s.venue = self.venue;
-        s.city = self.city;
-        s.genre = self.genre;
-        s.source = self.source;
-        s.lineage = self.lineage;
-        s.taper = self.taper;
-        s.transfer = self.transfer;
-        s.notes = self.notes;
-        s.cover = self.cover;
-        s.setlist_url = self.setlist_url;
-        s.setlist_text = self.setlist;
-        s.segues = self.segues;
-        s.setlist_site = self.setlist_site;
-        s.setlist_page = self.setlist_page;
+        s.artist = v.artist;
+        s.album = v.album;
+        s.date = v.date;
+        s.venue = v.venue;
+        s.city = v.city;
+        s.genre = v.genre;
+        s.source = v.source;
+        s.lineage = v.lineage;
+        s.taper = v.taper;
+        s.transfer = v.transfer;
+        s.notes = v.notes;
+        s.cover = v.cover;
+        s.setlist_url = v.setlist_url;
+        s.setlist_text = v.setlist;
+        s.segues = v.segues;
+        s.setlist_site = v.setlist_site;
+        s.setlist_page = v.setlist_page;
         s
-    }
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(default)]
-pub(crate) struct SavedRender {
-    /// The format's file extension: flac, wav, mp3...
-    pub format: String,
-    pub flac_level: u32,
-    pub mp3: String,
-    pub vorbis_quality: f32,
-    pub opus_kbps: u32,
-    pub bits: String,
-    pub rate: String,
-    pub dither: Dither,
-    pub out_dir: Option<PathBuf>,
-    pub file_names: String,
-    pub ffp: bool,
-    pub md5: bool,
-    pub cue: bool,
-    pub info: bool,
-    pub tags: bool,
-    pub save_project: bool,
-    pub overwrite: bool,
-}
-
-impl Default for SavedRender {
-    fn default() -> Self {
-        SavedRender::from(&RenderState::default())
     }
 }
 
@@ -307,74 +154,26 @@ impl From<&RenderState> for SavedRender {
     }
 }
 
-impl SavedRender {
-    fn into_state(self) -> RenderState {
-        let d = RenderState::default();
+impl From<SavedRender> for RenderState {
+    fn from(v: SavedRender) -> Self {
         RenderState {
-            format: render_tab::FORMATS.into_iter().find(|f| f.extension() == self.format).unwrap_or(d.format),
-            flac_level: self.flac_level.min(8),
-            mp3: self.mp3,
-            vorbis_q: self.vorbis_quality,
-            opus_kbps: self.opus_kbps,
-            bits: self.bits,
-            rate: self.rate,
-            dither: self.dither,
-            out_dir: self.out_dir,
-            pattern: self.file_names,
-            ffp: self.ffp,
-            md5: self.md5,
-            cue: self.cue,
-            info: self.info,
-            tags: self.tags,
-            save_project: self.save_project,
-            overwrite: self.overwrite,
-        }
-    }
-}
-
-/// A path saved under `old` base, looked for under `new` when it isn't
-/// where it was (the folder was moved or copied to another computer).
-fn relocate(p: &Path, old: Option<&Path>, new: Option<&Path>) -> PathBuf {
-    if p.exists() {
-        return p.to_path_buf();
-    }
-    if let (Some(old), Some(new)) = (old, new) {
-        if let Ok(rest) = p.strip_prefix(old) {
-            let q = new.join(rest);
-            if q.exists() {
-                return q;
-            }
-        }
-        // Next to the project file, by name.
-        if let Some(name) = p.file_name() {
-            let q = new.join(name);
-            if q.exists() {
-                return q;
-            }
-        }
-    }
-    p.to_path_buf()
-}
-
-impl Project {
-    /// Parse a project file's text.
-    pub fn parse(text: &str) -> Result<Project, String> {
-        let p: Project = serde_json::from_str(text).map_err(|e| format!("not a TaperTools project: {e}"))?;
-        if p.app != "TaperTools project" {
-            return Err("not a TaperTools project".into());
-        }
-        Ok(p)
-    }
-
-    /// Point every path at where the files are now, for a project file
-    /// that was in `base` and is now in `here`.
-    fn relocate(&mut self, here: Option<&Path>) {
-        let old = self.base.clone();
-        let fix = |p: &mut PathBuf| *p = relocate(p, old.as_deref(), here);
-        self.files.iter_mut().for_each(fix);
-        self.recording.layout.iter_mut().flatten().for_each(fix);
-        if let Some(c) = &mut self.show.cover {
-            fix(c);
+            format: v.output_format(),
+            flac_level: v.flac_level.min(8),
+            mp3: v.mp3,
+            vorbis_q: v.vorbis_quality,
+            opus_kbps: v.opus_kbps,
+            bits: v.bits,
+            rate: v.rate,
+            dither: v.dither,
+            out_dir: v.out_dir,
+            pattern: v.file_names,
+            ffp: v.ffp,
+            md5: v.md5,
+            cue: v.cue,
+            info: v.info,
+            tags: v.tags,
+            save_project: v.save_project,
+            overwrite: v.overwrite,
         }
     }
 }
@@ -387,12 +186,7 @@ impl App {
             files: self.files.iter().map(|f| f.path.clone()).collect(),
             arrange: self.arrange,
             recording: self.editor.recording().clone(),
-            splits: self
-                .editor
-                .marks
-                .iter()
-                .map(|m| SavedMark { frame: m.frame, title: m.title.clone(), performer: m.performer.clone() })
-                .collect(),
+            splits: self.editor.marks.clone(),
             snap: self.editor.snap,
             processing: SavedProcessing::from(&self.process),
             recenter: SavedRecenter::from(&self.editor),
@@ -403,34 +197,14 @@ impl App {
         }
     }
 
-    /// The project as text, for saving next to rendered tracks.
-    pub(crate) fn project_text(&mut self) -> String {
-        self.capture_plugin_states();
-        let base = self.render_folder();
-        serde_json::to_string_pretty(&self.project(base.as_deref())).unwrap_or_default()
-    }
-
     /// A name for the project file, from the show.
     pub(crate) fn project_file_name(&self) -> String {
-        let s = &self.show;
-        let name =
-            [s.date.trim(), s.artist.trim()].iter().filter(|v| !v.is_empty()).copied().collect::<Vec<_>>().join(" ");
-        let name = if name.is_empty() {
-            self.editor
-                .recording()
-                .first()
-                .and_then(|p| p.file_stem())
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_else(|| "recording".into())
-        } else {
-            name
-        };
-        format!("{}.{EXT}", ops::sanitize_file_name(&name))
+        shared::file_name(&SavedShow::from(&self.show), self.editor.recording().first().map(PathBuf::as_path))
     }
 
     fn write_project(&mut self, path: &Path) {
         self.capture_plugin_states();
-        let text = serde_json::to_string_pretty(&self.project(path.parent())).unwrap_or_default();
+        let text = self.project(path.parent()).to_text();
         match std::fs::write(path, text) {
             Ok(()) => {
                 self.status = format!("Saved the project {}", path.display());
@@ -502,11 +276,7 @@ impl App {
         self.arrange = p.arrange;
         self.editor = editor::EditorState::default();
         self.editor.set_recording(p.recording.clone());
-        self.editor.marks =
-            p.splits.into_iter().map(|m| Mark { frame: m.frame, title: m.title, performer: m.performer }).collect();
-        if self.editor.marks.first().map_or(true, |m| m.frame != 0) {
-            self.editor.marks.insert(0, Mark { frame: 0, title: String::new(), performer: String::new() });
-        }
+        self.editor.marks = p.marks();
         self.editor.snap = p.snap;
         let r = p.recenter;
         (
@@ -517,11 +287,11 @@ impl App {
             self.editor.rc_bass_on,
             self.editor.rc_bass_hz,
         ) = (r.on, r.amount, r.response, r.bands, r.mono_bass_on, r.mono_bass_hz);
-        p.processing.apply(&mut self.process);
+        apply_processing(p.processing, &mut self.process);
         // Saved mixer tracks that fit the recording are kept; the Editor
         // makes new ones only when they don't (say, an older project).
-        self.show = p.show.into_state();
-        self.render = p.render.into_state();
+        self.show = p.show.into();
+        self.render = p.render.into();
         if let Some(name) = p.profile {
             if self.store.get(&name).is_some() {
                 self.selected_profile = Some(name);
@@ -533,6 +303,10 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::editor::{Mark, Recording};
+    use crate::processing::NormKind;
+    use taper_core::dsp::Dither;
+    use taper_core::effects::EqBand;
 
     #[test]
     fn a_project_survives_saving_and_opening() {
@@ -554,7 +328,7 @@ mod tests {
         app.render.format = OutputFormat::Mp3;
         app.render.bits = "16".into();
         app.render.dither = Dither::Shaped;
-        let text = serde_json::to_string(&app.project(Some(Path::new("/rec")))).unwrap();
+        let text = app.project(Some(Path::new("/rec"))).to_text();
 
         let mut back = App::new();
         back.apply_project(Project::parse(&text).unwrap());
@@ -567,24 +341,5 @@ mod tests {
         assert_eq!(back.show.songs(), ["Intro", "Scarlet Begonias >"]);
         assert_eq!(back.render.format, OutputFormat::Mp3);
         assert_eq!(back.render.dither, Dither::Shaped);
-    }
-
-    #[test]
-    fn moved_folders_are_followed() {
-        let dir = tempfile::tempdir().unwrap();
-        let f = dir.path().join("a.wav");
-        std::fs::write(&f, b"x").unwrap();
-        // Saved when the folder was /old/show; now it's here.
-        let got = relocate(Path::new("/old/show/a.wav"), Some(Path::new("/old/show")), Some(dir.path()));
-        assert_eq!(got, f);
-        // Not found anywhere: left as it was.
-        let got = relocate(Path::new("/old/show/b.wav"), Some(Path::new("/old/show")), Some(dir.path()));
-        assert_eq!(got, Path::new("/old/show/b.wav"));
-    }
-
-    #[test]
-    fn other_json_is_refused() {
-        assert!(Project::parse("{\"app\": \"something else\"}").is_err());
-        assert!(Project::parse("not json").is_err());
     }
 }

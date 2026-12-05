@@ -177,7 +177,7 @@ fn scan(
     cancel: &AtomicBool,
     ctx: &eframe::egui::Context,
 ) -> Result<(), String> {
-    let mut src = rec.open()?;
+    let mut src = super::open_recording(rec)?;
     let ch = src.format.channels as usize;
     let bucket = peaks.lock().unwrap().finest_bucket() as usize;
     // Read many buckets at a time, then hand them over under one lock.
