@@ -1,25 +1,25 @@
 //! Signal processing: loudness (ITU-R BS.1770 / EBU R128, for ReplayGain 2.0),
-//! CD de-emphasis, and conversion back to integer PCM with TPDF dither.
+//! CD de-emphasis, true peak, and conversion back to integer PCM with dither.
 
 use crate::format::PcmFormat;
 
 // ---------------------------------------------------------------- biquad
 
 #[derive(Clone, Copy, Debug, Default)]
-struct Biquad {
-    b: [f64; 3],
-    a: [f64; 3],
+pub(crate) struct Biquad {
+    pub(crate) b: [f64; 3],
+    pub(crate) a: [f64; 3],
     z1: f64,
     z2: f64,
 }
 
 impl Biquad {
-    fn new(b: [f64; 3], a: [f64; 3]) -> Biquad {
+    pub(crate) fn new(b: [f64; 3], a: [f64; 3]) -> Biquad {
         Biquad { b, a, z1: 0.0, z2: 0.0 }
     }
 
     #[inline]
-    fn run(&mut self, x: f64) -> f64 {
+    pub(crate) fn run(&mut self, x: f64) -> f64 {
         // Transposed direct form II.
         let y = self.b[0] * x + self.z1;
         self.z1 = self.b[1] * x - self.a[1] * y + self.z2;
@@ -210,18 +210,93 @@ impl Deemphasis {
 
 // ---------------------------------------------------------------- quantizing
 
-/// Converts float samples back to PCM in WAV layout: integers with TPDF
-/// dither (±1 LSB) for 8- to 24-bit output, clipped at full scale; float
-/// output is written as is.
+/// How to dither when reducing to fewer integer bits.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Dither {
+    /// Plain rounding (truncation distortion on quiet passages).
+    None,
+    /// Rectangular dither, 1 LSB peak to peak.
+    Rpdf,
+    /// Triangular dither, 2 LSB peak to peak: removes distortion and noise
+    /// modulation. The default.
+    #[default]
+    Tpdf,
+    /// TPDF with noise shaping (Lipshitz's 5-tap E-weighted filter at 44.1
+    /// and 48 kHz) that moves the noise up where hearing is least sensitive.
+    /// At other rates it is plain TPDF.
+    Shaped,
+}
+
+impl Dither {
+    pub const ALL: [Dither; 4] = [Dither::None, Dither::Rpdf, Dither::Tpdf, Dither::Shaped];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Dither::None => "none",
+            Dither::Rpdf => "rpdf",
+            Dither::Tpdf => "tpdf",
+            Dither::Shaped => "shaped",
+        }
+    }
+}
+
+impl std::fmt::Display for Dither {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.name())
+    }
+}
+
+impl std::str::FromStr for Dither {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, String> {
+        match s.to_ascii_lowercase().as_str() {
+            "none" | "off" | "round" => Ok(Dither::None),
+            "rpdf" | "rect" => Ok(Dither::Rpdf),
+            "tpdf" | "triangular" => Ok(Dither::Tpdf),
+            "shaped" | "ns" | "noise-shaped" => Ok(Dither::Shaped),
+            _ => Err(format!("bad dither {s:?} (use none, rpdf, tpdf or shaped)")),
+        }
+    }
+}
+
+/// Lipshitz et al., "Minimally audible noise shaping" (JAES 1991), E-weighted.
+const SHAPE_44K: [f64; 5] = [2.033, -2.165, 1.959, -1.590, 0.6149];
+
+/// Converts float samples to the output format, dithering when the output
+/// has fewer integer bits.
 pub struct Quantizer {
     bits: u16,
     float: bool,
+    channels: usize,
+    dither: Dither,
+    shape: bool,
+    /// Past quantization errors per channel, newest first.
+    err: Vec<[f64; 5]>,
+    pos: usize,
     rng: u64,
 }
 
 impl Quantizer {
     pub fn new(fmt: PcmFormat) -> Quantizer {
-        Quantizer { bits: fmt.bits_per_sample, float: fmt.float, rng: 0x9E37_79B9_7F4A_7C15 }
+        Quantizer::with_dither(fmt, Dither::Tpdf)
+    }
+
+    pub fn with_dither(fmt: PcmFormat, dither: Dither) -> Quantizer {
+        let channels = fmt.channels.max(1) as usize;
+        let shape = dither == Dither::Shaped
+            && !fmt.float
+            && fmt.bits_per_sample < 32
+            && (44_000..=48_500).contains(&fmt.sample_rate);
+        Quantizer {
+            bits: fmt.bits_per_sample,
+            float: fmt.float,
+            channels,
+            dither,
+            shape,
+            err: vec![[0.0; 5]; channels],
+            pos: 0,
+            rng: 0x9E37_79B9_7F4A_7C15,
+        }
     }
 
     #[inline]
@@ -245,13 +320,31 @@ impl Quantizer {
         }
         let scale = (1u64 << (self.bits - 1)) as f64;
         let (lo, hi) = (-scale, scale - 1.0);
-        let dither = self.bits < 32;
+        // 32-bit integer output already has more resolution than float input.
+        let dither = if self.bits < 32 { self.dither } else { Dither::None };
         for &s in samples {
+            let c = self.pos;
+            self.pos = if c + 1 == self.channels { 0 } else { c + 1 };
             let mut v = s as f64 * scale;
-            if dither {
-                v += self.uniform() - self.uniform();
+            if self.shape {
+                let e = &self.err[c];
+                v -= SHAPE_44K.iter().zip(e).map(|(k, e)| k * e).sum::<f64>();
             }
-            let q = v.round().clamp(lo, hi) as i64;
+            let wanted = v;
+            match dither {
+                Dither::None => {}
+                Dither::Rpdf => v += self.uniform() - 0.5,
+                Dither::Tpdf | Dither::Shaped => v += self.uniform() - self.uniform(),
+            }
+            let q = v.round().clamp(lo, hi);
+            if self.shape {
+                // Clamp the fed-back error so clipping can't make the filter run away.
+                let e = (q - wanted).clamp(-4.0, 4.0);
+                let h = &mut self.err[c];
+                h.copy_within(0..4, 1);
+                h[0] = e;
+            }
+            let q = q as i64;
             match self.bits {
                 8 => out.push((q + 128) as u8),
                 16 => out.extend_from_slice(&(q as i16).to_le_bytes()),
@@ -260,6 +353,99 @@ impl Quantizer {
                 _ => unreachable!("validated bit depth"),
             }
         }
+    }
+}
+
+// ---------------------------------------------------------------- true peak
+
+/// True-peak meter (ITU-R BS.1770-4 Annex 2): oversamples 4x below 96 kHz,
+/// 2x below 192 kHz, and reports the highest absolute value between samples.
+pub struct TruePeakMeter {
+    channels: usize,
+    factor: usize,
+    taps: usize,
+    /// `factor` phases of `taps` coefficients.
+    phases: Vec<Vec<f64>>,
+    /// Per channel history, newest last, `taps` long.
+    hist: Vec<Vec<f64>>,
+    pos: usize,
+    peak: f64,
+}
+
+impl TruePeakMeter {
+    pub fn new(fmt: PcmFormat) -> TruePeakMeter {
+        let factor = match fmt.sample_rate {
+            r if r < 96_000 => 4,
+            r if r < 192_000 => 2,
+            _ => 1,
+        };
+        let taps = 12;
+        let n = factor * taps;
+        let beta = 7.0;
+        let bessel_i0 = |x: f64| {
+            let (mut sum, mut term) = (1.0, 1.0);
+            for k in 1..50 {
+                term *= (x / 2.0) * (x / 2.0) / (k as f64 * k as f64);
+                sum += term;
+            }
+            sum
+        };
+        let mid = (n - 1) as f64 / 2.0;
+        let h: Vec<f64> = (0..n)
+            .map(|i| {
+                let t = (i as f64 - mid) / factor as f64;
+                let sinc =
+                    if t.abs() < 1e-12 { 1.0 } else { (std::f64::consts::PI * t).sin() / (std::f64::consts::PI * t) };
+                let r = (i as f64 - mid) / (mid + 1.0);
+                sinc * bessel_i0(beta * (1.0 - r * r).max(0.0).sqrt()) / bessel_i0(beta)
+            })
+            .collect();
+        let phases = (0..factor)
+            .map(|p| {
+                let mut v: Vec<f64> = (0..taps).map(|k| h[k * factor + p]).collect();
+                let sum: f64 = v.iter().sum();
+                if sum.abs() > 1e-9 {
+                    v.iter_mut().for_each(|c| *c /= sum);
+                }
+                v
+            })
+            .collect();
+        let channels = fmt.channels.max(1) as usize;
+        TruePeakMeter { channels, factor, taps, phases, hist: vec![vec![0.0; taps]; channels], pos: 0, peak: 0.0 }
+    }
+
+    pub fn process(&mut self, interleaved: &[f32]) {
+        for &s in interleaved {
+            let c = self.pos;
+            self.pos = if c + 1 == self.channels { 0 } else { c + 1 };
+            let x = s as f64;
+            self.peak = self.peak.max(x.abs());
+            if self.factor == 1 {
+                continue;
+            }
+            let h = &mut self.hist[c];
+            h.copy_within(1.., 0);
+            h[self.taps - 1] = x;
+            for ph in &self.phases {
+                // Coefficients run oldest-to-newest reversed (convolution).
+                let y: f64 = ph.iter().rev().zip(h.iter()).map(|(k, v)| k * v).sum();
+                self.peak = self.peak.max(y.abs());
+            }
+        }
+    }
+
+    /// Highest linear peak so far.
+    pub fn peak(&self) -> f64 {
+        self.peak
+    }
+}
+
+/// Linear amplitude to dB (−inf for silence).
+pub fn to_db(v: f64) -> f64 {
+    if v > 0.0 {
+        20.0 * v.log10()
+    } else {
+        f64::NEG_INFINITY
     }
 }
 

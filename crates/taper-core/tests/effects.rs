@@ -1,0 +1,293 @@
+//! Fades, EQ, normalization, true peak, dither and polywav ISO tracks.
+
+use std::path::{Path, PathBuf};
+
+use taper_core::audio::{self, PcmWrite};
+use taper_core::dsp::{Dither, Quantizer, TruePeakMeter};
+use taper_core::effects::{self, EqBand, FadeCurve, Normalize, ProcessOptions};
+use taper_core::ops::{OutputSpec, SampleFormat};
+use taper_core::polywav;
+use taper_core::wav::WavWriter;
+use taper_core::PcmFormat;
+
+fn write_float(path: &Path, rate: u32, ch: usize, frames: usize, f: impl Fn(usize, usize) -> f32) {
+    let fmt = PcmFormat::float(rate, ch as u16, 32);
+    let mut data = Vec::with_capacity(frames * ch * 4);
+    for i in 0..frames {
+        for c in 0..ch {
+            data.extend_from_slice(&f(i, c).to_le_bytes());
+        }
+    }
+    let mut w: Box<dyn PcmWrite> = Box::new(WavWriter::create(path, fmt).unwrap());
+    w.write(&data).unwrap();
+    w.finish().unwrap();
+}
+
+fn read_float(path: &Path) -> (PcmFormat, Vec<f32>) {
+    let mut r = audio::open(path).unwrap();
+    let fmt = r.format();
+    let mut out = vec![0u8; r.data_len() as usize];
+    let n = audio::read_full(r.as_mut(), &mut out).unwrap();
+    out.truncate(n);
+    let mut v = Vec::new();
+    taper_core::resample::pcm_to_f32(&fmt, &out, &mut v);
+    (fmt, v)
+}
+
+fn sine(freq: f64, rate: u32, amp: f64) -> impl Fn(usize, usize) -> f32 {
+    move |i, _| (amp * (2.0 * std::f64::consts::PI * freq * i as f64 / rate as f64).sin()) as f32
+}
+
+fn run(files: &[PathBuf], opts: &ProcessOptions, dir: &Path) -> Vec<effects::ProcessResult> {
+    let spec = OutputSpec { dir: Some(dir.join("out")), overwrite: true, ..Default::default() };
+    effects::process(files, opts, |_| Ok(spec.clone()), |f, s| s.path_for(f, ""), |_| Ok(())).unwrap()
+}
+
+#[test]
+fn fades_touch_only_first_and_last_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let rate = 48_000;
+    let files: Vec<PathBuf> = (0..3).map(|i| dir.path().join(format!("t{i}.wav"))).collect();
+    for f in &files {
+        write_float(f, rate, 2, rate as usize * 2, |_, _| 0.5);
+    }
+    let opts = ProcessOptions { fade_in: 0.5, fade_out: 1.0, fade_curve: FadeCurve::Linear, ..Default::default() };
+    let res = run(&files, &opts, dir.path());
+    assert!(res[0].faded_in && !res[0].faded_out);
+    assert!(!res[1].faded_in && !res[1].faded_out);
+    assert!(!res[2].faded_in && res[2].faded_out);
+
+    let (_, a) = read_float(&res[0].output);
+    assert_eq!(a[0], 0.0);
+    let quarter = rate as usize / 4 * 2; // 0.25 s in, halfway through the fade
+    assert!((a[quarter] - 0.25).abs() < 1e-3, "{}", a[quarter]);
+    assert_eq!(a[rate as usize * 2], 0.5); // 1 s in: done fading
+    assert_eq!(*a.last().unwrap(), 0.5);
+
+    let (_, b) = read_float(&res[1].output);
+    assert!(b.iter().all(|&v| v == 0.5));
+
+    let (_, c) = read_float(&res[2].output);
+    assert_eq!(c.len(), rate as usize * 4);
+    assert_eq!(c[0], 0.5);
+    assert_eq!(*c.last().unwrap(), 0.0);
+    let half = c.len() - rate as usize; // 0.5 s before the end
+    assert!((c[half] - 0.25).abs() < 1e-3, "{}", c[half]);
+}
+
+#[test]
+fn single_file_gets_both_fades() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("one.wav");
+    write_float(&f, 44_100, 1, 44_100, |_, _| 1.0);
+    let opts = ProcessOptions { fade_in: 0.1, fade_out: 0.1, ..Default::default() };
+    let res = run(std::slice::from_ref(&f), &opts, dir.path());
+    let (_, v) = read_float(&res[0].output);
+    assert_eq!(v[0], 0.0);
+    assert_eq!(*v.last().unwrap(), 0.0);
+    assert_eq!(v[22_050], 1.0);
+}
+
+#[test]
+fn lufs_normalization_hits_target_album_and_per_track() {
+    let dir = tempfile::tempdir().unwrap();
+    let rate = 48_000;
+    let a = dir.path().join("a.wav");
+    let b = dir.path().join("b.wav");
+    write_float(&a, rate, 2, rate as usize * 5, sine(1000.0, rate, 0.1));
+    write_float(&b, rate, 2, rate as usize * 5, sine(1000.0, rate, 0.2));
+    let files = vec![a, b];
+    let before = effects::measure(&files, None).unwrap();
+    let diff = before.files[1].1.unwrap() - before.files[0].1.unwrap();
+    assert!((diff - 6.02).abs() < 0.05, "{diff}");
+
+    // Album: one gain, the set lands on the target, the 6 dB difference stays.
+    let opts = ProcessOptions { normalize: Some(Normalize::Lufs(-16.0)), ..Default::default() };
+    let res = run(&files, &opts, dir.path());
+    assert_eq!(res[0].gain_db, res[1].gain_db);
+    let outs: Vec<PathBuf> = res.iter().map(|r| r.output.clone()).collect();
+    let after = effects::measure(&outs, None).unwrap();
+    assert!((after.album_lufs.unwrap() + 16.0).abs() < 0.05, "{:?}", after.album_lufs);
+
+    // Per track: each file on the target.
+    let opts = ProcessOptions { per_track: true, ..opts };
+    let res = run(&files, &opts, dir.path());
+    let outs: Vec<PathBuf> = res.iter().map(|r| r.output.clone()).collect();
+    for (_, l, _, _) in effects::measure(&outs, None).unwrap().files {
+        assert!((l.unwrap() + 16.0).abs() < 0.05, "{l:?}");
+    }
+}
+
+#[test]
+fn true_peak_ceiling_limits_gain() {
+    let dir = tempfile::tempdir().unwrap();
+    let rate = 44_100;
+    let f = dir.path().join("loud.wav");
+    write_float(&f, rate, 2, rate as usize * 3, sine(997.0, rate, 0.5));
+    // A -6 dBFS stereo sine measures about -6 LUFS: 0 LUFS would need +6 dB,
+    // the -1 dBTP ceiling allows +5.
+    let opts =
+        ProcessOptions { normalize: Some(Normalize::Lufs(0.0)), true_peak_ceiling: Some(-1.0), ..Default::default() };
+    let res = run(std::slice::from_ref(&f), &opts, dir.path());
+    assert!((res[0].true_peak_after().unwrap() + 1.0).abs() < 0.01);
+    let m = effects::measure(&[res[0].output.clone()], None).unwrap();
+    assert!(m.album_true_peak <= -0.99, "{}", m.album_true_peak);
+
+    // Peak normalization.
+    let opts = ProcessOptions { normalize: Some(Normalize::Peak(-3.0)), ..Default::default() };
+    let res = run(std::slice::from_ref(&f), &opts, dir.path());
+    let m = effects::measure(&[res[0].output.clone()], None).unwrap();
+    assert!((m.album_peak + 3.0).abs() < 0.01, "{}", m.album_peak);
+}
+
+#[test]
+fn true_peak_sees_between_samples() {
+    // A quarter-rate sine sampled 45 degrees off its peaks: every sample is
+    // at 0.707 but the waveform reaches 1.0.
+    let fmt = PcmFormat::float(48_000, 1, 32);
+    let x: Vec<f32> = (0..4800)
+        .map(|i| (std::f64::consts::FRAC_PI_2 * i as f64 + std::f64::consts::FRAC_PI_4).sin() as f32)
+        .collect();
+    let mut m = TruePeakMeter::new(fmt);
+    m.process(&x);
+    let db = taper_core::dsp::to_db(m.peak());
+    assert!(db > -0.5 && db < 0.3, "{db}");
+}
+
+#[test]
+fn eq_changes_the_right_frequencies() {
+    let dir = tempfile::tempdir().unwrap();
+    let rate = 48_000;
+    let lo = dir.path().join("lo.wav");
+    let hi = dir.path().join("hi.wav");
+    write_float(&lo, rate, 1, rate as usize * 2, sine(60.0, rate, 0.25));
+    write_float(&hi, rate, 1, rate as usize * 2, sine(5000.0, rate, 0.25));
+    let opts = ProcessOptions { eq: vec!["low-shelf:150:+6".parse::<EqBand>().unwrap()], ..Default::default() };
+    let spec = OutputSpec { dir: Some(dir.path().join("out")), overwrite: true, ..Default::default() };
+    for (f, want) in [(&lo, 6.0), (&hi, 0.0)] {
+        let r = effects::process(
+            std::slice::from_ref(f),
+            &opts,
+            |_| Ok(spec.clone()),
+            |f, s| s.path_for(f, ""),
+            |_| Ok(()),
+        )
+        .unwrap();
+        let before = effects::measure(std::slice::from_ref(f), None).unwrap().album_peak;
+        let after = effects::measure(&[r[0].output.clone()], None).unwrap().album_peak;
+        assert!((after - before - want).abs() < 0.3, "{}: {}", f.display(), after - before);
+    }
+}
+
+fn error_signal(dither: Dither) -> Vec<f64> {
+    let fmt = PcmFormat::int(44_100, 1, 16);
+    let x: Vec<f32> = (0..44_100).map(|i| (0.001 * (i as f64 * 0.05).sin()) as f32).collect();
+    let mut q = Quantizer::with_dither(fmt, dither);
+    let mut bytes = Vec::new();
+    q.quantize(&x, &mut bytes);
+    bytes.chunks_exact(2).zip(&x).map(|(b, &s)| i16::from_le_bytes([b[0], b[1]]) as f64 - s as f64 * 32768.0).collect()
+}
+
+fn var(v: &[f64]) -> f64 {
+    let m = v.iter().sum::<f64>() / v.len() as f64;
+    v.iter().map(|x| (x - m) * (x - m)).sum::<f64>() / v.len() as f64
+}
+
+#[test]
+fn dither_modes() {
+    let none = error_signal(Dither::None);
+    assert!(none.iter().all(|e| e.abs() <= 0.5 + 1e-9));
+    // TPDF adds noise of 1/4 LSB² on top of the 1/12 from rounding.
+    let tpdf = error_signal(Dither::Tpdf);
+    assert!((var(&tpdf) - (1.0 / 12.0 + 1.0 / 6.0)).abs() < 0.03, "{}", var(&tpdf));
+    let rpdf = error_signal(Dither::Rpdf);
+    assert!(var(&rpdf) < var(&tpdf));
+    // Shaped noise sits up high: its sample-to-sample difference is far
+    // bigger than white noise's (which is 2x the variance).
+    let shaped = error_signal(Dither::Shaped);
+    let diff: Vec<f64> = shaped.windows(2).map(|w| w[1] - w[0]).collect();
+    let ratio = var(&diff) / var(&shaped);
+    assert!(ratio > 2.8, "{ratio}");
+    let tdiff: Vec<f64> = tpdf.windows(2).map(|w| w[1] - w[0]).collect();
+    assert!((var(&tdiff) / var(&tpdf) - 2.0).abs() < 0.2);
+    assert_eq!("shaped".parse::<Dither>().unwrap(), Dither::Shaped);
+}
+
+#[test]
+fn dither_and_bit_depth_in_process() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("hi.wav");
+    write_float(&f, 48_000, 2, 48_000, sine(440.0, 48_000, 0.3));
+    let opts = ProcessOptions {
+        sample: Some(SampleFormat { bits: 16, float: false }),
+        dither: Dither::Shaped,
+        ..Default::default()
+    };
+    let res = run(std::slice::from_ref(&f), &opts, dir.path());
+    let (fmt, v) = read_float(&res[0].output);
+    assert_eq!(fmt, PcmFormat::int(48_000, 2, 16));
+    assert_eq!(v.len(), 96_000);
+}
+
+/// An 8-channel 32-bit float polywav with iXML track names.
+fn polywav_file(path: &Path) {
+    write_float(path, 48_000, 8, 4800, |i, c| (c as f32 + 1.0) / 10.0 * if i % 2 == 0 { 1.0 } else { -1.0 });
+    let names = ["Kick", "Snare", "Gtr L", "Gtr R", "Bass", "Vox", "AUD L", "AUD R"];
+    let mut xml = String::from("<?xml version=\"1.0\"?><BWFXML><TRACK_LIST><TRACK_COUNT>8</TRACK_COUNT>");
+    for (i, n) in names.iter().enumerate() {
+        xml += &format!(
+            "<TRACK><CHANNEL_INDEX>{}</CHANNEL_INDEX><INTERLEAVE_INDEX>{}</INTERLEAVE_INDEX><NAME>{}</NAME></TRACK>",
+            i + 1,
+            i + 1,
+            n
+        );
+    }
+    xml += "</TRACK_LIST></BWFXML>";
+    let mut bytes = std::fs::read(path).unwrap();
+    let mut body = xml.into_bytes();
+    if body.len() % 2 == 1 {
+        body.push(0);
+    }
+    bytes.extend_from_slice(b"iXML");
+    bytes.extend_from_slice(&(body.len() as u32).to_le_bytes());
+    bytes.extend_from_slice(&body);
+    let riff = (bytes.len() - 8) as u32;
+    bytes[4..8].copy_from_slice(&riff.to_le_bytes());
+    std::fs::write(path, bytes).unwrap();
+}
+
+#[test]
+fn polywav_names_levels_split_and_process() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("SD_0001.wav");
+    polywav_file(&f);
+    let names = polywav::track_names(&f).unwrap();
+    assert_eq!(names.len(), 8);
+    assert_eq!(names[6], (6, "AUD L".to_string()));
+    let levels = polywav::channel_levels(&f).unwrap();
+    assert!((levels[0].peak_db - 20.0 * 0.1f64.log10()).abs() < 0.01);
+    assert!((levels[7].peak_db - 20.0 * 0.8f64.log10()).abs() < 0.01);
+
+    let spec = OutputSpec { dir: Some(dir.path().join("iso")), overwrite: true, ..Default::default() };
+    let out = polywav::split(&f, &[vec![1], vec![6, 7]], &spec).unwrap();
+    assert!(out[0].ends_with("SD_0001_2_Snare.wav"), "{}", out[0].display());
+    assert!(out[1].ends_with("SD_0001_7-8_AUD_L+AUD_R.wav"), "{}", out[1].display());
+    let (fmt, v) = read_float(&out[1]);
+    assert_eq!(fmt, PcmFormat::float(48_000, 2, 32));
+    assert_eq!(&v[..4], &[0.7, 0.8, -0.7, -0.8]);
+
+    // Process the audience pair: mixdown to 24-bit with a fade.
+    let opts = ProcessOptions {
+        channels: Some(polywav::parse_channel_list("7,8").unwrap()),
+        sample: Some(SampleFormat { bits: 24, float: false }),
+        fade_in: 0.01,
+        ..Default::default()
+    };
+    let res = run(std::slice::from_ref(&f), &opts, dir.path());
+    let (fmt, v) = read_float(&res[0].output);
+    assert_eq!(fmt, PcmFormat::int(48_000, 2, 24));
+    assert_eq!(v[0], 0.0);
+    assert!((v[v.len() - 1].abs() - 0.8).abs() < 1e-3);
+
+    assert!(polywav::open_channels(&f, Some(&[8])).is_err());
+}

@@ -1,0 +1,530 @@
+//! The Process tab (fades, EQ, normalization, dither) and the Polywav tab
+//! (ISO tracks from multitrack recorder files).
+
+use super::*;
+use taper_core::dsp::Dither;
+use taper_core::effects::{self, EqBand, EqKind, FadeCurve, Normalize, ProcessOptions};
+use taper_core::polywav;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NormKind {
+    Off,
+    Lufs,
+    Peak,
+    TruePeak,
+}
+
+pub(crate) struct ProcessState {
+    fade_in_on: bool,
+    fade_in: f64,
+    fade_out_on: bool,
+    fade_out: f64,
+    curve: FadeCurve,
+    eq: Vec<EqBand>,
+    norm: NormKind,
+    lufs: f64,
+    peak: f64,
+    per_track: bool,
+    ceiling_on: bool,
+    ceiling: f64,
+    gain: f64,
+    bits: String,
+    rate: String,
+    dither: Dither,
+    channels: String,
+    use_convert_format: bool,
+}
+
+impl Default for ProcessState {
+    fn default() -> Self {
+        ProcessState {
+            fade_in_on: false,
+            fade_in: 3.0,
+            fade_out_on: false,
+            fade_out: 8.0,
+            curve: FadeCurve::Sine,
+            eq: Vec::new(),
+            norm: NormKind::Off,
+            lufs: -16.0,
+            peak: -1.0,
+            per_track: false,
+            ceiling_on: true,
+            ceiling: -1.0,
+            gain: 0.0,
+            bits: "same".into(),
+            rate: String::new(),
+            dither: Dither::Tpdf,
+            channels: String::new(),
+            use_convert_format: false,
+        }
+    }
+}
+
+pub(crate) struct PolyChannel {
+    pub name: String,
+    pub peak_db: f64,
+    pub rms_db: f64,
+    pub selected: bool,
+}
+
+#[derive(Default)]
+pub(crate) struct PolyState {
+    pub file: Option<PathBuf>,
+    pub format: String,
+    pub channels: Vec<PolyChannel>,
+    /// One file with all checked channels (true) or one mono file per channel.
+    pub together: bool,
+    candidates: Vec<PathBuf>,
+    seen: Vec<PathBuf>,
+}
+
+fn db(v: f64) -> String {
+    if v.is_finite() {
+        format!("{v:.1}")
+    } else {
+        "-inf".into()
+    }
+}
+
+impl App {
+    fn process_options(&self) -> Result<ProcessOptions, String> {
+        let p = &self.process;
+        let channels = match p.channels.trim() {
+            "" => None,
+            c => Some(polywav::parse_channel_list(c)?),
+        };
+        let sample = match p.bits.as_str() {
+            "same" => None,
+            b => Some(b.parse::<ops::SampleFormat>()?),
+        };
+        let rate = match p.rate.trim() {
+            "" => None,
+            r => Some(r.parse::<u32>().map_err(|_| format!("bad sample rate {r:?}"))?),
+        };
+        Ok(ProcessOptions {
+            channels,
+            rate,
+            sample,
+            fade_in: if p.fade_in_on { p.fade_in } else { 0.0 },
+            fade_out: if p.fade_out_on { p.fade_out } else { 0.0 },
+            fade_curve: p.curve,
+            eq: p.eq.clone(),
+            normalize: match p.norm {
+                NormKind::Off => None,
+                NormKind::Lufs => Some(Normalize::Lufs(p.lufs)),
+                NormKind::Peak => Some(Normalize::Peak(p.peak)),
+                NormKind::TruePeak => Some(Normalize::TruePeak(p.peak)),
+            },
+            per_track: p.per_track,
+            true_peak_ceiling: p.ceiling_on.then_some(p.ceiling),
+            gain_db: p.gain,
+            dither: p.dither,
+        })
+    }
+
+    pub(crate) fn process_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        ui.heading("Process");
+        ui.label(
+            "The selected files (or all) are one set, in list order: the fade in goes on the first file and the \
+             fade out on the last. Normalization uses one gain for the whole set unless \"each file\" is on.",
+        );
+        let files = self.lossless_targets();
+        let busy = self.busy();
+        egui::ScrollArea::vertical().id_salt("process").show(ui, |ui| {
+            let p = &mut self.process;
+            ui.add_space(4.0);
+            ui.strong("Fades");
+            ui.horizontal(|ui| {
+                ui.checkbox(&mut p.fade_in_on, "Fade in first track over");
+                ui.add_enabled(
+                    p.fade_in_on,
+                    egui::DragValue::new(&mut p.fade_in).range(0.0..=120.0).speed(0.1).suffix(" s"),
+                );
+                ui.add_space(12.0);
+                ui.checkbox(&mut p.fade_out_on, "Fade out last track over");
+                ui.add_enabled(
+                    p.fade_out_on,
+                    egui::DragValue::new(&mut p.fade_out).range(0.0..=120.0).speed(0.1).suffix(" s"),
+                );
+                ui.add_space(12.0);
+                egui::ComboBox::from_label("curve").selected_text(p.curve.name()).show_ui(ui, |ui| {
+                    for c in FadeCurve::ALL {
+                        ui.selectable_value(&mut p.curve, c, c.name());
+                    }
+                });
+            });
+
+            ui.separator();
+            ui.strong("EQ");
+            let mut remove = None;
+            for (i, b) in p.eq.iter_mut().enumerate() {
+                ui.horizontal(|ui| {
+                    egui::ComboBox::from_id_salt(("eqk", i)).selected_text(b.kind.name()).show_ui(ui, |ui| {
+                        for k in EqKind::ALL {
+                            if ui.selectable_value(&mut b.kind, k, k.name()).changed() {
+                                b.q = k.default_q();
+                            }
+                        }
+                    });
+                    let speed = b.freq * 0.01;
+                    ui.add(egui::DragValue::new(&mut b.freq).range(10.0..=40_000.0).speed(speed).suffix(" Hz"));
+                    if b.kind.has_gain() {
+                        ui.add(egui::DragValue::new(&mut b.gain_db).range(-24.0..=24.0).speed(0.1).suffix(" dB"));
+                    }
+                    ui.label("Q");
+                    ui.add(egui::DragValue::new(&mut b.q).range(0.1..=20.0).speed(0.01));
+                    if ui.small_button("✕").clicked() {
+                        remove = Some(i);
+                    }
+                });
+            }
+            if let Some(i) = remove {
+                p.eq.remove(i);
+            }
+            ui.horizontal(|ui| {
+                if ui.button("+ band").clicked() {
+                    p.eq.push(EqBand::new(EqKind::Peak, 1000.0, 0.0));
+                }
+                if ui.button("+ rumble filter (high-pass 40 Hz)").clicked() {
+                    p.eq.push(EqBand::new(EqKind::HighPass, 40.0, 0.0));
+                }
+            });
+            if !p.eq.is_empty() {
+                eq_curve(ui, &p.eq);
+            }
+
+            ui.separator();
+            ui.strong("Level");
+            ui.horizontal(|ui| {
+                ui.label("Normalize to");
+                ui.radio_value(&mut p.norm, NormKind::Off, "off");
+                ui.radio_value(&mut p.norm, NormKind::Lufs, "loudness");
+                ui.radio_value(&mut p.norm, NormKind::Peak, "sample peak");
+                ui.radio_value(&mut p.norm, NormKind::TruePeak, "true peak");
+                match p.norm {
+                    NormKind::Lufs => {
+                        ui.add(egui::DragValue::new(&mut p.lufs).range(-40.0..=0.0).speed(0.1).suffix(" LUFS"));
+                    }
+                    NormKind::Peak | NormKind::TruePeak => {
+                        ui.add(egui::DragValue::new(&mut p.peak).range(-20.0..=0.0).speed(0.1).suffix(" dB"));
+                    }
+                    NormKind::Off => {}
+                }
+                ui.checkbox(&mut p.per_track, "each file on its own");
+            });
+            ui.horizontal(|ui| {
+                ui.checkbox(&mut p.ceiling_on, "True-peak ceiling");
+                ui.add_enabled(
+                    p.ceiling_on,
+                    egui::DragValue::new(&mut p.ceiling).range(-20.0..=0.0).speed(0.1).suffix(" dBTP"),
+                );
+                ui.add_space(12.0);
+                ui.label("Extra gain");
+                ui.add(egui::DragValue::new(&mut p.gain).range(-40.0..=40.0).speed(0.1).suffix(" dB"));
+            });
+            ui.label("Common targets: -14 LUFS streaming, -16 LUFS portable/podcast, -23 LUFS broadcast (EBU R128).");
+
+            ui.separator();
+            ui.strong("Output");
+            ui.horizontal(|ui| {
+                ui.label("Bit depth");
+                egui::ComboBox::from_id_salt("pbits").selected_text(p.bits.clone()).show_ui(ui, |ui| {
+                    for b in ["same", "16", "24", "32", "32f"] {
+                        ui.selectable_value(&mut p.bits, b.to_string(), b);
+                    }
+                });
+                ui.label("Dither");
+                egui::ComboBox::from_id_salt("dither").selected_text(p.dither.name()).show_ui(ui, |ui| {
+                    for d in Dither::ALL {
+                        ui.selectable_value(&mut p.dither, d, d.name());
+                    }
+                });
+                ui.label("Sample rate");
+                ui.add(egui::TextEdit::singleline(&mut p.rate).hint_text("same").desired_width(70.0));
+                ui.label("Channels");
+                ui.add(egui::TextEdit::singleline(&mut p.channels).hint_text("all, or e.g. 7,8").desired_width(110.0));
+            });
+            ui.checkbox(
+                &mut p.use_convert_format,
+                "Write in the Convert tab's format and folder (otherwise each file's own format)",
+            );
+            ui.label(
+                "Dither applies when going to 16 or 24 bits. \"shaped\" pushes the noise above 15 kHz (44.1/48 kHz).",
+            );
+        });
+
+        ui.separator();
+        let opts = self.process_options();
+        if let Err(e) = &opts {
+            ui.colored_label(egui::Color32::LIGHT_RED, e);
+        }
+        ui.horizontal(|ui| {
+            let ready = !busy && !files.is_empty() && opts.is_ok();
+            if ui.add_enabled(ready, egui::Button::new("Measure levels")).clicked() {
+                let files = files.clone();
+                let ch = opts.as_ref().ok().and_then(|o| o.channels.clone());
+                self.start(ctx, "Levels", move |r| match effects::measure(&files, ch.as_deref()) {
+                    Ok(m) => {
+                        r.line(format!("{:>8} {:>8} {:>8}  file", "LUFS", "peak", "TP"));
+                        for (f, l, p, t) in &m.files {
+                            r.line(format!(
+                                "{:>8} {:>8} {:>8}  {}",
+                                l.map_or("-".into(), db),
+                                db(*p),
+                                db(*t),
+                                f.display()
+                            ));
+                        }
+                        r.line(format!(
+                            "{:>8} {:>8} {:>8}  (all)",
+                            m.album_lufs.map_or("-".into(), db),
+                            db(m.album_peak),
+                            db(m.album_true_peak)
+                        ));
+                        true
+                    }
+                    Err(e) => {
+                        r.line(format!("FAILED  {e}"));
+                        false
+                    }
+                });
+            }
+            let noop = opts.as_ref().map_or(true, |o| o.is_noop());
+            if ui.add_enabled(ready && !noop, egui::Button::new("Process")).clicked() {
+                let opts = opts.clone().unwrap();
+                let files = files.clone();
+                let convert_spec = self.spec();
+                let like_input = self.spec_like_input();
+                let use_convert = self.process.use_convert_format;
+                self.start(ctx, "Process", move |r| {
+                    let total =
+                        files.len() * if opts.normalize.is_some() || opts.true_peak_ceiling.is_some() { 2 } else { 1 };
+                    let mut step = 0;
+                    let res = effects::process(
+                        &files,
+                        &opts,
+                        |f| Ok(if use_convert { convert_spec.clone() } else { like_input(f) }),
+                        |f, spec| spec.path_for(f, "-processed"),
+                        |msg| {
+                            if r.cancelled() {
+                                return Err(taper_core::Error::msg("stopped"));
+                            }
+                            r.progress(step, total);
+                            step += 1;
+                            r.line(msg.to_string());
+                            Ok(())
+                        },
+                    );
+                    match res {
+                        Ok(results) => {
+                            for x in results {
+                                let mut notes = vec![format!("gain {:+.2} dB", x.gain_db)];
+                                if let Some(l) = x.lufs_after() {
+                                    notes.push(format!("{l:.1} LUFS"));
+                                }
+                                if let Some(t) = x.true_peak_after() {
+                                    notes.push(format!("{} dBTP", db(t)));
+                                }
+                                if x.faded_in {
+                                    notes.push("faded in".into());
+                                }
+                                if x.faded_out {
+                                    notes.push("faded out".into());
+                                }
+                                let ext = x.output.extension().and_then(|e| e.to_str()).unwrap_or("");
+                                if !matches!(ext, "wav" | "aif" | "aiff") {
+                                    let _ = tags::copy(&x.input, &x.output);
+                                }
+                                r.line(format!(
+                                    "OK      {} -> {}  {}",
+                                    x.input.display(),
+                                    x.output.display(),
+                                    notes.join(", ")
+                                ));
+                            }
+                            r.progress(total, total);
+                            true
+                        }
+                        Err(e) => {
+                            r.line(format!("FAILED  {e}"));
+                            false
+                        }
+                    }
+                });
+            }
+            ui.label(format!("{} file(s); outputs get \"-processed\" added to the name", files.len()));
+        });
+    }
+
+    pub(crate) fn polywav_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        ui.heading("Polywav ISO tracks");
+        ui.label(
+            "Multitrack recorders (Sound Devices, Zoom, Tascam…) write one WAV holding every input. Pick the \
+             channels you want and export them as ISO files, or use them in the Process tab's Channels box.",
+        );
+        let busy = self.busy();
+        // Opening files every frame would be slow: refresh the list when the file list changes.
+        let key: Vec<PathBuf> = self.files.iter().map(|f| f.path.clone()).collect();
+        if key != self.poly.seen {
+            self.poly.candidates = key
+                .iter()
+                .filter(|p| {
+                    matches!(audio::detect(p), Ok(audio::AudioKind::Wav))
+                        && audio::open(p).is_ok_and(|r| r.format().channels > 2)
+                })
+                .cloned()
+                .collect();
+            self.poly.seen = key;
+            if !self.poly.file.as_ref().is_some_and(|f| self.poly.candidates.contains(f)) {
+                self.poly.file = self.poly.candidates.first().cloned();
+                self.poly.channels.clear();
+            }
+        }
+        let wavs = self.poly.candidates.clone();
+        ui.horizontal(|ui| {
+            let label = self.poly.file.as_ref().map_or("choose a file".to_string(), |f| f.display().to_string());
+            egui::ComboBox::from_label("file").selected_text(label).width(420.0).show_ui(ui, |ui| {
+                for w in &wavs {
+                    if ui.selectable_label(self.poly.file.as_ref() == Some(w), w.display().to_string()).clicked() {
+                        self.poly.file = Some(w.clone());
+                        self.poly.channels.clear();
+                    }
+                }
+            });
+            if wavs.is_empty() {
+                ui.label("(add WAV files with more than two channels in the Files tab)");
+            }
+        });
+        let Some(file) = self.poly.file.clone() else { return };
+        if self.poly.channels.is_empty() {
+            if ui.add_enabled(!busy, egui::Button::new("Read channels and levels")).clicked() {
+                let f = file.clone();
+                self.start(ctx, "Polywav channels", move |r| {
+                    let fmt = match audio::open(&f) {
+                        Ok(a) => a.format(),
+                        Err(e) => {
+                            r.line(format!("FAILED  {e}"));
+                            return false;
+                        }
+                    };
+                    let names = polywav::track_names(&f).unwrap_or_default();
+                    match polywav::channel_levels(&f) {
+                        Ok(levels) => {
+                            let rows = levels
+                                .iter()
+                                .enumerate()
+                                .map(|(c, l)| PolyChannel {
+                                    name: names
+                                        .iter()
+                                        .find(|(i, _)| *i == c)
+                                        .map(|(_, n)| n.clone())
+                                        .unwrap_or_default(),
+                                    peak_db: l.peak_db,
+                                    rms_db: l.rms_db,
+                                    selected: false,
+                                })
+                                .collect();
+                            r.send(Msg::Poly(f.clone(), fmt.to_string(), rows));
+                            r.line(format!("OK      {}: {} channels", f.display(), fmt.channels));
+                            true
+                        }
+                        Err(e) => {
+                            r.line(format!("FAILED  {e}"));
+                            false
+                        }
+                    }
+                });
+            }
+            return;
+        }
+        ui.label(&self.poly.format);
+        egui::Grid::new("poly").striped(true).show(ui, |ui| {
+            ui.strong("");
+            ui.strong("Ch");
+            ui.strong("Track name");
+            ui.strong("Peak dBFS");
+            ui.strong("RMS dBFS");
+            ui.end_row();
+            for (i, c) in self.poly.channels.iter_mut().enumerate() {
+                ui.checkbox(&mut c.selected, "");
+                ui.label((i + 1).to_string());
+                ui.label(if c.name.is_empty() { "—" } else { &c.name });
+                ui.label(db(c.peak_db));
+                ui.label(db(c.rms_db));
+                ui.end_row();
+            }
+        });
+        let chosen: Vec<usize> =
+            self.poly.channels.iter().enumerate().filter(|(_, c)| c.selected).map(|(i, _)| i).collect();
+        ui.horizontal(|ui| {
+            if ui.button("All").clicked() {
+                self.poly.channels.iter_mut().for_each(|c| c.selected = true);
+            }
+            if ui.button("None").clicked() {
+                self.poly.channels.iter_mut().for_each(|c| c.selected = false);
+            }
+            ui.radio_value(&mut self.poly.together, false, "one mono file per channel");
+            ui.radio_value(&mut self.poly.together, true, "one file with these channels (e.g. a stereo pair)");
+        });
+        ui.horizontal(|ui| {
+            let list = chosen.iter().map(|c| (c + 1).to_string()).collect::<Vec<_>>().join(",");
+            if ui.add_enabled(!busy && !chosen.is_empty(), egui::Button::new("Export ISO tracks")).clicked() {
+                let groups: Vec<Vec<usize>> =
+                    if self.poly.together { vec![chosen.clone()] } else { chosen.iter().map(|&c| vec![c]).collect() };
+                let spec = self.spec();
+                let f = file.clone();
+                self.start(ctx, "Export ISO tracks", move |r| match polywav::split(&f, &groups, &spec) {
+                    Ok(made) => {
+                        for m in made {
+                            r.line(format!("OK      -> {}", m.display()));
+                        }
+                        true
+                    }
+                    Err(e) => {
+                        r.line(format!("FAILED  {e}"));
+                        false
+                    }
+                });
+            }
+            if ui.add_enabled(!chosen.is_empty(), egui::Button::new("Use in Process tab")).clicked() {
+                self.process.channels = list.clone();
+                self.tab = Tab::Process;
+            }
+            ui.label(
+                "Exports use the Convert tab's format and folder; 32-bit float stays float in WAV, AIFF and WavPack.",
+            );
+        });
+    }
+}
+
+/// Draw the combined EQ response, 20 Hz to 20 kHz, ±18 dB.
+fn eq_curve(ui: &mut egui::Ui, bands: &[EqBand]) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width().min(640.0), 120.0), egui::Sense::hover());
+    let painter = ui.painter_at(rect);
+    let vis = ui.visuals();
+    painter.rect_filled(rect, 4.0, vis.extreme_bg_color);
+    let stroke_grid = egui::Stroke::new(0.5, vis.weak_text_color());
+    let (lo, hi) = (20f64.log10(), 20_000f64.log10());
+    let x_of = |f: f64| rect.left() + ((f.log10() - lo) / (hi - lo)) as f32 * rect.width();
+    let y_of = |d: f64| rect.center().y - (d.clamp(-18.0, 18.0) / 18.0) as f32 * (rect.height() / 2.0 - 4.0);
+    for f in [100.0, 1000.0, 10_000.0] {
+        painter.line_segment([egui::pos2(x_of(f), rect.top()), egui::pos2(x_of(f), rect.bottom())], stroke_grid);
+        painter.text(
+            egui::pos2(x_of(f) + 2.0, rect.bottom() - 2.0),
+            egui::Align2::LEFT_BOTTOM,
+            if f >= 1000.0 { format!("{}k", f / 1000.0) } else { format!("{f}") },
+            egui::FontId::proportional(10.0),
+            vis.weak_text_color(),
+        );
+    }
+    painter.line_segment([egui::pos2(rect.left(), y_of(0.0)), egui::pos2(rect.right(), y_of(0.0))], stroke_grid);
+    let rate = 96_000;
+    let pts: Vec<egui::Pos2> = (0..=200)
+        .map(|i| {
+            let f = 10f64.powf(lo + (hi - lo) * i as f64 / 200.0);
+            let d: f64 = bands.iter().map(|b| b.response_db(rate, f)).sum();
+            egui::pos2(x_of(f), y_of(d))
+        })
+        .collect();
+    painter.add(egui::Shape::line(pts, egui::Stroke::new(2.0, vis.selection.bg_fill)));
+}

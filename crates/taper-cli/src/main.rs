@@ -147,6 +147,9 @@ enum Cmd {
         /// New sample format: 8, 16, 24 or 32 (integer bits), or 32f (32-bit float)
         #[arg(short = 'b', long)]
         bits: Option<ops::SampleFormat>,
+        /// Dither for integer output: none, rpdf, tpdf or shaped (noise-shaped)
+        #[arg(long, default_value = "tpdf")]
+        dither: taper_core::dsp::Dither,
         #[arg(long, default_value = "-resampled", allow_hyphen_values = true)]
         suffix: String,
         #[command(flatten)]
@@ -161,6 +164,19 @@ enum Cmd {
         #[command(flatten)]
         out: OutArgs,
     },
+    /// Fade in/out, EQ, normalize (LUFS / peak / true peak), dither, pick polywav channels
+    Process(Box<ProcessArgs>),
+    /// Measure loudness (LUFS), sample peak and true peak
+    Levels {
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        /// Measure only these channels, e.g. 7,8 (count from 1)
+        #[arg(short = 'c', long)]
+        channels: Option<Chans>,
+    },
+    /// Work with polyphonic WAV files from multitrack recorders (ISO tracks)
+    #[command(subcommand)]
+    Polywav(PolywavCmd),
     /// Calculate ReplayGain 2.0 and write it to tags (album gain per folder)
     Replaygain {
         #[arg(required = true)]
@@ -224,6 +240,97 @@ enum Cmd {
     /// Show, write, copy or remove metadata tags
     #[command(subcommand)]
     Tags(TagsCmd),
+}
+
+/// A channel list such as `1,2,5-8` (1-based on the command line, 0-based inside).
+#[derive(Clone, Debug)]
+struct Chans(Vec<usize>);
+
+impl std::str::FromStr for Chans {
+    type Err = String;
+    fn from_str(s: &str) -> std::result::Result<Self, String> {
+        taper_core::polywav::parse_channel_list(s).map(Chans)
+    }
+}
+
+#[derive(Args)]
+#[command(after_help = "The files are treated as one set in order: the fade in goes on the first file, \
+the fade out on the last, and normalization uses one gain for the set unless --per-track.\n\n\
+Examples:\n  taper process d1t*.flac --fade-in 3 --fade-out 8 --normalize lufs:-16 --true-peak -1\n  \
+taper process show.wav --eq highpass:40 --eq low-shelf:120:-2 --eq peak:3k:-1.5:1.4 -b 16 --dither shaped\n  \
+taper process SD_0001.wav --channels 7,8 -f flac -b 24")]
+struct ProcessArgs {
+    #[arg(required = true)]
+    files: Vec<PathBuf>,
+    /// Fade in at the start of the first file, in seconds
+    #[arg(long, default_value_t = 0.0)]
+    fade_in: f64,
+    /// Fade out at the end of the last file, in seconds
+    #[arg(long, default_value_t = 0.0)]
+    fade_out: f64,
+    /// Fade shape: linear, sine or log
+    #[arg(long, default_value = "sine")]
+    fade_curve: taper_core::effects::FadeCurve,
+    /// EQ band (repeatable): highpass:FREQ[:Q], lowpass:FREQ[:Q], low-shelf:FREQ:GAIN[:Q],
+    /// high-shelf:FREQ:GAIN[:Q], peak:FREQ:GAIN[:Q]. FREQ may end in k
+    #[arg(long, allow_hyphen_values = true)]
+    eq: Vec<taper_core::effects::EqBand>,
+    /// Normalize to lufs:-16 (integrated loudness), peak:-1 (dBFS) or tp:-1 (dBTP)
+    #[arg(long, allow_hyphen_values = true)]
+    normalize: Option<taper_core::effects::Normalize>,
+    /// Normalize each file on its own (default: the set as one album)
+    #[arg(long)]
+    per_track: bool,
+    /// True-peak ceiling in dBTP: the gain is lowered so peaks stay under it
+    #[arg(long, allow_hyphen_values = true)]
+    true_peak: Option<f64>,
+    /// Extra gain in dB
+    #[arg(long, default_value_t = 0.0, allow_hyphen_values = true)]
+    gain: f64,
+    /// Keep only these channels, e.g. 7,8 or 1-4 (count from 1)
+    #[arg(short = 'c', long)]
+    channels: Option<Chans>,
+    /// New sample rate in Hz
+    #[arg(short = 'r', long)]
+    rate: Option<u32>,
+    /// New sample format: 8, 16, 24, 32 or 32f
+    #[arg(short = 'b', long)]
+    bits: Option<ops::SampleFormat>,
+    /// Dither for integer output: none, rpdf, tpdf or shaped
+    #[arg(long, default_value = "tpdf")]
+    dither: taper_core::dsp::Dither,
+    /// Measure and show the gain without writing anything
+    #[arg(short = 'n', long)]
+    dry_run: bool,
+    #[arg(long, default_value = "-processed", allow_hyphen_values = true)]
+    suffix: String,
+    /// Don't copy tags to the output
+    #[arg(long)]
+    no_tags: bool,
+    #[command(flatten)]
+    out: OutArgs,
+}
+
+#[derive(Subcommand)]
+enum PolywavCmd {
+    /// List the channels with their iXML track names and levels
+    Info {
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+    },
+    /// Write ISO tracks: every channel as a mono file, or chosen channels and pairs
+    Split {
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        /// Mono files for these channels, e.g. 1,2,5-6 (default: all)
+        #[arg(short = 'c', long)]
+        channels: Option<Chans>,
+        /// A stereo (or wider) file from these channels, e.g. --group 7,8 (repeatable)
+        #[arg(short = 'g', long)]
+        group: Vec<Chans>,
+        #[command(flatten)]
+        out: OutArgs,
+    },
 }
 
 fn default_jobs() -> usize {
@@ -627,14 +734,14 @@ fn run(cmd: Cmd) -> Result<bool> {
                 Ok(format!("-> {}", dest.display()))
             })
         }
-        Cmd::Resample { files, rate, bits, suffix, out } => {
+        Cmd::Resample { files, rate, bits, dither, suffix, out } => {
             if rate.is_none() && bits.is_none() {
                 bail!("give --rate and/or --bits");
             }
             each_file(&files, |f| {
                 let spec = spec_like_input(&out, f)?;
                 let dest = spec.path_for(f, &suffix);
-                ops::resample(f, &dest, rate, bits, &spec)?;
+                ops::resample_dithered(f, &dest, rate, bits, dither, &spec)?;
                 Ok(format!("-> {}", dest.display()))
             })
         }
@@ -644,6 +751,9 @@ fn run(cmd: Cmd) -> Result<bool> {
             ops::deemphasize(f, &dest, &spec)?;
             Ok(format!("-> {}", dest.display()))
         }),
+        Cmd::Process(a) => process_cmd(*a),
+        Cmd::Levels { files, channels } => levels_cmd(&files, channels.as_ref().map(|c| c.0.as_slice())),
+        Cmd::Polywav(c) => polywav_cmd(c),
         Cmd::Replaygain { files, dry_run, no_album } => replaygain_cmd(&files, dry_run, no_album),
         Cmd::Rename { files, pattern, dry_run } => {
             let mut exts = tags::TAG_EXTENSIONS.to_vec();
@@ -1376,6 +1486,159 @@ fn spec_like_input(out: &OutArgs, f: &Path) -> Result<OutputSpec> {
         audio::AudioKind::Tta => OutputFormat::Tta,
     };
     Ok(out.spec(fmt))
+}
+
+// ---------------------------------------------------------------- process
+
+fn db(v: f64) -> String {
+    if v.is_finite() {
+        format!("{v:.1}")
+    } else {
+        "-inf".into()
+    }
+}
+
+fn process_cmd(a: ProcessArgs) -> Result<bool> {
+    use taper_core::effects::{self, ProcessOptions};
+    let files = audio_inputs(&a.files)?;
+    let opts = ProcessOptions {
+        channels: a.channels.clone().map(|c| c.0),
+        rate: a.rate,
+        sample: a.bits,
+        fade_in: a.fade_in,
+        fade_out: a.fade_out,
+        fade_curve: a.fade_curve,
+        eq: a.eq.clone(),
+        normalize: a.normalize,
+        per_track: a.per_track,
+        true_peak_ceiling: a.true_peak,
+        gain_db: a.gain,
+        dither: a.dither,
+    };
+    if opts.is_noop() {
+        bail!(
+            "nothing to do: give --fade-in, --fade-out, --eq, --normalize, --true-peak, --gain, --channels, -r or -b"
+        );
+    }
+    if a.dry_run {
+        let r = effects::measure(&files, opts.channels.as_deref())?;
+        println!("{:>8} {:>8} {:>8}  file", "LUFS", "peak", "TP");
+        for (f, l, p, t) in &r.files {
+            println!("{:>8} {:>8} {:>8}  {}", l.map_or("-".into(), db), db(*p), db(*t), f.display());
+        }
+        println!(
+            "{:>8} {:>8} {:>8}  (all)",
+            r.album_lufs.map_or("-".into(), db),
+            db(r.album_peak),
+            db(r.album_true_peak)
+        );
+        if opts.eq.is_empty() && opts.fade_in <= 0.0 && opts.fade_out <= 0.0 {
+            println!("(levels before processing; run without -n to apply)");
+        } else {
+            println!("(levels before EQ and fades; run without -n to apply)");
+        }
+        return Ok(true);
+    }
+    let out = a.out.clone();
+    let suffix = a.suffix.clone();
+    let results = effects::process(
+        &files,
+        &opts,
+        |f| spec_like_input(&out, f).map_err(|e| taper_core::Error::msg(e.to_string())),
+        |f, spec| spec.path_for(f, &suffix),
+        |msg| {
+            eprintln!("{msg}");
+            Ok(())
+        },
+    )?;
+    let mut ok = true;
+    for r in &results {
+        let mut notes = Vec::new();
+        if r.gain_db != 0.0 {
+            notes.push(format!("gain {:+.2} dB", r.gain_db));
+        }
+        if let Some(l) = r.lufs_after() {
+            notes.push(format!("{l:.1} LUFS"));
+        }
+        if let Some(t) = r.true_peak_after() {
+            notes.push(format!("{} dBTP", db(t)));
+        }
+        if r.faded_in {
+            notes.push("faded in".into());
+        }
+        if r.faded_out {
+            notes.push("faded out".into());
+        }
+        println!("{} -> {}  {}", r.input.display(), r.output.display(), notes.join(", "));
+        if let Some(t) = r.true_peak_after() {
+            let int_out = !opts.sample.is_some_and(|s| s.float);
+            if t > 0.0 && int_out {
+                eprintln!("  warning: peaks reach {t:+.1} dBTP and may clip; add --true-peak -1");
+            }
+        }
+        if !a.no_tags && !matches!(r.output.extension().and_then(|e| e.to_str()), Some("wav" | "aif" | "aiff")) {
+            if let Err(e) = tags::copy(&r.input, &r.output) {
+                eprintln!("  warning: tags not copied: {e}");
+                ok = false;
+            }
+        }
+    }
+    Ok(ok)
+}
+
+fn levels_cmd(files: &[PathBuf], channels: Option<&[usize]>) -> Result<bool> {
+    let files = audio_inputs(files)?;
+    let r = taper_core::effects::measure(&files, channels)?;
+    println!("{:>8} {:>8} {:>8}  file", "LUFS", "peak", "TP");
+    for (f, l, p, t) in &r.files {
+        println!("{:>8} {:>8} {:>8}  {}", l.map_or("-".into(), db), db(*p), db(*t), f.display());
+    }
+    if r.files.len() > 1 {
+        println!(
+            "{:>8} {:>8} {:>8}  (all)",
+            r.album_lufs.map_or("-".into(), db),
+            db(r.album_peak),
+            db(r.album_true_peak)
+        );
+    }
+    Ok(true)
+}
+
+fn polywav_cmd(c: PolywavCmd) -> Result<bool> {
+    use taper_core::polywav;
+    match c {
+        PolywavCmd::Info { files } => {
+            for f in audio_inputs(&files)? {
+                let info = audio::open(&f)?.format();
+                let names = polywav::track_names(&f).unwrap_or_default();
+                let levels = polywav::channel_levels(&f)?;
+                println!("{}: {}", f.display(), info);
+                for (c, l) in levels.iter().enumerate() {
+                    let name = names.iter().find(|(i, _)| *i == c).map_or("", |(_, n)| n.as_str());
+                    println!(
+                        "  {:>3}  {:<20} peak {:>6} dBFS  rms {:>6} dBFS",
+                        c + 1,
+                        name,
+                        db(l.peak_db),
+                        db(l.rms_db)
+                    );
+                }
+            }
+            Ok(true)
+        }
+        PolywavCmd::Split { files, channels, group, out } => each_file(&files, |f| {
+            let ch = audio::open(f)?.format().channels as usize;
+            let mut groups: Vec<Vec<usize>> = match (&channels, group.is_empty()) {
+                (Some(c), _) => c.0.iter().map(|&c| vec![c]).collect(),
+                (None, true) => (0..ch).map(|c| vec![c]).collect(),
+                (None, false) => Vec::new(),
+            };
+            groups.extend(group.iter().map(|g| g.0.clone()));
+            let spec = spec_like_input(&out, f)?;
+            let made = polywav::split(f, &groups, &spec)?;
+            Ok(made.iter().map(|p| format!("-> {}", p.display())).collect::<Vec<_>>().join("\n  "))
+        }),
+    }
 }
 
 // ---------------------------------------------------------------- replaygain

@@ -775,6 +775,18 @@ pub fn resample(
     sample: Option<SampleFormat>,
     spec: &OutputSpec,
 ) -> Result<()> {
+    resample_dithered(input, dest, rate, sample, crate::dsp::Dither::Tpdf, spec)
+}
+
+/// `resample` with a choice of dither for integer output.
+pub fn resample_dithered(
+    input: &Path,
+    dest: &Path,
+    rate: Option<u32>,
+    sample: Option<SampleFormat>,
+    dither: crate::dsp::Dither,
+    spec: &OutputSpec,
+) -> Result<()> {
     let mut r = audio::open(input)?;
     let src = r.format();
     let out = PcmFormat {
@@ -791,7 +803,7 @@ pub fn resample(
     let mut rs = (out.sample_rate != src.sample_rate)
         .then(|| crate::resample::Resampler::new(src.sample_rate, out.sample_rate, src.channels as usize));
     let out_frames = rs.as_ref().map_or(frames, |rs| rs.output_len(frames));
-    let mut q = crate::dsp::Quantizer::new(out);
+    let mut q = crate::dsp::Quantizer::with_dither(out, dither);
     write_audio(dest, spec, out, Some(out_frames * out.block_align() as u64), |w| {
         let mut tmp = Vec::new();
         let mut bytes = Vec::new();

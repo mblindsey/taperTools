@@ -55,7 +55,10 @@ other commits are under the Actions tab, in each run's artifacts.
 | Torrents | `taper torrent create FOLDER -t URL [--private]`, `taper torrent info`, `taper torrent verify` | |
 | Tags | `taper tags show\|set\|copy\|remove FILES` | FLAC, WavPack, APE, MP3, M4A, Ogg, Opus, WAV, AIFF. Album art (`--cover`), taper fields (`--venue`, `--source`, `--lineage`, `--taper`, `--field KEY=VALUE`), `--number`, `--titles FILE`, `--from-cue` |
 | ReplayGain | `taper replaygain FILES [-n]` | ReplayGain 2.0 (EBU R128 loudness); album gain per folder |
-| Resample | `taper resample FILES -r 44100 -b 16` | High-quality sinc resampler, TPDF dither |
+| Resample | `taper resample FILES -r 44100 -b 16 [--dither shaped]` | High-quality sinc resampler; dither `none`, `rpdf`, `tpdf` (default) or `shaped` (noise-shaped) |
+| Fades, EQ, normalize | `taper process FILES --fade-in 3 --fade-out 8 --eq highpass:40 --normalize lufs:-16 --true-peak -1` | See [Mastering a set](#mastering-a-set) |
+| Loudness and peaks | `taper levels FILES [-c 7,8]` | Integrated LUFS, sample peak and true peak (dBTP) per file and for the set |
+| Polywav ISO tracks | `taper polywav info FILE`, `taper polywav split FILE [-c 1,2] [-g 7,8]` | Channel names from iXML, levels per channel; mono ISO files or stereo pairs |
 | De-emphasis | `taper deemph FILES` | For CDs and DATs recorded with 50/15 µs pre-emphasis |
 | Batch rename | `taper rename FILES -p "gd77-05-08d1t%n"` | Tokens from tags or position; `-n` previews |
 | MP3-source check | `taper lossy-check FILES` | Finds the brick-wall lowpass that lossy encoders leave behind |
@@ -79,6 +82,36 @@ Common output options: `-d DIR` (output folder, default: next to the input),
 `-f wav|aiff|flac|wv|ape|shn|tta|mp3|ogg|opus`, `-l LEVEL` (FLAC 0-8, default 8), `--force` (replace existing files),
 `-j N` (files processed at once for `encode`/`decode`/`convert`/`test`).
 
+### Mastering a set
+
+TaperTools isn't a full audio workstation, but `taper process` (and the
+desktop app's Process tab) does the common finishing steps. The files given are
+one set, in order:
+
+- **Fades**: `--fade-in S` on the start of the first file and `--fade-out S` on
+  the end of the last, in seconds; `--fade-curve linear|sine|log`.
+- **EQ** (repeat `--eq`): `highpass:40`, `lowpass:18k`, `low-shelf:120:-2`,
+  `high-shelf:8k:+1.5`, `peak:3k:-1.5:1.4` (type:frequency:gain dB:Q).
+- **Normalization**: `--normalize lufs:-16` (integrated loudness, EBU R128),
+  `peak:-1` (sample peak) or `tp:-1` (true peak). One gain for the whole set,
+  so the songs keep their levels relative to each other; `--per-track` does each
+  file on its own. `--true-peak -1` lowers the gain if inter-sample peaks would
+  go over -1 dBTP. `--gain DB` adds a fixed change. `-n` measures without writing.
+- **Dither**: `-b 16 --dither shaped` (or `none`, `rpdf`, `tpdf`). Noise shaping
+  moves the dither noise above 15 kHz at 44.1/48 kHz.
+- **Polywav ISO tracks**: `-c 7,8` keeps only those channels of a multitrack
+  recorder file (count from 1), for example the audience pair from a 32-bit
+  float polywav.
+
+Loudness and true peak match ffmpeg's `ebur128` filter. Order of processing:
+channels, sample rate, EQ, fades, gain, dither.
+
+```sh
+taper process d1t*.flac d2t*.flac --fade-in 2 --fade-out 10 \
+    --eq highpass:30 --normalize lufs:-16 --true-peak -1 -d mastered
+taper process SD_0001.wav -c 7,8 -b 24 -f flac -d aud   # 32-bit float poly to 24-bit FLAC
+```
+
 ### Example: prepare a show for trading
 
 ```sh
@@ -92,9 +125,9 @@ taper torrent create flac16 -t https://tracker.example/announce --private
 ## Roadmap
 
 1. **Command-line core** (done): WAV, AIFF and FLAC; checksums; all shntool functions; torrents.
-2. **More formats and tags** (done): SHN, APE, WavPack, TTA; MP3, Opus, Vorbis; tag editing with album art; ReplayGain, de-emphasis, resampling, batch rename, MP3-source detection. Still to come: SHN seek tables (.skt), ALAC.
+2. **More formats and tags** (done): SHN, APE, WavPack, TTA; MP3, Opus, Vorbis; tag editing with album art; ReplayGain, de-emphasis, resampling, batch rename, MP3-source detection; fades, EQ, LUFS/true-peak normalization, dither, polywav ISO tracks. Still to come: SHN seek tables (.skt), ALAC.
 3. **Info files and naming** (command line done): etree-style info .txt generation, taper file naming, band abbreviation lookup, setlist lookup, saved taper profiles (name, email, gear).
-4. **Desktop GUI** (first version done): tabbed window with drag and drop and a job queue.
+4. **Desktop GUI** (first version done): tabbed window with drag and drop and a job queue; Process and Polywav tabs for fades, EQ, normalization, dither and ISO tracks.
 5. **Waveform editor**: zoom, play, split markers, auto-split on silence, cue sheets, recording.
 6. **CD extraction and desktop integration**: secure ripping, MusicBrainz/GnuDB lookup, right-click menus.
 7. **Archive.org upload**: Live Music Archive and Taper's Section uploads with pre-upload checks.

@@ -20,6 +20,9 @@ use taper_core::tags::{self, TagSet, WriteMode};
 use taper_core::util::{expand_inputs, natural_sort_paths};
 use taper_core::{infofile, online, OutputFormat};
 
+mod process_tab;
+use process_tab::{PolyChannel, PolyState, ProcessState};
+
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -53,6 +56,8 @@ enum Msg {
     },
     /// Text for the info-file preview.
     InfoText(String),
+    /// Channel list of a polywav file: path, format, channels.
+    Poly(PathBuf, String, Vec<PolyChannel>),
 }
 
 struct Job {
@@ -123,6 +128,8 @@ enum Tab {
     Fix,
     Tags,
     Info,
+    Process,
+    Polywav,
     Tools,
     Profiles,
 }
@@ -196,6 +203,8 @@ struct App {
     tags: TagState,
     info: InfoState,
     tools: ToolState,
+    process: ProcessState,
+    poly: PolyState,
     store: Store,
     profile_edit: Profile,
     selected_profile: Option<String>,
@@ -207,8 +216,16 @@ impl App {
         let store = Store::load().unwrap_or_default();
         let selected_profile = store.default.clone().or_else(|| store.profiles.first().map(|p| p.name.clone()));
         let profile_edit = selected_profile.as_deref().and_then(|n| store.get(n)).cloned().unwrap_or_default();
+        // Open on a given tab (handy for screenshots and docs).
+        let tab = match std::env::var("TAPERTOOLS_TAB").unwrap_or_default().to_ascii_lowercase().as_str() {
+            "process" => Tab::Process,
+            "polywav" => Tab::Polywav,
+            "convert" => Tab::Convert,
+            "tools" => Tab::Tools,
+            _ => Tab::Files,
+        };
         App {
-            tab: Tab::Files,
+            tab,
             files: Vec::new(),
             log: Vec::new(),
             job: None,
@@ -249,6 +266,8 @@ impl App {
                 trackers: String::new(),
                 private: false,
             },
+            process: ProcessState::default(),
+            poly: PolyState::default(),
             store,
             profile_edit,
             selected_profile,
@@ -314,6 +333,11 @@ impl App {
                 Msg::Line(l) => self.log.push(l),
                 Msg::Progress(d, t) => (job.done, job.total) = (d, t),
                 Msg::InfoText(t) => self.info.preview = t,
+                Msg::Poly(f, fmt, rows) => {
+                    self.poly.file = Some(f);
+                    self.poly.format = fmt;
+                    self.poly.channels = rows;
+                }
                 Msg::Done { ok } => finished = Some(ok),
             }
         }
@@ -379,6 +403,8 @@ impl eframe::App for App {
                     (Tab::Fix, "Fix SBEs"),
                     (Tab::Tags, "Tags"),
                     (Tab::Info, "Info file"),
+                    (Tab::Process, "Process"),
+                    (Tab::Polywav, "Polywav"),
                     (Tab::Tools, "Tools"),
                     (Tab::Profiles, "Profiles"),
                 ] {
@@ -428,6 +454,8 @@ impl eframe::App for App {
             Tab::Fix => self.fix_tab(ui, &ctx),
             Tab::Tags => self.tags_tab(ui, &ctx),
             Tab::Info => self.info_tab(ui, &ctx),
+            Tab::Process => self.process_tab(ui, &ctx),
+            Tab::Polywav => self.polywav_tab(ui, &ctx),
             Tab::Tools => self.tools_tab(ui, &ctx),
             Tab::Profiles => self.profiles_tab(ui),
         });

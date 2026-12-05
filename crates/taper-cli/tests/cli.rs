@@ -222,3 +222,50 @@ fn profile_name_and_infofile_workflow() {
     let (ok, _) = taper_env(&["infofile", "gd1977-05-08.aud.schoeps.flac16", "--no-setlist"], d, cfg.path());
     assert!(!ok);
 }
+
+#[test]
+fn process_levels_and_polywav_commands() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    write_cd_wav(&d.join("t1.wav"), 2352 * 75 * 2, 3);
+    write_cd_wav(&d.join("t2.wav"), 2352 * 75 * 2, 4);
+    let (ok, out) = taper(
+        &[
+            "process",
+            "t1.wav",
+            "t2.wav",
+            "--fade-in",
+            "0.5",
+            "--fade-out",
+            "1",
+            "--eq",
+            "highpass:40",
+            "--normalize",
+            "lufs:-18",
+            "--true-peak",
+            "-1",
+            "-f",
+            "flac",
+            "--dither",
+            "shaped",
+        ],
+        d,
+    );
+    assert!(ok, "{out}");
+    assert!(out.contains("faded in") && out.contains("faded out"), "{out}");
+    assert!(d.join("t1-processed.flac").exists() && d.join("t2-processed.flac").exists());
+    let (ok, out) = taper(&["levels", "t1-processed.flac", "t2-processed.flac"], d);
+    assert!(ok, "{out}");
+    assert!(out.contains("(all)"), "{out}");
+    let (ok, out) = taper(&["process", "t1.wav"], d);
+    assert!(!ok && out.contains("nothing to do"), "{out}");
+
+    // A 4-channel file: split ISO tracks and a pair.
+    let (ok, out) = taper(&["polywav", "split", "t1.wav", "-c", "2", "-g", "1,2"], d);
+    assert!(ok, "{out}");
+    assert!(d.join("t1_2.wav").exists() && d.join("t1_1-2.wav").exists(), "{out}");
+    let (ok, out) = taper(&["polywav", "info", "t1.wav"], d);
+    assert!(ok && out.contains("2 ch"), "{out}");
+    let (ok, out) = taper(&["process", "t1.wav", "-c", "3"], d);
+    assert!(!ok && out.contains("doesn't exist"), "{out}");
+}
