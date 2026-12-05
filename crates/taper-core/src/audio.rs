@@ -111,6 +111,7 @@ pub struct WriteOptions {
     pub flac: FlacOptions,
     pub wavpack: crate::wavpack::WavpackOptions,
     pub legacy: legacy::LegacyOptions,
+    pub lossy: crate::lossy::LossyOptions,
 }
 
 pub fn create(
@@ -128,6 +129,9 @@ pub fn create(
         OutputFormat::Ape => Box::new(MemoryWriter::create(path, MemoryCodec::Ape, format, &opts.legacy)?),
         OutputFormat::Shn => Box::new(MemoryWriter::create(path, MemoryCodec::Shn, format, &opts.legacy)?),
         OutputFormat::Tta => Box::new(MemoryWriter::create(path, MemoryCodec::Tta, format, &opts.legacy)?),
+        OutputFormat::Mp3 => Box::new(crate::lossy::Mp3Writer::create(path, format, &opts.lossy)?),
+        OutputFormat::Ogg => Box::new(crate::lossy::VorbisWriter::create(path, format, &opts.lossy)?),
+        OutputFormat::Opus => Box::new(crate::lossy::OpusWriter::create(path, format, &opts.lossy)?),
     })
 }
 

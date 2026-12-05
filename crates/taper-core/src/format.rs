@@ -59,6 +59,10 @@ pub enum OutputFormat {
     Ape,
     Shn,
     Tta,
+    Mp3,
+    /// Ogg Vorbis.
+    Ogg,
+    Opus,
 }
 
 impl OutputFormat {
@@ -71,7 +75,14 @@ impl OutputFormat {
             OutputFormat::Ape => "ape",
             OutputFormat::Shn => "shn",
             OutputFormat::Tta => "tta",
+            OutputFormat::Mp3 => "mp3",
+            OutputFormat::Ogg => "ogg",
+            OutputFormat::Opus => "opus",
         }
+    }
+
+    pub fn is_lossy(&self) -> bool {
+        matches!(self, OutputFormat::Mp3 | OutputFormat::Ogg | OutputFormat::Opus)
     }
 }
 
@@ -86,7 +97,12 @@ impl FromStr for OutputFormat {
             "ape" | "mac" => Ok(OutputFormat::Ape),
             "shn" | "shorten" => Ok(OutputFormat::Shn),
             "tta" => Ok(OutputFormat::Tta),
-            other => Err(format!("unknown output format '{other}' (use wav, aiff, flac, wv, ape, shn or tta)")),
+            "mp3" => Ok(OutputFormat::Mp3),
+            "ogg" | "vorbis" => Ok(OutputFormat::Ogg),
+            "opus" => Ok(OutputFormat::Opus),
+            other => Err(format!(
+                "unknown output format '{other}' (use wav, aiff, flac, wv, ape, shn, tta, mp3, ogg or opus)"
+            )),
         }
     }
 }

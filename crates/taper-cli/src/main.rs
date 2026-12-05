@@ -152,7 +152,7 @@ struct OutArgs {
     /// Output folder (default: next to each input)
     #[arg(short = 'd', long)]
     dir: Option<PathBuf>,
-    /// Output format: wav, aiff, flac, wv, ape, shn or tta
+    /// Output format: wav, aiff, flac, wv, ape, shn, tta, or (for listening copies) mp3, ogg, opus
     #[arg(short = 'f', long)]
     format: Option<OutputFormat>,
     /// FLAC compression level, 0 (fast) to 8 (small)
@@ -173,6 +173,15 @@ struct OutArgs {
     /// Monkey's Audio level: 1 fast, 2 normal, 3 high, 4 extra high, 5 insane
     #[arg(long, default_value_t = 2, value_parser = clap::value_parser!(u8).range(1..=5))]
     ape_level: u8,
+    /// MP3 mode: V0..V9 (VBR) or a CBR bitrate such as 320
+    #[arg(long, default_value = "V0")]
+    mp3: taper_core::lossy::Mp3Mode,
+    /// Ogg Vorbis quality, -1 to 10
+    #[arg(long, default_value_t = 6.0, allow_hyphen_values = true)]
+    vorbis_quality: f32,
+    /// Opus bitrate in kbps
+    #[arg(long, default_value_t = 160, value_parser = clap::value_parser!(u32).range(6..=510))]
+    opus_kbps: u32,
     /// Replace files that already exist
     #[arg(long)]
     force: bool,
@@ -194,6 +203,11 @@ impl OutArgs {
                 flac: FlacOptions { level: self.flac_level, verify: !self.no_verify, threads: self.flac_threads },
                 wavpack: WavpackOptions { mode, extra: self.wv_extra },
                 legacy: taper_core::legacy::LegacyOptions { ape_level: self.ape_level },
+                lossy: taper_core::lossy::LossyOptions {
+                    mp3: self.mp3,
+                    vorbis_quality: self.vorbis_quality.clamp(-1.0, 10.0),
+                    opus_kbps: self.opus_kbps,
+                },
             },
             overwrite: self.force,
         }
