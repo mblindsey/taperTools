@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.1.3
 
 ### New
 - **S adds a split** at the playhead in the Editor (M still works).
