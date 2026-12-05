@@ -402,7 +402,7 @@ impl App {
                     }
                 });
                 ui.label("Sample rate");
-                ui.add(egui::TextEdit::singleline(&mut p.rate).hint_text("same").desired_width(70.0));
+                rate_combo(ui, "process-rate", &mut p.rate, true);
                 ui.label("Channels");
                 ui.add(egui::TextEdit::singleline(&mut p.channels).hint_text("all, or e.g. 7,8").desired_width(110.0));
             });

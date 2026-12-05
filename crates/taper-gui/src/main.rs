@@ -495,6 +495,22 @@ fn pick_dir_button(ui: &mut egui::Ui, label: &str, slot: &mut Option<PathBuf>) {
     });
 }
 
+/// Common sample rates.
+const RATES: &[u32] = &[22050, 32000, 44100, 48000, 88200, 96000, 176400, 192000];
+
+/// A sample rate picker. With `allow_same`, an empty value means "same as the input".
+fn rate_combo(ui: &mut egui::Ui, id: &str, v: &mut String, allow_same: bool) {
+    let shown = if v.trim().is_empty() { "same".to_string() } else { format!("{} Hz", v.trim()) };
+    egui::ComboBox::from_id_salt(id).selected_text(shown).show_ui(ui, |ui| {
+        if allow_same {
+            ui.selectable_value(v, String::new(), "same");
+        }
+        for r in RATES {
+            ui.selectable_value(v, r.to_string(), format!("{r} Hz"));
+        }
+    });
+}
+
 fn field(ui: &mut egui::Ui, label: &str, v: &mut String) {
     ui.label(label);
     ui.add(egui::TextEdit::singleline(v).desired_width(f32::INFINITY));
@@ -1114,8 +1130,8 @@ impl App {
         ui.separator();
         ui.horizontal(|ui| {
             ui.label("Resample to");
-            ui.add(egui::TextEdit::singleline(&mut self.tools.rate).desired_width(70.0));
-            ui.label("Hz,");
+            rate_combo(ui, "tools-rate", &mut self.tools.rate, false);
+            ui.label("at");
             egui::ComboBox::from_id_salt("bits").selected_text(self.tools.bits.clone()).show_ui(ui, |ui| {
                 for b in ["16", "24", "32", "32f"] {
                     ui.selectable_value(&mut self.tools.bits, b.to_string(), b);
