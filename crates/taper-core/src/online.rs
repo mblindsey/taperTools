@@ -1,0 +1,383 @@
+//! Internet lookups: setlists from setlist.fm, and band abbreviations and
+//! Live Music Archive membership from archive.org. Parsing is kept apart
+//! from fetching so it can be tested offline.
+
+use serde::Deserialize;
+
+use crate::error::{Error, Result};
+use crate::naming::ShowDate;
+
+const USER_AGENT: &str =
+    concat!("TaperTools/", env!("CARGO_PKG_VERSION"), " (+https://github.com/mblindsey/taperTools)");
+
+fn agent() -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .timeout_global(Some(std::time::Duration::from_secs(20)))
+        .user_agent(USER_AGENT)
+        .build()
+        .into()
+}
+
+fn net_err(what: &str, e: impl std::fmt::Display) -> Error {
+    Error::msg(format!("{what}: {e}"))
+}
+
+fn percent_encode(s: &str) -> String {
+    let mut out = String::new();
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+// ---------------------------------------------------------------- setlist.fm
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Setlist {
+    pub artist: String,
+    pub date: ShowDate,
+    pub venue: Option<String>,
+    /// "Ithaca, NY" or "Amsterdam, Netherlands".
+    pub city: Option<String>,
+    pub tour: Option<String>,
+    pub sets: Vec<Set>,
+    pub info: Option<String>,
+    /// The setlist's page, which setlist.fm requires as attribution.
+    pub url: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Set {
+    /// "Set 1", "Set 2", "Encore", or the set's own name.
+    pub name: String,
+    pub songs: Vec<Song>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Song {
+    pub name: String,
+    /// Song continues into the next one (written "->" by tapers).
+    pub segue: bool,
+    pub cover_of: Option<String>,
+    pub guest: Option<String>,
+    pub info: Option<String>,
+}
+
+impl Setlist {
+    pub fn song_count(&self) -> usize {
+        self.sets.iter().map(|s| s.songs.len()).sum()
+    }
+
+    pub fn songs(&self) -> impl Iterator<Item = &Song> {
+        self.sets.iter().flat_map(|s| s.songs.iter())
+    }
+}
+
+#[derive(Deserialize)]
+struct FmResponse {
+    #[serde(default)]
+    setlist: Vec<FmSetlist>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FmSetlist {
+    event_date: String,
+    artist: FmNamed,
+    venue: Option<FmVenue>,
+    tour: Option<FmNamed>,
+    #[serde(default)]
+    sets: FmSets,
+    info: Option<String>,
+    url: String,
+}
+
+#[derive(Deserialize)]
+struct FmNamed {
+    name: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FmVenue {
+    name: Option<String>,
+    city: Option<FmCity>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FmCity {
+    name: Option<String>,
+    state_code: Option<String>,
+    country: Option<FmCountry>,
+}
+
+#[derive(Deserialize)]
+struct FmCountry {
+    code: Option<String>,
+    name: Option<String>,
+}
+
+#[derive(Deserialize, Default)]
+struct FmSets {
+    #[serde(default)]
+    set: Vec<FmSet>,
+}
+
+#[derive(Deserialize)]
+struct FmSet {
+    name: Option<String>,
+    encore: Option<u32>,
+    #[serde(default)]
+    song: Vec<FmSong>,
+}
+
+#[derive(Deserialize)]
+struct FmSong {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    tape: bool,
+    cover: Option<FmNamed>,
+    with: Option<FmNamed>,
+    info: Option<String>,
+}
+
+/// Parse a setlist.fm `search/setlists` JSON answer.
+pub fn parse_setlists(json: &str) -> Result<Vec<Setlist>> {
+    let r: FmResponse = serde_json::from_str(json).map_err(|e| net_err("setlist.fm answer", e))?;
+    let mut out = Vec::new();
+    for s in r.setlist {
+        // setlist.fm writes dates dd-MM-yyyy.
+        let parts: Vec<&str> = s.event_date.split('-').collect();
+        let Some(date) =
+            (parts.len() == 3).then(|| ShowDate::parse(&format!("{}-{}-{}", parts[2], parts[1], parts[0]))).flatten()
+        else {
+            continue;
+        };
+        let city = s.venue.as_ref().and_then(|v| v.city.as_ref()).map(|c| {
+            let name = c.name.clone().unwrap_or_default();
+            let region = match (&c.state_code, &c.country) {
+                (Some(st), Some(FmCountry { code: Some(cc), .. })) if cc == "US" || cc == "CA" => st.clone(),
+                (_, Some(FmCountry { name: Some(n), .. })) => n.clone(),
+                (Some(st), _) => st.clone(),
+                _ => String::new(),
+            };
+            if region.is_empty() {
+                name
+            } else {
+                format!("{name}, {region}")
+            }
+        });
+        let mut sets = Vec::new();
+        let mut set_no = 0;
+        for set in s.sets.set {
+            let name = match (set.name.filter(|n| !n.trim().is_empty()), set.encore) {
+                (Some(n), _) => n,
+                (None, Some(e)) if e > 1 => format!("Encore {e}"),
+                (None, Some(_)) => "Encore".into(),
+                (None, None) => {
+                    set_no += 1;
+                    format!("Set {set_no}")
+                }
+            };
+            let songs: Vec<Song> = set
+                .song
+                .into_iter()
+                // Tape (pre-show music) entries aren't part of the performance.
+                .filter(|so| !so.tape && !so.name.trim().is_empty())
+                .map(|so| {
+                    let segue = so.info.as_deref().is_some_and(|i| i.trim_start().starts_with('>'));
+                    Song {
+                        name: so.name.trim().to_string(),
+                        segue,
+                        cover_of: so.cover.map(|c| c.name),
+                        guest: so.with.map(|w| w.name),
+                        info: so.info.filter(|i| !i.trim().is_empty() && !i.trim_start().starts_with('>')),
+                    }
+                })
+                .collect();
+            if !songs.is_empty() {
+                sets.push(Set { name, songs });
+            }
+        }
+        out.push(Setlist {
+            artist: s.artist.name,
+            date,
+            venue: s.venue.and_then(|v| v.name),
+            city,
+            tour: s.tour.map(|t| t.name),
+            sets,
+            info: s.info,
+            url: s.url,
+        });
+    }
+    Ok(out)
+}
+
+/// Look up a show on setlist.fm with your own API key.
+pub fn fetch_setlist(api_key: &str, artist: &str, date: ShowDate) -> Result<Vec<Setlist>> {
+    let url = format!(
+        "https://api.setlist.fm/rest/1.0/search/setlists?artistName={}&date={:02}-{:02}-{:04}&p=1",
+        percent_encode(artist),
+        date.day,
+        date.month,
+        date.year
+    );
+    let mut resp = agent()
+        .get(&url)
+        .header("x-api-key", api_key)
+        .header("Accept", "application/json")
+        .config()
+        .http_status_as_error(false)
+        .build()
+        .call()
+        .map_err(|e| net_err("setlist.fm", e))?;
+    match resp.status().as_u16() {
+        200 => {}
+        404 => return Ok(Vec::new()),
+        401 | 403 => return Err(Error::msg("setlist.fm refused the API key (check it at https://api.setlist.fm)")),
+        429 => return Err(Error::msg("setlist.fm rate limit reached; try again in a moment")),
+        s => return Err(Error::msg(format!("setlist.fm answered HTTP {s}"))),
+    }
+    let text = resp.body_mut().read_to_string().map_err(|e| net_err("setlist.fm", e))?;
+    let mut v = parse_setlists(&text)?;
+    // The search is fuzzy on the artist; prefer exact name matches.
+    v.sort_by_key(|s| !s.artist.eq_ignore_ascii_case(artist));
+    Ok(v)
+}
+
+// ---------------------------------------------------------------- archive.org
+
+#[derive(Deserialize)]
+struct IaSearch {
+    response: IaResponse,
+}
+
+#[derive(Deserialize)]
+struct IaResponse {
+    #[serde(default)]
+    docs: Vec<IaDoc>,
+}
+
+#[derive(Deserialize)]
+struct IaDoc {
+    identifier: String,
+    title: Option<serde_json::Value>,
+}
+
+fn ia_search(query: &str, fields: &str, rows: u32) -> Result<String> {
+    let url = format!(
+        "https://archive.org/advancedsearch.php?q={}&fl[]={}&rows={rows}&output=json",
+        percent_encode(query),
+        fields.replace(',', "&fl[]=")
+    );
+    let mut resp = agent().get(&url).call().map_err(|e| net_err("archive.org", e))?;
+    resp.body_mut().read_to_string().map_err(|e| net_err("archive.org", e))
+}
+
+/// A band's Live Music Archive collection: its identifier and title.
+pub fn parse_collections(json: &str) -> Result<Vec<(String, String)>> {
+    let r: IaSearch = serde_json::from_str(json).map_err(|e| net_err("archive.org answer", e))?;
+    Ok(r.response
+        .docs
+        .into_iter()
+        .map(|d| {
+            let title = match d.title {
+                Some(serde_json::Value::String(s)) => s,
+                Some(serde_json::Value::Array(a)) => a.first().and_then(|v| v.as_str()).unwrap_or_default().to_string(),
+                _ => String::new(),
+            };
+            (d.identifier, title)
+        })
+        .collect())
+}
+
+/// The most common abbreviation among a collection's item identifiers
+/// (`gd1977-05-08.sbd...` gives `gd`).
+pub fn abbreviation_from_identifiers(json: &str) -> Result<Option<String>> {
+    let r: IaSearch = serde_json::from_str(json).map_err(|e| net_err("archive.org answer", e))?;
+    let mut counts: std::collections::BTreeMap<String, usize> = Default::default();
+    for d in r.response.docs {
+        if let Some((n, _)) = crate::naming::parse(&d.identifier) {
+            *counts.entry(n.abbr).or_default() += 1;
+        }
+    }
+    Ok(counts.into_iter().max_by_key(|(_, c)| *c).map(|(a, _)| a))
+}
+
+/// What the Live Music Archive knows about a band.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LmaBand {
+    /// Collection identifier (needed when uploading).
+    pub collection: String,
+    pub title: String,
+    pub abbreviation: Option<String>,
+}
+
+/// Find a band in the Live Music Archive. `None` means the band has no LMA
+/// collection, so its shows can't be uploaded there.
+pub fn lookup_lma_band(band: &str) -> Result<Option<LmaBand>> {
+    let q = format!("mediatype:collection AND collection:etree AND title:(\"{}\")", band.replace('"', ""));
+    let found = parse_collections(&ia_search(&q, "identifier,title", 10)?)?;
+    let norm = |s: &str| s.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect::<String>();
+    let Some((collection, title)) = found.iter().find(|(_, t)| norm(t) == norm(band)).or(found.first()).cloned() else {
+        return Ok(None);
+    };
+    let items = ia_search(&format!("collection:{collection} AND mediatype:etree"), "identifier", 50)?;
+    Ok(Some(LmaBand { collection, title, abbreviation: abbreviation_from_identifiers(&items)? }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FM: &str = r#"{"type":"setlists","itemsPerPage":20,"page":1,"total":1,"setlist":[{
+      "id":"1","eventDate":"08-05-1977","url":"https://www.setlist.fm/setlist/grateful-dead/1977/barton-hall.html",
+      "artist":{"mbid":"x","name":"Grateful Dead"},
+      "venue":{"id":"v","name":"Barton Hall, Cornell University","city":{"id":"c","name":"Ithaca","state":"New York","stateCode":"NY","country":{"code":"US","name":"United States"}}},
+      "tour":{"name":"Spring 1977"},
+      "sets":{"set":[
+        {"song":[{"name":"Tuning","tape":true},{"name":"New Minglewood Blues"},{"name":"Scarlet Begonias","info":"> "},{"name":"Fire on the Mountain"}]},
+        {"song":[{"name":"Estimated Prophet"},{"name":"Not Fade Away","cover":{"name":"Buddy Holly"}}]},
+        {"encore":1,"song":[{"name":"One More Saturday Night"}]}
+      ]}}]}"#;
+
+    #[test]
+    fn parses_setlist_fm() {
+        let v = parse_setlists(FM).unwrap();
+        assert_eq!(v.len(), 1);
+        let s = &v[0];
+        assert_eq!(s.date.long(), "1977-05-08");
+        assert_eq!(s.city.as_deref(), Some("Ithaca, NY"));
+        assert_eq!(s.venue.as_deref(), Some("Barton Hall, Cornell University"));
+        assert_eq!(s.sets.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), ["Set 1", "Set 2", "Encore"]);
+        assert_eq!(s.song_count(), 6, "the tape entry is dropped");
+        assert!(s.sets[0].songs[1].segue);
+        assert_eq!(s.sets[1].songs[1].cover_of.as_deref(), Some("Buddy Holly"));
+        assert!(parse_setlists(r#"{"code":404,"status":"Not Found"}"#).unwrap().is_empty());
+    }
+
+    #[test]
+    fn abbreviation_from_lma_items() {
+        let json = r#"{"responseHeader":{},"response":{"numFound":4,"start":0,"docs":[
+            {"identifier":"gd1977-05-08.sbd.hicks.4982.sbeok.shnf"},
+            {"identifier":"gd77-05-09.aud.unknown.88888.flac16"},
+            {"identifier":"gratefuldead_vault"},
+            {"identifier":"gd1972-08-27.sbd.miller.flac24"}]}}"#;
+        assert_eq!(abbreviation_from_identifiers(json).unwrap().as_deref(), Some("gd"));
+        let cols = parse_collections(
+            r#"{"response":{"docs":[{"identifier":"GratefulDead","title":"Grateful Dead"},{"identifier":"x","title":["A","B"]}]}}"#,
+        )
+        .unwrap();
+        assert_eq!(cols, [("GratefulDead".into(), "Grateful Dead".into()), ("x".into(), "A".into())]);
+    }
+
+    #[test]
+    fn encodes_queries() {
+        assert_eq!(percent_encode("Gov't Mule & Friends"), "Gov%27t%20Mule%20%26%20Friends");
+    }
+}

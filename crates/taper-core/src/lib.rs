@@ -6,15 +6,20 @@
 
 pub mod aiff;
 pub mod audio;
+pub mod bands;
 pub mod checksum;
 pub mod cue;
 pub mod dsp;
 pub mod error;
 pub mod flac;
 pub mod format;
+pub mod infofile;
 pub mod legacy;
 pub mod lossy;
+pub mod naming;
+pub mod online;
 pub mod ops;
+pub mod profile;
 pub mod resample;
 pub mod spectrum;
 pub mod tags;
