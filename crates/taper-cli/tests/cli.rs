@@ -339,6 +339,38 @@ fn plugin_scan_survives_broken_plugins() {
     assert!(d.join("t-processed.wav").exists());
 }
 
+/// A plugin that crashes when loaded is tried in a helper copy first, so
+/// TaperTools reports it instead of crashing.
+#[test]
+fn plugin_that_crashes_on_load_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let gain = d.join("Gain.vst3");
+    std::fs::copy(gain_plugin(), &gain).unwrap();
+    write_cd_wav(&d.join("t.wav"), 2352 * 75, 6);
+    let run = |args: &[&str], crash: bool| {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_taper"));
+        c.args(args).current_dir(d);
+        if crash {
+            c.env("TAPERTOOLS_TEST_PLUGIN_CRASH", "1");
+        }
+        let out = c.output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
+        (out.status, text)
+    };
+    let g = gain.to_str().unwrap();
+    let (st, out) = run(&["plugins", "params", g], false);
+    assert!(st.success(), "{out}");
+    assert!(out.contains("Gain"), "{out}");
+    for args in [vec!["plugins", "params", g], vec!["process", "t.wav", "--plugin", g]] {
+        let (st, out) = run(&args, true);
+        // An ordinary failure with a message, not a crash of taper itself.
+        assert!(matches!(st.code(), Some(c) if c != 0), "{out}");
+        assert!(out.contains("crashed when TaperTools tried it"), "{out}");
+    }
+    assert!(!d.join("t-processed.wav").exists());
+}
+
 #[test]
 fn clips_command_finds_flat_tops() {
     let dir = tempfile::tempdir().unwrap();

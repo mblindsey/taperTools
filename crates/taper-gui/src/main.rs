@@ -21,6 +21,7 @@ use taper_core::util::{expand_inputs, natural_sort_paths};
 use taper_core::{infofile, online, OutputFormat};
 
 mod editor;
+mod glfix;
 mod help;
 mod mixer;
 mod process_tab;
@@ -453,6 +454,8 @@ fn describe(p: &Path) -> (String, String) {
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        // Plugins are loaded and called on this thread, within this frame.
+        let _gl = glfix::Guard::new();
         if let Some(rx) = &self.main_tasks {
             while let Ok(task) = rx.try_recv() {
                 task();

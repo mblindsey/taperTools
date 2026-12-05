@@ -248,7 +248,13 @@ pub const SCAN_ARG: &str = "--tapertools-scan-plugin";
 /// worked.
 pub fn run_scan_child() -> Option<i32> {
     let mut args = std::env::args_os().skip(1);
-    if args.next()? != SCAN_ARG {
+    let first = args.next();
+    if first.as_deref() == Some(CHECK_ARG.as_ref()) {
+        run_check_child(args.next());
+    }
+    if first.as_deref() != Some(SCAN_ARG.as_ref()) {
+        // This program can run the helpers, so plugins can be tried in one.
+        HELPERS.store(true, std::sync::atomic::Ordering::Relaxed);
         return None;
     }
     let bundle = PathBuf::from(args.next()?);
@@ -344,16 +350,59 @@ pub fn scan(extra: &[PathBuf]) -> (Vec<PluginInfo>, Vec<(PathBuf, String)>) {
 }
 
 fn scan_one(exe: &Path, bundle: &Path) -> std::result::Result<Vec<PluginInfo>, String> {
+    let run = run_helper(exe, &[SCAN_ARG.as_ref(), bundle.as_os_str()], 30)?;
+    // A result printed before a crash still counts: some plugins crash
+    // only while the helper is quitting.
+    if let Some(json) = run.marked(SCAN_MARK) {
+        return serde_json::from_str(json).map_err(|e| format!("unreadable scan result: {e}"));
+    }
+    match run.status {
+        None => Err("didn't finish loading within 30 seconds".into()),
+        Some(st) => {
+            let msg = run.last_error();
+            if st.code() == Some(2) && !msg.is_empty() {
+                Err(msg)
+            } else if st.success() {
+                Err("the scanner gave no result".into())
+            } else {
+                Err(format!("crashed while loading ({st})"))
+            }
+        }
+    }
+}
+
+/// What a helper copy of this program printed, and how it ended (`None`
+/// when it was stopped for taking too long).
+struct HelperRun {
+    status: Option<std::process::ExitStatus>,
+    out: String,
+    err: String,
+}
+
+impl HelperRun {
+    /// The rest of the last output line starting with `mark`.
+    fn marked(&self, mark: &str) -> Option<&str> {
+        self.out.lines().rev().find_map(|l| l.trim_end().strip_prefix(mark))
+    }
+
+    /// The last line it printed as an error.
+    fn last_error(&self) -> String {
+        self.err.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").to_string()
+    }
+}
+
+/// Run a helper copy of this program with `args`, stopping it after
+/// `timeout` seconds.
+fn run_helper(exe: &Path, args: &[&std::ffi::OsStr], timeout: u64) -> std::result::Result<HelperRun, String> {
     use std::io::Read;
     use std::process::{Command, Stdio};
     let mut child = Command::new(exe)
-        .arg(SCAN_ARG)
-        .arg(bundle)
+        .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("couldn't start the scanner: {e}"))?;
+        .map_err(|e| format!("couldn't start the plugin helper: {e}"))?;
     let mut stdout = child.stdout.take().unwrap();
     let mut stderr = child.stderr.take().unwrap();
     let reader = std::thread::spawn(move || {
@@ -370,7 +419,7 @@ fn scan_one(exe: &Path, bundle: &Path) -> std::result::Result<Vec<PluginInfo>, S
     let status = loop {
         match child.try_wait() {
             Ok(Some(st)) => break Some(st),
-            Ok(None) if start.elapsed() > std::time::Duration::from_secs(30) => {
+            Ok(None) if start.elapsed() > std::time::Duration::from_secs(timeout) => {
                 let _ = child.kill();
                 let _ = child.wait();
                 break None;
@@ -379,26 +428,124 @@ fn scan_one(exe: &Path, bundle: &Path) -> std::result::Result<Vec<PluginInfo>, S
             Err(e) => return Err(e.to_string()),
         }
     };
-    let out = reader.join().unwrap_or_default();
-    let err = err_reader.join().unwrap_or_default();
-    // A result printed before a crash still counts: some plugins crash
-    // only while the helper is quitting.
-    if let Some(json) = out.lines().rev().find_map(|l| l.trim_end().strip_prefix(SCAN_MARK)) {
-        return serde_json::from_str(json).map_err(|e| format!("unreadable scan result: {e}"));
+    Ok(HelperRun { status, out: reader.join().unwrap_or_default(), err: err_reader.join().unwrap_or_default() })
+}
+
+// ---------------------------------------------------------------- trying a plugin first
+
+/// The argument that makes a TaperTools program try one plugin and exit
+/// (see [`check`]).
+pub const CHECK_ARG: &str = "--tapertools-check-plugin";
+
+/// Printed by the check helper when the plugin got through.
+const CHECK_MARK: &str = "TAPERTOOLS-CHECK:ok";
+
+/// Set once `main` has called [`run_scan_child`], so this program can run
+/// the helpers.
+static HELPERS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Plugins already tried in this run, and how it went.
+type Checked = std::collections::HashMap<(PathBuf, String), std::result::Result<(), String>>;
+static CHECKED: std::sync::Mutex<Option<Checked>> = std::sync::Mutex::new(None);
+
+/// Before a plugin is first loaded into TaperTools, try it in a separate
+/// copy of the program: load it, switch it on, run some silence through
+/// it, and save and restore its settings. A plugin that crashes or hangs
+/// there is refused with an error, instead of taking TaperTools (and the
+/// user's work) down with it. Each plugin is tried once per run.
+///
+/// Programs that don't call [`run_scan_child`] at the start of `main`
+/// (tests, for one) skip this.
+pub fn check(info: &PluginInfo) -> Result<()> {
+    if !HELPERS.load(std::sync::atomic::Ordering::Relaxed) {
+        return Ok(());
     }
-    match status {
-        None => Err("didn't finish loading within 30 seconds".into()),
-        Some(st) => {
-            let msg = err.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").to_string();
-            if st.code() == Some(2) && !msg.is_empty() {
-                Err(msg)
-            } else if st.success() {
-                Err("the scanner gave no result".into())
-            } else {
-                Err(format!("crashed while loading ({st})"))
-            }
+    let key = (info.path.clone(), info.id.clone());
+    // Held while trying, so two threads don't try the same plugin at once.
+    let mut checked = CHECKED.lock().unwrap_or_else(|e| e.into_inner());
+    let checked = checked.get_or_insert_with(Default::default);
+    if let Some(r) = checked.get(&key) {
+        return r.clone().map_err(Error::msg);
+    }
+    let r = check_now(info);
+    checked.insert(key, r.clone());
+    r.map_err(Error::msg)
+}
+
+fn check_now(info: &PluginInfo) -> std::result::Result<(), String> {
+    let Ok(exe) = std::env::current_exe() else { return Ok(()) };
+    let json = serde_json::to_string(info).map_err(|e| e.to_string())?;
+    let run = match run_helper(&exe, &[CHECK_ARG.as_ref(), json.as_ref()], 60) {
+        Ok(r) => r,
+        // Couldn't start a helper at all: nothing was learned about the
+        // plugin, so don't hold it against it.
+        Err(_) => return Ok(()),
+    };
+    // Crashing on the way out after passing is allowed (see run_scan_child).
+    if run.marked(CHECK_MARK).is_some() {
+        return Ok(());
+    }
+    let name = &info.name;
+    Err(match run.status {
+        None => {
+            format!("{name} stopped responding when TaperTools tried it in a separate test copy, so it wasn't loaded")
+        }
+        Some(st) if st.code() == Some(2) => {
+            format!("{name}: {}", run.last_error().trim_start_matches(&format!("{name}: ")))
+        }
+        Some(_) => format!(
+            "{name} crashed when TaperTools tried it in a separate test copy, so it wasn't loaded. \
+             A newer version of the plugin may work."
+        ),
+    })
+}
+
+/// The check helper: try the plugin `json` describes, print the mark if it
+/// all worked, and end the process (see [`exit_now`]).
+fn run_check_child(json: Option<std::ffi::OsString>) -> ! {
+    let info: Option<PluginInfo> = json.and_then(|j| serde_json::from_str(&j.to_string_lossy()).ok());
+    let Some(info) = info else {
+        eprintln!("bad plugin description");
+        exit_now(2)
+    };
+    match try_plugin(&info) {
+        Ok(()) => {
+            println!("{CHECK_MARK}");
+            exit_now(0)
+        }
+        Err(e) => {
+            eprintln!("{e}");
+            exit_now(2)
         }
     }
+}
+
+/// Everything TaperTools does with a plugin, once, on silence.
+fn try_plugin(info: &PluginInfo) -> Result<()> {
+    let mut p: Box<dyn Plugin> = match info.format {
+        Format::Vst3 => Box::new(vst3::Vst3Plugin::load(info)?),
+        f => return Err(Error::msg(format!("{f} plugins aren't supported in this build yet"))),
+    };
+    let params = p.params();
+    if let Some(pi) = params.iter().find(|p| !p.read_only) {
+        let v = p.param(pi.id);
+        let _ = p.param_text(pi.id, v);
+        p.set_param(pi.id, v);
+    }
+    for realtime in [false, true] {
+        p.set_realtime(realtime);
+        p.activate(48_000.0, 2, BLOCK)?;
+        let input = vec![vec![0.0f32; BLOCK]; 2];
+        let mut output = vec![vec![0.0f32; BLOCK]; 2];
+        for _ in 0..4 {
+            p.process(&input, &mut output, BLOCK)?;
+        }
+        p.deactivate();
+    }
+    let state = p.save_state()?;
+    p.load_state(&state)?;
+    drop(p);
+    Ok(())
 }
 
 fn has_ext(p: &Path, ext: &str) -> bool {
@@ -437,6 +584,7 @@ pub fn find(query: &str, extra: &[PathBuf]) -> Result<PluginInfo> {
 
 /// Load a plugin instance.
 pub fn load(info: &PluginInfo) -> Result<Box<dyn Plugin>> {
+    check(info)?;
     let info = info.clone();
     on_main_thread(move || -> Result<Box<dyn Plugin>> {
         match info.format {

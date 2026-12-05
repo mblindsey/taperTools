@@ -9,11 +9,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use vst3::Steinberg::Vst::{
-    AudioBusBuffers, BusDirections_, BusInfo, BusTypes_, IAudioProcessor, IAudioProcessorTrait, IComponent,
-    IComponentTrait, IConnectionPoint, IConnectionPointTrait, IEditController, IEditControllerTrait, IHostApplication,
-    IHostApplicationTrait, IParamValueQueue, IParamValueQueueTrait, IParameterChanges, IParameterChangesTrait,
-    MediaTypes_, ParameterInfo, ParameterInfo_::ParameterFlags_, ProcessContext, ProcessData, ProcessModes_,
-    ProcessSetup, SpeakerArr, String128, SymbolicSampleSizes_,
+    AudioBusBuffers, BusDirections_, BusInfo, BusTypes_, IAttributeList, IAttributeListTrait, IAudioProcessor,
+    IAudioProcessorTrait, IComponent, IComponentHandler, IComponentHandlerTrait, IComponentTrait, IConnectionPoint,
+    IConnectionPointTrait, IEditController, IEditControllerTrait, IHostApplication, IHostApplicationTrait, IMessage,
+    IMessageTrait, IParamValueQueue, IParamValueQueueTrait, IParameterChanges, IParameterChangesTrait, MediaTypes_,
+    ParameterInfo, ParameterInfo_::ParameterFlags_, ProcessContext, ProcessData, ProcessModes_, ProcessSetup,
+    SpeakerArr, String128, SymbolicSampleSizes_,
 };
 use vst3::Steinberg::{
     kInvalidArgument, kResultFalse, kResultOk, kResultTrue, tresult, FUnknown, IBStream, IBStreamTrait,
@@ -307,10 +308,217 @@ impl IHostApplicationTrait for HostApp {
         kResultOk
     }
 
-    unsafe fn createInstance(&self, _cid: *mut TUID, _iid: *mut TUID, obj: *mut *mut c_void) -> tresult {
-        // IMessage / IAttributeList aren't offered; plugins fall back.
+    /// Plugins whose processor and editor are separate objects send each
+    /// other messages, which they ask the host to create. Many (iZotope's,
+    /// for one) use the result without checking it, so a host that offers
+    /// none crashes them as soon as they are connected.
+    unsafe fn createInstance(&self, cid: *mut TUID, _iid: *mut TUID, obj: *mut *mut c_void) -> tresult {
+        if obj.is_null() {
+            return kInvalidArgument;
+        }
         *obj = std::ptr::null_mut();
+        if cid.is_null() {
+            return kInvalidArgument;
+        }
+        let cid = &*(cid as *const [u8; 16]);
+        if *cid == IMessage::IID {
+            if let Some(m) = ComWrapper::new(HostMessage::default()).to_com_ptr::<IMessage>() {
+                *obj = m.into_raw() as *mut c_void;
+                return kResultOk;
+            }
+        } else if *cid == IAttributeList::IID {
+            if let Some(a) = ComWrapper::new(AttrList::default()).to_com_ptr::<IAttributeList>() {
+                *obj = a.into_raw() as *mut c_void;
+                return kResultOk;
+            }
+        }
         kResultFalse
+    }
+}
+
+/// A message between a plugin's processor and its editor (`IMessage`).
+#[derive(Default)]
+struct HostMessage {
+    id: RefCell<Option<std::ffi::CString>>,
+    attrs: std::cell::OnceCell<ComWrapper<AttrList>>,
+}
+
+impl Class for HostMessage {
+    type Interfaces = (IMessage,);
+}
+
+impl IMessageTrait for HostMessage {
+    unsafe fn getMessageID(&self) -> vst3::Steinberg::FIDString {
+        match &*self.id.borrow() {
+            Some(id) => id.as_ptr() as vst3::Steinberg::FIDString,
+            None => std::ptr::null(),
+        }
+    }
+
+    unsafe fn setMessageID(&self, id: vst3::Steinberg::FIDString) {
+        *self.id.borrow_mut() = (!id.is_null()).then(|| std::ffi::CStr::from_ptr(id as *const c_char).to_owned());
+    }
+
+    unsafe fn getAttributes(&self) -> *mut IAttributeList {
+        // Not add-ref'd: the list lives as long as the message (as in the SDK's host).
+        let attrs = self.attrs.get_or_init(|| ComWrapper::new(AttrList::default()));
+        attrs.as_com_ref::<IAttributeList>().map_or(std::ptr::null_mut(), |r| r.as_ptr())
+    }
+}
+
+/// One value in an [`AttrList`].
+enum Attr {
+    Int(i64),
+    Float(f64),
+    /// UTF-16, without the terminating zero.
+    Text(Vec<u16>),
+    Data(Vec<u8>),
+}
+
+/// Named values carried by a [`HostMessage`] (`IAttributeList`).
+///
+/// Called from C++: nothing here may panic.
+#[derive(Default)]
+struct AttrList {
+    items: RefCell<std::collections::HashMap<Vec<u8>, Attr>>,
+}
+
+impl Class for AttrList {
+    type Interfaces = (IAttributeList,);
+}
+
+/// An attribute name as bytes, or `None` for a null pointer.
+unsafe fn attr_key(id: *const c_char) -> Option<Vec<u8>> {
+    (!id.is_null()).then(|| std::ffi::CStr::from_ptr(id).to_bytes().to_vec())
+}
+
+impl AttrList {
+    unsafe fn set(&self, id: *const c_char, v: Attr) -> tresult {
+        let Some(k) = attr_key(id) else { return kInvalidArgument };
+        let Ok(mut items) = self.items.try_borrow_mut() else { return kResultFalse };
+        items.insert(k, v);
+        kResultOk
+    }
+
+    unsafe fn with<R>(&self, id: *const c_char, f: impl FnOnce(&Attr) -> Option<R>) -> Option<R> {
+        let k = attr_key(id)?;
+        let items = self.items.try_borrow().ok()?;
+        f(items.get(&k)?)
+    }
+}
+
+impl IAttributeListTrait for AttrList {
+    unsafe fn setInt(&self, id: *const c_char, value: i64) -> tresult {
+        self.set(id, Attr::Int(value))
+    }
+
+    unsafe fn getInt(&self, id: *const c_char, value: *mut i64) -> tresult {
+        match self.with(id, |a| if let Attr::Int(v) = a { Some(*v) } else { None }) {
+            Some(v) if !value.is_null() => {
+                *value = v;
+                kResultOk
+            }
+            _ => kResultFalse,
+        }
+    }
+
+    unsafe fn setFloat(&self, id: *const c_char, value: f64) -> tresult {
+        self.set(id, Attr::Float(value))
+    }
+
+    unsafe fn getFloat(&self, id: *const c_char, value: *mut f64) -> tresult {
+        match self.with(id, |a| if let Attr::Float(v) = a { Some(*v) } else { None }) {
+            Some(v) if !value.is_null() => {
+                *value = v;
+                kResultOk
+            }
+            _ => kResultFalse,
+        }
+    }
+
+    unsafe fn setString(&self, id: *const c_char, string: *const vst3::Steinberg::Vst::TChar) -> tresult {
+        if string.is_null() {
+            return kInvalidArgument;
+        }
+        let mut text = Vec::new();
+        let mut p = string as *const u16;
+        while *p != 0 {
+            text.push(*p);
+            p = p.add(1);
+        }
+        self.set(id, Attr::Text(text))
+    }
+
+    unsafe fn getString(&self, id: *const c_char, string: *mut vst3::Steinberg::Vst::TChar, size: u32) -> tresult {
+        let room = size as usize / 2;
+        if string.is_null() || room == 0 {
+            return kInvalidArgument;
+        }
+        let dst = std::slice::from_raw_parts_mut(string as *mut u16, room);
+        let found = self.with(id, |a| {
+            let Attr::Text(t) = a else { return None };
+            let n = t.len().min(room - 1);
+            dst[..n].copy_from_slice(&t[..n]);
+            dst[n] = 0;
+            Some(())
+        });
+        if found.is_some() {
+            kResultOk
+        } else {
+            kResultFalse
+        }
+    }
+
+    unsafe fn setBinary(&self, id: *const c_char, data: *const c_void, size: u32) -> tresult {
+        let bytes = if data.is_null() || size == 0 {
+            Vec::new()
+        } else {
+            std::slice::from_raw_parts(data as *const u8, size as usize).to_vec()
+        };
+        self.set(id, Attr::Data(bytes))
+    }
+
+    unsafe fn getBinary(&self, id: *const c_char, data: *mut *const c_void, size: *mut u32) -> tresult {
+        if data.is_null() || size.is_null() {
+            return kInvalidArgument;
+        }
+        // The pointer stays good until this value is replaced or the list is
+        // released: the bytes live on the heap, owned by the list.
+        match self.with(id, |a| if let Attr::Data(d) = a { Some((d.as_ptr(), d.len())) } else { None }) {
+            Some((p, n)) => {
+                *data = p as *const c_void;
+                *size = n as u32;
+                kResultOk
+            }
+            None => kResultFalse,
+        }
+    }
+}
+
+/// Receives edits a plugin makes on its own (`IComponentHandler`). There is
+/// no plugin window to make them in, so they are accepted and ignored; many
+/// plugins assume a handler is set and crash without one.
+struct EditHandler;
+
+impl Class for EditHandler {
+    type Interfaces = (IComponentHandler,);
+}
+
+impl IComponentHandlerTrait for EditHandler {
+    unsafe fn beginEdit(&self, _id: u32) -> tresult {
+        kResultOk
+    }
+
+    unsafe fn performEdit(&self, _id: u32, _value: f64) -> tresult {
+        kResultOk
+    }
+
+    unsafe fn endEdit(&self, _id: u32) -> tresult {
+        kResultOk
+    }
+
+    unsafe fn restartComponent(&self, _flags: i32) -> tresult {
+        kResultOk
     }
 }
 
@@ -475,6 +683,7 @@ pub struct Vst3Plugin {
     controller: Option<ComPtr<IEditController>>,
     separate_controller: bool,
     _host: ComWrapper<HostApp>,
+    _handler: ComWrapper<EditHandler>,
     pending: Vec<(u32, f64)>,
     /// Process in real-time mode (live playback) instead of offline.
     realtime: bool,
@@ -533,6 +742,10 @@ impl Vst3Plugin {
                     }
                 }
             }
+            let handler = ComWrapper::new(EditHandler);
+            if let (Some(c), Some(h)) = (&controller, handler.as_com_ref::<IComponentHandler>()) {
+                c.setComponentHandler(h.as_ptr());
+            }
             if let (true, Some(c)) = (separate, &controller) {
                 if let (Some(a), Some(b)) = (component.cast::<IConnectionPoint>(), c.cast::<IConnectionPoint>()) {
                     a.connect(b.as_ptr());
@@ -553,6 +766,7 @@ impl Vst3Plugin {
                 controller,
                 separate_controller: separate,
                 _host: host,
+                _handler: handler,
                 pending: Vec::new(),
                 realtime: false,
                 active: false,
@@ -888,6 +1102,7 @@ impl Drop for Vst3Plugin {
         self.deactivate();
         unsafe {
             if let Some(c) = &self.controller {
+                c.setComponentHandler(std::ptr::null_mut());
                 if self.separate_controller {
                     if let (Some(a), Some(b)) =
                         (self.component.cast::<IConnectionPoint>(), c.cast::<IConnectionPoint>())
