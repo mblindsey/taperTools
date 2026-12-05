@@ -1449,7 +1449,7 @@ enum ProfileCmd {
     /// Show one profile (API keys are hidden)
     Show { name: Option<String> },
     /// Create or update a profile; only the options given change
-    Set(ProfileSetArgs),
+    Set(Box<ProfileSetArgs>),
     /// Delete a profile
     Remove { name: String },
     /// Print where profiles are stored
