@@ -64,6 +64,8 @@ jobs:
           # Fully static binaries: musl on Linux, static C runtime on Windows.
           RUSTFLAGS: ${{ runner.os == 'Windows' && '-C target-feature=+crt-static' || '' }}
           MACOSX_DEPLOYMENT_TARGET: "11.0"
+          # Let CMake honour the static MSVC runtime that crt-static asks for when building libFLAC.
+          CMAKE_POLICY_DEFAULT_CMP0091: NEW
         run: |
           if [ "${{ matrix.musl }}" = "true" ]; then
             t=$(echo "${{ matrix.target }}" | tr '-' '_')
