@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.1.2
 
 ### New
 - **Hear FX live** in the Editor: track and master plugins now run during
