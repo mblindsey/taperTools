@@ -118,10 +118,47 @@ fn taper_env(args: &[&str], cwd: &Path, cfg: &Path) -> (bool, String) {
         .current_dir(cwd)
         .env("TAPERTOOLS_CONFIG_DIR", cfg)
         .env_remove("SETLISTFM_API_KEY")
+        .env_remove("PHISHNET_API_KEY")
         .output()
         .unwrap();
     let text = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
     (out.status.success(), text)
+}
+
+/// Setlists saved on this computer are used without going online, and the
+/// sources list names the fan sites.
+#[test]
+fn setlist_sources_and_saved_copies() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let (ok, out) = taper_env(&["setlist", "--sources"], d, cfg.path());
+    assert!(ok && out.contains("elgoose") && out.contains("phish.net") && out.contains("setlist.fm"), "{out}");
+
+    let saved = cfg.path().join("setlists/lookups/elgoose/goose");
+    std::fs::create_dir_all(&saved).unwrap();
+    std::fs::write(
+        saved.join("2023-12-31.json"),
+        r#"[{"source":"El Goose","artist":"Goose","date":"2023-12-31","venue":"Madison Square Garden","city":"New York, NY",
+            "tour":null,"info":"First MSG show.","url":"https://elgoose.net/setlists/goose-december-31-2023.html",
+            "sets":[{"name":"Set 1","songs":[{"name":"Arcadia","segue":true,"cover_of":null,"guest":null,"info":"with horns"},
+                                             {"name":"Hot Tea","segue":false,"cover_of":null,"guest":null,"info":null}]}]}]"#,
+    )
+    .unwrap();
+    let (ok, out) = taper_env(&["setlist", "Goose", "2023-12-31"], d, cfg.path());
+    assert!(ok, "{out}");
+    for want in [
+        "saved on this computer",
+        "Madison Square Garden",
+        "Arcadia >",
+        "Arcadia: with horns",
+        "First MSG show.",
+        "Source: El Goose",
+    ] {
+        assert!(out.contains(want), "missing {want:?} in\n{out}");
+    }
+    let (ok, out) = taper_env(&["setlist", "--url", "not a link"], d, cfg.path());
+    assert!(!ok && out.contains("http"), "{out}");
 }
 
 #[test]

@@ -3,6 +3,16 @@
 ## Unreleased
 
 ### New
+- **More setlist sources** for info files: band and fan sites are asked
+  before setlist.fm: phish.net (with your free phish.net key), elgoose.net,
+  allthings.umphreys.com, kglw.net, neighbortunes.net and stoopidheads.com.
+  Their show notes and song notes fill in the info file's notes.
+- **Setlist link**: paste the show's page from any site (GUI info tab,
+  `taper setlist --url`, `taper infofile --setlist-url`). Unknown sites get a
+  best-guess read to check; dead pages are fetched from the Wayback Machine.
+- Setlists found are **saved on this computer** and reused, so they outlive
+  the sites. `taper setlist --sources` lists the sites, `--source` picks one,
+  `--refresh` asks again.
 - **Recenter stereo** in the Editor tab: automatically pulls a lopsided
   stereo image back to the middle and keeps following it, with an on/off
   switch, amount, response time, optional four-band mode and mono bass, and

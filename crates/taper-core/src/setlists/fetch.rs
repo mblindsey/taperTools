@@ -1,0 +1,239 @@
+//! Fetching for the setlist sources: API calls, web pages read politely
+//! (`robots.txt` first), and the Wayback Machine for sites that are gone.
+
+use crate::error::{Error, Result};
+use crate::online::{agent, net_err, percent_encode, USER_AGENT_PRODUCT};
+
+/// The host of an `http(s)://` link, lower case, without a port.
+pub fn host(url: &str) -> Option<String> {
+    let rest = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"))?;
+    let h = rest.split(['/', '?', '#']).next()?;
+    let h = h.rsplit('@').next()?.split(':').next()?;
+    (!h.is_empty()).then(|| h.to_ascii_lowercase())
+}
+
+/// The path and query of a link (`/setlists/x.html?y`).
+fn path_of(url: &str) -> String {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    match rest.find('/') {
+        Some(i) => rest[i..].split('#').next().unwrap_or("/").to_string(),
+        None => "/".into(),
+    }
+}
+
+/// What came back from a GET.
+pub struct Answer {
+    /// HTTP status.
+    pub status: u16,
+    /// The body as text (Latin-1 when it isn't UTF-8).
+    pub text: String,
+}
+
+/// GET a link with extra headers; any status comes back as an [`Answer`].
+pub fn get(url: &str, headers: &[(&str, &str)]) -> Result<Answer> {
+    let site = host(url).unwrap_or_default();
+    let mut req = agent().get(url);
+    for (k, v) in headers {
+        req = req.header(*k, *v);
+    }
+    let mut resp = req.config().http_status_as_error(false).build().call().map_err(|e| net_err(&site, e))?;
+    let status = resp.status().as_u16();
+    let bytes = resp.body_mut().with_config().limit(8 << 20).read_to_vec().map_err(|e| net_err(&site, e))?;
+    let text = match String::from_utf8(bytes) {
+        Ok(s) => s,
+        // Older fan sites are often Latin-1.
+        Err(e) => e.into_bytes().iter().map(|&b| b as char).collect(),
+    };
+    Ok(Answer { status, text })
+}
+
+/// GET an API link and return its body, or an error naming the site.
+pub fn api(url: &str, headers: &[(&str, &str)], site: &str) -> Result<String> {
+    let a = get(url, headers)?;
+    match a.status {
+        200 => Ok(a.text),
+        401 | 403 => Err(Error::msg(format!("{site} refused the request (check your API key)"))),
+        404 => Ok(String::new()),
+        429 => Err(Error::msg(format!("{site} asks us to slow down; try again in a minute"))),
+        s => Err(Error::msg(format!("{site} answered HTTP {s}"))),
+    }
+}
+
+/// Whether `robots.txt` lets TaperTools read `path`. Rules for our own name
+/// win over the `*` rules; the longest matching rule decides, as in RFC 9309.
+pub fn robots_allows(robots: &str, path: &str) -> bool {
+    let ours = USER_AGENT_PRODUCT.to_ascii_lowercase();
+    // Groups of (agents, rules); a rule is (allow, path pattern).
+    type Rules = Vec<(bool, String)>;
+    let mut groups: Vec<(Vec<String>, Rules)> = Vec::new();
+    let mut in_agents = false;
+    for line in robots.lines() {
+        let line = line.split('#').next().unwrap_or("").trim();
+        let Some((k, v)) = line.split_once(':') else { continue };
+        let (k, v) = (k.trim().to_ascii_lowercase(), v.trim().to_string());
+        match k.as_str() {
+            "user-agent" => {
+                if !in_agents {
+                    groups.push((Vec::new(), Vec::new()));
+                }
+                in_agents = true;
+                groups.last_mut().unwrap().0.push(v.to_ascii_lowercase());
+            }
+            "allow" | "disallow" => {
+                in_agents = false;
+                if let Some(g) = groups.last_mut() {
+                    if !v.is_empty() {
+                        g.1.push((k == "allow", v));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let pick = |want: &dyn Fn(&str) -> bool| -> Option<Rules> {
+        let rules: Vec<_> =
+            groups.iter().filter(|(a, _)| a.iter().any(|x| want(x))).flat_map(|(_, r)| r.clone()).collect();
+        groups.iter().any(|(a, _)| a.iter().any(|x| want(x))).then_some(rules)
+    };
+    let rules = pick(&|a| ours.contains(a) && a != "*").or_else(|| pick(&|a| a == "*")).unwrap_or_default();
+    let matches = |pat: &str| -> bool {
+        // `*` matches anything, `$` anchors the end.
+        let (pat, anchored) = pat.strip_suffix('$').map_or((pat, false), |p| (p, true));
+        let parts: Vec<&str> = pat.split('*').collect();
+        let mut at = 0;
+        for (i, p) in parts.iter().enumerate() {
+            if i == 0 {
+                if !path.starts_with(p) {
+                    return false;
+                }
+                at = p.len();
+            } else if let Some(j) = path[at..].find(p) {
+                at += j + p.len();
+            } else {
+                return false;
+            }
+        }
+        !anchored || at == path.len() || parts.last().is_some_and(|p| p.is_empty())
+    };
+    rules
+        .iter()
+        .filter(|(_, p)| matches(p))
+        .max_by_key(|(allow, p)| (p.len(), *allow))
+        .map_or(true, |(allow, _)| *allow)
+}
+
+/// A web page read for the generic reader.
+pub struct Page {
+    /// The HTML.
+    pub text: String,
+    /// The Wayback Machine copy used when the site itself didn't answer.
+    pub wayback: Option<String>,
+}
+
+/// Read a web page: check `robots.txt`, then fetch it; when the site is gone
+/// (no answer, or 404/410/5xx) use the Wayback Machine's latest copy.
+pub fn page(url: &str) -> Result<Page> {
+    let h = host(url).ok_or_else(|| Error::msg("that doesn't look like a web link"))?;
+    let scheme = if url.starts_with("http://") { "http" } else { "https" };
+    // A robots.txt we can't read allows everything (RFC 9309 says 4xx means
+    // no rules; a site that is down is handled by the Wayback fallback).
+    if let Ok(r) = get(&format!("{scheme}://{h}/robots.txt"), &[]) {
+        if r.status == 200 && !robots_allows(&r.text, &path_of(url)) {
+            return Err(Error::msg(format!(
+                "{h} asks programs not to read that page (robots.txt); open it in a browser and copy the setlist instead"
+            )));
+        }
+    }
+    let gone = match get(url, &[]) {
+        Ok(a) if (200..300).contains(&a.status) => return Ok(Page { text: a.text, wayback: None }),
+        Ok(a) if matches!(a.status, 404 | 410) || a.status >= 500 => format!("HTTP {}", a.status),
+        Ok(a) => return Err(Error::msg(format!("{h} answered HTTP {}", a.status))),
+        Err(e) => e.to_string(),
+    };
+    match wayback(url)? {
+        Some(w) => {
+            let a = get(&w, &[])?;
+            if a.status == 200 {
+                Ok(Page { text: a.text, wayback: Some(w) })
+            } else {
+                Err(Error::msg(format!("{h} is gone ({gone}) and the Wayback Machine copy didn't load")))
+            }
+        }
+        None => Err(Error::msg(format!("{h} didn't answer ({gone}) and the Wayback Machine has no copy"))),
+    }
+}
+
+/// The Wayback Machine's latest copy of a page, as a link to the page as it
+/// was saved (without the archive's toolbar).
+pub fn wayback(url: &str) -> Result<Option<String>> {
+    let api = format!("https://archive.org/wayback/available?url={}", percent_encode(url));
+    let text = api_text(&api)?;
+    Ok(parse_wayback(&text))
+}
+
+fn api_text(url: &str) -> Result<String> {
+    let a = get(url, &[])?;
+    if a.status == 200 {
+        Ok(a.text)
+    } else {
+        Err(Error::msg(format!("archive.org answered HTTP {}", a.status)))
+    }
+}
+
+/// Read the Wayback Machine's `available` answer.
+pub fn parse_wayback(json: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(json).ok()?;
+    let c = &v["archived_snapshots"]["closest"];
+    if c["available"].as_bool() != Some(true) || c["status"].as_str().is_some_and(|s| s != "200") {
+        return None;
+    }
+    let (u, ts) = (c["url"].as_str()?, c["timestamp"].as_str()?);
+    if !ts.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    // `.../web/<ts>/<url>` -> `.../web/<ts>id_/<url>`: the page as saved.
+    let u = u.replacen(&format!("/web/{ts}/"), &format!("/web/{ts}id_/"), 1).replacen("http://", "https://", 1);
+    (host(&u).as_deref() == Some("web.archive.org")).then_some(u)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hosts_and_paths() {
+        assert_eq!(host("https://Elgoose.net/setlists/x.html").as_deref(), Some("elgoose.net"));
+        assert_eq!(host("http://www.deadandcodb.com:8080/ViewSetlist?show=1").as_deref(), Some("www.deadandcodb.com"));
+        assert_eq!(host("ftp://x"), None);
+        assert_eq!(path_of("http://www.deadandcodb.com/ViewSetlist?show=1#top"), "/ViewSetlist?show=1");
+        assert_eq!(path_of("https://gdsets.com"), "/");
+    }
+
+    #[test]
+    fn robots_rules() {
+        let r =
+            "User-agent: *\nDisallow: /search\nDisallow: /api/\nAllow: /api/docs\n\nUser-agent: BadBot\nDisallow: /\n";
+        assert!(robots_allows(r, "/setlists/1997.html"));
+        assert!(!robots_allows(r, "/search?q=x"));
+        assert!(!robots_allows(r, "/api/v2/x.json"));
+        assert!(robots_allows(r, "/api/docs"));
+        let ours = format!("User-agent: *\nDisallow: /\n\nUser-agent: {}\nAllow: /\n", USER_AGENT_PRODUCT);
+        assert!(robots_allows(&ours, "/anything"));
+        assert!(!robots_allows("User-agent: *\nDisallow: /*.php$\n", "/concerts/1985-12-05.php"));
+        assert!(robots_allows("User-agent: *\nDisallow: /*.php$\n", "/concerts/1985-12-05.php?x=1"));
+        assert!(robots_allows("User-agent: *\nDisallow:\n", "/x"));
+        assert!(robots_allows("", "/x"));
+    }
+
+    #[test]
+    fn wayback_answer() {
+        let j = r#"{"url":"setlists.net","archived_snapshots":{"closest":{"status":"200","available":true,
+            "url":"http://web.archive.org/web/20200101000000/https://www.setlists.net/","timestamp":"20200101000000"}}}"#;
+        assert_eq!(
+            parse_wayback(j).as_deref(),
+            Some("https://web.archive.org/web/20200101000000id_/https://www.setlists.net/")
+        );
+        assert_eq!(parse_wayback(r#"{"archived_snapshots":{}}"#), None);
+        assert_eq!(parse_wayback("not json"), None);
+    }
+}

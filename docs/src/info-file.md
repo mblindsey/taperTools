@@ -33,10 +33,41 @@ Boxes left empty are filled from the files' tags where possible.
 
 ## Set list {#set-list}
 
-With **Look up the setlist on setlist.fm** ticked, TaperTools fetches the set
-list for that artist and date from [setlist.fm](https://www.setlist.fm) and
-matches the songs to your tracks in order. It needs your own free setlist.fm
-API key, saved in your [profile](profiles.md#setlistfm-key).
+With **Look up the setlist online** ticked, TaperTools fetches the set list
+and show notes for that artist and date and matches the songs to your tracks
+in order. It asks the band's own fan site first, when it knows one, because
+those are often more accurate and have notes worth keeping, then
+[setlist.fm](https://www.setlist.fm):
+
+| Site | Covers | Needs |
+|---|---|---|
+| [phish.net](https://phish.net) | Phish and side projects | your free [phish.net key](profiles.md#phishnet-key) |
+| [El Goose](https://elgoose.net) | Goose | nothing |
+| [All Things Umphrey's](https://allthings.umphreys.com) | Umphrey's McGee | nothing |
+| [KGLW.net](https://kglw.net) | King Gizzard & The Lizard Wizard | nothing |
+| [Neighbortunes](https://neighbortunes.net) | Neighbor | nothing |
+| [Stoopidheads](https://stoopidheads.com) | Slightly Stoopid | nothing |
+| [setlist.fm](https://www.setlist.fm) | everyone | your free [setlist.fm key](profiles.md#setlistfm-key) |
+
+The show notes and song notes (guests, teases, covers, "acoustic") go into
+the info file's notes, and the file ends with a line naming the site and the
+show's page, as the sites ask.
+
+Every setlist found is **saved on this computer** (in the `setlists` folder
+next to your profiles) and used again next time without asking the site, so
+it stays available even if the site goes away.
+
+### Setlist link {#setlist-link}
+
+Paste a link to the show's page in **Setlist link** to use that setlist
+instead of searching. A link to one of the sites above is read through its
+API. A link to any other site (jerrybase.com, cure-concerts.de,
+livefootsteps.org, a band's own site...) is read by a general reader that
+looks for "Set 1" / "Encore" headings or a numbered list, the date and a
+"Notes" section. Every site lays its pages out differently, so check what it
+found in the preview. It honors the site's robots.txt, and if the page no
+longer loads it tries the copy in the Internet Archive's
+[Wayback Machine](https://web.archive.org).
 
 Check the result: if you split banter or tuning into separate tracks, the
 songs may need shifting by hand in the preview.

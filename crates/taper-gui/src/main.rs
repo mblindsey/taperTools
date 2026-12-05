@@ -18,7 +18,7 @@ use taper_core::ops::{self, BreakShift, FixOptions, OutputSpec};
 use taper_core::profile::{Profile, Store};
 use taper_core::tags::{self, TagSet, WriteMode};
 use taper_core::util::{expand_inputs, natural_sort_paths};
-use taper_core::{infofile, online, OutputFormat};
+use taper_core::{infofile, OutputFormat};
 
 mod editor;
 mod help;
@@ -221,6 +221,7 @@ struct InfoState {
     venue: String,
     city: String,
     notes: String,
+    setlist_url: String,
     use_setlist: bool,
     checksums: bool,
     write_tags: bool,
@@ -1075,13 +1076,14 @@ impl App {
             field(ui, "Date", "info.date", &mut i.date);
             field(ui, "Venue", "info.venue", &mut i.venue);
             field(ui, "City", "info.city", &mut i.city);
+            field(ui, "Setlist link (optional)", "info.setlist_url", &mut i.setlist_url);
             ui.label("Notes").help("info.notes");
             ui.add(egui::TextEdit::multiline(&mut i.notes).desired_rows(2).desired_width(f32::INFINITY))
                 .help("info.notes");
             ui.end_row();
         });
         ui.horizontal(|ui| {
-            ui.checkbox(&mut i.use_setlist, "Look up the setlist on setlist.fm").help("info.setlist");
+            ui.checkbox(&mut i.use_setlist, "Look up the setlist online").help("info.setlist");
             ui.checkbox(&mut i.checksums, "Include checksum files").help("info.checksums");
             ui.checkbox(&mut i.write_tags, "Write titles and show details to tags").help("info.write_tags");
         });
@@ -1094,8 +1096,9 @@ impl App {
             {
                 let folder = folder.clone().unwrap();
                 let profile = self.selected_profile.as_deref().and_then(|n| self.store.get(n)).cloned();
-                let key = profile.as_ref().and_then(|p| p.setlistfm_key.clone());
+                let keys = taper_core::setlists::Keys::from_profile(profile.as_ref());
                 let i = &self.info;
+                let setlist_url = opt(&i.setlist_url);
                 let (artist, date, venue, city, notes) =
                     (opt(&i.artist), opt(&i.date), opt(&i.venue), opt(&i.city), i.notes.clone());
                 let (use_setlist, checksums, write_tags) = (i.use_setlist, i.checksums, i.write_tags);
@@ -1131,23 +1134,38 @@ impl App {
                         info.apply_profile(p);
                     }
                     if use_setlist {
-                        match (&key, &info.artist, info.date) {
-                            (None, _, _) => r.line("No setlist.fm API key in the profile; skipping the setlist"),
-                            (Some(k), Some(a), Some(d)) => match online::fetch_setlist(k, a, d) {
-                                Ok(v) => match v.into_iter().next() {
+                        use taper_core::setlists;
+                        let opts = setlists::Options { keys, ..Default::default() };
+                        let found = match (&setlist_url, &info.artist, info.date) {
+                            (Some(u), _, _) => setlists::from_url(&opts, u).map(|(s, r)| (Some(s), r)),
+                            (None, Some(a), Some(d)) => setlists::lookup(&opts, a, d),
+                            _ => {
+                                r.line("Need an artist and date (or a setlist link) to look up the setlist");
+                                Ok((None, Default::default()))
+                            }
+                        };
+                        match found {
+                            Ok((sl, report)) => {
+                                for l in report.lines {
+                                    r.line(format!("Setlist: {l}"));
+                                }
+                                match sl {
                                     Some(sl) => {
+                                        if sl.guessed {
+                                            r.line("Setlist read from a page TaperTools doesn't know: check it in the preview");
+                                        }
+                                        let site = sl.source.clone();
                                         let matched = info.apply_setlist(sl, false);
                                         r.line(if matched {
-                                            "Setlist matched to the tracks"
+                                            format!("Setlist from {site} matched to the tracks")
                                         } else {
-                                            "Setlist added separately (song and track counts differ)"
+                                            format!("Setlist from {site} added separately (song and track counts differ)")
                                         });
                                     }
-                                    None => r.line("No setlist found on setlist.fm"),
-                                },
-                                Err(e) => r.line(format!("Setlist lookup failed: {e}")),
-                            },
-                            _ => r.line("Need an artist and date to look up the setlist"),
+                                    None => r.line("No setlist found"),
+                                }
+                            }
+                            Err(e) => r.line(format!("Setlist lookup failed: {e}")),
                         }
                     }
                     if checksums {
@@ -1389,6 +1407,7 @@ impl App {
         let mut transfer = o(&mut p.transfer);
         let mut notes = o(&mut p.notes);
         let mut key = o(&mut p.setlistfm_key);
+        let mut pnet_key = o(&mut p.phishnet_key);
         let mut folder_tags = p.folder_tags.join(",");
         egui::Grid::new("prof").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
             field(ui, "Profile name", "profiles.name", &mut p.name);
@@ -1403,8 +1422,15 @@ impl App {
             ui.add(egui::TextEdit::singleline(&mut key).password(true).desired_width(f32::INFINITY))
                 .help("profiles.setlistfm_key");
             ui.end_row();
+            ui.label("phish.net API key").help("profiles.phishnet_key");
+            ui.add(egui::TextEdit::singleline(&mut pnet_key).password(true).desired_width(f32::INFINITY))
+                .help("profiles.phishnet_key");
+            ui.end_row();
         });
-        ui.hyperlink_to("Get a free setlist.fm API key", "https://api.setlist.fm");
+        ui.horizontal(|ui| {
+            ui.hyperlink_to("Get a free setlist.fm API key", "https://api.setlist.fm");
+            ui.hyperlink_to("Get a free phish.net API key", "https://api.phish.net/keys");
+        });
         p.taper = opt(&taper);
         p.email = opt(&email);
         p.source = opt(&source);
@@ -1412,6 +1438,7 @@ impl App {
         p.transfer = opt(&transfer);
         p.notes = opt(&notes);
         p.setlistfm_key = opt(&key);
+        p.phishnet_key = opt(&pnet_key);
         p.folder_tags = folder_tags.split(',').map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect();
         ui.horizontal(|ui| {
             if ui.button("Save").help("profiles.save").clicked() && !self.profile_edit.name.trim().is_empty() {

@@ -33,3 +33,11 @@ one, sign in at [setlist.fm](https://www.setlist.fm), go to
 [api.setlist.fm](https://api.setlist.fm) and apply for a key (it's free and
 quick for personal use). Paste it here and save. It's stored only on this
 computer, and is used only to look up set lists for your info files.
+
+## phish.net API key {#phishnet-key}
+
+phish.net's set lists, with their detailed show notes, need a free personal
+key too. Sign in at [phish.net](https://phish.net), then request a key at
+[api.phish.net/keys](https://api.phish.net/keys). Paste it here and save. Like
+the setlist.fm key, it stays on this computer. phish.net asks that its data
+is credited, which the info file does with a "Setlist from phish.net" line.
