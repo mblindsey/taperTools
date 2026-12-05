@@ -336,6 +336,13 @@ fn tracks_width_and_combine() {
 
 /// Build the VST3 test plugin and return its single-file bundle.
 fn gain_plugin() -> std::path::PathBuf {
+    // Built once: tests run in parallel, and a second build can replace
+    // the library while another test is copying it.
+    static P: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    P.get_or_init(build_gain_plugin).clone()
+}
+
+fn build_gain_plugin() -> std::path::PathBuf {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let target = root.join("target/test-plugin");
     let st = Command::new(env!("CARGO"))
