@@ -10,6 +10,8 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, Vec2};
 
+use crate::help::HelpExt;
+
 /// Bottom of the scale, dBFS.
 pub const FLOOR_DB: f32 = -60.0;
 /// Fall rate: 20 dB in 1.7 s.
@@ -107,7 +109,7 @@ impl Meter {
         let clip_w = 34.0;
         let scale_h = 12.0;
         let size = Vec2::new(label_w + bar_width + 4.0 + num_w + clip_w, bar_h * 2.0 + gap + scale_h);
-        let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+        let (rect, resp) = ui.allocate_exact_size(size, Sense::hover());
         let painter = ui.painter_at(rect);
         let bar_left = rect.left() + label_w;
         let x_of = |db: f32| bar_left + ((db - FLOOR_DB) / -FLOOR_DB).clamp(0.0, 1.0) * bar_width;
@@ -175,19 +177,13 @@ impl Meter {
                 Color32::GRAY,
             );
         }
-        if resp.clicked() {
-            if let Some(p) = resp.interact_pointer_pos() {
-                if p.x > bar_left + bar_width {
-                    self.reset();
-                }
-            }
+        // The numbers and lights on the right: click to reset, with their own help.
+        let reset_rect = Rect::from_min_max(Pos2::new(bar_left + bar_width, rect.top()), rect.max);
+        let reset = ui.interact(reset_rect, resp.id.with("reset"), Sense::click()).help("editor.clip_light");
+        if reset.clicked() {
+            self.reset();
         }
-        resp.on_hover_text(
-            "Peak level of what you hear, in dBFS (0 = the loudest a digital file can hold), \
-             including the Process tab's gain and EQ when \"Hear Process tab settings\" is on.\n\
-             The number is the highest peak so far. CLIP lights when 3 samples in a row hit full \
-             scale, or the sound goes over it, and stays on until you click it.",
-        );
+        resp.help("editor.meters");
     }
 }
 

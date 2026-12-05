@@ -692,17 +692,17 @@ impl App {
                 Some(Ok(r)) => {
                     let text = format!("File: {}", r.verdict());
                     let label = if r.is_clipped() { ui.colored_label(CLIP_RED, text) } else { ui.label(text) };
-                    label.on_hover_text(clip_details(r));
+                    label.help("editor.clips").on_hover_text(clip_details(r));
                     ui.weak(format!(
                         "peak {:+.1} dBFS, true peak {:+.1} dBTP",
                         taper_core::dsp::to_db(r.peak()),
                         taper_core::dsp::to_db(r.true_peak())
                     ));
                     if r.is_clipped() {
-                        if ui.button("Previous clip").on_hover_text("Shift+C").clicked() {
+                        if ui.button("Previous clip").help("editor.prev_clip").clicked() {
                             jump = Some(false);
                         }
-                        if ui.button("Next clip").on_hover_text("C").clicked() {
+                        if ui.button("Next clip").help("editor.next_clip").clicked() {
                             jump = Some(true);
                         }
                     }
@@ -1097,10 +1097,7 @@ fn hear_split(ed: &mut EditorState, opts: &ProcessOptions, key: &str, ctx: &egui
 
 /// Per channel levels and clip counts, for a hover.
 fn clip_details(r: &taper_core::clip::ClipReport) -> String {
-    let mut s = String::from(
-        "A clip is 3 or more samples in a row at full scale: the waveform's top was cut off \
-         when it was recorded or processed.\n\n",
-    );
+    let mut s = String::new();
     for (c, ch) in r.channels.iter().enumerate() {
         s += &format!(
             "Channel {}: {} clip{}, peak {:+.1} dBFS, true peak {:+.1} dBTP\n",

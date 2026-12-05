@@ -160,7 +160,7 @@ tip = """Peak meters for the left and right channels, showing what you hear afte
 doc = "editor.md#meters"
 
 [editor.clip_light]
-tip = "Lights when the sound hits the maximum (3 or more samples in a row at full scale, or a true peak over it), which can sound like distortion. Click to reset."
+tip = "Lights when the sound hits the maximum (3 or more samples in a row at full scale, or any sample over it, for example from extra gain), which can sound like distortion. The number beside it is the loudest peak so far. Click either to reset."
 doc = "editor.md#clip-lights"
 
 [editor.clips]
