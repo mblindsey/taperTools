@@ -1,12 +1,13 @@
 # Changes
 
-## Unreleased
+## 0.1.4
 
 ### New
 - **Plugins' own windows** (macOS): a VST3 plugin opens in its own window,
   with its own interface, when added; **Open plugin window** shows it again.
   Changes made there are heard while playing and saved with the plugin.
   The generic sliders stay as a fallback (and on Windows and Linux for now).
+- A plugin's meters and visualizations follow what is playing.
 - The **FX chain window** is now a window of its own that can be moved
   outside TaperTools' main window.
 
