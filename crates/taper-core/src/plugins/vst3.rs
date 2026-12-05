@@ -111,7 +111,18 @@ impl Module {
         self.factory.as_ref().expect("factory lives as long as the module")
     }
 
+    /// Open a module once per program run; later calls share it.
     fn open(bundle: &Path) -> Result<Arc<Module>> {
+        static CACHE: std::sync::Mutex<Vec<(PathBuf, Arc<Module>)>> = std::sync::Mutex::new(Vec::new());
+        if let Some((_, m)) = CACHE.lock().unwrap().iter().find(|(p, _)| p == bundle) {
+            return Ok(m.clone());
+        }
+        let m = Module::open_uncached(bundle)?;
+        CACHE.lock().unwrap().push((bundle.to_path_buf(), m.clone()));
+        Ok(m)
+    }
+
+    fn open_uncached(bundle: &Path) -> Result<Arc<Module>> {
         let bin = binary_path(bundle)?;
         let fail = |what: &str| Error::msg(format!("{}: {what}", bundle.display()));
         unsafe {
