@@ -377,8 +377,8 @@ impl Chain {
             }
         }
         for p in &mut self.plugins {
-            for c in 0..ch {
-                self.planar_out[c][..frames].fill(0.0);
+            for buf in &mut self.planar_out {
+                buf[..frames].fill(0.0);
             }
             p.process(&self.planar_in, &mut self.planar_out, frames)?;
             std::mem::swap(&mut self.planar_in, &mut self.planar_out);
@@ -386,9 +386,7 @@ impl Chain {
         let start = (self.skip.min(frames as u64)) as usize;
         self.skip -= start as u64;
         for i in start..frames {
-            for c in 0..ch {
-                out.push(self.planar_in[c][i]);
-            }
+            out.extend(self.planar_in.iter().map(|buf| buf[i]));
         }
         Ok(())
     }
