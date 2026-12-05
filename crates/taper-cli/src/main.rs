@@ -174,6 +174,9 @@ enum Cmd {
         #[arg(short = 'c', long)]
         channels: Option<Chans>,
     },
+    /// List VST3 effect plugins and their parameters (use them with `taper process --plugin`)
+    #[command(subcommand)]
+    Plugins(PluginsCmd),
     /// Work with polyphonic WAV files from multitrack recorders (ISO tracks)
     #[command(subcommand)]
     Polywav(PolywavCmd),
@@ -302,6 +305,9 @@ struct ProcessArgs {
     /// Mix to mono
     #[arg(long)]
     mono: bool,
+    /// VST3 plugin (repeatable, in order): "NAME|PARAM=VALUE|..." with values 0-1; see `taper plugins`
+    #[arg(long, allow_hyphen_values = true)]
+    plugin: Vec<String>,
     /// Stereo width: 0 mono, 1 unchanged, 1.5 wider, up to 3
     #[arg(short = 'w', long)]
     width: Option<f64>,
@@ -330,6 +336,21 @@ struct ProcessArgs {
     no_tags: bool,
     #[command(flatten)]
     out: OutArgs,
+}
+
+#[derive(Subcommand)]
+enum PluginsCmd {
+    /// List installed effect plugins
+    List {
+        /// Also look in these folders or bundles
+        #[arg(short = 'p', long)]
+        path: Vec<PathBuf>,
+    },
+    /// Show a plugin's parameters, with IDs and current values
+    Params {
+        /// Plugin name, ID or bundle path
+        plugin: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -775,6 +796,7 @@ fn run(cmd: Cmd) -> Result<bool> {
         Cmd::Process(a) => process_cmd(*a),
         Cmd::Levels { files, channels } => levels_cmd(&files, channels.as_ref().map(|c| c.0.as_slice())),
         Cmd::Polywav(c) => polywav_cmd(c),
+        Cmd::Plugins(c) => plugins_cmd(c),
         Cmd::Replaygain { files, dry_run, no_album } => replaygain_cmd(&files, dry_run, no_album),
         Cmd::Rename { files, pattern, dry_run } => {
             let mut exts = tags::TAG_EXTENSIONS.to_vec();
@@ -1533,6 +1555,7 @@ fn process_cmd(a: ProcessArgs) -> Result<bool> {
         fade_out: a.fade_out,
         fade_curve: a.fade_curve,
         eq: a.eq.clone(),
+        plugins: a.plugin.iter().map(|p| plugin_slot(p)).collect::<Result<_>>()?,
         normalize: a.normalize,
         per_track: a.per_track,
         true_peak_ceiling: a.true_peak,
@@ -1626,6 +1649,66 @@ fn process_cmd(a: ProcessArgs) -> Result<bool> {
         }
     }
     Ok(ok)
+}
+
+/// "NAME|PARAM=VALUE|..." into a plugin slot (PARAM by name or ID, VALUE 0-1).
+fn plugin_slot(spec: &str) -> Result<taper_core::plugins::PluginSlot> {
+    use taper_core::plugins;
+    let mut parts = spec.split('|').map(str::trim);
+    let name = parts.next().unwrap_or_default();
+    let info = plugins::find(name, &[])?;
+    let mut slot = plugins::PluginSlot::new(info);
+    let sets: Vec<&str> = parts.filter(|p| !p.is_empty()).collect();
+    if !sets.is_empty() {
+        let params = plugins::load(&slot.plugin)?.params();
+        for s in sets {
+            let (k, v) = s.split_once('=').ok_or_else(|| anyhow::anyhow!("plugin setting {s:?} needs PARAM=VALUE"))?;
+            let v: f64 = v.trim().parse().map_err(|_| anyhow::anyhow!("bad value in {s:?} (use 0 to 1)"))?;
+            if !(0.0..=1.0).contains(&v) {
+                bail!("value in {s:?} must be between 0 and 1");
+            }
+            let k = k.trim();
+            let p =
+                params.iter().find(|p| p.name.eq_ignore_ascii_case(k) || p.id.to_string() == k).ok_or_else(|| {
+                    anyhow::anyhow!("{} has no parameter {k:?} (see `taper plugins params`)", slot.plugin.name)
+                })?;
+            slot.params.push((p.id, v));
+        }
+    }
+    Ok(slot)
+}
+
+fn plugins_cmd(c: PluginsCmd) -> Result<bool> {
+    use taper_core::plugins;
+    match c {
+        PluginsCmd::List { path } => {
+            let (list, failed) = plugins::scan(&path);
+            for p in &list {
+                println!("{:<32} {:<20} {:<5} {}", p.name, p.vendor, p.format.name(), p.path.display());
+            }
+            for (p, e) in &failed {
+                eprintln!("skipped {}: {e}", p.display());
+            }
+            if list.is_empty() {
+                println!("No VST3 effect plugins found. Folders searched:");
+                for d in plugins::default_dirs(plugins::Format::Vst3) {
+                    println!("  {}", d.display());
+                }
+            }
+            Ok(true)
+        }
+        PluginsCmd::Params { plugin } => {
+            let info = plugins::find(&plugin, &[])?;
+            let p = plugins::load(&info)?;
+            println!("{info}");
+            println!("{:>8}  {:<28} {:>7}  shown as", "ID", "name", "value");
+            for pi in p.params().iter().filter(|p| !p.hidden) {
+                let v = p.param(pi.id);
+                println!("{:>8}  {:<28} {:>7.3}  {}", pi.id, pi.name, v, p.param_text(pi.id, v));
+            }
+            Ok(true)
+        }
+    }
 }
 
 fn levels_cmd(files: &[PathBuf], channels: Option<&[usize]>) -> Result<bool> {

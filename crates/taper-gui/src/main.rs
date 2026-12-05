@@ -58,6 +58,8 @@ enum Msg {
     InfoText(String),
     /// Channel list of a polywav file: path, format, channels.
     Poly(PathBuf, String, Vec<PolyChannel>),
+    /// Plugins found by a scan.
+    Plugins(Vec<taper_core::plugins::PluginInfo>),
 }
 
 struct Job {
@@ -333,6 +335,10 @@ impl App {
                 Msg::Line(l) => self.log.push(l),
                 Msg::Progress(d, t) => (job.done, job.total) = (d, t),
                 Msg::InfoText(t) => self.info.preview = t,
+                Msg::Plugins(list) => {
+                    self.process.available = list;
+                    self.process.scanned = true;
+                }
                 Msg::Poly(f, fmt, rows) => {
                     self.poly.file = Some(f);
                     self.poly.format = fmt;

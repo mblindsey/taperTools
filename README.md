@@ -57,6 +57,7 @@ other commits are under the Actions tab, in each run's artifacts.
 | ReplayGain | `taper replaygain FILES [-n]` | ReplayGain 2.0 (EBU R128 loudness); album gain per folder |
 | Resample | `taper resample FILES -r 44100 -b 16 [--dither shaped]` | High-quality sinc resampler; dither `none`, `rpdf`, `tpdf` (default) or `shaped` (noise-shaped) |
 | Fades, EQ, normalize | `taper process FILES --fade-in 3 --fade-out 8 --eq highpass:40 --normalize lufs:-16 --true-peak -1` | See [Mastering a set](#mastering-a-set) |
+| VST3 plugins | `taper plugins list`, `taper plugins params NAME`, `taper process FILES --plugin "NAME\|PARAM=0.5"` | Effect plugins in the processing chain, with latency compensated |
 | Loudness and peaks | `taper levels FILES [-c 7,8]` | Integrated LUFS, sample peak and true peak (dBTP) per file and for the set |
 | Polywav ISO tracks | `taper polywav info FILE`, `taper polywav split FILE [-c 1,2] [-g 7,8]` | Channel names from iXML, levels per channel; mono ISO files or stereo pairs |
 | De-emphasis | `taper deemph FILES` | For CDs and DATs recorded with 50/15 µs pre-emphasis |
@@ -108,13 +109,22 @@ one set, in order:
 - **Combine files** (`--combine`): reads the inputs side by side as one
   recording, for example separate left and right mic files, with their channels
   numbered one after another for `-t`. `-o show.flac` names the output.
+- **Plugins** (`--plugin`, repeatable, in order): VST3 effect plugins from the
+  standard folders (or `TAPERTOOLS_PLUGIN_PATH`), as `"NAME|PARAM=VALUE|..."`
+  with values from 0 to 1. `taper plugins params NAME` lists a plugin's
+  parameters. In the app, plugins get a slider per parameter (their own
+  editor windows aren't shown yet). Each file goes through the plugins on its
+  own, so a reverb tail doesn't carry from one track into the next; join
+  first if you need that. VST2 isn't supported (its SDK is no longer
+  licensed); CLAP and Audio Units are planned. The Linux command-line build
+  is fully static and can't load plugins: use the desktop app there.
 - **Stereo width** (`-w`): 0 is mono, 1 as recorded, above 1 wider (mid/side).
 - **Polywav ISO tracks**: `-c 7,8` keeps only those channels of a multitrack
   recorder file (count from 1), for example the audience pair from a 32-bit
   float polywav.
 
 Loudness and true peak match ffmpeg's `ebur128` filter. Order of processing:
-channels, tracks (per-track EQ, gain, pan), sample rate, width, EQ, fades, gain,
+channels, tracks (per-track EQ, gain, pan), sample rate, width, EQ, plugins, fades, gain,
 dither. Samples that come through untouched stay bit-exact (no dither is added
 to them).
 

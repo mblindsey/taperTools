@@ -541,6 +541,8 @@ pub struct ProcessOptions {
     pub fade_curve: FadeCurve,
     /// EQ on every output channel (after the mixer).
     pub eq: Vec<EqBand>,
+    /// VST3/CLAP/AU plugins, in order, after the EQ.
+    pub plugins: Vec<crate::plugins::PluginSlot>,
     pub normalize: Option<Normalize>,
     /// Normalize each file on its own instead of the set as one (album).
     pub per_track: bool,
@@ -562,6 +564,7 @@ impl ProcessOptions {
             && self.fade_in <= 0.0
             && self.fade_out <= 0.0
             && self.eq.is_empty()
+            && self.plugins.iter().all(|p| p.bypass)
             && self.normalize.is_none()
             && self.true_peak_ceiling.is_none()
             && self.gain_db == 0.0
@@ -691,6 +694,7 @@ struct Stage {
     rs: Option<Resampler>,
     width: Option<f64>,
     eq: Vec<Vec<Biquad>>,
+    plugins: Option<crate::plugins::Chain>,
     channels: usize,
     rate: u32,
     /// Output frames in total, and how many have passed.
@@ -723,12 +727,18 @@ impl Stage {
         }
         let eq = opts.eq.iter().map(|b| vec![b.biquad(rate); channels]).collect();
         let secs = |s: f64| ((s.max(0.0) * rate as f64).round() as u64).min(total);
+        let plugins = if opts.plugins.iter().any(|p| !p.bypass) {
+            Some(crate::plugins::Chain::new(&opts.plugins, rate as f64, channels)?)
+        } else {
+            None
+        };
         Ok(Stage {
             mixer,
             mixed: Vec::new(),
             rs,
             width,
             eq,
+            plugins,
             channels,
             rate,
             total,
@@ -749,7 +759,7 @@ impl Stage {
     }
 
     /// Run the chain (up to but not including gain) over a chunk of input.
-    fn run(&mut self, input: &[f32], out: &mut Vec<f32>) {
+    fn run(&mut self, input: &[f32], out: &mut Vec<f32>) -> Result<()> {
         out.clear();
         let input = match &mut self.mixer {
             Some(m) => {
@@ -762,10 +772,10 @@ impl Stage {
             Some(rs) => rs.process(input, out),
             None => out.extend_from_slice(input),
         }
-        self.effects(out);
+        self.effects(out, false)
     }
 
-    fn finish(&mut self, out: &mut Vec<f32>) {
+    fn finish(&mut self, out: &mut Vec<f32>) -> Result<()> {
         out.clear();
         if let Some(rs) = &mut self.rs {
             rs.finish(out);
@@ -773,10 +783,10 @@ impl Stage {
             let keep = ((self.total - self.done.min(self.total)) as usize * self.channels).min(out.len());
             out.truncate(keep);
         }
-        self.effects(out);
+        self.effects(out, true)
     }
 
-    fn effects(&mut self, buf: &mut [f32]) {
+    fn effects(&mut self, buf: &mut Vec<f32>, last: bool) -> Result<()> {
         let ch = self.channels;
         if let Some(w) = self.width {
             for f in buf.chunks_exact_mut(2) {
@@ -796,6 +806,12 @@ impl Stage {
                     }
                     *s = v as f32;
                 }
+            }
+        }
+        if let Some(chain) = &mut self.plugins {
+            chain.process(buf)?;
+            if last {
+                chain.finish(buf)?;
             }
         }
         let start = self.done;
@@ -819,6 +835,7 @@ impl Stage {
                 }
             }
         }
+        Ok(())
     }
 }
 
@@ -840,11 +857,11 @@ fn analyze(item: &[PathBuf], opts: &ProcessOptions, first: bool, last: bool) -> 
         if chunk.is_empty() {
             break;
         }
-        st.run(&chunk, &mut work);
+        st.run(&chunk, &mut work)?;
         lm.process(&work);
         tp.process(&work);
     }
-    st.finish(&mut work);
+    st.finish(&mut work)?;
     lm.process(&work);
     tp.process(&work);
     Ok(Analysis { loudness: lm.finish(), true_peak: tp.peak() })
@@ -951,10 +968,10 @@ pub fn process_items(
                 if chunk.is_empty() {
                     break;
                 }
-                st.run(&chunk, &mut work);
+                st.run(&chunk, &mut work)?;
                 emit(&mut work, w)?;
             }
-            st.finish(&mut work);
+            st.finish(&mut work)?;
             emit(&mut work, w)
         })?;
         let (lufs_before, true_peak_before) = match analyses.get(i) {

@@ -1,0 +1,782 @@
+//! VST3 hosting, offline, through the `vst3` crate's bindings.
+
+// The bindings' integer types differ by platform; keep casts explicit.
+#![allow(clippy::unnecessary_cast)]
+
+use std::cell::{Cell, RefCell};
+use std::ffi::{c_char, c_void};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use vst3::Steinberg::Vst::{
+    AudioBusBuffers, BusDirections_, BusInfo, BusTypes_, IAudioProcessor, IAudioProcessorTrait, IComponent,
+    IComponentTrait, IConnectionPoint, IConnectionPointTrait, IEditController, IEditControllerTrait, IHostApplication,
+    IHostApplicationTrait, IParamValueQueue, IParamValueQueueTrait, IParameterChanges, IParameterChangesTrait,
+    MediaTypes_, ParameterInfo, ParameterInfo_::ParameterFlags_, ProcessContext, ProcessData, ProcessModes_,
+    ProcessSetup, SpeakerArr, String128, SymbolicSampleSizes_,
+};
+use vst3::Steinberg::{
+    kInvalidArgument, kResultFalse, kResultOk, kResultTrue, tresult, FUnknown, IBStream, IBStreamTrait,
+    IBStream_::IStreamSeekMode_, IPluginBaseTrait, IPluginFactory, IPluginFactory2Trait, IPluginFactoryTrait,
+    PClassInfo, TUID,
+};
+use vst3::{Class, ComPtr, ComWrapper, Interface};
+
+use super::{Format, ParamInfo, Plugin, PluginInfo};
+use crate::error::{Error, Result};
+
+const AUDIO_EFFECT_CLASS: &str = "Audio Module Class";
+
+fn cstr(b: &[c_char]) -> String {
+    let bytes: Vec<u8> = b.iter().take_while(|&&c| c != 0).map(|&c| c as u8).collect();
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+fn wstr(s: &String128) -> String {
+    let n = s.iter().position(|&c| c == 0).unwrap_or(s.len());
+    String::from_utf16_lossy(&s[..n])
+}
+
+fn hex(id: &TUID) -> String {
+    id.iter().map(|&b| format!("{:02X}", b as u8)).collect()
+}
+
+fn unhex(s: &str) -> Option<TUID> {
+    if s.len() != 32 {
+        return None;
+    }
+    let mut t: TUID = [0; 16];
+    for (i, b) in t.iter_mut().enumerate() {
+        *b = u8::from_str_radix(&s[i * 2..i * 2 + 2], 16).ok()? as c_char;
+    }
+    Some(t)
+}
+
+// ---------------------------------------------------------------- module
+
+/// A loaded .vst3 module (kept alive while any instance is).
+struct Module {
+    factory: Option<ComPtr<IPluginFactory>>,
+    lib: Option<libloading::Library>,
+    #[cfg(target_os = "macos")]
+    bundle: *mut c_void,
+}
+
+unsafe impl Send for Module {}
+unsafe impl Sync for Module {}
+
+/// The shared library inside a bundle (or the path itself for a single-file
+/// plugin, as some Windows plugins are).
+fn binary_path(bundle: &Path) -> Result<PathBuf> {
+    if bundle.is_file() {
+        return Ok(bundle.to_path_buf());
+    }
+    let stem = bundle.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let arch = if cfg!(target_arch = "aarch64") { "aarch64" } else { "x86_64" };
+    let candidates: Vec<PathBuf> = if cfg!(target_os = "macos") {
+        vec![bundle.join("Contents/MacOS").join(&stem)]
+    } else if cfg!(windows) {
+        let win = if cfg!(target_arch = "aarch64") { "arm64-win" } else { "x86_64-win" };
+        vec![
+            bundle.join("Contents").join(win).join(format!("{stem}.vst3")),
+            bundle.join("Contents/arm64x-win").join(format!("{stem}.vst3")),
+        ]
+    } else {
+        vec![bundle.join("Contents").join(format!("{arch}-linux")).join(format!("{stem}.so"))]
+    };
+    candidates
+        .into_iter()
+        .find(|p| p.is_file())
+        .ok_or_else(|| Error::msg(format!("{} has no binary for this computer ({arch})", bundle.display())))
+}
+
+#[cfg(target_os = "macos")]
+mod cf {
+    use std::ffi::c_void;
+    #[link(name = "CoreFoundation", kind = "framework")]
+    extern "C" {
+        pub fn CFURLCreateFromFileSystemRepresentation(
+            alloc: *const c_void,
+            buf: *const u8,
+            len: isize,
+            is_dir: u8,
+        ) -> *mut c_void;
+        pub fn CFBundleCreate(alloc: *const c_void, url: *mut c_void) -> *mut c_void;
+        pub fn CFRelease(cf: *mut c_void);
+    }
+}
+
+impl Module {
+    fn factory(&self) -> &ComPtr<IPluginFactory> {
+        self.factory.as_ref().expect("factory lives as long as the module")
+    }
+
+    fn open(bundle: &Path) -> Result<Arc<Module>> {
+        let bin = binary_path(bundle)?;
+        let fail = |what: &str| Error::msg(format!("{}: {what}", bundle.display()));
+        unsafe {
+            let lib = libloading::Library::new(&bin).map_err(|e| fail(&format!("can't load ({e})")))?;
+            #[cfg(target_os = "linux")]
+            {
+                type Entry = unsafe extern "system" fn(*mut c_void) -> bool;
+                if let Ok(entry) = lib.get::<Entry>(b"ModuleEntry\0") {
+                    if !entry(std::ptr::null_mut()) {
+                        return Err(fail("ModuleEntry failed"));
+                    }
+                }
+            }
+            #[cfg(windows)]
+            {
+                type Entry = unsafe extern "system" fn() -> bool;
+                if let Ok(entry) = lib.get::<Entry>(b"InitDll\0") {
+                    if !entry() {
+                        return Err(fail("InitDll failed"));
+                    }
+                }
+            }
+            #[cfg(target_os = "macos")]
+            let bundle_ref = {
+                use std::os::unix::ffi::OsStrExt;
+                let p = bundle.as_os_str().as_bytes();
+                let url =
+                    cf::CFURLCreateFromFileSystemRepresentation(std::ptr::null(), p.as_ptr(), p.len() as isize, 1);
+                let b = if url.is_null() { std::ptr::null_mut() } else { cf::CFBundleCreate(std::ptr::null(), url) };
+                if !url.is_null() {
+                    cf::CFRelease(url);
+                }
+                type Entry = unsafe extern "system" fn(*mut c_void) -> bool;
+                let entry = lib.get::<Entry>(b"bundleEntry\0").or_else(|_| lib.get::<Entry>(b"BundleEntry\0"));
+                if let Ok(entry) = entry {
+                    if !entry(b) {
+                        return Err(fail("bundleEntry failed"));
+                    }
+                }
+                b
+            };
+            type GetFactory = unsafe extern "system" fn() -> *mut IPluginFactory;
+            let get = lib.get::<GetFactory>(b"GetPluginFactory\0").map_err(|_| fail("not a VST3 plugin"))?;
+            let factory = ComPtr::from_raw(get()).ok_or_else(|| fail("no plugin factory"))?;
+            Ok(Arc::new(Module {
+                factory: Some(factory),
+                lib: Some(lib),
+                #[cfg(target_os = "macos")]
+                bundle: bundle_ref,
+            }))
+        }
+    }
+}
+
+impl Drop for Module {
+    fn drop(&mut self) {
+        unsafe {
+            // Release the factory before the module exits.
+            self.factory.take();
+            if let Some(lib) = &self.lib {
+                #[cfg(target_os = "linux")]
+                if let Ok(exit) = lib.get::<unsafe extern "system" fn() -> bool>(b"ModuleExit\0") {
+                    exit();
+                }
+                #[cfg(windows)]
+                if let Ok(exit) = lib.get::<unsafe extern "system" fn() -> bool>(b"ExitDll\0") {
+                    exit();
+                }
+                #[cfg(target_os = "macos")]
+                {
+                    let exit = lib
+                        .get::<unsafe extern "system" fn() -> bool>(b"bundleExit\0")
+                        .or_else(|_| lib.get::<unsafe extern "system" fn() -> bool>(b"BundleExit\0"));
+                    if let Ok(exit) = exit {
+                        exit();
+                    }
+                    if !self.bundle.is_null() {
+                        cf::CFRelease(self.bundle);
+                    }
+                }
+            }
+            // Many plugins misbehave if unloaded while the process runs; keep
+            // the code mapped.
+            if let Some(lib) = self.lib.take() {
+                std::mem::forget(lib);
+            }
+        }
+    }
+}
+
+/// The effect classes in a .vst3 bundle.
+pub fn list(bundle: &Path) -> Result<Vec<PluginInfo>> {
+    let m = Module::open(bundle)?;
+    let mut out = Vec::new();
+    unsafe {
+        let f = m.factory();
+        let mut finfo = std::mem::zeroed::<vst3::Steinberg::PFactoryInfo>();
+        let vendor = if f.getFactoryInfo(&mut finfo) == kResultOk { cstr(&finfo.vendor) } else { String::new() };
+        let f2 = f.cast::<vst3::Steinberg::IPluginFactory2>();
+        for i in 0..f.countClasses() {
+            let mut ci = std::mem::zeroed::<PClassInfo>();
+            if f.getClassInfo(i, &mut ci) != kResultOk || cstr(&ci.category) != AUDIO_EFFECT_CLASS {
+                continue;
+            }
+            let mut category = String::new();
+            let mut v = vendor.clone();
+            if let Some(f2) = &f2 {
+                let mut c2 = std::mem::zeroed::<vst3::Steinberg::PClassInfo2>();
+                if f2.getClassInfo2(i, &mut c2) == kResultOk {
+                    category = cstr(&c2.subCategories);
+                    let cv = cstr(&c2.vendor);
+                    if !cv.is_empty() {
+                        v = cv;
+                    }
+                }
+            }
+            // Instruments need MIDI; this is an effects host.
+            if category.contains("Instrument") && !category.contains("Fx") {
+                continue;
+            }
+            out.push(PluginInfo {
+                format: Format::Vst3,
+                path: bundle.to_path_buf(),
+                id: hex(&ci.cid),
+                name: cstr(&ci.name),
+                vendor: v,
+                category,
+            });
+        }
+    }
+    Ok(out)
+}
+
+// ---------------------------------------------------------------- host objects
+
+struct HostApp;
+
+impl Class for HostApp {
+    type Interfaces = (IHostApplication,);
+}
+
+impl IHostApplicationTrait for HostApp {
+    unsafe fn getName(&self, name: *mut String128) -> tresult {
+        let n: Vec<u16> = "TaperTools".encode_utf16().collect();
+        let dst = &mut *name;
+        dst.fill(0);
+        dst[..n.len()].copy_from_slice(&n);
+        kResultOk
+    }
+
+    unsafe fn createInstance(&self, _cid: *mut TUID, _iid: *mut TUID, obj: *mut *mut c_void) -> tresult {
+        // IMessage / IAttributeList aren't offered; plugins fall back.
+        *obj = std::ptr::null_mut();
+        kResultFalse
+    }
+}
+
+/// An in-memory IBStream for plugin state.
+struct MemStream {
+    data: RefCell<Vec<u8>>,
+    pos: Cell<usize>,
+}
+
+impl Class for MemStream {
+    type Interfaces = (IBStream,);
+}
+
+impl IBStreamTrait for MemStream {
+    unsafe fn read(&self, buffer: *mut c_void, n: i32, read: *mut i32) -> tresult {
+        let d = self.data.borrow();
+        let pos = self.pos.get();
+        let n = (n.max(0) as usize).min(d.len().saturating_sub(pos));
+        std::ptr::copy_nonoverlapping(d.as_ptr().add(pos), buffer as *mut u8, n);
+        self.pos.set(pos + n);
+        if !read.is_null() {
+            *read = n as i32;
+        }
+        kResultOk
+    }
+
+    unsafe fn write(&self, buffer: *mut c_void, n: i32, written: *mut i32) -> tresult {
+        let mut d = self.data.borrow_mut();
+        let pos = self.pos.get();
+        let n = n.max(0) as usize;
+        if d.len() < pos + n {
+            d.resize(pos + n, 0);
+        }
+        std::ptr::copy_nonoverlapping(buffer as *const u8, d.as_mut_ptr().add(pos), n);
+        self.pos.set(pos + n);
+        if !written.is_null() {
+            *written = n as i32;
+        }
+        kResultOk
+    }
+
+    unsafe fn seek(&self, pos: i64, mode: i32, result: *mut i64) -> tresult {
+        let len = self.data.borrow().len() as i64;
+        let base = match mode {
+            m if m == IStreamSeekMode_::kIBSeekSet as i32 => 0,
+            m if m == IStreamSeekMode_::kIBSeekCur as i32 => self.pos.get() as i64,
+            m if m == IStreamSeekMode_::kIBSeekEnd as i32 => len,
+            _ => return kInvalidArgument,
+        };
+        let p = (base + pos).max(0);
+        self.pos.set(p as usize);
+        if !result.is_null() {
+            *result = p;
+        }
+        kResultOk
+    }
+
+    unsafe fn tell(&self, pos: *mut i64) -> tresult {
+        if !pos.is_null() {
+            *pos = self.pos.get() as i64;
+        }
+        kResultOk
+    }
+}
+
+fn mem_stream(data: Vec<u8>) -> ComWrapper<MemStream> {
+    ComWrapper::new(MemStream { data: RefCell::new(data), pos: Cell::new(0) })
+}
+
+/// One parameter's change for a block: a single point at offset 0.
+struct ValueQueue {
+    id: u32,
+    value: f64,
+}
+
+impl Class for ValueQueue {
+    type Interfaces = (IParamValueQueue,);
+}
+
+impl IParamValueQueueTrait for ValueQueue {
+    unsafe fn getParameterId(&self) -> u32 {
+        self.id
+    }
+    unsafe fn getPointCount(&self) -> i32 {
+        1
+    }
+    unsafe fn getPoint(&self, index: i32, offset: *mut i32, value: *mut f64) -> tresult {
+        if index != 0 {
+            return kResultFalse;
+        }
+        *offset = 0;
+        *value = self.value;
+        kResultTrue
+    }
+    unsafe fn addPoint(&self, _offset: i32, _value: f64, _index: *mut i32) -> tresult {
+        kResultFalse
+    }
+}
+
+struct Changes {
+    queues: Vec<ComWrapper<ValueQueue>>,
+}
+
+impl Class for Changes {
+    type Interfaces = (IParameterChanges,);
+}
+
+impl IParameterChangesTrait for Changes {
+    unsafe fn getParameterCount(&self) -> i32 {
+        self.queues.len() as i32
+    }
+    unsafe fn getParameterData(&self, index: i32) -> *mut IParamValueQueue {
+        self.queues
+            .get(index as usize)
+            .and_then(|q| q.as_com_ref::<IParamValueQueue>())
+            .map_or(std::ptr::null_mut(), |r| r.as_ptr())
+    }
+    unsafe fn addParameterData(&self, _id: *const u32, _index: *mut i32) -> *mut IParamValueQueue {
+        std::ptr::null_mut()
+    }
+}
+
+// ---------------------------------------------------------------- instance
+
+pub struct Vst3Plugin {
+    info: PluginInfo,
+    component: ComPtr<IComponent>,
+    processor: ComPtr<IAudioProcessor>,
+    controller: Option<ComPtr<IEditController>>,
+    separate_controller: bool,
+    _host: ComWrapper<HostApp>,
+    pending: Vec<(u32, f64)>,
+    active: bool,
+    in_ch: usize,
+    out_ch: usize,
+    channels: usize,
+    rate: f64,
+    pos: i64,
+    in_bufs: Vec<Vec<f32>>,
+    out_bufs: Vec<Vec<f32>>,
+    // Declared last: dropped after the COM objects above.
+    _module: Arc<Module>,
+}
+
+// The plugin is used from one thread at a time (offline processing).
+unsafe impl Send for Vst3Plugin {}
+
+impl Vst3Plugin {
+    pub fn load(info: &PluginInfo) -> Result<Vst3Plugin> {
+        let module = Module::open(&info.path)?;
+        let cid = unhex(&info.id).ok_or_else(|| Error::msg("bad VST3 class ID"))?;
+        let fail = |w: &str| Error::msg(format!("{}: {w}", info.name));
+        unsafe {
+            let mut obj: *mut c_void = std::ptr::null_mut();
+            let r = module.factory().createInstance(cid.as_ptr(), IComponent::IID.as_ptr() as *const c_char, &mut obj);
+            let component = (r == kResultOk).then(|| ComPtr::from_raw(obj as *mut IComponent)).flatten();
+            let component = component.ok_or_else(|| fail("couldn't create the plugin"))?;
+            let host = ComWrapper::new(HostApp);
+            let host_unknown = host.as_com_ref::<IHostApplication>().unwrap().as_ptr() as *mut FUnknown;
+            if component.initialize(host_unknown) != kResultOk {
+                return Err(fail("initialize failed"));
+            }
+            let processor = component.cast::<IAudioProcessor>().ok_or_else(|| fail("not an audio processor"))?;
+            // The controller is either the same object or a separate class.
+            let mut separate = false;
+            let mut controller = component.cast::<IEditController>();
+            if controller.is_none() {
+                let mut ccid: TUID = [0; 16];
+                if component.getControllerClassId(&mut ccid) == kResultOk {
+                    let mut cobj: *mut c_void = std::ptr::null_mut();
+                    if module.factory().createInstance(
+                        ccid.as_ptr(),
+                        IEditController::IID.as_ptr() as *const c_char,
+                        &mut cobj,
+                    ) == kResultOk
+                    {
+                        if let Some(c) = ComPtr::from_raw(cobj as *mut IEditController) {
+                            if c.initialize(host_unknown) == kResultOk {
+                                separate = true;
+                                controller = Some(c);
+                            }
+                        }
+                    }
+                }
+            }
+            if let (true, Some(c)) = (separate, &controller) {
+                if let (Some(a), Some(b)) = (component.cast::<IConnectionPoint>(), c.cast::<IConnectionPoint>()) {
+                    a.connect(b.as_ptr());
+                    b.connect(a.as_ptr());
+                }
+                // Give the controller the processor's initial state.
+                let s = mem_stream(Vec::new());
+                let sp = s.as_com_ref::<IBStream>().unwrap().as_ptr();
+                if component.getState(sp) == kResultOk {
+                    s.pos.set(0);
+                    c.setComponentState(sp);
+                }
+            }
+            Ok(Vst3Plugin {
+                info: info.clone(),
+                component,
+                processor,
+                controller,
+                separate_controller: separate,
+                _host: host,
+                pending: Vec::new(),
+                active: false,
+                in_ch: 0,
+                out_ch: 0,
+                channels: 0,
+                rate: 48_000.0,
+                pos: 0,
+                in_bufs: Vec::new(),
+                out_bufs: Vec::new(),
+                _module: module,
+            })
+        }
+    }
+
+    unsafe fn bus_channels(&self, dir: i32) -> usize {
+        let mut bi = std::mem::zeroed::<BusInfo>();
+        if self.component.getBusCount(MediaTypes_::kAudio as i32, dir) > 0
+            && self.component.getBusInfo(MediaTypes_::kAudio as i32, dir, 0, &mut bi) == kResultOk
+        {
+            bi.channelCount.max(0) as usize
+        } else {
+            0
+        }
+    }
+}
+
+fn arrangement(ch: usize) -> u64 {
+    match ch {
+        1 => SpeakerArr::kMono,
+        2 => SpeakerArr::kStereo,
+        n => (1u64 << n.min(63)) - 1,
+    }
+}
+
+impl Plugin for Vst3Plugin {
+    fn info(&self) -> &PluginInfo {
+        &self.info
+    }
+
+    fn params(&self) -> Vec<ParamInfo> {
+        let Some(c) = &self.controller else { return Vec::new() };
+        let mut out = Vec::new();
+        unsafe {
+            for i in 0..c.getParameterCount() {
+                let mut pi = std::mem::zeroed::<ParameterInfo>();
+                if c.getParameterInfo(i, &mut pi) != kResultOk {
+                    continue;
+                }
+                let f = pi.flags;
+                out.push(ParamInfo {
+                    id: pi.id,
+                    name: wstr(&pi.title),
+                    unit: wstr(&pi.units),
+                    default: pi.defaultNormalizedValue,
+                    steps: pi.stepCount,
+                    read_only: f & ParameterFlags_::kIsReadOnly as i32 != 0,
+                    hidden: f & ParameterFlags_::kIsHidden as i32 != 0,
+                    bypass: f & ParameterFlags_::kIsBypass as i32 != 0,
+                });
+            }
+        }
+        out
+    }
+
+    fn param(&self, id: u32) -> f64 {
+        if let Some(&(_, v)) = self.pending.iter().rev().find(|(i, _)| *i == id) {
+            return v;
+        }
+        self.controller.as_ref().map_or(0.0, |c| unsafe { c.getParamNormalized(id) })
+    }
+
+    fn set_param(&mut self, id: u32, v: f64) {
+        let v = v.clamp(0.0, 1.0);
+        if let Some(c) = &self.controller {
+            unsafe {
+                c.setParamNormalized(id, v);
+            }
+        }
+        self.pending.retain(|(i, _)| *i != id);
+        self.pending.push((id, v));
+    }
+
+    fn param_text(&self, id: u32, v: f64) -> String {
+        let Some(c) = &self.controller else { return format!("{v:.3}") };
+        unsafe {
+            let mut s: String128 = [0; 128];
+            if c.getParamStringByValue(id, v, &mut s) == kResultOk {
+                let t = wstr(&s);
+                let unit = self.params().into_iter().find(|p| p.id == id).map(|p| p.unit).unwrap_or_default();
+                if unit.is_empty() || t.ends_with(&unit) {
+                    t
+                } else {
+                    format!("{t} {unit}")
+                }
+            } else {
+                format!("{v:.3}")
+            }
+        }
+    }
+
+    fn activate(&mut self, rate: f64, channels: usize, max_block: usize) -> Result<()> {
+        let fail = |w: &str| Error::msg(format!("{}: {w}", self.info.name));
+        unsafe {
+            let dirs_in = BusDirections_::kInput as i32;
+            let dirs_out = BusDirections_::kOutput as i32;
+            let n_in = self.component.getBusCount(MediaTypes_::kAudio as i32, dirs_in);
+            let n_out = self.component.getBusCount(MediaTypes_::kAudio as i32, dirs_out);
+            if n_out < 1 {
+                return Err(fail("has no audio output"));
+            }
+            // Ask for our channel count on the main buses; keep the plugin's
+            // own layout if it refuses.
+            let mut ins: Vec<u64> = (0..n_in).map(|i| if i == 0 { arrangement(channels) } else { 0 }).collect();
+            let mut outs: Vec<u64> = (0..n_out).map(|i| if i == 0 { arrangement(channels) } else { 0 }).collect();
+            if self.processor.setBusArrangements(ins.as_mut_ptr(), n_in, outs.as_mut_ptr(), n_out) != kResultOk {
+                // Fall back to what the plugin has.
+            }
+            for i in 0..n_in {
+                let mut bi = std::mem::zeroed::<BusInfo>();
+                self.component.getBusInfo(MediaTypes_::kAudio as i32, dirs_in, i, &mut bi);
+                let main = i == 0 || bi.busType == BusTypes_::kMain as i32;
+                self.component.activateBus(MediaTypes_::kAudio as i32, dirs_in, i, (i == 0 && main) as u8);
+            }
+            for i in 0..n_out {
+                self.component.activateBus(MediaTypes_::kAudio as i32, dirs_out, i, (i == 0) as u8);
+            }
+            self.in_ch = self.bus_channels(dirs_in);
+            self.out_ch = self.bus_channels(dirs_out);
+            if self.out_ch == 0 {
+                return Err(fail("has no audio output channels"));
+            }
+            if self.processor.canProcessSampleSize(SymbolicSampleSizes_::kSample32 as i32) != kResultOk {
+                return Err(fail("can't process 32-bit float audio"));
+            }
+            let mut setup = ProcessSetup {
+                processMode: ProcessModes_::kOffline as i32,
+                symbolicSampleSize: SymbolicSampleSizes_::kSample32 as i32,
+                maxSamplesPerBlock: max_block as i32,
+                sampleRate: rate,
+            };
+            if self.processor.setupProcessing(&mut setup) != kResultOk {
+                return Err(fail("doesn't support this sample rate or block size"));
+            }
+            if self.component.setActive(1) != kResultOk {
+                return Err(fail("couldn't be activated"));
+            }
+            self.processor.setProcessing(1);
+        }
+        self.active = true;
+        self.channels = channels;
+        self.rate = rate;
+        self.pos = 0;
+        self.in_bufs = vec![vec![0.0; max_block]; self.in_ch.max(1)];
+        self.out_bufs = vec![vec![0.0; max_block]; self.out_ch];
+        Ok(())
+    }
+
+    fn process(&mut self, input: &[Vec<f32>], output: &mut [Vec<f32>], frames: usize) -> Result<()> {
+        if !self.active {
+            return Err(Error::msg("plugin not active"));
+        }
+        // Map our channels onto the plugin's: repeat mono, average extras.
+        for (c, buf) in self.in_bufs.iter_mut().enumerate().take(self.in_ch) {
+            let src = &input[c % input.len()];
+            buf[..frames].copy_from_slice(&src[..frames]);
+        }
+        for b in &mut self.out_bufs {
+            b[..frames].fill(0.0);
+        }
+        let mut in_ptrs: Vec<*mut f32> = self.in_bufs.iter_mut().take(self.in_ch).map(|b| b.as_mut_ptr()).collect();
+        let mut out_ptrs: Vec<*mut f32> = self.out_bufs.iter_mut().map(|b| b.as_mut_ptr()).collect();
+        let mut in_bus = AudioBusBuffers {
+            numChannels: self.in_ch as i32,
+            silenceFlags: 0,
+            __field0: unsafe { std::mem::zeroed() },
+        };
+        in_bus.__field0.channelBuffers32 = in_ptrs.as_mut_ptr();
+        let mut out_bus = AudioBusBuffers {
+            numChannels: self.out_ch as i32,
+            silenceFlags: 0,
+            __field0: unsafe { std::mem::zeroed() },
+        };
+        out_bus.__field0.channelBuffers32 = out_ptrs.as_mut_ptr();
+        let changes = (!self.pending.is_empty()).then(|| {
+            ComWrapper::new(Changes {
+                queues: self.pending.drain(..).map(|(id, value)| ComWrapper::new(ValueQueue { id, value })).collect(),
+            })
+        });
+        let mut ctx: ProcessContext = unsafe { std::mem::zeroed() };
+        ctx.sampleRate = self.rate;
+        ctx.projectTimeSamples = self.pos;
+        ctx.continousTimeSamples = self.pos;
+        ctx.tempo = 120.0;
+        ctx.timeSigNumerator = 4;
+        ctx.timeSigDenominator = 4;
+        // kPlaying | kTempoValid | kTimeSigValid | kContTimeValid
+        ctx.state = 2 | (1 << 10) | (1 << 13) | (1 << 17);
+        let mut data = ProcessData {
+            processMode: ProcessModes_::kOffline as i32,
+            symbolicSampleSize: SymbolicSampleSizes_::kSample32 as i32,
+            numSamples: frames as i32,
+            numInputs: if self.in_ch > 0 { 1 } else { 0 },
+            numOutputs: 1,
+            inputs: &mut in_bus,
+            outputs: &mut out_bus,
+            inputParameterChanges: changes
+                .as_ref()
+                .and_then(|c| c.as_com_ref::<IParameterChanges>())
+                .map_or(std::ptr::null_mut(), |r| r.as_ptr()),
+            outputParameterChanges: std::ptr::null_mut(),
+            inputEvents: std::ptr::null_mut(),
+            outputEvents: std::ptr::null_mut(),
+            processContext: &mut ctx,
+        };
+        let r = unsafe { self.processor.process(&mut data) };
+        if r != kResultOk {
+            return Err(Error::msg(format!("{}: processing failed ({r})", self.info.name)));
+        }
+        self.pos += frames as i64;
+        for (c, out) in output.iter_mut().enumerate() {
+            let src = &self.out_bufs[c.min(self.out_ch - 1)];
+            out[..frames].copy_from_slice(&src[..frames]);
+        }
+        Ok(())
+    }
+
+    fn latency(&self) -> u32 {
+        unsafe { self.processor.getLatencySamples() }
+    }
+
+    fn deactivate(&mut self) {
+        if self.active {
+            unsafe {
+                self.processor.setProcessing(0);
+                self.component.setActive(0);
+            }
+            self.active = false;
+        }
+    }
+
+    fn save_state(&mut self) -> Result<Vec<u8>> {
+        // Our own wrapper: component state, then controller state.
+        unsafe {
+            let s = mem_stream(Vec::new());
+            let sp = s.as_com_ref::<IBStream>().unwrap().as_ptr();
+            if self.component.getState(sp) != kResultOk {
+                return Err(Error::msg(format!("{}: couldn't save its settings", self.info.name)));
+            }
+            let comp = s.data.borrow().clone();
+            let mut ctrl = Vec::new();
+            if let (true, Some(c)) = (self.separate_controller, &self.controller) {
+                let s2 = mem_stream(Vec::new());
+                if c.getState(s2.as_com_ref::<IBStream>().unwrap().as_ptr()) == kResultOk {
+                    ctrl = s2.data.borrow().clone();
+                }
+            }
+            let mut out = b"TTV3".to_vec();
+            out.extend_from_slice(&(comp.len() as u32).to_le_bytes());
+            out.extend_from_slice(&comp);
+            out.extend_from_slice(&ctrl);
+            Ok(out)
+        }
+    }
+
+    fn load_state(&mut self, state: &[u8]) -> Result<()> {
+        let bad = || Error::msg(format!("{}: saved settings are damaged", self.info.name));
+        if state.len() < 8 || &state[..4] != b"TTV3" {
+            return Err(bad());
+        }
+        let n = u32::from_le_bytes(state[4..8].try_into().unwrap()) as usize;
+        let comp = state.get(8..8 + n).ok_or_else(bad)?.to_vec();
+        let ctrl = state[8 + n..].to_vec();
+        unsafe {
+            let s = mem_stream(comp.clone());
+            if self.component.setState(s.as_com_ref::<IBStream>().unwrap().as_ptr()) != kResultOk {
+                return Err(Error::msg(format!("{}: couldn't load its settings", self.info.name)));
+            }
+            if let Some(c) = &self.controller {
+                let s = mem_stream(comp);
+                c.setComponentState(s.as_com_ref::<IBStream>().unwrap().as_ptr());
+                if self.separate_controller && !ctrl.is_empty() {
+                    let s = mem_stream(ctrl);
+                    c.setState(s.as_com_ref::<IBStream>().unwrap().as_ptr());
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Vst3Plugin {
+    fn drop(&mut self) {
+        self.deactivate();
+        unsafe {
+            if let Some(c) = &self.controller {
+                if self.separate_controller {
+                    if let (Some(a), Some(b)) =
+                        (self.component.cast::<IConnectionPoint>(), c.cast::<IConnectionPoint>())
+                    {
+                        a.disconnect(b.as_ptr());
+                        b.disconnect(a.as_ptr());
+                    }
+                    c.terminate();
+                }
+            }
+            self.component.terminate();
+        }
+    }
+}

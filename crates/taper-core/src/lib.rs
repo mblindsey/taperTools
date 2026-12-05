@@ -20,6 +20,7 @@ pub mod lossy;
 pub mod naming;
 pub mod online;
 pub mod ops;
+pub mod plugins;
 pub mod polywav;
 pub mod profile;
 pub mod resample;

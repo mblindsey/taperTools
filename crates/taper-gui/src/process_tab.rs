@@ -4,6 +4,7 @@
 use super::*;
 use taper_core::dsp::Dither;
 use taper_core::effects::{self, EqBand, EqKind, FadeCurve, Mixer, Normalize, ProcessOptions, Track};
+use taper_core::plugins::{self as plug, Plugin, PluginInfo, PluginSlot};
 use taper_core::polywav;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -40,6 +41,13 @@ pub(crate) struct ProcessState {
     labels: Vec<String>,
     width_on: bool,
     width: f64,
+    pub plugins: Vec<PluginSlot>,
+    /// A live instance per slot, for parameter names and value text.
+    live: Vec<Option<Box<dyn Plugin>>>,
+    pub available: Vec<PluginInfo>,
+    pub scanned: bool,
+    pick: usize,
+    plugin_error: String,
 }
 
 impl Default for ProcessState {
@@ -70,6 +78,12 @@ impl Default for ProcessState {
             labels: Vec::new(),
             width_on: false,
             width: 1.0,
+            plugins: Vec::new(),
+            live: Vec::new(),
+            available: Vec::new(),
+            scanned: false,
+            pick: 0,
+            plugin_error: String::new(),
         }
     }
 }
@@ -129,6 +143,7 @@ impl App {
             fade_out: if p.fade_out_on { p.fade_out } else { 0.0 },
             fade_curve: p.curve,
             eq: p.eq.clone(),
+            plugins: p.plugins.clone(),
             normalize: match p.norm {
                 NormKind::Off => None,
                 NormKind::Lufs => Some(Normalize::Lufs(p.lufs)),
@@ -150,6 +165,7 @@ impl App {
         );
         let files = self.lossless_targets();
         let busy = self.busy();
+        let mut scan = false;
         egui::ScrollArea::vertical().id_salt("process").show(ui, |ui| {
             let p = &mut self.process;
             ui.add_space(4.0);
@@ -245,6 +261,101 @@ impl App {
             }
 
             ui.separator();
+            ui.strong("Plugins (VST3)");
+            ui.horizontal(|ui| {
+                if ui.add_enabled(!busy, egui::Button::new(if p.scanned { "Rescan" } else { "Find plugins" })).clicked() {
+                    scan = true;
+                }
+                if !p.available.is_empty() {
+                    let label = p.available.get(p.pick).map_or(String::new(), |i| i.to_string());
+                    egui::ComboBox::from_id_salt("plugpick").selected_text(label).width(320.0).show_ui(ui, |ui| {
+                        for (i, info) in p.available.iter().enumerate() {
+                            ui.selectable_value(&mut p.pick, i, info.to_string());
+                        }
+                    });
+                    if ui.button("Add").clicked() {
+                        if let Some(info) = p.available.get(p.pick).cloned() {
+                            match plug::load(&info) {
+                                Ok(inst) => {
+                                    p.plugins.push(PluginSlot::new(info));
+                                    p.live.push(Some(inst));
+                                    p.plugin_error.clear();
+                                }
+                                Err(e) => p.plugin_error = e.to_string(),
+                            }
+                        }
+                    }
+                } else if p.scanned {
+                    ui.label("No VST3 effect plugins found in the standard folders.");
+                }
+            });
+            if !p.plugin_error.is_empty() {
+                ui.colored_label(egui::Color32::LIGHT_RED, &p.plugin_error);
+            }
+            p.live.resize_with(p.plugins.len(), || None);
+            let mut remove = None;
+            let mut swap = None;
+            let n = p.plugins.len();
+            for (i, (slot, live)) in p.plugins.iter_mut().zip(p.live.iter_mut()).enumerate() {
+                ui.horizontal(|ui| {
+                    ui.label(format!("{}. {}", i + 1, slot.plugin.name));
+                    ui.checkbox(&mut slot.bypass, "bypass");
+                    if ui.add_enabled(i > 0, egui::Button::new("Up").small()).clicked() {
+                        swap = Some((i, i - 1));
+                    }
+                    if ui.add_enabled(i + 1 < n, egui::Button::new("Down").small()).clicked() {
+                        swap = Some((i, i + 1));
+                    }
+                    if ui.small_button("Remove").clicked() {
+                        remove = Some(i);
+                    }
+                });
+                if live.is_none() {
+                    *live = plug::load(&slot.plugin).ok().map(|mut l| {
+                        for &(id, v) in &slot.params {
+                            l.set_param(id, v);
+                        }
+                        l
+                    });
+                }
+                let Some(inst) = live.as_mut() else {
+                    ui.colored_label(egui::Color32::LIGHT_RED, "couldn't load this plugin");
+                    continue;
+                };
+                egui::CollapsingHeader::new("Settings").id_salt(("plugset", i)).show(ui, |ui| {
+                    egui::Grid::new(("plugparams", i)).show(ui, |ui| {
+                        for pi in inst.params().into_iter().filter(|p| !p.hidden && !p.read_only && !p.bypass) {
+                            let mut v = inst.param(pi.id);
+                            ui.label(&pi.name);
+                            let text = inst.param_text(pi.id, v);
+                            let slider = egui::Slider::new(&mut v, 0.0..=1.0).show_value(false).text(text);
+                            let slider = if pi.steps > 0 { slider.step_by(1.0 / pi.steps as f64) } else { slider };
+                            if ui.add(slider).changed() {
+                                inst.set_param(pi.id, v);
+                                slot.params.retain(|(id, _)| *id != pi.id);
+                                slot.params.push((pi.id, v));
+                            }
+                            if ui.small_button("reset").clicked() {
+                                inst.set_param(pi.id, pi.default);
+                                slot.params.retain(|(id, _)| *id != pi.id);
+                                slot.params.push((pi.id, pi.default));
+                            }
+                            ui.end_row();
+                        }
+                    });
+                });
+            }
+            if let Some(i) = remove {
+                p.plugins.remove(i);
+                p.live.remove(i);
+            }
+            if let Some((a, b)) = swap {
+                p.plugins.swap(a, b);
+                p.live.swap(a, b);
+            }
+            ui.label("Plugins run after the EQ, on every file. Their own editor windows aren't shown yet: use the sliders.");
+
+            ui.separator();
             ui.strong("Level");
             ui.horizontal(|ui| {
                 ui.label("Normalize to");
@@ -304,6 +415,17 @@ impl App {
             );
         });
 
+        if scan {
+            self.start(ctx, "Find plugins", |r| {
+                let (list, failed) = plug::scan(&[]);
+                for (p, e) in &failed {
+                    r.line(format!("skipped {}: {e}", p.display()));
+                }
+                r.line(format!("found {} plugins", list.len()));
+                r.send(Msg::Plugins(list));
+                true
+            });
+        }
         ui.separator();
         let opts = self.process_options();
         if let Err(e) = &opts {
@@ -571,7 +693,7 @@ fn eq_editor(ui: &mut egui::Ui, id: &str, eq: &mut Vec<EqBand>) {
             }
             ui.label("Q");
             ui.add(egui::DragValue::new(&mut b.q).range(0.1..=20.0).speed(0.01));
-            if ui.small_button("✕").clicked() {
+            if ui.small_button("Remove").clicked() {
                 remove = Some(i);
             }
         });
