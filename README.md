@@ -11,7 +11,9 @@ program: none of their code or binaries are included. Every codec is built
 into the binary (libFLAC, WavPack, LAME, libvorbis, libopus and pure-Rust
 Monkey's Audio, Shorten and TTA), so there is nothing else to install.
 
-This is the `taper` command-line tool (phases 1 and 2). A desktop GUI and a waveform
+There are two programs: `taper`, the command-line tool, and `tapertools`, the
+desktop app (file list with drag and drop, and tabs for converting, verifying,
+fixing SBEs, tags, info files, tools and taper profiles). A desktop GUI and a waveform
 editor come next (see [Roadmap](#roadmap)).
 
 ## Download
@@ -23,6 +25,7 @@ Every push to `main` builds binaries for:
 | Windows 10/11 (x64) | `taper-windows-x86_64.exe` |
 | macOS 11+ (Apple Silicon and Intel) | `taper-macos-universal` |
 | Linux x64 / arm64 (static, any distribution) | `taper-linux-x86_64`, `taper-linux-arm64` |
+| Desktop app | `tapertools-windows-x86_64.exe`, `tapertools-macos-universal`, `tapertools-linux-x86_64` (glibc, Ubuntu 22.04 or newer) |
 
 Tagged versions (`v0.1.0`, ...) are published on the Releases page. Builds of
 other commits are under the Actions tab, in each run's artifacts.
@@ -91,7 +94,7 @@ taper torrent create flac16 -t https://tracker.example/announce --private
 1. **Command-line core** (done): WAV, AIFF and FLAC; checksums; all shntool functions; torrents.
 2. **More formats and tags** (done): SHN, APE, WavPack, TTA; MP3, Opus, Vorbis; tag editing with album art; ReplayGain, de-emphasis, resampling, batch rename, MP3-source detection. Still to come: SHN seek tables (.skt), ALAC.
 3. **Info files and naming** (command line done): etree-style info .txt generation, taper file naming, band abbreviation lookup, setlist lookup, saved taper profiles (name, email, gear).
-4. **Desktop GUI**: tabbed window with drag and drop and a job queue.
+4. **Desktop GUI** (first version done): tabbed window with drag and drop and a job queue.
 5. **Waveform editor**: zoom, play, split markers, auto-split on silence, cue sheets, recording.
 6. **CD extraction and desktop integration**: secure ripping, MusicBrainz/GnuDB lookup, right-click menus.
 7. **Archive.org upload**: Live Music Archive and Taper's Section uploads with pre-upload checks.

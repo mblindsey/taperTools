@@ -1,0 +1,1363 @@
+//! TaperTools desktop app: the `taper` command-line features in a window,
+//! with drag and drop, a file list and background jobs.
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::Arc;
+
+use eframe::egui;
+use taper_core::audio::{self, AUDIO_EXTENSIONS};
+use taper_core::checksum::{self, ChecksumKind, Status};
+use taper_core::flac::VerifyOutcome;
+use taper_core::lossy::Mp3Mode;
+use taper_core::naming::ShowDate;
+use taper_core::ops::{self, BreakShift, FixOptions, OutputSpec};
+use taper_core::profile::{Profile, Store};
+use taper_core::tags::{self, TagSet, WriteMode};
+use taper_core::util::{expand_inputs, natural_sort_paths};
+use taper_core::{infofile, online, OutputFormat};
+
+fn main() -> eframe::Result {
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([1100.0, 760.0])
+            .with_min_inner_size([760.0, 480.0])
+            .with_drag_and_drop(true),
+        ..Default::default()
+    };
+    // Files given on the command line (or dropped on the app icon) start in the list.
+    let args: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+    eframe::run_native(
+        "TaperTools",
+        options,
+        Box::new(move |_cc| {
+            let mut app = App::new();
+            if !args.is_empty() {
+                app.add_paths(args);
+            }
+            Ok(Box::new(app))
+        }),
+    )
+}
+
+// ---------------------------------------------------------------- jobs
+
+enum Msg {
+    Line(String),
+    Progress(usize, usize),
+    Done {
+        ok: bool,
+    },
+    /// Text for the info-file preview.
+    InfoText(String),
+}
+
+struct Job {
+    name: String,
+    rx: Receiver<Msg>,
+    cancel: Arc<AtomicBool>,
+    done: usize,
+    total: usize,
+}
+
+/// What a background job can use to report back.
+#[derive(Clone)]
+struct Reporter {
+    tx: Sender<Msg>,
+    ctx: egui::Context,
+    cancel: Arc<AtomicBool>,
+}
+
+impl Reporter {
+    fn line(&self, s: impl Into<String>) {
+        let _ = self.tx.send(Msg::Line(s.into()));
+        self.ctx.request_repaint();
+    }
+    fn progress(&self, done: usize, total: usize) {
+        let _ = self.tx.send(Msg::Progress(done, total));
+        self.ctx.request_repaint();
+    }
+    fn cancelled(&self) -> bool {
+        self.cancel.load(Ordering::Relaxed)
+    }
+    fn send(&self, m: Msg) {
+        let _ = self.tx.send(m);
+        self.ctx.request_repaint();
+    }
+}
+
+/// Run `f` over each file, reporting "OK"/"FAILED" lines and progress.
+fn each(r: &Reporter, files: &[PathBuf], mut f: impl FnMut(&Path) -> Result<String, String>) -> bool {
+    let mut ok = true;
+    for (i, p) in files.iter().enumerate() {
+        if r.cancelled() {
+            r.line("Stopped.");
+            return false;
+        }
+        match f(p) {
+            Ok(m) => r.line(format!("OK      {}  {m}", p.display())),
+            Err(e) => {
+                ok = false;
+                r.line(format!("FAILED  {}: {e}", p.display()));
+            }
+        }
+        r.progress(i + 1, files.len());
+    }
+    ok
+}
+
+fn s<E: std::fmt::Display>(e: E) -> String {
+    e.to_string()
+}
+
+// ---------------------------------------------------------------- state
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tab {
+    Files,
+    Convert,
+    Verify,
+    Fix,
+    Tags,
+    Info,
+    Tools,
+    Profiles,
+}
+
+struct FileRow {
+    path: PathBuf,
+    summary: String,
+    problems: String,
+    selected: bool,
+}
+
+struct ConvertState {
+    format: OutputFormat,
+    out_dir: Option<PathBuf>,
+    flac_level: u32,
+    mp3: String,
+    vorbis_q: f32,
+    opus_kbps: u32,
+    ffp: bool,
+    md5: bool,
+    overwrite: bool,
+}
+
+struct TagState {
+    artist: String,
+    album: String,
+    date: String,
+    genre: String,
+    venue: String,
+    location: String,
+    source: String,
+    lineage: String,
+    taper: String,
+    comment: String,
+    number: bool,
+    cover: Option<PathBuf>,
+    clear: bool,
+}
+
+#[derive(Default)]
+struct InfoState {
+    folder: Option<PathBuf>,
+    artist: String,
+    date: String,
+    venue: String,
+    city: String,
+    notes: String,
+    use_setlist: bool,
+    checksums: bool,
+    write_tags: bool,
+    preview: String,
+}
+
+struct ToolState {
+    rate: String,
+    bits: String,
+    rename_pattern: String,
+    trackers: String,
+    private: bool,
+}
+
+struct App {
+    tab: Tab,
+    files: Vec<FileRow>,
+    log: Vec<String>,
+    job: Option<Job>,
+    convert: ConvertState,
+    checksum_kind: ChecksumKind,
+    fix_shift: BreakShift,
+    fix_dir: Option<PathBuf>,
+    tags: TagState,
+    info: InfoState,
+    tools: ToolState,
+    store: Store,
+    profile_edit: Profile,
+    selected_profile: Option<String>,
+    status: String,
+}
+
+impl App {
+    fn new() -> App {
+        let store = Store::load().unwrap_or_default();
+        let selected_profile = store.default.clone().or_else(|| store.profiles.first().map(|p| p.name.clone()));
+        let profile_edit = selected_profile.as_deref().and_then(|n| store.get(n)).cloned().unwrap_or_default();
+        App {
+            tab: Tab::Files,
+            files: Vec::new(),
+            log: Vec::new(),
+            job: None,
+            convert: ConvertState {
+                format: OutputFormat::Flac,
+                out_dir: None,
+                flac_level: 8,
+                mp3: "V0".into(),
+                vorbis_q: 6.0,
+                opus_kbps: 160,
+                ffp: true,
+                md5: false,
+                overwrite: false,
+            },
+            checksum_kind: ChecksumKind::Ffp,
+            fix_shift: BreakShift::Backward,
+            fix_dir: None,
+            tags: TagState {
+                artist: String::new(),
+                album: String::new(),
+                date: String::new(),
+                genre: String::new(),
+                venue: String::new(),
+                location: String::new(),
+                source: String::new(),
+                lineage: String::new(),
+                taper: String::new(),
+                comment: String::new(),
+                number: false,
+                cover: None,
+                clear: false,
+            },
+            info: InfoState { use_setlist: true, ..Default::default() },
+            tools: ToolState {
+                rate: "44100".into(),
+                bits: "16".into(),
+                rename_pattern: "%f".into(),
+                trackers: String::new(),
+                private: false,
+            },
+            store,
+            profile_edit,
+            selected_profile,
+            status: String::new(),
+        }
+    }
+
+    fn add_paths(&mut self, paths: Vec<PathBuf>) {
+        let mut exts: Vec<&str> = AUDIO_EXTENSIONS.to_vec();
+        exts.extend(["mp3", "m4a", "ogg", "opus"]);
+        match expand_inputs(&paths, &exts, false) {
+            Ok(found) => {
+                for p in found {
+                    if self.files.iter().any(|f| f.path == p) {
+                        continue;
+                    }
+                    let (summary, problems) = describe(&p);
+                    if self.info.folder.is_none() {
+                        self.info.folder = p.parent().map(Path::to_path_buf);
+                    }
+                    self.files.push(FileRow { path: p, summary, problems, selected: false });
+                }
+                self.status = format!("{} files", self.files.len());
+            }
+            Err(e) => self.status = e.to_string(),
+        }
+    }
+
+    /// Selected files, or all of them when none are selected.
+    fn targets(&self) -> Vec<PathBuf> {
+        let sel: Vec<PathBuf> = self.files.iter().filter(|f| f.selected).map(|f| f.path.clone()).collect();
+        if sel.is_empty() {
+            self.files.iter().map(|f| f.path.clone()).collect()
+        } else {
+            sel
+        }
+    }
+
+    fn lossless_targets(&self) -> Vec<PathBuf> {
+        self.targets().into_iter().filter(|p| audio::detect(p).is_ok()).collect()
+    }
+
+    fn start(&mut self, ctx: &egui::Context, name: &str, f: impl FnOnce(Reporter) -> bool + Send + 'static) {
+        if self.job.is_some() {
+            return;
+        }
+        let (tx, rx) = channel();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let r = Reporter { tx: tx.clone(), ctx: ctx.clone(), cancel: cancel.clone() };
+        self.log.push(format!("--- {name}"));
+        std::thread::spawn(move || {
+            let ok = f(r.clone());
+            r.send(Msg::Done { ok });
+        });
+        self.job = Some(Job { name: name.into(), rx, cancel, done: 0, total: 0 });
+    }
+
+    fn poll_job(&mut self) {
+        let Some(job) = &mut self.job else { return };
+        let mut finished = None;
+        while let Ok(m) = job.rx.try_recv() {
+            match m {
+                Msg::Line(l) => self.log.push(l),
+                Msg::Progress(d, t) => (job.done, job.total) = (d, t),
+                Msg::InfoText(t) => self.info.preview = t,
+                Msg::Done { ok } => finished = Some(ok),
+            }
+        }
+        if let Some(ok) = finished {
+            self.status = format!("{}: {}", job.name, if ok { "done" } else { "finished with problems" });
+            self.job = None;
+            // Lengths and problems may have changed.
+            for f in &mut self.files {
+                (f.summary, f.problems) = describe(&f.path);
+            }
+        }
+    }
+}
+
+fn describe(p: &Path) -> (String, String) {
+    match audio::info(p) {
+        Ok(i) => {
+            let secs = i.data_len as f64 / i.format.bytes_per_sec() as f64;
+            let mut probs = Vec::new();
+            if i.format.is_cd_quality() && i.data_len % taper_core::SECTOR_BYTES != 0 {
+                probs.push("SBE");
+            }
+            if i.format.is_cd_quality() && i.data_len < taper_core::SECTOR_BYTES * 75 * 4 {
+                probs.push("short");
+            }
+            if i.truncated {
+                probs.push("truncated");
+            }
+            if i.non_canonical {
+                probs.push("header");
+            }
+            if i.extra_chunks {
+                probs.push("extra chunks");
+            }
+            (format!("{}  {}  {}", infofile::length(secs), i.kind.name(), i.format), probs.join(", "))
+        }
+        Err(_) => match tags::read(p) {
+            Ok(_) => ("lossy (tags only)".into(), String::new()),
+            Err(e) => (String::new(), e.to_string()),
+        },
+    }
+}
+
+// ---------------------------------------------------------------- UI
+
+impl eframe::App for App {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.poll_job();
+        let ctx = ui.ctx().clone();
+        let dropped: Vec<PathBuf> = ctx.input(|i| {
+            i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| !p.as_os_str().is_empty()).collect()
+        });
+        if !dropped.is_empty() {
+            self.add_paths(dropped);
+        }
+
+        egui::Panel::top("tabs").show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                for (t, name) in [
+                    (Tab::Files, "Files"),
+                    (Tab::Convert, "Convert"),
+                    (Tab::Verify, "Verify"),
+                    (Tab::Fix, "Fix SBEs"),
+                    (Tab::Tags, "Tags"),
+                    (Tab::Info, "Info file"),
+                    (Tab::Tools, "Tools"),
+                    (Tab::Profiles, "Profiles"),
+                ] {
+                    ui.selectable_value(&mut self.tab, t, name);
+                }
+            });
+        });
+
+        egui::Panel::bottom("log").resizable(true).default_size(200.0).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                if let Some(job) = &self.job {
+                    ui.spinner();
+                    let frac = if job.total > 0 { job.done as f32 / job.total as f32 } else { 0.0 };
+                    ui.add(
+                        egui::ProgressBar::new(frac)
+                            .desired_width(240.0)
+                            .text(format!("{} {}/{}", job.name, job.done, job.total)),
+                    );
+                    if ui.button("Stop").clicked() {
+                        job.cancel.store(true, Ordering::Relaxed);
+                    }
+                } else {
+                    ui.label(&self.status);
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button("Clear log").clicked() {
+                        self.log.clear();
+                    }
+                });
+            });
+            egui::ScrollArea::vertical().stick_to_bottom(true).auto_shrink(false).show(ui, |ui| {
+                for l in &self.log {
+                    let color = if l.starts_with("FAILED") || l.starts_with("LOSSY?") {
+                        egui::Color32::from_rgb(220, 80, 80)
+                    } else {
+                        ui.visuals().text_color()
+                    };
+                    ui.label(egui::RichText::new(l).monospace().color(color));
+                }
+            });
+        });
+
+        egui::CentralPanel::default().show(ui, |ui| match self.tab {
+            Tab::Files => self.files_tab(ui),
+            Tab::Convert => self.convert_tab(ui, &ctx),
+            Tab::Verify => self.verify_tab(ui, &ctx),
+            Tab::Fix => self.fix_tab(ui, &ctx),
+            Tab::Tags => self.tags_tab(ui, &ctx),
+            Tab::Info => self.info_tab(ui, &ctx),
+            Tab::Tools => self.tools_tab(ui, &ctx),
+            Tab::Profiles => self.profiles_tab(ui),
+        });
+    }
+}
+
+fn pick_dir_button(ui: &mut egui::Ui, label: &str, slot: &mut Option<PathBuf>) {
+    ui.horizontal(|ui| {
+        ui.label(label);
+        let text = slot.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "next to each file".into());
+        ui.monospace(text);
+        if ui.button("Choose…").clicked() {
+            if let Some(d) = rfd::FileDialog::new().pick_folder() {
+                *slot = Some(d);
+            }
+        }
+        if slot.is_some() && ui.button("Reset").clicked() {
+            *slot = None;
+        }
+    });
+}
+
+fn field(ui: &mut egui::Ui, label: &str, v: &mut String) {
+    ui.label(label);
+    ui.add(egui::TextEdit::singleline(v).desired_width(f32::INFINITY));
+    ui.end_row();
+}
+
+fn opt(v: &str) -> Option<String> {
+    let t = v.trim();
+    (!t.is_empty()).then(|| t.to_string())
+}
+
+impl App {
+    fn busy(&self) -> bool {
+        self.job.is_some()
+    }
+
+    fn files_tab(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            if ui.button("Add files…").clicked() {
+                if let Some(v) = rfd::FileDialog::new().pick_files() {
+                    self.add_paths(v);
+                }
+            }
+            if ui.button("Add folder…").clicked() {
+                if let Some(d) = rfd::FileDialog::new().pick_folder() {
+                    self.add_paths(vec![d]);
+                }
+            }
+            if ui.button("Remove selected").clicked() {
+                self.files.retain(|f| !f.selected);
+            }
+            if ui.button("Clear").clicked() {
+                self.files.clear();
+            }
+            if ui.button("Sort by name").clicked() {
+                let mut paths: Vec<PathBuf> = self.files.iter().map(|f| f.path.clone()).collect();
+                natural_sort_paths(&mut paths);
+                self.files.sort_by_key(|f| paths.iter().position(|p| *p == f.path));
+            }
+        });
+        ui.label("Drop files or folders anywhere in the window. Actions use the selected files, or all files when none are selected.");
+        ui.separator();
+        if self.files.is_empty() {
+            ui.centered_and_justified(|ui| ui.heading("Drop audio files or folders here"));
+            return;
+        }
+        egui_extras::TableBuilder::new(ui)
+            .striped(true)
+            .column(egui_extras::Column::auto())
+            .column(egui_extras::Column::remainder().at_least(240.0))
+            .column(egui_extras::Column::auto().at_least(220.0))
+            .column(egui_extras::Column::auto().at_least(100.0))
+            .header(20.0, |mut h| {
+                h.col(|_| {});
+                h.col(|ui| {
+                    ui.strong("File");
+                });
+                h.col(|ui| {
+                    ui.strong("Length / format");
+                });
+                h.col(|ui| {
+                    ui.strong("Problems");
+                });
+            })
+            .body(|mut body| {
+                for f in &mut self.files {
+                    body.row(20.0, |mut row| {
+                        row.col(|ui| {
+                            ui.checkbox(&mut f.selected, "");
+                        });
+                        row.col(|ui| {
+                            ui.label(f.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
+                                .on_hover_text(f.path.display().to_string());
+                        });
+                        row.col(|ui| {
+                            ui.monospace(&f.summary);
+                        });
+                        row.col(|ui| {
+                            ui.colored_label(egui::Color32::from_rgb(220, 140, 60), &f.problems);
+                        });
+                    });
+                }
+            });
+    }
+
+    fn spec(&self) -> OutputSpec {
+        let mut spec = OutputSpec {
+            format: self.convert.format,
+            dir: self.convert.out_dir.clone(),
+            overwrite: self.convert.overwrite,
+            ..Default::default()
+        };
+        spec.write.flac.level = self.convert.flac_level;
+        spec.write.lossy.mp3 = self.convert.mp3.parse::<Mp3Mode>().unwrap_or(Mp3Mode::Vbr(0));
+        spec.write.lossy.vorbis_quality = self.convert.vorbis_q;
+        spec.write.lossy.opus_kbps = self.convert.opus_kbps;
+        spec
+    }
+
+    fn convert_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        ui.heading("Convert");
+        let c = &mut self.convert;
+        egui::Grid::new("convert").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
+            ui.label("Output format");
+            egui::ComboBox::from_id_salt("fmt").selected_text(c.format.extension().to_uppercase()).show_ui(ui, |ui| {
+                for f in [
+                    OutputFormat::Flac,
+                    OutputFormat::Wav,
+                    OutputFormat::Aiff,
+                    OutputFormat::WavPack,
+                    OutputFormat::Ape,
+                    OutputFormat::Shn,
+                    OutputFormat::Tta,
+                    OutputFormat::Mp3,
+                    OutputFormat::Ogg,
+                    OutputFormat::Opus,
+                ] {
+                    ui.selectable_value(&mut c.format, f, f.extension().to_uppercase());
+                }
+            });
+            ui.end_row();
+            match c.format {
+                OutputFormat::Flac => {
+                    ui.label("FLAC level");
+                    ui.add(egui::Slider::new(&mut c.flac_level, 0..=8));
+                    ui.end_row();
+                }
+                OutputFormat::Mp3 => {
+                    ui.label("MP3 mode");
+                    egui::ComboBox::from_id_salt("mp3").selected_text(c.mp3.clone()).show_ui(ui, |ui| {
+                        for m in ["V0", "V1", "V2", "V3", "V4", "V5", "320", "256", "192", "128"] {
+                            ui.selectable_value(&mut c.mp3, m.to_string(), m);
+                        }
+                    });
+                    ui.end_row();
+                }
+                OutputFormat::Ogg => {
+                    ui.label("Vorbis quality");
+                    ui.add(egui::Slider::new(&mut c.vorbis_q, -1.0..=10.0).step_by(0.5));
+                    ui.end_row();
+                }
+                OutputFormat::Opus => {
+                    ui.label("Opus kbps");
+                    ui.add(egui::Slider::new(&mut c.opus_kbps, 32..=510));
+                    ui.end_row();
+                }
+                _ => {}
+            }
+            ui.label("Checksums");
+            ui.horizontal(|ui| {
+                ui.add_enabled(c.format == OutputFormat::Flac, egui::Checkbox::new(&mut c.ffp, ".ffp"));
+                ui.checkbox(&mut c.md5, ".md5");
+            });
+            ui.end_row();
+            ui.label("");
+            ui.checkbox(&mut c.overwrite, "Replace existing files");
+            ui.end_row();
+        });
+        pick_dir_button(ui, "Output folder:", &mut self.convert.out_dir);
+        ui.add_space(8.0);
+        let files = self.lossless_targets();
+        if ui
+            .add_enabled(!self.busy() && !files.is_empty(), egui::Button::new(format!("Convert {} files", files.len())))
+            .clicked()
+        {
+            let spec = self.spec();
+            let (ffp, md5) = (self.convert.ffp && spec.format == OutputFormat::Flac, self.convert.md5);
+            self.start(ctx, "Convert", move |r| {
+                let mut written = Vec::new();
+                let ok = each(&r, &files, |f| {
+                    let dest = spec.path_for(f, "");
+                    ops::convert(f, &dest, &spec).map_err(s)?;
+                    if !matches!(spec.format, OutputFormat::Wav | OutputFormat::Aiff) {
+                        let _ = tags::copy(f, &dest);
+                    }
+                    written.push(dest.clone());
+                    Ok(format!("-> {}", dest.display()))
+                });
+                write_folder_checksums(&r, &written, ffp, md5);
+                ok
+            });
+        }
+    }
+
+    fn verify_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        ui.heading("Verify");
+        let files = self.lossless_targets();
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(!self.busy() && !files.is_empty(), egui::Button::new("Test files (decode + MD5)"))
+                .clicked()
+            {
+                let files = files.clone();
+                self.start(ctx, "Test", move |r| {
+                    each(&r, &files, |f| match audio::test_file(f).map_err(s)? {
+                        VerifyOutcome::Ok => Ok("passed".into()),
+                        VerifyOutcome::NoMd5 => Ok("decoded cleanly (no stored MD5)".into()),
+                        VerifyOutcome::Md5Mismatch => Err("audio MD5 does not match".into()),
+                    })
+                });
+            }
+            if ui.add_enabled(!self.busy() && !files.is_empty(), egui::Button::new("Check for lossy source")).clicked()
+            {
+                let files = files.clone();
+                self.start(ctx, "Lossy check", move |r| {
+                    let mut ok = true;
+                    for (i, f) in files.iter().enumerate() {
+                        match taper_core::spectrum::analyze(f) {
+                            Ok(rep) => {
+                                let k = rep.cutoff_hz / 1000.0;
+                                if rep.verdict == taper_core::spectrum::Verdict::BrickWall {
+                                    ok = false;
+                                    r.line(format!(
+                                        "LOSSY?  {}: brick-wall cutoff at {k:.1} kHz, typical of {}",
+                                        f.display(),
+                                        rep.likely_source().unwrap_or("lossy encoding")
+                                    ));
+                                } else {
+                                    r.line(format!(
+                                        "OK      {}: content to {k:.1} kHz ({:?})",
+                                        f.display(),
+                                        rep.verdict
+                                    ));
+                                }
+                            }
+                            Err(e) => r.line(format!("FAILED  {}: {e}", f.display())),
+                        }
+                        r.progress(i + 1, files.len());
+                    }
+                    ok
+                });
+            }
+        });
+        ui.separator();
+        ui.horizontal(|ui| {
+            ui.label("Create checksum file per folder:");
+            for k in [ChecksumKind::Ffp, ChecksumKind::Md5, ChecksumKind::St5, ChecksumKind::Sfv] {
+                ui.selectable_value(&mut self.checksum_kind, k, format!("{k:?}").to_lowercase());
+            }
+            if ui.add_enabled(!self.busy() && !files.is_empty(), egui::Button::new("Create")).clicked() {
+                let (files, kind) = (files.clone(), self.checksum_kind);
+                self.start(ctx, "Checksums", move |r| write_folder_checksums_kind(&r, &files, kind));
+            }
+        });
+        if ui.add_enabled(!self.busy(), egui::Button::new("Verify checksum files…")).clicked() {
+            if let Some(list) =
+                rfd::FileDialog::new().add_filter("Checksums", &["md5", "ffp", "st5", "sfv"]).pick_files()
+            {
+                self.start(ctx, "Verify checksums", move |r| {
+                    let mut ok = true;
+                    for (i, c) in list.iter().enumerate() {
+                        match checksum::verify(c, |_| {}) {
+                            Ok(lines) => {
+                                for l in lines {
+                                    let st = match l.status {
+                                        Status::Ok => "OK     ",
+                                        Status::Mismatch { .. } => "FAILED ",
+                                        Status::Missing => "FAILED  missing",
+                                        Status::Error(_) => "FAILED  error",
+                                    };
+                                    if l.status != Status::Ok {
+                                        ok = false;
+                                    }
+                                    r.line(format!("{st} {}", l.name));
+                                }
+                            }
+                            Err(e) => {
+                                ok = false;
+                                r.line(format!("FAILED  {}: {e}", c.display()));
+                            }
+                        }
+                        r.progress(i + 1, list.len());
+                    }
+                    ok
+                });
+            }
+        }
+    }
+
+    fn fix_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        ui.heading("Fix sector boundary errors");
+        ui.label("For CD-quality tracks that play back to back. The files are joined in list order and re-split on CD sector boundaries, like shntool fix.");
+        ui.horizontal(|ui| {
+            ui.label("Move breaks:");
+            ui.selectable_value(&mut self.fix_shift, BreakShift::Backward, "backward (default)");
+            ui.selectable_value(&mut self.fix_shift, BreakShift::Forward, "forward");
+            ui.selectable_value(&mut self.fix_shift, BreakShift::Nearest, "nearest");
+        });
+        pick_dir_button(ui, "Output folder:", &mut self.fix_dir);
+        let files = self.lossless_targets();
+        let opts = FixOptions { shift: self.fix_shift, ..Default::default() };
+        ui.horizontal(|ui| {
+            if ui.add_enabled(!self.busy() && !files.is_empty(), egui::Button::new("Check")).clicked() {
+                let (files, opts) = (files.clone(), opts.clone());
+                self.start(ctx, "SBE check", move |r| match ops::plan_fix(&files, &opts) {
+                    Ok(plan) => {
+                        let n = plan.iter().filter(|p| p.changed).count();
+                        for p in &plan {
+                            r.line(format!("{}  {}", if p.changed { "SBE    " } else { "OK     " }, p.input.display()));
+                        }
+                        r.line(format!("{n} of {} files need fixing", plan.len()));
+                        n == 0
+                    }
+                    Err(e) => {
+                        r.line(format!("FAILED  {e}"));
+                        false
+                    }
+                });
+            }
+            let can_fix = self.fix_dir.is_some();
+            if ui
+                .add_enabled(!self.busy() && !files.is_empty() && can_fix, egui::Button::new("Fix"))
+                .on_disabled_hover_text("Choose an output folder first")
+                .clicked()
+            {
+                let spec = OutputSpec { format: self.convert.format, dir: self.fix_dir.clone(), ..Default::default() };
+                let spec =
+                    if spec.format.is_lossy() { OutputSpec { format: OutputFormat::Flac, ..spec } } else { spec };
+                self.start(ctx, "Fix SBEs", move |r| match ops::fix(&files, &opts, &spec) {
+                    Ok(done) => {
+                        for (p, out) in done {
+                            match out {
+                                Some(o) => r.line(format!("FIXED   {} -> {}", p.input.display(), o.display())),
+                                None => r.line(format!("OK      {} (unchanged)", p.input.display())),
+                            }
+                        }
+                        true
+                    }
+                    Err(e) => {
+                        r.line(format!("FAILED  {e}"));
+                        false
+                    }
+                });
+            }
+        });
+    }
+
+    fn tags_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        ui.heading("Tags");
+        ui.label(
+            "Fill in the fields to write; empty fields are left as they are (unless \"Replace all tags\" is ticked).",
+        );
+        if ui.button("Load from first file").clicked() {
+            if let Some(f) = self.targets().first() {
+                if let Ok(t) = tags::read(f) {
+                    let g = |o: &Option<String>| o.clone().unwrap_or_default();
+                    let x =
+                        |k: &str| t.extra.iter().find(|(kk, _)| kk == k).map(|(_, v)| v.clone()).unwrap_or_default();
+                    self.tags = TagState {
+                        artist: g(&t.artist),
+                        album: g(&t.album),
+                        date: g(&t.date),
+                        genre: g(&t.genre),
+                        venue: x("VENUE"),
+                        location: x("LOCATION"),
+                        source: x("SOURCE"),
+                        lineage: x("LINEAGE"),
+                        taper: x("TAPER"),
+                        comment: g(&t.comment),
+                        ..std::mem::replace(&mut self.tags, empty_tags())
+                    };
+                }
+            }
+        }
+        let files: Vec<PathBuf> = self.targets().into_iter().filter(|p| tags::supported(p)).collect();
+        let busy = self.busy();
+        let t = &mut self.tags;
+        egui::Grid::new("tags").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
+            field(ui, "Artist", &mut t.artist);
+            field(ui, "Album", &mut t.album);
+            field(ui, "Date", &mut t.date);
+            field(ui, "Genre", &mut t.genre);
+            field(ui, "Venue", &mut t.venue);
+            field(ui, "Location", &mut t.location);
+            field(ui, "Source", &mut t.source);
+            field(ui, "Lineage", &mut t.lineage);
+            field(ui, "Taper", &mut t.taper);
+            field(ui, "Comment", &mut t.comment);
+            ui.label("Album art");
+            ui.horizontal(|ui| {
+                ui.monospace(t.cover.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "none".into()));
+                if ui.button("Choose…").clicked() {
+                    t.cover = rfd::FileDialog::new().add_filter("Images", &["jpg", "jpeg", "png", "gif"]).pick_file();
+                }
+            });
+            ui.end_row();
+        });
+        ui.checkbox(&mut t.number, "Number tracks 1..N in list order");
+        ui.checkbox(&mut t.clear, "Replace all tags (remove fields left empty)");
+        if ui
+            .add_enabled(!busy && !files.is_empty(), egui::Button::new(format!("Write tags to {} files", files.len())))
+            .clicked()
+        {
+            let mut base = TagSet {
+                artist: opt(&t.artist),
+                album: opt(&t.album),
+                date: opt(&t.date),
+                genre: opt(&t.genre),
+                comment: opt(&t.comment),
+                ..Default::default()
+            };
+            for (k, v) in [
+                ("VENUE", &t.venue),
+                ("LOCATION", &t.location),
+                ("SOURCE", &t.source),
+                ("LINEAGE", &t.lineage),
+                ("TAPER", &t.taper),
+            ] {
+                if let Some(v) = opt(v) {
+                    base.extra.push((k.into(), v));
+                }
+            }
+            let cover = t.cover.clone();
+            let (number, mode) = (t.number, if t.clear { WriteMode::Replace } else { WriteMode::Merge });
+            self.start(ctx, "Write tags", move |r| {
+                if let Some(c) = &cover {
+                    match tags::Cover::from_file(c) {
+                        Ok(c) => base.cover = Some(c),
+                        Err(e) => {
+                            r.line(format!("FAILED  {e}"));
+                            return false;
+                        }
+                    }
+                }
+                let n = files.len() as u32;
+                let mut ok = true;
+                for (i, f) in files.iter().enumerate() {
+                    let mut t = base.clone();
+                    if number {
+                        t.track = Some(i as u32 + 1);
+                        t.track_total = Some(n);
+                    }
+                    match tags::write(f, &t, mode) {
+                        Ok(()) => r.line(format!("OK      {}", f.display())),
+                        Err(e) => {
+                            ok = false;
+                            r.line(format!("FAILED  {}: {e}", f.display()));
+                        }
+                    }
+                    r.progress(i + 1, files.len());
+                }
+                ok
+            });
+        }
+    }
+
+    fn info_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        ui.heading("Info file");
+        pick_dir_button(ui, "Show folder:", &mut self.info.folder);
+        ui.horizontal(|ui| {
+            ui.label("Profile:");
+            let current = self.selected_profile.clone().unwrap_or_else(|| "(none)".into());
+            egui::ComboBox::from_id_salt("infoprof").selected_text(current).show_ui(ui, |ui| {
+                ui.selectable_value(&mut self.selected_profile, None, "(none)");
+                for p in &self.store.profiles {
+                    ui.selectable_value(&mut self.selected_profile, Some(p.name.clone()), &p.name);
+                }
+            });
+        });
+        let i = &mut self.info;
+        egui::Grid::new("info").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
+            field(ui, "Artist", &mut i.artist);
+            field(ui, "Date", &mut i.date);
+            field(ui, "Venue", &mut i.venue);
+            field(ui, "City", &mut i.city);
+            ui.label("Notes");
+            ui.add(egui::TextEdit::multiline(&mut i.notes).desired_rows(2).desired_width(f32::INFINITY));
+            ui.end_row();
+        });
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut i.use_setlist, "Look up the setlist on setlist.fm");
+            ui.checkbox(&mut i.checksums, "Include checksum files");
+            ui.checkbox(&mut i.write_tags, "Write titles and show details to tags");
+        });
+        let folder = i.folder.clone();
+        ui.horizontal(|ui| {
+            if ui.add_enabled(!self.busy() && folder.is_some(), egui::Button::new("Generate preview")).clicked() {
+                let folder = folder.clone().unwrap();
+                let profile = self.selected_profile.as_deref().and_then(|n| self.store.get(n)).cloned();
+                let key = profile.as_ref().and_then(|p| p.setlistfm_key.clone());
+                let i = &self.info;
+                let (artist, date, venue, city, notes) =
+                    (opt(&i.artist), opt(&i.date), opt(&i.venue), opt(&i.city), i.notes.clone());
+                let (use_setlist, checksums, write_tags) = (i.use_setlist, i.checksums, i.write_tags);
+                self.start(ctx, "Info file", move |r| {
+                    let files = match expand_inputs(std::slice::from_ref(&folder), AUDIO_EXTENSIONS, false) {
+                        Ok(f) if !f.is_empty() => f,
+                        _ => {
+                            r.line("FAILED  no audio files in that folder");
+                            return false;
+                        }
+                    };
+                    let mut info = match infofile::gather(&files) {
+                        Ok(i) => i,
+                        Err(e) => {
+                            r.line(format!("FAILED  {e}"));
+                            return false;
+                        }
+                    };
+                    if artist.is_some() {
+                        info.artist = artist;
+                    }
+                    if venue.is_some() {
+                        info.venue = venue;
+                    }
+                    if city.is_some() {
+                        info.city = city;
+                    }
+                    if let Some(d) = date.as_deref().and_then(ShowDate::parse) {
+                        info.date = Some(d);
+                    }
+                    info.notes.extend(notes.lines().filter(|l| !l.trim().is_empty()).map(str::to_string));
+                    if let Some(p) = &profile {
+                        info.apply_profile(p);
+                    }
+                    if use_setlist {
+                        match (&key, &info.artist, info.date) {
+                            (None, _, _) => r.line("No setlist.fm API key in the profile; skipping the setlist"),
+                            (Some(k), Some(a), Some(d)) => match online::fetch_setlist(k, a, d) {
+                                Ok(v) => match v.into_iter().next() {
+                                    Some(sl) => {
+                                        let matched = info.apply_setlist(sl, false);
+                                        r.line(if matched {
+                                            "Setlist matched to the tracks"
+                                        } else {
+                                            "Setlist added separately (song and track counts differ)"
+                                        });
+                                    }
+                                    None => r.line("No setlist found on setlist.fm"),
+                                },
+                                Err(e) => r.line(format!("Setlist lookup failed: {e}")),
+                            },
+                            _ => r.line("Need an artist and date to look up the setlist"),
+                        }
+                    }
+                    if checksums {
+                        if let Ok(rd) = std::fs::read_dir(&folder) {
+                            let mut found: Vec<PathBuf> = rd
+                                .filter_map(|e| e.ok().map(|e| e.path()))
+                                .filter(|p| taper_core::util::has_ext(p, &["ffp", "md5", "st5"]))
+                                .collect();
+                            natural_sort_paths(&mut found);
+                            for p in found {
+                                if let Ok(t) = std::fs::read_to_string(&p) {
+                                    info.checksums
+                                        .push((p.file_name().unwrap_or_default().to_string_lossy().into_owned(), t));
+                                }
+                            }
+                        }
+                    }
+                    if write_tags {
+                        for t in &info.tracks {
+                            let set = TagSet {
+                                title: t.title.clone(),
+                                artist: info.artist.clone(),
+                                date: info.date.map(|d| d.long()),
+                                track: Some(t.track),
+                                disc: t.disc,
+                                extra: [("VENUE", &info.venue), ("LOCATION", &info.city)]
+                                    .into_iter()
+                                    .filter_map(|(k, v)| v.clone().map(|v| (k.to_string(), v)))
+                                    .collect(),
+                                ..Default::default()
+                            };
+                            if tags::supported(&t.path) {
+                                if let Err(e) = tags::write(&t.path, &set, WriteMode::Merge) {
+                                    r.line(format!("FAILED  tags for {}: {e}", t.path.display()));
+                                }
+                            }
+                        }
+                    }
+                    r.send(Msg::InfoText(info.render()));
+                    r.line("Preview ready; edit it below, then Save.");
+                    true
+                });
+            }
+            if ui.add_enabled(folder.is_some() && !self.info.preview.is_empty(), egui::Button::new("Save")).clicked() {
+                let path = infofile::default_path(folder.as_ref().unwrap());
+                match std::fs::write(&path, &self.info.preview) {
+                    Ok(()) => self.status = format!("Saved {}", path.display()),
+                    Err(e) => self.status = format!("Could not save {}: {e}", path.display()),
+                }
+            }
+        });
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            ui.add(
+                egui::TextEdit::multiline(&mut self.info.preview)
+                    .font(egui::TextStyle::Monospace)
+                    .desired_width(f32::INFINITY)
+                    .desired_rows(16),
+            );
+        });
+    }
+
+    fn tools_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        ui.heading("Tools");
+        let files = self.lossless_targets();
+        let busy = self.busy();
+        ui.horizontal(|ui| {
+            if ui.add_enabled(!busy && !files.is_empty(), egui::Button::new("ReplayGain (album per folder)")).clicked()
+            {
+                let files = files.clone();
+                self.start(ctx, "ReplayGain", move |r| replaygain(&r, &files));
+            }
+            if ui.add_enabled(!busy && !files.is_empty(), egui::Button::new("De-emphasize")).clicked() {
+                let (files, spec) = (files.clone(), self.spec_like_input());
+                self.start(ctx, "De-emphasis", move |r| {
+                    each(&r, &files, |f| {
+                        let spec = spec(f);
+                        let dest = spec.path_for(f, "-deemph");
+                        ops::deemphasize(f, &dest, &spec).map_err(s)?;
+                        Ok(format!("-> {}", dest.display()))
+                    })
+                });
+            }
+        });
+        ui.separator();
+        ui.horizontal(|ui| {
+            ui.label("Resample to");
+            ui.add(egui::TextEdit::singleline(&mut self.tools.rate).desired_width(70.0));
+            ui.label("Hz,");
+            egui::ComboBox::from_id_salt("bits").selected_text(self.tools.bits.clone()).show_ui(ui, |ui| {
+                for b in ["16", "24", "32", "32f"] {
+                    ui.selectable_value(&mut self.tools.bits, b.to_string(), b);
+                }
+            });
+            ui.label("bits");
+            if ui.add_enabled(!busy && !files.is_empty(), egui::Button::new("Resample")).clicked() {
+                let rate = self.tools.rate.trim().parse::<u32>().ok();
+                let bits = self.tools.bits.parse::<ops::SampleFormat>().ok();
+                let (files, spec) = (files.clone(), self.spec_like_input());
+                self.start(ctx, "Resample", move |r| {
+                    each(&r, &files, |f| {
+                        let spec = spec(f);
+                        let dest = spec.path_for(f, "-resampled");
+                        ops::resample(f, &dest, rate, bits, &spec).map_err(s)?;
+                        Ok(format!("-> {}", dest.display()))
+                    })
+                });
+            }
+        });
+        ui.separator();
+        ui.horizontal(|ui| {
+            ui.label("Rename pattern");
+            ui.add(egui::TextEdit::singleline(&mut self.tools.rename_pattern).desired_width(240.0));
+            if ui.add_enabled(!busy && !self.files.is_empty(), egui::Button::new("Rename")).clicked() {
+                match ops::rename_plan(&self.targets(), &self.tools.rename_pattern).and_then(|plan| {
+                    ops::rename_apply(&plan)?;
+                    Ok(plan)
+                }) {
+                    Ok(plan) => {
+                        for (old, new) in plan {
+                            self.log.push(format!("{} -> {}", old.display(), new.display()));
+                            if let Some(f) = self.files.iter_mut().find(|f| f.path == old) {
+                                f.path = new;
+                            }
+                        }
+                    }
+                    Err(e) => self.log.push(format!("FAILED  rename: {e}")),
+                }
+            }
+        });
+        ui.label("Tokens: %a artist, %b album, %t title, %n track, %d disc, %y date, %i position, %f current name");
+        ui.separator();
+        ui.horizontal(|ui| {
+            ui.label("Torrent trackers (one per line)");
+            ui.checkbox(&mut self.tools.private, "private");
+        });
+        ui.add(egui::TextEdit::multiline(&mut self.tools.trackers).desired_rows(2).desired_width(f32::INFINITY));
+        if ui.add_enabled(!busy, egui::Button::new("Create torrent of a folder…")).clicked() {
+            if let Some(dir) = rfd::FileDialog::new().pick_folder() {
+                let opts = taper_core::torrent::CreateOptions {
+                    trackers: self
+                        .tools
+                        .trackers
+                        .lines()
+                        .map(str::trim)
+                        .filter(|l| !l.is_empty())
+                        .map(String::from)
+                        .collect(),
+                    private: self.tools.private,
+                    comment: None,
+                    source: None,
+                    piece_length: None,
+                    creation_date: std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .ok()
+                        .map(|d| d.as_secs() as i64),
+                };
+                self.start(ctx, "Torrent", move |r| {
+                    let out = dir.with_extension("torrent");
+                    match taper_core::torrent::create(&dir, &opts, |d, t| r.progress(d as usize, t as usize)).and_then(
+                        |b| std::fs::write(&out, b).map_err(|e| taper_core::Error::Io { path: out.clone(), source: e }),
+                    ) {
+                        Ok(()) => {
+                            r.line(format!("OK      wrote {}", out.display()));
+                            true
+                        }
+                        Err(e) => {
+                            r.line(format!("FAILED  {e}"));
+                            false
+                        }
+                    }
+                });
+            }
+        }
+    }
+
+    /// Output spec that keeps each input's own format.
+    fn spec_like_input(&self) -> impl Fn(&Path) -> OutputSpec + Send + 'static {
+        let base = self.spec();
+        move |f: &Path| {
+            let format = match audio::detect(f) {
+                Ok(audio::AudioKind::Wav) => OutputFormat::Wav,
+                Ok(audio::AudioKind::Aiff) => OutputFormat::Aiff,
+                Ok(audio::AudioKind::WavPack) => OutputFormat::WavPack,
+                Ok(audio::AudioKind::Ape) => OutputFormat::Ape,
+                Ok(audio::AudioKind::Shn) => OutputFormat::Shn,
+                Ok(audio::AudioKind::Tta) => OutputFormat::Tta,
+                _ => OutputFormat::Flac,
+            };
+            OutputSpec { format, ..base.clone() }
+        }
+    }
+
+    fn profiles_tab(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Taper profiles");
+        ui.label("Saved details fill in info files. Stored on this computer only.");
+        ui.horizontal(|ui| {
+            for p in self.store.profiles.clone() {
+                if ui.selectable_label(self.profile_edit.name == p.name, &p.name).clicked() {
+                    self.profile_edit = p;
+                }
+            }
+            if ui.button("New").clicked() {
+                self.profile_edit = Profile { name: "new profile".into(), ..Default::default() };
+            }
+        });
+        ui.separator();
+        let p = &mut self.profile_edit;
+        let o = |v: &mut Option<String>| v.get_or_insert_with(String::new).clone();
+        let mut taper = o(&mut p.taper);
+        let mut email = o(&mut p.email);
+        let mut source = o(&mut p.source);
+        let mut lineage = o(&mut p.lineage);
+        let mut transfer = o(&mut p.transfer);
+        let mut notes = o(&mut p.notes);
+        let mut key = o(&mut p.setlistfm_key);
+        let mut folder_tags = p.folder_tags.join(",");
+        egui::Grid::new("prof").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
+            field(ui, "Profile name", &mut p.name);
+            field(ui, "Taper (name or handle)", &mut taper);
+            field(ui, "Email", &mut email);
+            field(ui, "Source (recording chain)", &mut source);
+            field(ui, "Lineage (transfer chain)", &mut lineage);
+            field(ui, "Transfer by", &mut transfer);
+            field(ui, "Notes", &mut notes);
+            field(ui, "Folder tags (e.g. aud,schoeps)", &mut folder_tags);
+            ui.label("setlist.fm API key");
+            ui.add(egui::TextEdit::singleline(&mut key).password(true).desired_width(f32::INFINITY));
+            ui.end_row();
+        });
+        ui.hyperlink_to("Get a free setlist.fm API key", "https://api.setlist.fm");
+        p.taper = opt(&taper);
+        p.email = opt(&email);
+        p.source = opt(&source);
+        p.lineage = opt(&lineage);
+        p.transfer = opt(&transfer);
+        p.notes = opt(&notes);
+        p.setlistfm_key = opt(&key);
+        p.folder_tags = folder_tags.split(',').map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect();
+        ui.horizontal(|ui| {
+            if ui.button("Save").clicked() && !self.profile_edit.name.trim().is_empty() {
+                self.store.upsert(self.profile_edit.clone());
+                if self.store.profiles.len() == 1 {
+                    self.store.default = Some(self.profile_edit.name.clone());
+                }
+                self.status = match self.store.save() {
+                    Ok(()) => format!("Saved profile {}", self.profile_edit.name),
+                    Err(e) => format!("Could not save: {e}"),
+                };
+            }
+            if ui.button("Make default").clicked() {
+                self.store.default = Some(self.profile_edit.name.clone());
+                let _ = self.store.save();
+            }
+            if ui.button("Delete").clicked() {
+                self.store.remove(&self.profile_edit.name.clone());
+                let _ = self.store.save();
+                self.profile_edit = Profile::default();
+            }
+        });
+    }
+}
+
+fn empty_tags() -> TagState {
+    TagState {
+        artist: String::new(),
+        album: String::new(),
+        date: String::new(),
+        genre: String::new(),
+        venue: String::new(),
+        location: String::new(),
+        source: String::new(),
+        lineage: String::new(),
+        taper: String::new(),
+        comment: String::new(),
+        number: false,
+        cover: None,
+        clear: false,
+    }
+}
+
+fn by_folder(files: &[PathBuf]) -> Vec<(PathBuf, Vec<PathBuf>)> {
+    let mut groups: Vec<(PathBuf, Vec<PathBuf>)> = Vec::new();
+    for f in files {
+        let dir = f.parent().map(Path::to_path_buf).unwrap_or_default();
+        match groups.iter_mut().find(|(d, _)| *d == dir) {
+            Some((_, v)) => v.push(f.clone()),
+            None => groups.push((dir, vec![f.clone()])),
+        }
+    }
+    groups
+}
+
+fn write_folder_checksums_kind(r: &Reporter, files: &[PathBuf], kind: ChecksumKind) -> bool {
+    let mut ok = true;
+    for (dir, group) in by_folder(files) {
+        let group: Vec<PathBuf> = group.into_iter().filter(|p| checksum::applies_to(kind, p)).collect();
+        if group.is_empty() {
+            continue;
+        }
+        let name = dir
+            .canonicalize()
+            .ok()
+            .and_then(|d| d.file_name().map(|n| n.to_string_lossy().into_owned()))
+            .unwrap_or_else(|| "checksums".into());
+        let ext = format!("{kind:?}").to_lowercase();
+        let out = dir.join(format!("{name}.{ext}"));
+        match checksum::create(kind, &group, &out, |_| {}) {
+            Ok(text) => {
+                if let Err(e) = std::fs::write(&out, text) {
+                    ok = false;
+                    r.line(format!("FAILED  {}: {e}", out.display()));
+                } else {
+                    r.line(format!("OK      wrote {}", out.display()));
+                }
+            }
+            Err(e) => {
+                ok = false;
+                r.line(format!("FAILED  {}: {e}", out.display()));
+            }
+        }
+    }
+    ok
+}
+
+fn write_folder_checksums(r: &Reporter, files: &[PathBuf], ffp: bool, md5: bool) {
+    if ffp {
+        write_folder_checksums_kind(r, files, ChecksumKind::Ffp);
+    }
+    if md5 {
+        write_folder_checksums_kind(r, files, ChecksumKind::Md5);
+    }
+}
+
+fn replaygain(r: &Reporter, files: &[PathBuf]) -> bool {
+    use taper_core::dsp;
+    let mut ok = true;
+    let total = files.len();
+    let mut done = 0;
+    for (_, group) in by_folder(files) {
+        let scans: Vec<(PathBuf, Option<dsp::Loudness>)> = group
+            .iter()
+            .map(|f| {
+                let l = ops::loudness(f).ok();
+                done += 1;
+                r.progress(done, total);
+                (f.clone(), l)
+            })
+            .collect();
+        let good: Vec<&dsp::Loudness> = scans.iter().filter_map(|(_, l)| l.as_ref()).collect();
+        let album = dsp::integrated(good.iter().copied())
+            .map(|l| (dsp::replaygain_db(l), good.iter().fold(0f32, |m, t| m.max(t.peak))));
+        for (f, l) in &scans {
+            let Some(l) = l else {
+                ok = false;
+                r.line(format!("FAILED  {}: could not read", f.display()));
+                continue;
+            };
+            let Some(lufs) = dsp::integrated([l]) else {
+                r.line(format!("FAILED  {}: too short or silent", f.display()));
+                continue;
+            };
+            let gain = dsp::replaygain_db(lufs);
+            let res = if tags::supported(f) {
+                tags::write(f, &tags::replaygain_tags(gain, l.peak, album), WriteMode::Merge).map_err(s)
+            } else {
+                Err("this format has no tags".into())
+            };
+            match res {
+                Ok(()) => r.line(format!("OK      {}  {lufs:.1} LUFS, track {gain:+.2} dB", f.display())),
+                Err(e) => {
+                    ok = false;
+                    r.line(format!("FAILED  {}: {e}", f.display()));
+                }
+            }
+        }
+    }
+    ok
+}

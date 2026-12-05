@@ -1,0 +1,17 @@
+[package]
+name = "taper-gui"
+description = "TaperTools desktop app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "tapertools"
+path = "src/main.rs"
+
+[dependencies]
+taper-core = { path = "../taper-core" }
+eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts", "wayland", "x11"] }
+egui_extras = "0.38"
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }

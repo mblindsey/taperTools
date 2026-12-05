@@ -101,10 +101,61 @@ jobs:
           name: taper-macos-universal
           path: taper
 
+  build-gui:
+    name: Build desktop app ${{ matrix.target }}
+    needs: test
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The desktop app links the system's graphics libraries at run time,
+          # so on Linux it is a glibc build (any distribution from Ubuntu 22.04 on).
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
+          - { os: macos-latest, target: aarch64-apple-darwin }
+          - { os: macos-latest, target: x86_64-apple-darwin }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, ext: .exe }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: gui-${{ matrix.target }}-v1
+      - name: Build
+        shell: bash
+        env:
+          RUSTFLAGS: ${{ runner.os == 'Windows' && '-C target-feature=+crt-static' || '' }}
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
+          CMAKE_TOOLCHAIN_FILE_x86_64_pc_windows_msvc: ${{ github.workspace }}/ci/msvc-static-crt.cmake
+        run: cargo build --release --locked --target ${{ matrix.target }} -p taper-gui
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tapertools-${{ matrix.target }}
+          path: target/${{ matrix.target }}/release/tapertools${{ matrix.ext }}
+
+  macos-universal-gui:
+    name: macOS universal desktop app
+    needs: build-gui
+    runs-on: macos-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: tapertools-*-apple-darwin
+      - run: |
+          lipo -create -output tapertools tapertools-aarch64-apple-darwin/tapertools tapertools-x86_64-apple-darwin/tapertools
+          chmod +x tapertools
+          lipo -info tapertools
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tapertools-macos-universal
+          path: tapertools
+
   release:
     name: Publish release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build, macos-universal]
+    needs: [build, macos-universal, build-gui, macos-universal-gui]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -117,7 +168,10 @@ jobs:
           cp taper-aarch64-unknown-linux-musl/taper dist/taper-linux-arm64
           cp taper-macos-universal/taper dist/taper-macos-universal
           cp taper-x86_64-pc-windows-msvc/taper.exe dist/taper-windows-x86_64.exe
-          chmod +x dist/taper-linux-* dist/taper-macos-*
+          cp tapertools-x86_64-unknown-linux-gnu/tapertools dist/tapertools-linux-x86_64
+          cp tapertools-macos-universal/tapertools dist/tapertools-macos-universal
+          cp tapertools-x86_64-pc-windows-msvc/tapertools.exe dist/tapertools-windows-x86_64.exe
+          chmod +x dist/taper-linux-* dist/taper-macos-* dist/tapertools-linux-* dist/tapertools-macos-*
       - uses: softprops/action-gh-release@v2
         with:
           files: dist/*
