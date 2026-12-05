@@ -70,10 +70,11 @@ taper torrent create flac16 -t https://tracker.example/announce --private
 
 1. **Command-line core** (this release): WAV, AIFF and FLAC; checksums; all shntool functions; torrents.
 2. **More formats and tags**: SHN, APE, WavPack, TTA, ALAC; MP3, Opus, Vorbis; tag editing with album art; ReplayGain, de-emphasis, resampling, batch rename, MP3-source detection.
-3. **Desktop GUI**: tabbed window with drag and drop and a job queue.
-4. **Waveform editor**: zoom, play, split markers, auto-split on silence, cue sheets, recording.
-5. **CD extraction and desktop integration**: secure ripping, MusicBrainz/GnuDB lookup, right-click menus.
-6. **Archive.org upload**: Live Music Archive and Taper's Section uploads with pre-upload checks.
+3. **Info files and naming**: etree-style info .txt generation, taper file naming, band abbreviation lookup, setlist lookup, saved taper profiles (name, email, gear).
+4. **Desktop GUI**: tabbed window with drag and drop and a job queue.
+5. **Waveform editor**: zoom, play, split markers, auto-split on silence, cue sheets, recording.
+6. **CD extraction and desktop integration**: secure ripping, MusicBrainz/GnuDB lookup, right-click menus.
+7. **Archive.org upload**: Live Music Archive and Taper's Section uploads with pre-upload checks.
 
 ## Building from source
 
