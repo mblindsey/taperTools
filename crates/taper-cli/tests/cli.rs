@@ -286,6 +286,13 @@ fn tracks_width_and_combine() {
     // Split and recombined hard left/right: identical audio.
     let (ok, out) = taper(&["cmp", "st.wav", "back.flac"], d);
     assert!(ok, "{out}");
+    let (ok, out) =
+        taper(&["process", "st.wav", "--recenter", "80", "--recenter-bands", "--mono-bass", "100", "--force"], d);
+    assert!(ok, "{out}");
+    let (ok, out) = taper(&["process", "st.wav", "--recenter=200", "--force"], d);
+    assert!(!ok && out.contains("out of range"), "{out}");
+    let (ok, out) = taper(&["process", "st.wav", "--mono-bass", "100"], d);
+    assert!(!ok && out.contains("--recenter"), "{out}");
     let (ok, out) = taper(&["process", "st.wav", "-t", "1,wobble"], d);
     assert!(!ok && out.contains("unknown track setting"), "{out}");
 }

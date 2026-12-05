@@ -77,6 +77,11 @@ Makes the stereo image narrower or wider. **0** folds it to mono, **1**
 leaves it as recorded, and above 1 spreads it wider. Values up to about 1.3
 can open up a narrow recording; much more starts to sound unnatural.
 
+**Recenter stereo** pulls a recording that leans to one side back to the
+middle. It's set up on the Editor tab, where you can hear it as you change
+it: see [Recenter stereo](editor.md#recenter). When it's on, files processed
+here are recentered too, after the track mixer and before the stereo width.
+
 ## EQ {#eq}
 
 EQ (equalization) turns ranges of frequencies up or down, like the bass and

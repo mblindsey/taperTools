@@ -25,8 +25,9 @@
 //! - [`polywav`]: multichannel field-recorder files (pick, split, track names).
 //! - [`resample`] and [`dsp`]: sample-rate conversion, dither, loudness and
 //!   true-peak meters, filters.
-//! - [`effects`]: the mastering chain (mixer, width, EQ, plugins, fades,
-//!   normalization) behind `taper process` and the Process tab.
+//! - [`effects`]: the mastering chain (mixer, recentering, width, EQ, plugins,
+//!   fades, normalization) behind `taper process` and the Process tab.
+//! - [`recenter`]: automatic recentering of an off-center stereo image.
 //! - [`plugins`]: hosting VST3 effect plugins.
 //! - [`spectrum`]: spotting lossy-sourced "lossless" files.
 //!
@@ -72,6 +73,7 @@ pub mod plugins;
 pub mod polywav;
 pub mod preview;
 pub mod profile;
+pub mod recenter;
 pub mod resample;
 pub mod spectrum;
 pub mod tags;

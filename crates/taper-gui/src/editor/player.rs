@@ -1,5 +1,5 @@
 //! Playback through the system's default output device, with the Process
-//! tab's mixer, width, EQ and gain applied live.
+//! tab's mixer, width, EQ and gain, and the editor's recentering, applied live.
 //!
 //! A decoder thread reads the file, runs the preview chain and fills a small
 //! ring buffer; the audio callback only copies from it. The stream runs the
@@ -25,7 +25,7 @@ use super::source::SeekSource;
 
 enum Cmd {
     Seek(u64),
-    Options(ProcessOptions),
+    Options(Box<ProcessOptions>),
 }
 
 struct Shared {
@@ -43,6 +43,8 @@ struct Shared {
     level: [AtomicU32; 2],
     /// Clips heard per output channel, counted up (see [`is_clip`]).
     clips: [AtomicU64; 2],
+    /// Recentering readout from the decoder, or `None` when it's off.
+    recenter: Mutex<Option<taper_core::recenter::Status>>,
     /// Live-preview settings could not be used; playing as recorded.
     warning: Mutex<Option<String>>,
     quit: AtomicBool,
@@ -85,6 +87,7 @@ impl Player {
             ended: AtomicBool::new(false),
             level: [AtomicU32::new(0), AtomicU32::new(0)],
             clips: [AtomicU64::new(0), AtomicU64::new(0)],
+            recenter: Mutex::new(None),
             warning: Mutex::new(None),
             quit: AtomicBool::new(false),
         });
@@ -124,7 +127,7 @@ impl Player {
     }
 
     pub fn set_options(&self, opts: ProcessOptions) {
-        let _ = self.cmd.send(Cmd::Options(opts));
+        let _ = self.cmd.send(Cmd::Options(Box::new(opts)));
     }
 
     /// Source frame being heard now (give or take the device's own latency).
@@ -142,6 +145,11 @@ impl Player {
     /// Clips heard on each output channel since the player started.
     pub fn clip_counts(&self) -> [u64; 2] {
         [0, 1].map(|c| self.shared.clips[c].load(Ordering::Relaxed))
+    }
+
+    /// What recentering sees and does, while it's on.
+    pub fn recenter_status(&self) -> Option<taper_core::recenter::Status> {
+        *self.shared.recenter.lock().unwrap()
     }
 
     pub fn warning(&self) -> Option<String> {
@@ -293,11 +301,14 @@ fn decode(
                     shared.base.store(frame, Ordering::Relaxed);
                     shared.played.store(0, Ordering::Relaxed);
                     shared.ended.store(false, Ordering::Relaxed);
-                    preview = make_preview(&src, &opts, out_rate, &shared);
+                    let old = std::mem::replace(&mut preview, make_preview(&src, &opts, out_rate, &shared));
+                    preview.continue_from(&old);
                 }
                 Ok(Cmd::Options(o)) => {
-                    opts = o;
-                    preview = make_preview(&src, &opts, out_rate, &shared);
+                    opts = *o;
+                    let old = std::mem::replace(&mut preview, make_preview(&src, &opts, out_rate, &shared));
+                    preview.continue_from(&old);
+                    *shared.recenter.lock().unwrap() = preview.recenter_status();
                     ctx.request_repaint();
                 }
                 Err(TryRecvError::Empty) => break,
@@ -317,6 +328,7 @@ fn decode(
             if let Err(e) = preview.process(&input, &mut out) {
                 *shared.warning.lock().unwrap() = Some(e.to_string());
             }
+            *shared.recenter.lock().unwrap() = preview.recenter_status();
             if preview.out_channels() == 1 {
                 pending.extend(out.iter().flat_map(|&s| [s, s]));
             } else {

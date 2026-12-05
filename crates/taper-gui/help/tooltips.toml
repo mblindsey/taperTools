@@ -175,6 +175,38 @@ doc = "editor.md#finding-clips"
 tip = "Move the playhead to the next clip (C)."
 doc = "editor.md#finding-clips"
 
+# Stereo recentering.
+
+[editor.recenter]
+tip = """Pull a lopsided stereo image back to the middle, automatically. It follows the recording and keeps adjusting,
+so it also fixes a lean that drifts. Separate from the mixer's pan. Heard as you play here, and applied when you
+process files on the Process tab. Turn it off to hear the recording as it was."""
+doc = "editor.md#recenter"
+
+[editor.recenter_amount]
+tip = "How much of the lean to fix. 100% centers it; less leaves some of it; above 100% pushes past the middle."
+doc = "editor.md#recenter-amount"
+
+[editor.recenter_response]
+tip = """How many seconds of sound it listens to before deciding where the middle is. Longer is smoother and steadier;
+shorter follows a moving sound faster but can make the image wobble."""
+doc = "editor.md#recenter-reacts-over"
+
+[editor.recenter_bands]
+tip = """Fix the bass, low mids, upper mids and treble separately. Try it when, say, the bass leans one way and the
+vocals the other."""
+doc = "editor.md#recenter-bands"
+
+[editor.recenter_mono_bass]
+tip = "Make everything below this frequency mono. Low bass has little sense of direction, and putting it in the middle evens out the levels between the two sides."
+doc = "editor.md#recenter-mono-bass"
+
+[editor.recenter_lean]
+tip = """Where the sound sits while it plays: the grey mark is the recording as it is, the green mark is after
+recentering. The text says how far the recording leans. An orange note means one side seems to be
+polarity-flipped (wired backwards), which recentering can't fix: use the Ø (polarity) button in the Process tab's mixer."""
+doc = "editor.md#recenter-gauge"
+
 [editor.add_split]
 tip = "Start a new track at the playhead (M key, also works while playing)."
 doc = "editor.md#splits"
@@ -516,6 +548,11 @@ doc = "process.md#eq"
 [process.width]
 tip = "Make the stereo image narrower or wider. 0 is mono, 1 is as recorded, above 1 is wider."
 doc = "process.md#stereo-width"
+
+[process.recenter]
+tip = """Pull a lopsided stereo image back to the middle, automatically. Turn it on and set it up on the Editor tab,
+where you can hear it."""
+doc = "editor.md#recenter"
 
 [process.eq]
 tip = """EQ (equalization) turns ranges of frequencies up or down: cut low rumble, tame a harsh top end or bring out

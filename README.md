@@ -139,12 +139,18 @@ one set, in order:
   licensed); CLAP and Audio Units are planned. The Linux command-line build
   is fully static and can't load plugins: use the desktop app there.
 - **Stereo width** (`-w`): 0 is mono, 1 as recorded, above 1 wider (mid/side).
+- **Recenter** (`--recenter[=PERCENT]`): automatically pulls an off-center
+  stereo image back to the middle, following a lean that drifts. Only each
+  side's level changes, so width and mono compatibility are kept.
+  `--recenter-response SECS` sets how fast it follows, `--recenter-bands`
+  corrects four frequency bands separately, and `--mono-bass HZ` makes the
+  low end mono. Also in the Editor tab, with a switch to compare.
 - **Polywav ISO tracks**: `-c 7,8` keeps only those channels of a multitrack
   recorder file (count from 1), for example the audience pair from a 32-bit
   float polywav.
 
 Loudness and true peak match ffmpeg's `ebur128` filter. Order of processing:
-channels, tracks (per-track EQ, gain, pan), sample rate, width, EQ, plugins, fades, gain,
+channels, tracks (per-track EQ, gain, pan), sample rate, recenter, width, EQ, plugins, fades, gain,
 dither. Samples that come through untouched stay bit-exact (no dither is added
 to them).
 
@@ -162,7 +168,9 @@ The Editor tab shows one recording's waveform. Scroll to zoom, scroll sideways
 (or drag the overview strip) to move, click to place the playhead and press
 Space to play. While it plays, the Process tab's channel choice, track mixer
 (mute, solo, pan, gain, EQ), stereo width, EQ and extra gain are heard live, so
-settings can be auditioned before processing.
+settings can be auditioned before processing. **Recenter stereo** fixes a
+recording that leans to one side, live while it plays, with a gauge showing
+the lean.
 
 Press M (or double-click) to start a new track, drag a split to move it, and
 Delete to remove it. Splits snap to CD frames (1/75 s) by default. A cue sheet
