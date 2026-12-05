@@ -43,9 +43,8 @@ struct Shared {
     level: [AtomicU32; 2],
     /// Clips heard per output channel, counted up (see [`is_clip`]).
     clips: [AtomicU64; 2],
-    /// Recentering readout from the decoder: (lean, correction) in dB, or
-    /// `None` when recentering is off.
-    recenter: Mutex<Option<(Option<f64>, f64)>>,
+    /// Recentering readout from the decoder, or `None` when it's off.
+    recenter: Mutex<Option<taper_core::recenter::Status>>,
     /// Live-preview settings could not be used; playing as recorded.
     warning: Mutex<Option<String>>,
     quit: AtomicBool,
@@ -148,9 +147,8 @@ impl Player {
         [0, 1].map(|c| self.shared.clips[c].load(Ordering::Relaxed))
     }
 
-    /// How far the image leans and the correction applied (dB), while
-    /// recentering is on.
-    pub fn recenter_status(&self) -> Option<(Option<f64>, f64)> {
+    /// What recentering sees and does, while it's on.
+    pub fn recenter_status(&self) -> Option<taper_core::recenter::Status> {
         *self.shared.recenter.lock().unwrap()
     }
 

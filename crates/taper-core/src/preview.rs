@@ -56,12 +56,10 @@ impl Preview {
         self.out_ch
     }
 
-    /// Recentering readout: how far the incoming image leans and the
-    /// correction applied, both in dB (positive lean = louder left).
-    /// `None` when recentering is off; the lean is `None` while it's too
-    /// quiet to tell.
-    pub fn recenter_status(&self) -> Option<(Option<f64>, f64)> {
-        self.stage.recenter().map(|r| (r.lean_db(), r.correction_db()))
+    /// Recentering readout (lean, correction, correlation), or `None` when
+    /// recentering is off.
+    pub fn recenter_status(&self) -> Option<crate::recenter::Status> {
+        self.stage.recenter().map(|r| r.status())
     }
 
     /// Carry the recentering state over from the chain this one replaces.

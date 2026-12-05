@@ -182,6 +182,14 @@ While it plays, the small gauge shows where the sound sits. The grey mark
 is the recording as it is and the green mark is after recentering. The
 text beside it says how far the recording leans.
 
+An orange note, **one side sounds flipped**, means the two channels carry
+the same sound with one of them upside down (reversed polarity, usually a
+mic or cable wired backwards). It sounds hollow, hard to place, and nearly
+disappears when played in mono. Recentering only evens out the levels, so
+it can't fix this. Set up the [track mixer](process.md#track-mixer) and
+press **Ø** on the flipped channel (see [Polarity](process.md#polarity));
+it fixes the problem exactly.
+
 ## Cue sheets {#cue-sheets}
 
 A cue sheet (`.cue`) is a small text file listing where each track starts

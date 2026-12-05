@@ -203,7 +203,8 @@ doc = "editor.md#recenter-mono-bass"
 
 [editor.recenter_lean]
 tip = """Where the sound sits while it plays: the grey mark is the recording as it is, the green mark is after
-recentering. The text says how far the recording leans."""
+recentering. The text says how far the recording leans. An orange note means one side seems to be
+polarity-flipped (wired backwards), which recentering can't fix: use the Ø (polarity) button in the Process tab's mixer."""
 doc = "editor.md#recenter-gauge"
 
 [editor.add_split]

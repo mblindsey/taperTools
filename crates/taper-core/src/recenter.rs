@@ -62,6 +62,32 @@ pub const MAX_CORRECTION_DB: f64 = 15.0;
 /// -70 dBFS.
 const GATE: f64 = 1e-7;
 
+/// Correlation below this means one side is likely polarity-flipped: the
+/// two channels mostly carry the same sound, one of them upside down.
+pub const FLIPPED_BELOW: f64 = -0.3;
+
+/// A snapshot of what the processor sees, for a display.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Status {
+    /// How far the incoming image leans, in dB (positive = louder left);
+    /// `None` while it's too quiet to tell.
+    pub lean_db: Option<f64>,
+    /// The correction applied now, in dB of left-minus-right gain change.
+    pub correction_db: f64,
+    /// Correlation of the incoming channels, -1 to 1: 1 is the same sound on
+    /// both, 0 unrelated, -1 the same sound with one side flipped. `None`
+    /// while it's too quiet to tell.
+    pub correlation: Option<f64>,
+}
+
+impl Status {
+    /// The incoming audio looks polarity-flipped on one side, which
+    /// recentering can't fix (the mixer's Invert can).
+    pub fn looks_flipped(&self) -> bool {
+        self.correlation.is_some_and(|c| c < FLIPPED_BELOW)
+    }
+}
+
 /// Crossover frequencies of the four bands.
 pub const BAND_EDGES: [f64; 3] = [150.0, 1200.0, 5500.0];
 
@@ -220,6 +246,8 @@ pub struct Processor {
     split: Option<[FourBands; 2]>,
     /// Bass crossovers for left and right (mono bass only).
     bass: Option<[Crossover; 2]>,
+    /// Running mean of left times right, for the correlation readout.
+    cross: f64,
     count: u32,
 }
 
@@ -236,6 +264,7 @@ impl Processor {
             bands: vec![Band::new(); n],
             split: opts.multiband.then(|| [FourBands::new(rate), FourBands::new(rate)]),
             bass: opts.mono_bass.map(|f| [Crossover::new(f, rate), Crossover::new(f, rate)]),
+            cross: 0.0,
             count: 0,
         })
     }
@@ -258,6 +287,7 @@ impl Processor {
         }
         self.count = (self.count + 1) % BLOCK;
         let (fa, ga) = (self.follow, self.glide);
+        self.cross += fa * (l * r - self.cross);
         let step = |b: &mut Band, x: [f64; 2]| -> [f64; 2] {
             let mut y = [0.0; 2];
             for c in 0..2 {
@@ -301,6 +331,7 @@ impl Processor {
         if old.bands.len() == self.bands.len() {
             self.bands.clone_from(&old.bands);
         }
+        self.cross = old.cross;
     }
 
     /// How far the incoming image leans right now, in dB: positive is
@@ -309,6 +340,15 @@ impl Processor {
         let el: f64 = self.bands.iter().map(|b| b.energy[0]).sum();
         let er: f64 = self.bands.iter().map(|b| b.energy[1]).sum();
         ((el + er) * 0.5 >= GATE).then(|| lean_db(el, er))
+    }
+
+    /// Everything a display needs, in one go.
+    pub fn status(&self) -> Status {
+        let lean_db = self.lean_db();
+        let el: f64 = self.bands.iter().map(|b| b.energy[0]).sum();
+        let er: f64 = self.bands.iter().map(|b| b.energy[1]).sum();
+        let correlation = lean_db.map(|_| (self.cross / (el * er).sqrt().max(1e-30)).clamp(-1.0, 1.0));
+        Status { lean_db, correction_db: self.correction_db(), correlation }
     }
 
     /// The correction being applied now, in dB of left-minus-right gain
@@ -457,6 +497,24 @@ mod tests {
         p.process(&mut quiet);
         assert!(p.lean_db().is_none());
         assert!((p.correction_db() - held).abs() < 0.1, "{held} -> {}", p.correction_db());
+    }
+
+    #[test]
+    fn spots_a_flipped_side() {
+        let mut p = Processor::new(&Recenter { response: 0.3, ..Default::default() }, RATE).unwrap();
+        let mut buf = panned(2.0, 0.6, 0.5);
+        p.process(&mut buf);
+        let st = p.status();
+        assert!(st.correlation.unwrap() > 0.99 && !st.looks_flipped(), "{st:?}");
+        let mut buf = panned(3.0, 0.6, -0.5);
+        p.process(&mut buf);
+        let st = p.status();
+        assert!(st.correlation.unwrap() < -0.99 && st.looks_flipped(), "{st:?}");
+        // Unrelated sounds on each side are not "flipped".
+        let n = 2 * RATE as usize;
+        let mut buf: Vec<f32> = (0..n).flat_map(|i| [tone(i) as f32, tone(i + 12345) as f32]).collect();
+        p.process(&mut buf);
+        assert!(!p.status().looks_flipped(), "{:?}", p.status());
     }
 
     #[test]

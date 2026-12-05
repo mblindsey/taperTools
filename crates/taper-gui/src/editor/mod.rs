@@ -20,7 +20,7 @@ use source::SeekSource;
 use taper_core::cue::{self, CueSheet, CueTrack};
 use taper_core::effects::ProcessOptions;
 use taper_core::ops::SplitNames;
-use taper_core::recenter::{Recenter, MAX_CORRECTION_DB};
+use taper_core::recenter::{Recenter, Status, MAX_CORRECTION_DB};
 use taper_core::PcmFormat;
 
 /// A track start. The first is always at frame 0.
@@ -1157,7 +1157,8 @@ fn hear_split(ed: &mut EditorState, opts: &ProcessOptions, key: &str, ctx: &egui
 
 /// A small left/right gauge: the grey mark is where the recording leans, the
 /// green one where it sits after recentering, with a line for the middle.
-fn lean_gauge(ui: &mut egui::Ui, status: Option<(Option<f64>, f64)>) -> egui::Response {
+/// When one side looks polarity-flipped, an orange note says so.
+fn lean_gauge(ui: &mut egui::Ui, status: Option<Status>) -> egui::Response {
     ui.horizontal(|ui| {
         let (rect, _) = ui.allocate_exact_size(Vec2::new(110.0, 14.0), Sense::hover());
         let p = ui.painter();
@@ -1171,7 +1172,7 @@ fn lean_gauge(ui: &mut egui::Ui, status: Option<(Option<f64>, f64)>) -> egui::Re
         let mark = |db: f64, color: Color32| {
             p.rect_filled(Rect::from_center_size(Pos2::new(x(db), rect.center().y), Vec2::new(4.0, 12.0)), 1.0, color)
         };
-        let text = match status {
+        let text = match status.map(|s| (s.lean_db, s.correction_db)) {
             None => "play to see the lean".to_string(),
             Some((None, _)) => "too quiet to tell".to_string(),
             Some((Some(lean), corr)) => {
@@ -1186,6 +1187,12 @@ fn lean_gauge(ui: &mut egui::Ui, status: Option<(Option<f64>, f64)>) -> egui::Re
             }
         };
         ui.weak(text);
+        if status.is_some_and(|s| s.looks_flipped()) {
+            ui.colored_label(
+                Color32::from_rgb(220, 140, 60),
+                "one side sounds flipped: try the Ø (polarity) button on that track in the Process tab's mixer",
+            );
+        }
     })
     .response
 }
