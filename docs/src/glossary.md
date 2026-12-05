@@ -39,7 +39,7 @@ under the maximum.
 
 A tiny amount of noise added when reducing [bit depth](#bit-depth), so the
 quietest sounds fade smoothly instead of breaking up into grainy distortion.
-See [Dither](process.md#dither).
+See [Dither](render.md#dither).
 
 ## FLAC {#flac}
 
@@ -82,7 +82,7 @@ mixed. See [Polarity](process.md#polarity).
 ## Polywav {#polywav}
 
 A single WAV file holding many channels, as written by multitrack field
-recorders. See [Polywav ISO tracks](polywav.md).
+recorders. See [Polywav files](polywav.md).
 
 ## Sample rate {#sample-rate}
 

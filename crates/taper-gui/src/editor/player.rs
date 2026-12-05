@@ -14,10 +14,9 @@
 //! seek can always clear the buffer through the callback.
 //!
 //! The callback also meters what it plays, before the output clamps it to
-//! full scale, so the level meters show exactly what is heard (Process tab
+//! full scale, so the level meters show exactly what is heard (processing
 //! gain and EQ included) and catch clipping the clamp would hide.
 
-use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
@@ -84,8 +83,8 @@ impl Drop for Player {
 }
 
 impl Player {
-    pub fn new(path: &Path, opts: ProcessOptions, ctx: eframe::egui::Context) -> Result<Player, String> {
-        let src = SeekSource::open(path)?;
+    pub fn new(rec: &super::Recording, opts: ProcessOptions, ctx: eframe::egui::Context) -> Result<Player, String> {
+        let src = rec.open()?;
         let host = cpal::default_host();
         let device = host.default_output_device().ok_or("no audio output device")?;
         let name = device.description().map(|d| d.name().to_string()).unwrap_or_else(|_| "audio output".into());

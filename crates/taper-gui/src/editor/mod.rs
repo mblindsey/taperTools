@@ -1,5 +1,10 @@
 //! The Editor tab: a CD Wave Editor-style view of one recording, with
-//! playback, split points (track markers), cue sheets and splitting.
+//! playback, the processing, split points (track markers) and cue sheets.
+//!
+//! A recording can be several files: each track holds one or more files
+//! end to end (a recorder that started a new file at the 2 GB limit) and
+//! tracks play side by side. Nothing here changes a file: Render writes new
+//! ones from what is set up here.
 
 mod clipscan;
 pub(crate) mod meter;
@@ -19,16 +24,15 @@ use player::Player;
 use source::SeekSource;
 use taper_core::cue::{self, CueSheet, CueTrack};
 use taper_core::effects::ProcessOptions;
-use taper_core::ops::SplitNames;
 use taper_core::recenter::{Recenter, Status, MAX_CORRECTION_DB};
 use taper_core::PcmFormat;
 
 /// A track start. The first is always at frame 0.
-#[derive(Clone, Debug)]
-struct Mark {
-    frame: u64,
-    title: String,
-    performer: String,
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Mark {
+    pub frame: u64,
+    pub title: String,
+    pub performer: String,
 }
 
 impl Mark {
@@ -37,13 +41,63 @@ impl Mark {
     }
 }
 
+/// What the editor works on: the recording's tracks (side by side), each
+/// one or more files end to end, and the channels picked from them
+/// (numbered across all tracks; `None` for all).
+#[derive(Clone, Debug, PartialEq, Default, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Recording {
+    pub layout: Vec<Vec<PathBuf>>,
+    #[serde(default)]
+    pub channels: Option<Vec<usize>>,
+}
+
+impl Recording {
+    /// One file.
+    #[allow(dead_code)]
+    pub fn file(p: &Path) -> Recording {
+        Recording { layout: vec![vec![p.to_path_buf()]], channels: None }
+    }
+
+    pub fn open(&self) -> Result<SeekSource, String> {
+        SeekSource::open_layout(&self.layout, self.channels.as_deref())
+    }
+
+    /// The first file (named in messages and cue sheets).
+    pub fn first(&self) -> Option<&PathBuf> {
+        self.layout.iter().flatten().next()
+    }
+
+    pub fn files(&self) -> impl Iterator<Item = &PathBuf> {
+        self.layout.iter().flatten()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.layout.iter().all(|t| t.is_empty())
+    }
+
+    /// Without empty tracks.
+    fn tidy(mut self) -> Recording {
+        self.layout.retain(|t| !t.is_empty());
+        self
+    }
+}
+
+/// A file being dragged between the recording's tracks.
+#[derive(Clone, Copy)]
+struct DragFile {
+    track: usize,
+    index: usize,
+}
+
 struct Loaded {
-    path: PathBuf,
+    rec: Recording,
     format: PcmFormat,
     frames: u64,
     peaks: PeakJob,
-    /// Clipping found in the file (filled in the background).
+    /// Clipping found in the recording (filled in the background).
     clips: ClipJob,
+    /// Where a track's next file starts (frames), for the join lines.
+    joins: Vec<u64>,
 }
 
 /// A change to the split names from a split's menu.
@@ -53,24 +107,8 @@ enum NameOp {
     Set(String),
 }
 
-/// A setlist found for the split names.
-struct Found {
-    /// Each song as a name, in order (segues marked).
-    songs: Vec<(String, bool)>,
-    /// Where it came from, for the attribution line.
-    note: String,
-    /// The show's artist and date as the site has them.
-    artist: String,
-    date: String,
-}
-
 /// Names tapers give tracks that aren't songs, offered in each split's menu.
 const EXTRA_NAMES: [&str; 7] = ["Intro", "Crowd", "Banter", "Tuning", "Story", "Encore Break", "Outro"];
-
-/// The setlist's song names, with " >" after songs that segue on if asked.
-fn song_names(setlist: &[(String, bool)], segues: bool) -> Vec<String> {
-    setlist.iter().map(|(n, seg)| if *seg && segues { format!("{n} >") } else { n.clone() }).collect()
-}
 
 /// Put `songs` on the splits from `from` on, in order. Splits past the
 /// last song keep their names. Returns how many songs found a split.
@@ -138,20 +176,25 @@ impl Detail {
 }
 
 pub(crate) struct EditorState {
+    /// The recording to show (what is open is `file`, when it opened).
+    rec: Recording,
     file: Option<Loaded>,
+    /// A recording just opened: its first file, for Show info to fill in
+    /// empty details from its tags.
+    pub(crate) opened: Option<PathBuf>,
+    /// A cue sheet's album title and performer, for Show info.
+    pub(crate) cue_show: Option<(Option<String>, Option<String>)>,
     /// First frame at the left edge, and frames per pixel.
     view_start: f64,
     fpp: f64,
     cursor: u64,
-    marks: Vec<Mark>,
+    pub(crate) marks: Vec<Mark>,
     selected: Option<usize>,
     dragging: Option<usize>,
-    snap: bool,
-    album_title: String,
-    album_performer: String,
-    pattern: String,
+    pub(crate) snap: bool,
     audition: bool,
-    use_convert_format: bool,
+    /// The processing panel is showing.
+    pub(crate) show_processing: bool,
     player: Option<Player>,
     meter: Meter,
     options_key: String,
@@ -170,37 +213,26 @@ pub(crate) struct EditorState {
     /// The mixer dock and the split list are showing.
     show_mixer: bool,
     show_splits: bool,
-    /// The file the mixer's tracks were last made for.
-    tracks_for: Option<PathBuf>,
-    /// Show date, for the tags and the setlist lookup.
-    show_date: String,
-    /// A setlist link to read instead of looking the show up.
-    setlist_url: String,
-    /// The setlist being looked up.
-    setlist_rx: Option<Receiver<Result<Found, String>>>,
-    /// The setlist as found: each song and whether it segues on.
-    setlist: Vec<(String, bool)>,
-    /// Song names from the setlist, in order (with " >" on segues if asked).
-    songs: Vec<String>,
-    /// Where the setlist came from, or what went wrong.
-    setlist_note: String,
+    /// The recording the mixer's tracks were last made for.
+    pub(crate) tracks_for: Option<Recording>,
     /// The split the setlist fills from (0-based).
     fill_from: usize,
-    /// Add " >" to songs that go straight into the next one.
-    segues: bool,
     /// Stereo recentering: on/off, and its settings (amount in percent).
     pub(crate) recenter_on: bool,
-    rc_amount: f64,
-    rc_response: f64,
-    rc_bands: bool,
-    rc_bass_on: bool,
-    rc_bass_hz: f64,
+    pub(crate) rc_amount: f64,
+    pub(crate) rc_response: f64,
+    pub(crate) rc_bands: bool,
+    pub(crate) rc_bass_on: bool,
+    pub(crate) rc_bass_hz: f64,
 }
 
 impl Default for EditorState {
     fn default() -> Self {
         EditorState {
+            rec: Recording::default(),
             file: None,
+            opened: None,
+            cue_show: None,
             view_start: 0.0,
             fpp: 1000.0,
             cursor: 0,
@@ -208,11 +240,8 @@ impl Default for EditorState {
             selected: None,
             dragging: None,
             snap: true,
-            album_title: String::new(),
-            album_performer: String::new(),
-            pattern: "%n %t".into(),
             audition: true,
-            use_convert_format: false,
+            show_processing: true,
             player: None,
             meter: Meter::default(),
             options_key: String::new(),
@@ -229,14 +258,7 @@ impl Default for EditorState {
             show_mixer: true,
             show_splits: true,
             tracks_for: None,
-            show_date: String::new(),
-            setlist_url: String::new(),
-            setlist_rx: None,
-            setlist: Vec::new(),
-            songs: Vec::new(),
-            setlist_note: String::new(),
             fill_from: 0,
-            segues: false,
             recenter_on: false,
             rc_amount: 100.0,
             rc_response: Recenter::default().response,
@@ -281,7 +303,6 @@ fn from_cd_frames(cd: u64, rate: u32) -> u64 {
 /// Recentering comes from the editor itself, whatever `o` says.
 fn preview_options(o: &ProcessOptions, recenter: Option<Recenter>) -> (ProcessOptions, String) {
     let p = ProcessOptions {
-        channels: o.channels.clone(),
         mixer: o.mixer.clone(),
         recenter,
         width: o.width,
@@ -403,121 +424,94 @@ impl EditorState {
         }
     }
 
-    fn load(&mut self, path: &Path, ctx: &egui::Context) {
+    /// The recording the editor shows (or will, once it opens).
+    pub(crate) fn recording(&self) -> &Recording {
+        &self.rec
+    }
+
+    /// Show another recording, or the same files laid out differently.
+    /// Splits are kept when the files are the same ones rearranged (or
+    /// some added); a different recording starts over.
+    pub(crate) fn set_recording(&mut self, rec: Recording) {
+        let rec = rec.tidy();
+        let related = rec.files().any(|f| self.rec.files().any(|g| g == f));
+        self.rec = rec;
+        self.file = None;
+        self.player = None;
+        self.message = String::new();
+        if !related {
+            self.marks = vec![Mark::at(0)];
+            self.undo.clear();
+            self.redo.clear();
+        }
+    }
+
+    /// Open the recording in the background readers.
+    fn load(&mut self, ctx: &egui::Context) {
         self.player = None;
         self.detail = None;
         self.detail_rx = None;
         self.detail_want = None;
-        self.marks = vec![Mark::at(0)];
-        self.undo.clear();
-        self.redo.clear();
         self.selected = None;
-        self.cursor = 0;
-        match SeekSource::open(path) {
+        let rec = self.rec.clone();
+        match rec.open() {
             Ok(src) => {
-                let peaks = PeakJob::start(path.into(), src.format.channels as usize, src.frames, ctx.clone());
-                let clips = ClipJob::start(path.into(), ctx.clone());
-                self.file = Some(Loaded { path: path.into(), format: src.format, frames: src.frames, peaks, clips });
+                let joins =
+                    rec.layout.iter().flat_map(|t| taper_core::layout::part_starts(t).unwrap_or_default()).collect();
+                let peaks = PeakJob::start(rec.clone(), src.format.channels as usize, src.frames, ctx.clone());
+                let clips = ClipJob::start(rec.clone(), ctx.clone());
+                let frames = src.frames;
+                self.file = Some(Loaded { rec: rec.clone(), format: src.format, frames, peaks, clips, joins });
                 self.meter.reset();
                 self.fit(self.last_width);
                 self.message = String::new();
-                self.prefill_show(path);
-                // A cue sheet next to the file: load its split points.
-                let cue_path = path.with_extension("cue");
-                if cue_path.is_file() {
-                    self.import_cue(&cue_path);
+                // Splits past the end (the recording got shorter) go.
+                self.marks.retain(|m| m.frame == 0 || m.frame < frames);
+                self.cursor = self.cursor.min(frames);
+                if let Some(first) = rec.first() {
+                    self.opened = Some(first.clone());
+                    // A cue sheet next to a one-file recording: its split points.
+                    let cue_path = first.with_extension("cue");
+                    if rec.files().count() == 1 && self.marks.len() == 1 && cue_path.is_file() {
+                        self.import_cue(&cue_path);
+                    }
                 }
             }
             Err(e) => {
                 self.file = None;
-                self.message = format!("Can't open {}: {e}", path.display());
+                self.message = format!("Can't open the recording: {e}");
             }
         }
     }
 
-    /// Fill in the band, album and date from the file's tags, or the date
-    /// from a taper-style file or folder name, where they're still empty.
-    fn prefill_show(&mut self, path: &Path) {
-        let tags = taper_core::tags::read(path).unwrap_or_default();
-        let fill = |field: &mut String, v: Option<String>| {
-            if field.trim().is_empty() {
-                if let Some(v) = v.filter(|v| !v.trim().is_empty()) {
-                    *field = v.trim().to_string();
-                }
-            }
+    /// The audio format of the open recording (picked channels only).
+    pub(crate) fn source_format(&self) -> Option<PcmFormat> {
+        self.file.as_ref().map(|f| f.format)
+    }
+
+    /// Split points after the first (frames), and every track's title and performer.
+    pub(crate) fn splits(&self) -> (Vec<u64>, Vec<String>, Vec<String>) {
+        (
+            self.marks.iter().skip(1).map(|m| m.frame).collect(),
+            self.marks.iter().map(|m| m.title.clone()).collect(),
+            self.marks.iter().map(|m| m.performer.clone()).collect(),
+        )
+    }
+
+    /// Each track Render will write: title and length in seconds.
+    pub(crate) fn planned_tracks(&self) -> Vec<(String, f64)> {
+        let Some(f) = &self.file else {
+            return self.marks.iter().map(|m| (m.title.clone(), 0.0)).collect();
         };
-        fill(&mut self.album_performer, tags.album_artist.clone().or(tags.artist.clone()));
-        fill(&mut self.album_title, tags.album.clone());
-        let named = [path.file_stem(), path.parent().and_then(|p| p.file_name())]
-            .into_iter()
-            .flatten()
-            .find_map(|n| taper_core::naming::parse(&n.to_string_lossy()).and_then(|(s, _)| s.date));
-        let date = tags.date.as_deref().and_then(taper_core::naming::ShowDate::parse).or(named).map(|d| d.long());
-        fill(&mut self.show_date, date);
-    }
-
-    /// Look the setlist up in the background (a link if one is given,
-    /// otherwise by band and date).
-    fn start_setlist(&mut self, keys: taper_core::setlists::Keys, ctx: &egui::Context) {
-        let url = self.setlist_url.trim().to_string();
-        let artist = self.album_performer.trim().to_string();
-        let date = taper_core::naming::ShowDate::parse(self.show_date.trim());
-        if url.is_empty() && (artist.is_empty() || date.is_none()) {
-            self.setlist_note = "Give the band and the date (or paste the show's setlist link) first.".into();
-            return;
-        }
-        let (tx, rx) = channel();
-        self.setlist_rx = Some(rx);
-        self.setlist_note = "Looking up the setlist…".into();
-        let ctx = ctx.clone();
-        std::thread::spawn(move || {
-            let opts = taper_core::setlists::Options { keys, ..Default::default() };
-            let res = if url.is_empty() {
-                match taper_core::setlists::lookup(&opts, &artist, date.unwrap()) {
-                    Ok((Some(s), _)) => Ok(s),
-                    Ok((None, report)) => Err(format!("No setlist found. {}", report.lines.join("; "))),
-                    Err(e) => Err(e.to_string()),
-                }
-            } else {
-                taper_core::setlists::from_url(&opts, &url).map(|(s, _)| s).map_err(|e| e.to_string())
-            };
-            let found = res.map(|s| Found {
-                songs: s.sets.iter().flat_map(|set| set.songs.iter().map(|g| (g.name.clone(), g.segue))).collect(),
-                note: format!(
-                    "Setlist from {}{}",
-                    if s.source.is_empty() { s.url.clone() } else { format!("{}: {}", s.source, s.url) },
-                    if s.guessed { " (read from the page as best it could: check it)" } else { "" }
-                ),
-                artist: s.artist.clone(),
-                date: s.date.long(),
-            });
-            let _ = tx.send(found);
-            ctx.request_repaint();
-        });
-    }
-
-    fn poll_setlist(&mut self) {
-        let Some(rx) = &self.setlist_rx else { return };
-        match rx.try_recv() {
-            Ok(Ok(f)) => {
-                self.setlist = f.songs;
-                self.songs = song_names(&self.setlist, self.segues);
-                self.setlist_note = format!("{} songs. {}", self.songs.len(), f.note);
-                if self.album_performer.trim().is_empty() {
-                    self.album_performer = f.artist;
-                }
-                if self.show_date.trim().is_empty() {
-                    self.show_date = f.date;
-                }
-                self.setlist_rx = None;
-            }
-            Ok(Err(e)) => {
-                self.setlist_note = e;
-                self.setlist_rx = None;
-            }
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => self.setlist_rx = None,
-            Err(std::sync::mpsc::TryRecvError::Empty) => {}
-        }
+        let rate = f.format.sample_rate.max(1) as f64;
+        self.marks
+            .iter()
+            .enumerate()
+            .map(|(i, m)| {
+                let end = self.marks.get(i + 1).map_or(f.frames, |n| n.frame);
+                (m.title.clone(), end.saturating_sub(m.frame) as f64 / rate)
+            })
+            .collect()
     }
 
     fn import_cue(&mut self, cue_path: &Path) {
@@ -535,7 +529,8 @@ impl EditorState {
                 .map(|x| x.to_string_lossy().to_lowercase())
                 .unwrap_or_default()
         };
-        let ours = f.path.file_stem().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default();
+        let ours =
+            f.rec.first().and_then(|p| p.file_stem()).map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default();
         // A multi-file sheet: only the tracks that start in this file.
         let tracks: Vec<&CueTrack> = if sheet.files.len() > 1 {
             sheet.tracks.iter().filter(|t| t.file.as_deref().map(stem).as_deref() == Some(ours.as_str())).collect()
@@ -565,8 +560,7 @@ impl EditorState {
         self.checkpoint();
         self.marks = marks;
         self.selected = None;
-        self.album_title = sheet.title.unwrap_or_default();
-        self.album_performer = sheet.performer.unwrap_or_default();
+        self.cue_show = Some((sheet.title, sheet.performer));
         self.message = format!("Loaded {} tracks from {}", self.marks.len(), cue_path.display());
     }
 
@@ -604,14 +598,18 @@ impl EditorState {
         add.len()
     }
 
-    fn cue_sheet(&self) -> Option<(CueSheet, String)> {
+    /// A cue sheet for a one-file recording, with these show details.
+    fn cue_sheet(&self, title: &str, performer: &str) -> Option<(CueSheet, String)> {
         let f = self.file.as_ref()?;
+        if f.rec.files().count() != 1 {
+            return None;
+        }
         let rate = f.format.sample_rate;
-        let name = f.path.file_name()?.to_string_lossy().to_string();
+        let name = f.rec.first()?.file_name()?.to_string_lossy().to_string();
         let opt = |s: &str| (!s.trim().is_empty()).then(|| s.trim().to_string());
         let sheet = CueSheet {
-            title: opt(&self.album_title),
-            performer: opt(&self.album_performer),
+            title: opt(title),
+            performer: opt(performer),
             files: vec![name.clone()],
             tracks: self
                 .marks
@@ -673,9 +671,9 @@ impl EditorState {
         self.detail_want = Some((from, len));
         let (tx, rx) = channel();
         self.detail_rx = Some(rx);
-        let path = f.path.clone();
+        let rec = f.rec.clone();
         std::thread::spawn(move || {
-            if let Ok(mut src) = SeekSource::open(&path) {
+            if let Ok(mut src) = rec.open() {
                 let mut samples = Vec::new();
                 if src.seek(from).is_ok() && src.read(len as usize, &mut samples).is_ok() {
                     let _ = tx.send(Detail { start: from, channels: src.format.channels as usize, samples });
@@ -699,76 +697,163 @@ impl EditorState {
 }
 
 impl App {
+    /// Opens the Files tab's recording when there is none yet, so the Editor
+    /// and Render both start from what was added on the Files tab.
+    pub(crate) fn ensure_recording(&mut self, ctx: &egui::Context) {
+        if self.editor.rec.is_empty() && !self.files.is_empty() {
+            let rec = self.recording_from_files();
+            self.editor.set_recording(rec);
+        }
+        if self.editor.file.is_none() && self.editor.message.is_empty() && !self.editor.rec.is_empty() {
+            self.editor.load(ctx);
+        }
+        if let Some(first) = self.editor.opened.take() {
+            self.show.prefill(&first);
+        }
+    }
+
     pub(crate) fn editor_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        let files = self.lossless_targets();
-        // Open the first file in the list when the tab is first shown.
-        if self.editor.file.is_none() && self.editor.message.is_empty() {
-            if let Some(p) = files.first() {
-                self.editor.load(p, ctx);
+        self.ensure_recording(ctx);
+        if let Some((title, performer)) = self.editor.cue_show.take() {
+            if let Some(t) = title {
+                self.show.album = t;
+            }
+            if let Some(p) = performer {
+                self.show.artist = p;
             }
         }
+        self.show.poll_setlist();
+        if self.editor.show_processing {
+            egui::Panel::left("editor-processing").resizable(true).default_size(400.0).size_range(280.0..=720.0).show(
+                ui,
+                |ui| {
+                    ui.horizontal(|ui| {
+                        ui.strong("Processing").help("editor.processing");
+                        ui.weak("heard as you play; written when you render");
+                    });
+                    self.processing_panel(ui, ctx);
+                },
+            );
+        }
         let options = self.process_options().ok();
-        let busy = self.busy();
         let profile = self.selected_profile.as_deref().and_then(|n| self.store.get(n));
         let keys = taper_core::setlists::Keys::from_profile(profile);
         let ed = &mut self.editor;
         let mix = &mut self.process;
+        let show = &mut self.show;
         ed.poll_detail();
-        ed.poll_setlist();
 
-        // ---- file row
-        ui.horizontal(|ui| {
-            let current = ed.file.as_ref().map(|f| f.path.clone());
-            let label = current
-                .as_ref()
-                .and_then(|p| p.file_name())
-                .map(|n| n.to_string_lossy().to_string())
-                .unwrap_or_else(|| "(no file)".into());
-            let mut pick = None;
-            egui::ComboBox::from_id_salt("editor-file")
-                .selected_text(label)
-                .width(320.0)
-                .show_ui(ui, |ui| {
-                    for p in &files {
-                        let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-                        if ui.selectable_label(current.as_ref() == Some(p), name).clicked() {
-                            pick = Some(p.clone());
+        // ---- the recording: its tracks and their files (drag a file onto
+        // another track to join it on the end)
+        let mut new_rec: Option<Recording> = None;
+        ui.horizontal_wrapped(|ui| {
+            ui.strong("Recording").help("editor.recording");
+            let rec = ed.rec.clone();
+            let n = rec.layout.len();
+            let mut moved: Option<(DragFile, Option<usize>)> = None;
+            let mut menu: Option<(DragFile, &str)> = None;
+            for (ti, track) in rec.layout.iter().enumerate() {
+                let frame = egui::Frame::group(ui.style()).inner_margin(egui::Margin::symmetric(6, 3));
+                let (_, dropped) = ui.dnd_drop_zone::<DragFile, ()>(frame, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        ui.label(egui::RichText::new(format!("Track {}", ti + 1)).color(crate::mixer::track_color(ti)));
+                        for (fi, p) in track.iter().enumerate() {
+                            if fi > 0 {
+                                ui.weak("+");
+                            }
+                            let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                            let id = ui.scope_id().with(("rec-file", ti, fi));
+                            let r = ui
+                                .dnd_drag_source(id, DragFile { track: ti, index: fi }, |ui| {
+                                    ui.add(egui::Button::new(&name).small().sense(Sense::hover()))
+                                })
+                                .response;
+                            r.on_hover_text(format!(
+                                "{}\nDrag onto another track to join it on the end, or onto \"new track\" to play it alongside. Right-click for more.",
+                                p.display()
+                            ))
+                            .context_menu(|ui| {
+                                let d = DragFile { track: ti, index: fi };
+                                if fi > 0 && ui.button("Move earlier").clicked() {
+                                    menu = Some((d, "earlier"));
+                                    ui.close();
+                                }
+                                if fi + 1 < track.len() && ui.button("Move later").clicked() {
+                                    menu = Some((d, "later"));
+                                    ui.close();
+                                }
+                                if track.len() > 1 && ui.button("Move to its own track").clicked() {
+                                    moved = Some((d, None));
+                                    ui.close();
+                                }
+                                if ui.button("Take out of the recording").clicked() {
+                                    menu = Some((d, "remove"));
+                                    ui.close();
+                                }
+                            });
                         }
-                    }
-                })
-                .response
-                .help("editor.file");
+                    });
+                });
+                if let Some(d) = dropped {
+                    moved = Some((*d, Some(ti)));
+                }
+            }
+            if n > 0 {
+                let frame = egui::Frame::group(ui.style()).inner_margin(egui::Margin::symmetric(6, 3));
+                let (_, dropped) = ui.dnd_drop_zone::<DragFile, ()>(frame, |ui| {
+                    ui.weak("new track");
+                });
+                if let Some(d) = dropped {
+                    moved = Some((*d, None));
+                }
+            }
             if ui.button("Open…").help("editor.open").clicked() {
-                pick = rfd::FileDialog::new().add_filter("Audio", AUDIO_EXTENSIONS).pick_file();
-            }
-            if let Some(p) = pick {
-                ed.load(&p, ctx);
-            }
-            if let Some(f) = &ed.file {
-                let fm = f.format;
-                ui.label(format!(
-                    "{} Hz, {}-bit{}, {} ch, {}",
-                    fm.sample_rate,
-                    fm.bits_per_sample,
-                    if fm.float { " float" } else { "" },
-                    fm.channels,
-                    clock(f.frames, fm.sample_rate)
-                ));
-                if !f.peaks.finished.load(Ordering::Relaxed) {
-                    let done = f.peaks.done.load(Ordering::Relaxed) as f32 / f.frames.max(1) as f32;
-                    ui.add(egui::ProgressBar::new(done).desired_width(120.0).text("reading"));
-                    ctx.request_repaint_after(std::time::Duration::from_millis(100));
+                if let Some(v) = rfd::FileDialog::new().add_filter("Audio", AUDIO_EXTENSIONS).pick_files() {
+                    let mut v = v;
+                    natural_sort_paths(&mut v);
+                    new_rec = Some(Recording { layout: taper_core::layout::group_parts(&v), channels: None });
                 }
-                if let Some(e) = f.peaks.error.lock().unwrap().as_ref() {
-                    ui.colored_label(Color32::LIGHT_RED, e);
+            }
+            if let Some(picked) = &rec.channels {
+                let list = picked.iter().map(|c| (c + 1).to_string()).collect::<Vec<_>>();
+                ui.weak(format!("channels {}", list.join(",")));
+                if ui.small_button("all channels").help("editor.channels").clicked() {
+                    new_rec = Some(Recording { channels: None, ..rec.clone() });
                 }
+            }
+            let mut layout = rec.layout.clone();
+            if let Some((d, to)) = moved {
+                if to != Some(d.track) && d.track < layout.len() && d.index < layout[d.track].len() {
+                    let f = layout[d.track].remove(d.index);
+                    match to {
+                        Some(t) => layout[t].push(f),
+                        None => layout.push(vec![f]),
+                    }
+                    // Picked channels are numbered across tracks: start over.
+                    new_rec = Some(Recording { layout, channels: None });
+                }
+            } else if let Some((d, what)) = menu {
+                let t = &mut layout[d.track];
+                match what {
+                    "earlier" => t.swap(d.index, d.index - 1),
+                    "later" => t.swap(d.index, d.index + 1),
+                    _ => {
+                        t.remove(d.index);
+                    }
+                }
+                new_rec = Some(Recording { layout, channels: if what == "remove" { None } else { rec.channels.clone() } });
             }
         });
+        if let Some(r) = new_rec {
+            ed.set_recording(r);
+            ed.load(ctx);
+        }
 
         let Some(rate) = ed.file.as_ref().map(|f| f.format.sample_rate) else {
             ui.add_space(20.0);
             ui.label(if ed.message.is_empty() {
-                "Add a recording on the Files tab, or press Open…, to edit it here."
+                "Add the recording on the Files tab, or press Open…, to edit it here."
             } else {
                 &ed.message
             });
@@ -776,17 +861,46 @@ impl App {
         };
         let total = ed.file.as_ref().map_or(0, |f| f.frames);
         let n_ch = ed.file.as_ref().map_or(0, |f| f.format.channels as usize);
-
-        // ---- the mixer's tracks are this file's channels
         if let Some(f) = &ed.file {
-            let stale = mix.tracks.is_empty() || (!mix.combine && mix.tracks.iter().any(|t| t.channel >= n_ch));
-            if stale && ed.tracks_for.as_ref() != Some(&f.path) {
-                ed.tracks_for = Some(f.path.clone());
-                crate::process_tab::make_tracks(mix, std::slice::from_ref(&f.path));
+            let fm = f.format;
+            ui.weak(format!(
+                "{} Hz, {}-bit{}, {} ch, {}{}",
+                fm.sample_rate,
+                fm.bits_per_sample,
+                if fm.float { " float" } else { "" },
+                fm.channels,
+                clock(f.frames, fm.sample_rate),
+                if f.joins.is_empty() {
+                    String::new()
+                } else {
+                    format!(
+                        ", {} join{} between files (dashed lines)",
+                        f.joins.len(),
+                        if f.joins.len() == 1 { "" } else { "s" }
+                    )
+                }
+            ));
+            if !f.peaks.finished.load(Ordering::Relaxed) {
+                let done = f.peaks.done.load(Ordering::Relaxed) as f32 / f.frames.max(1) as f32;
+                ui.add(egui::ProgressBar::new(done).desired_width(160.0).text("reading"));
+                ctx.request_repaint_after(std::time::Duration::from_millis(100));
+            }
+            if let Some(e) = f.peaks.error.lock().unwrap().as_ref() {
+                ui.colored_label(Color32::LIGHT_RED, e);
             }
         }
 
-        // ---- keep live playback in step with the Process tab
+        // ---- the mixer's tracks are the recording's channels
+        if let Some(f) = &ed.file {
+            let stale =
+                mix.tracks.is_empty() || mix.tracks.len() != n_ch || mix.tracks.iter().any(|t| t.channel >= n_ch);
+            if stale && ed.tracks_for.as_ref() != Some(&f.rec) {
+                ed.tracks_for = Some(f.rec.clone());
+                crate::processing::make_tracks(mix, &f.rec);
+            }
+        }
+
+        // ---- keep live playback in step with the processing
         let (popts, key) = match (&options, ed.audition) {
             (Some(o), true) => preview_options(o, ed.recenter_settings()),
             _ => preview_options(&ProcessOptions::default(), ed.recenter_settings()),
@@ -904,8 +1018,9 @@ impl App {
                 ed.fit(w);
             }
             ui.separator();
-            ui.checkbox(&mut ed.audition, "Hear Process tab settings").help("editor.audition");
+            ui.checkbox(&mut ed.audition, "Hear the processing").help("editor.audition");
             ui.separator();
+            ui.toggle_value(&mut ed.show_processing, "Processing").help("editor.processing");
             ui.toggle_value(&mut ed.show_mixer, "Mixer").help("mixer.show");
             ui.toggle_value(&mut ed.show_splits, "Split list").help("editor.show_splits");
             if let Some(p) = &ed.player {
@@ -956,7 +1071,7 @@ impl App {
                     ui.colored_label(Color32::LIGHT_RED, format!("Can't check for clipping: {e}"));
                 }
                 Some(Ok(r)) => {
-                    let text = format!("File: {}", r.verdict());
+                    let text = format!("Recording: {}", r.verdict());
                     let label = if r.is_clipped() { ui.colored_label(CLIP_RED, text) } else { ui.label(text) };
                     label.help("editor.clips").on_hover_text(clip_details(r));
                     ui.weak(format!(
@@ -1040,7 +1155,7 @@ impl App {
             ui.checkbox(&mut ed.snap, "Snap to CD frames").help("editor.snap");
             ui.separator();
             if ui.button("Import cue…").help("editor.import_cue").clicked() {
-                let dir = ed.file.as_ref().and_then(|f| f.path.parent().map(Path::to_path_buf));
+                let dir = ed.rec.first().and_then(|p| p.parent().map(Path::to_path_buf));
                 let mut d = rfd::FileDialog::new().add_filter("Cue sheet", &["cue"]);
                 if let Some(dir) = dir {
                     d = d.set_directory(dir);
@@ -1049,13 +1164,19 @@ impl App {
                     ed.import_cue(&p);
                 }
             }
-            if ui.button("Export cue…").help("editor.export_cue").clicked() {
-                if let (Some((sheet, name)), Some(f)) = (ed.cue_sheet(), ed.file.as_ref()) {
+            let one_file = ed.rec.files().count() == 1;
+            if ui
+                .add_enabled(one_file, egui::Button::new("Export cue…"))
+                .help("editor.export_cue")
+                .on_disabled_hover_text("A cue sheet for the recording's own file needs a one-file recording. Render can write one for the tracks.")
+                .clicked()
+            {
+                if let Some((sheet, name)) = ed.cue_sheet(&show.album_title().unwrap_or_default(), &show.artist) {
                     let mut d = rfd::FileDialog::new().add_filter("Cue sheet", &["cue"]).set_file_name(format!(
                         "{}.cue",
                         Path::new(&name).file_stem().unwrap_or_default().to_string_lossy()
                     ));
-                    if let Some(dir) = f.path.parent() {
+                    if let Some(dir) = ed.rec.first().and_then(|p| p.parent()) {
                         d = d.set_directory(dir);
                     }
                     if let Some(p) = d.save_file() {
@@ -1087,7 +1208,6 @@ impl App {
         });
 
         // ---- the mixer dock (bottom) and the split list (right)
-        let mut split_now = false;
         let mut setlist_now = false;
         let mut name_op: Option<(usize, NameOp)> = None;
         let mut jump = None;
@@ -1104,7 +1224,7 @@ impl App {
                     ui.horizontal(|ui| {
                         ui.strong("Mixer").help("mixer.show");
                         ui.weak(if mix.mixer_on {
-                            "the Process tab's mixer: what you set here is used when you process files"
+                            "what you set here is written when you render"
                         } else {
                             "touch a control to turn the mixer on (as recorded until then)"
                         });
@@ -1119,11 +1239,11 @@ impl App {
                                 mono: &mut mix.mono,
                                 fx_on: &mut mix.master_fx_on,
                                 fx_count: mix.plugins.len(),
-                                fx_open: mix.fx_open == Some(crate::process_tab::FxTarget::Master),
+                                fx_open: mix.fx_open == Some(crate::processing::FxTarget::Master),
                             };
                             let act = crate::mixer::master_strip(ui, master, &mut ed.meter, h);
                             if act.open_fx {
-                                open_fx = Some(crate::process_tab::FxTarget::Master);
+                                open_fx = Some(crate::processing::FxTarget::Master);
                             }
                             if mix.mono != mono_before {
                                 mix_changed = true;
@@ -1132,7 +1252,7 @@ impl App {
                             let n = mix.tracks.len();
                             for i in 0..n {
                                 let label = mix.labels.get(i).cloned().unwrap_or_default();
-                                let fx_open = mix.fx_open == Some(crate::process_tab::FxTarget::Track(i));
+                                let fx_open = mix.fx_open == Some(crate::processing::FxTarget::Track(i));
                                 let act = crate::mixer::track_strip(
                                     ui,
                                     i,
@@ -1145,7 +1265,7 @@ impl App {
                                 );
                                 mix_changed |= act.changed;
                                 if act.open_fx {
-                                    open_fx = Some(crate::process_tab::FxTarget::Track(i));
+                                    open_fx = Some(crate::processing::FxTarget::Track(i));
                                 }
                             }
                         });
@@ -1158,50 +1278,34 @@ impl App {
                 .default_size(340.0)
                 .size_range(240.0..=800.0)
                 .show(ui, |ui| {
-                    ui.strong("Splits: the CD tracks this file will be cut into").help("editor.show_splits");
+                    ui.strong("Splits: the tracks Render will write").help("editor.show_splits");
                     ui.horizontal_wrapped(|ui| {
-                        ui.label("Album").help("editor.album");
-                        ui.add(egui::TextEdit::singleline(&mut ed.album_title).hint_text("title").desired_width(150.0))
-                            .help("editor.album");
-                        ui.add(egui::TextEdit::singleline(&mut ed.album_performer).hint_text("performer").desired_width(110.0))
-                            .help("editor.album");
-                        ui.separator();
-                        ui.label("File names").help("editor.file_names");
-                        ui.add(egui::TextEdit::singleline(&mut ed.pattern).desired_width(110.0)).help("editor.file_names");
-                        ui.checkbox(&mut ed.use_convert_format, "Convert tab's format and folder")
-                            .help("editor.use_convert_format");
-                    });
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label("Date").help("editor.show_date");
-                        ui.add(egui::TextEdit::singleline(&mut ed.show_date).hint_text("yyyy-mm-dd").desired_width(90.0))
-                            .help("editor.show_date");
-                        ui.add(
-                            egui::TextEdit::singleline(&mut ed.setlist_url)
-                                .hint_text("setlist link (optional)")
-                                .desired_width(170.0),
-                        )
-                        .help("editor.setlist_url");
-                        let looking = ed.setlist_rx.is_some();
+                        let who = [show.artist.trim(), show.date.trim(), show.venue.trim()]
+                            .iter()
+                            .filter(|v| !v.is_empty())
+                            .copied()
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        ui.label(if who.is_empty() { "Show: not filled in yet".to_string() } else { format!("Show: {who}") })
+                            .help("editor.show");
+                        let looking = show.looking();
                         if ui.add_enabled(!looking, egui::Button::new("Get setlist")).help("editor.get_setlist").clicked() {
                             setlist_now = true;
                         }
                         if looking {
                             ui.spinner();
                         }
-                        if ui.checkbox(&mut ed.segues, "mark segues >").help("editor.segues").changed() {
-                            ed.songs = song_names(&ed.setlist, ed.segues);
-                        }
                     });
-                    if !ed.setlist_note.is_empty() {
-                        ui.add(egui::Label::new(egui::RichText::new(&ed.setlist_note).weak().small()).wrap());
+                    if !show.setlist_note.is_empty() {
+                        ui.add(egui::Label::new(egui::RichText::new(&show.setlist_note).weak().small()).wrap());
                     }
-                    if !ed.songs.is_empty() {
+                    let songs = show.songs();
+                    if !songs.is_empty() {
                         ui.horizontal_wrapped(|ui| {
                             let n = ed.marks.len();
                             ed.fill_from = ed.fill_from.min(n.saturating_sub(1));
                             if ui.button("Fill names").help("editor.fill_names").clicked() {
                                 ed.checkpoint();
-                                let songs = ed.songs.clone();
                                 let placed = fill_titles(&mut ed.marks, ed.fill_from, &songs);
                                 ed.message = format!(
                                     "Named {placed} split{} from the setlist{}",
@@ -1225,7 +1329,7 @@ impl App {
                                 .response
                                 .help("editor.fill_names");
                         });
-                        let left = unplaced(&ed.songs, &ed.marks);
+                        let left = unplaced(&songs, &ed.marks);
                         if !left.is_empty() {
                             // Kept to about two rows so the track list keeps its room.
                             egui::ScrollArea::vertical().id_salt("unplaced-songs").max_height(54.0).show(ui, |ui| {
@@ -1248,13 +1352,7 @@ impl App {
                     }
                     ui.horizontal_wrapped(|ui| {
                         let n = ed.marks.len();
-                        if ui
-                            .add_enabled(!busy && n > 1, egui::Button::new(format!("Split into {n} tracks")))
-                            .help("editor.split")
-                            .clicked()
-                        {
-                            split_now = true;
-                        }
+                        ui.label(format!("{n} track{}", if n == 1 { "" } else { "s" })).help("editor.split");
                         if n > 99 {
                             ui.colored_label(Color32::from_rgb(220, 90, 70), "A CD holds at most 99 tracks.");
                         }
@@ -1270,7 +1368,7 @@ impl App {
                             ui.label("");
                             ui.end_row();
                             let starts: Vec<u64> = ed.marks.iter().map(|m| m.frame).collect();
-                            let songs = &ed.songs;
+                            let songs = &songs;
                             for (i, m) in ed.marks.iter_mut().enumerate() {
                                 let end = starts.get(i + 1).copied().unwrap_or(total);
                                 let sel = ed.selected == Some(i);
@@ -1470,6 +1568,7 @@ impl App {
         let painter = ui.painter_at(rect.union(ov_rect));
         draw_overview(ed, &painter, ov_rect, total, pos);
         draw_wave(ed, &painter, rect, rate, pos);
+        draw_joins(ed, &painter, rect);
 
         // Lane headers, one per channel, lined up with the waveform's lanes.
         {
@@ -1500,13 +1599,13 @@ impl App {
                 match mix.tracks.iter().position(|t| t.channel == c) {
                     Some(i) => {
                         let label = mix.labels.get(i).cloned().unwrap_or_default();
-                        let fx_open = mix.fx_open == Some(crate::process_tab::FxTarget::Track(i));
+                        let fx_open = mix.fx_open == Some(crate::processing::FxTarget::Track(i));
                         let t = &mut mix.tracks[i];
                         let heard = !t.mute && (!any_solo || t.solo);
                         let act = crate::mixer::lane_header(ui, r, i, &label, t, n_ch, fx_open, !heard);
                         mix_changed |= act.changed;
                         if act.open_fx {
-                            open_fx = Some(crate::process_tab::FxTarget::Track(i));
+                            open_fx = Some(crate::processing::FxTarget::Track(i));
                         }
                         if !heard {
                             painter.rect_filled(wave_lane, 0.0, Color32::from_black_alpha(140));
@@ -1543,7 +1642,7 @@ impl App {
             }
         }
         if setlist_now {
-            ed.start_setlist(keys.clone(), ctx);
+            show.start_setlist(keys.clone(), ctx);
         }
         if let Some((i, op)) = name_op {
             ed.checkpoint();
@@ -1561,52 +1660,13 @@ impl App {
             ed.selected = Some(i);
             ed.delete_selected();
         }
-
-        if split_now {
-            self.split_tracks(ctx);
-        }
-    }
-
-    fn split_tracks(&mut self, ctx: &egui::Context) {
-        let ed = &self.editor;
-        let Some(f) = &ed.file else { return };
-        let path = f.path.clone();
-        let align = f.format.block_align() as u64;
-        let points: Vec<u64> = ed.marks.iter().skip(1).map(|m| m.frame * align).collect();
-        let opt = |s: &str| (!s.trim().is_empty()).then(|| s.trim().to_string());
-        let names = SplitNames {
-            pattern: ed.pattern.clone(),
-            titles: ed.marks.iter().map(|m| opt(&m.title)).collect(),
-            performers: ed.marks.iter().map(|m| opt(&m.performer).or_else(|| opt(&ed.album_performer))).collect(),
-            first: 1,
-        };
-        let show =
-            ops::ShowTags { album: opt(&ed.album_title), artist: opt(&ed.album_performer), date: opt(&ed.show_date) };
-        let spec = if ed.use_convert_format { self.spec() } else { (self.spec_like_input())(&path) };
-        self.start(ctx, "Split", move |r| match ops::split(&path, &points, &names, &spec) {
-            Ok(written) => {
-                for w in &written {
-                    r.line(format!("OK      {}", w.display()));
-                }
-                // The names go into each track's tags as well as its file name.
-                for p in ops::tag_split(&written, &names, &show) {
-                    r.line(format!("NO TAGS {p}"));
-                }
-                r.line(format!("{} tracks written", written.len()));
-                true
-            }
-            Err(e) => {
-                r.line(format!("FAILED  {e}"));
-                false
-            }
-        });
     }
 }
 
 fn toggle_play(ed: &mut EditorState, opts: &ProcessOptions, key: &str, ctx: &egui::Context) {
     if ed.player.is_none() {
         let Some(f) = &ed.file else { return };
-        match Player::new(&f.path, opts.clone(), ctx.clone()) {
+        match Player::new(&f.rec, opts.clone(), ctx.clone()) {
             Ok(p) => {
                 ed.options_key = key.to_string();
                 ed.player = Some(p);
@@ -1637,7 +1697,7 @@ fn toggle_play(ed: &mut EditorState, opts: &ProcessOptions, key: &str, ctx: &egu
 fn play_from(ed: &mut EditorState, frame: u64, opts: &ProcessOptions, key: &str, ctx: &egui::Context) {
     if ed.player.is_none() {
         let Some(f) = &ed.file else { return };
-        match Player::new(&f.path, opts.clone(), ctx.clone()) {
+        match Player::new(&f.rec, opts.clone(), ctx.clone()) {
             Ok(p) => {
                 ed.options_key = key.to_string();
                 ed.player = Some(p);
@@ -1729,6 +1789,32 @@ fn clip_details(r: &taper_core::clip::ClipReport) -> String {
         s += &format!("\nOnly the first {} clips are marked.", taper_core::clip::MAX_EVENTS);
     }
     s
+}
+
+/// Dashed lines where one of the recording's files ends and the next one
+/// on its track begins (the recorder's 2 GB split): the audio runs straight on.
+fn draw_joins(ed: &EditorState, painter: &egui::Painter, rect: Rect) {
+    let Some(f) = &ed.file else { return };
+    let color = Color32::from_rgb(170, 130, 230);
+    for &j in &f.joins {
+        let x = rect.left() + ((j as f64 - ed.view_start) / ed.fpp) as f32;
+        if x < rect.left() || x > rect.right() {
+            continue;
+        }
+        let mut y = rect.top() + 16.0;
+        while y < rect.bottom() {
+            painter
+                .line_segment([Pos2::new(x, y), Pos2::new(x, (y + 5.0).min(rect.bottom()))], Stroke::new(1.0, color));
+            y += 9.0;
+        }
+        painter.text(
+            Pos2::new(x + 3.0, rect.top() + 17.0),
+            Align2::LEFT_TOP,
+            "join",
+            FontId::proportional(10.0),
+            color,
+        );
+    }
 }
 
 fn draw_overview(ed: &EditorState, painter: &egui::Painter, rect: Rect, total: u64, pos: u64) {
@@ -2049,12 +2135,5 @@ mod tests {
         let songs = strings(&["Bertha", "Playing in the Band >", "Drums", "Playing in the Band"]);
         let marks = named(&["Intro", "bertha", "Playing in the Band", "Story"]);
         assert_eq!(unplaced(&songs, &marks), ["Drums", "Playing in the Band"]);
-    }
-
-    #[test]
-    fn segue_marks_follow_the_checkbox() {
-        let setlist = vec![("Scarlet Begonias".to_string(), true), ("Fire on the Mountain".to_string(), false)];
-        assert_eq!(song_names(&setlist, true), ["Scarlet Begonias >", "Fire on the Mountain"]);
-        assert_eq!(song_names(&setlist, false), ["Scarlet Begonias", "Fire on the Mountain"]);
     }
 }

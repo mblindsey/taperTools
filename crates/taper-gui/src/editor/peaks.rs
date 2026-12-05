@@ -1,11 +1,9 @@
 //! Waveform overview: min/max per block of frames, at several zoom levels,
 //! built in the background so the display fills in while a file loads.
 
-use std::path::PathBuf;
+use super::Recording;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-
-use super::source::SeekSource;
 
 /// How much coarser each level is than the one below.
 const FACTOR: usize = 8;
@@ -149,7 +147,7 @@ impl Drop for PeakJob {
 }
 
 impl PeakJob {
-    pub fn start(path: PathBuf, channels: usize, frames: u64, ctx: eframe::egui::Context) -> PeakJob {
+    pub fn start(src: Recording, channels: usize, frames: u64, ctx: eframe::egui::Context) -> PeakJob {
         let peaks = Arc::new(Mutex::new(Peaks::new(channels, frames)));
         let job = PeakJob {
             peaks: peaks.clone(),
@@ -161,7 +159,7 @@ impl PeakJob {
         let (done, finished, error, cancel) =
             (job.done.clone(), job.finished.clone(), job.error.clone(), job.cancel.clone());
         std::thread::spawn(move || {
-            let res = scan(&path, &peaks, &done, &cancel, &ctx);
+            let res = scan(&src, &peaks, &done, &cancel, &ctx);
             if let Err(e) = res {
                 *error.lock().unwrap() = Some(e);
             }
@@ -173,13 +171,13 @@ impl PeakJob {
 }
 
 fn scan(
-    path: &std::path::Path,
+    rec: &Recording,
     peaks: &Mutex<Peaks>,
     done: &AtomicU64,
     cancel: &AtomicBool,
     ctx: &eframe::egui::Context,
 ) -> Result<(), String> {
-    let mut src = SeekSource::open(path)?;
+    let mut src = rec.open()?;
     let ch = src.format.channels as usize;
     let bucket = peaks.lock().unwrap().finest_bucket() as usize;
     // Read many buckets at a time, then hand them over under one lock.
@@ -241,12 +239,12 @@ mod tests {
     #[ignore]
     fn bench_scan() {
         let path = std::path::PathBuf::from(std::env::var("TT_BENCH").unwrap());
-        let src = SeekSource::open(&path).unwrap();
+        let src = super::super::source::SeekSource::open(&path).unwrap();
         let (ch, frames) = (src.format.channels as usize, src.frames);
         let peaks = Mutex::new(Peaks::new(ch, frames));
         let t = std::time::Instant::now();
         let ctx = eframe::egui::Context::default();
-        scan(&path, &peaks, &AtomicU64::new(0), &AtomicBool::new(false), &ctx).unwrap();
+        scan(&super::Recording::file(&path), &peaks, &AtomicU64::new(0), &AtomicBool::new(false), &ctx).unwrap();
         let p = peaks.lock().unwrap();
         let pairs: usize = p.levels.iter().map(|l| l.data.len()).sum();
         println!(

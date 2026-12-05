@@ -1,16 +1,43 @@
-# Editor: splitting a recording {#editor-tab}
+# Editor {#editor-tab}
 
-If your recorder made one long file for the whole show (or one per set), the
-Editor tab is where you cut it into tracks, one per song. It shows the
-waveform (a picture of the sound: tall where it's loud, flat where it's
-quiet), lets you listen, and lets you mark where each track starts.
+The Editor is step 2: where the show is made to sound right and cut into
+tracks. It shows the waveform (a picture of the sound: tall where it's loud,
+flat where it's quiet), lets you listen, set up the
+[processing](process.md) (fades, the track mixer, EQ, plugins and level)
+and mark where each track starts.
 
-## Opening a recording {#opening-a-recording}
+**Nothing here changes a file.** Everything you do is a plan that
+[Render](render.md) carries out, writing new files; your recording stays as
+it came off the recorder. Save a [project](projects.md) to keep the plan.
 
-Pick a file from the drop-down list (it shows the files on the
-[Files](files.md) tab), or press **Open…** to open any audio file. The line
-next to it shows the sample rate, bit depth, channels and length. Long files
-take a moment to read; a small progress bar shows how far along it is.
+## The recording {#opening-a-recording}
+
+The **Recording** row at the top shows what's open: one box per track, each
+listing its files. A track with two files (`ZOOM0001.WAV + ZOOM0001_002.WAV`)
+plays them end to end, as one continuous recording; separate tracks play
+side by side. The [Files](files.md#the-recording) tab decides how your files
+start out; change it here:
+
+- **Drag a file onto another track** to join it on the end of that track.
+  Use it if two parts of a recording ended up on separate tracks.
+- **Drag a file onto "new track"** to take it off its track and play it
+  alongside the others.
+- **Right-click a file** to move it earlier or later on its track, give it
+  a track of its own, or take it out of the recording.
+
+Your splits stay where they were when you rearrange the same files.
+A dashed **join** line on the waveform marks where one file ends and the next
+begins; the audio runs straight across it, and a split can go anywhere,
+including on a join.
+
+**Open…** opens other audio files as a new recording (parts the recorder
+split at 2 GB are joined). If only some channels of a
+[polywav](polywav.md) are open, the row says which; **all channels** shows
+them all.
+
+The line under the row shows the sample rate, bit depth, channels and
+length. Long recordings take a moment to read; a small progress bar shows
+how far along it is.
 
 ## Playback {#playback}
 
@@ -27,26 +54,27 @@ it to jump anywhere.
 
 The Editor is laid out like a recording program's main window:
 
-- the **toolbar** along the top (file, transport, zoom, splits), with the
-  clipping summary and the [Recenter stereo](#recenter) row under it;
+- the **recording** row and the **toolbar** along the top (transport,
+  zoom, splits), with the clipping summary and the
+  [Recenter stereo](#recenter) row under it;
+- the **processing** panel on the left: [fades, the track mixer, EQ,
+  plugins and level](process.md);
 - the **track lanes** in the middle: one horizontal lane per channel of the
   recording, with its controls at the left end and its waveform to the right;
 - the **mixer** docked along the bottom, with a strip for each track and one
   for the master (the mix that goes into your files);
-- the **split list** on the right (the CD tracks the file will be cut into).
+- the **split list** on the right (the tracks Render will write).
 
 ![The Editor: track lanes, the mixer dock and the split list](images/editor-lanes-and-mixer.png)
 
-**Mixer** and **Split list** in the toolbar show and hide the dock and the
-list, to give the waveform more room. Drag the edge of either to resize it.
+**Processing**, **Mixer** and **Split list** in the toolbar show and hide
+the panel, the dock and the list, to give the waveform more room. Drag the
+edge of any of them to resize it.
 
-The tracks here are the same as the Process tab's [track
+The tracks here are the same as the processing panel's [track
 mixer](process.md#track-mixer): change something in one place and it changes
-in the other, and it's used when you process files. (**Split into N tracks**
-copies the recording exactly as it was made, without the mixer: to get mixed
-tracks, split first, then process the tracks.) Until you
-touch one of the controls the mixer stays off and the recording plays as it
-was made.
+in the other, and Render uses it. Until you touch one of the controls the
+mixer stays off and the recording plays as it was made.
 
 ### Track lanes {#track-lanes}
 
@@ -73,7 +101,7 @@ full scale (0 dBFS); click it to clear it.
 
 The **master** strip at the left is the whole mix:
 
-- its fader is the Process tab's extra **gain**;
+- its fader is the processing panel's [extra gain](process.md#extra-gain);
 - **Mono** mixes everything down to one channel;
 - **FX** opens the master effect chain, which runs on the mix after the
   master EQ, and the power button turns it on or off;
@@ -103,9 +131,8 @@ length.
 
 ![A track's FX chain with two plugins, the second switched off](images/editor-fx-chain.png)
 
-You hear the plugins as the Editor plays (with [Hear Process tab
-settings](#hear-process-settings) on), and they're applied when you process
-or split files. Changing a plugin's settings, switching plugins on and off,
+You hear the plugins as the Editor plays (with [Hear the
+processing](#hear-process-settings) on), and Render applies them. Changing a plugin's settings, switching plugins on and off,
 switching a whole chain and reordering are heard within a fraction of a
 second, without reloading anything. Adding a plugin loads it, which may cause
 a short gap in the sound.
@@ -135,7 +162,7 @@ healthy live recording peaks somewhere around -6 to -12.
 ### CLIP lights {#clip-lights}
 
 **CLIP** lights when the sound hits the maximum: three or more samples in a
-row at full scale, or any sample over it (extra gain or EQ on the Process tab
+row at full scale, or any sample over it (extra gain or EQ in the processing
 can push the sound past full scale; playing at a different sample rate can too). A
 single sample at full scale is usually harmless; three in a row means the
 waveform was flattened, which sounds like a crackle or distortion (see
@@ -155,7 +182,7 @@ may not matter; one in the middle of a quiet song might be worth lowering the
 level for, or noting in the info file. Turning the level down afterwards
 doesn't remove distortion that was recorded, but it stops new clipping when
 you add gain or convert to MP3. The **True-peak ceiling** on the
-[Process](process.md#true-peak-ceiling) tab helps with that.
+[true-peak ceiling](process.md#true-peak-ceiling) helps with that.
 
 On the command line, `taper clips FILES` gives the same report.
 
@@ -207,13 +234,14 @@ without a tiny glitch. With **Snap to CD frames** on, splits always land on
 a frame boundary. Leave it on for CD-quality (44.1 kHz, 16-bit) recordings.
 It does no harm on others.
 
-## Hear Process settings {#hear-process-settings}
+## Hear the processing {#hear-process-settings}
 
-With **Hear Process tab settings** on, playback goes through the
-[Process](process.md) tab's channel choice, track mixer (mute, solo, pan,
-gain, EQ, FX), stereo width, EQ, master FX and extra gain, so you can hear
-your changes before writing anything. Fades and loudness normalization are
-applied only when the files are written, not while playing.
+With **Hear the processing** on, playback goes through the
+[processing](process.md): the track mixer (mute, solo, pan, gain, EQ, FX),
+stereo width, EQ, master FX and extra gain, so you hear your changes before
+anything is written. Fades and loudness normalization are worked out when
+you [render](render.md), not while playing. Turn it off to hear the
+recording as it was made.
 
 ## Recenter stereo {#recenter}
 
@@ -229,12 +257,9 @@ back to the middle. Turn it on and off at any time to compare.
 
 When it's on:
 
-- you hear it as you play here, whether or not **Hear Process tab settings**
-  is ticked;
-- files written on the [Process](process.md) tab are recentered too (its
-  **Recenter stereo** box is the same switch);
-- **Split into N tracks** still copies the audio exactly as recorded. To
-  get recentered tracks, split first, then process the tracks.
+- you hear it as you play here, whether or not **Hear the processing** is
+  ticked;
+- [Render](render.md) recenters the tracks it writes.
 
 It needs a stereo recording (or a mixer that makes stereo). It only
 turns each side up or down: it never mixes one side into the other, so the
@@ -288,44 +313,42 @@ exactly.
 A cue sheet (`.cue`) is a small text file listing where each track starts
 and what it's called. It's a common way to share track splits.
 
-- **Import cue…** loads the splits and titles from a cue sheet.
-- **Export cue…** saves your splits and titles as a cue sheet, to finish
-  later or use in other programs (such as CD burning software).
+- **Import cue…** loads the splits and titles from a cue sheet. A cue sheet
+  next to a one-file recording, with the same name, is loaded when it opens.
+- **Export cue…** saves your splits and titles as a cue sheet for the
+  recording's own file, to use in other programs (such as CD burning
+  software). It needs a one-file recording; [Render](render.md#cue-sheet) can
+  write a cue sheet for the finished tracks. To keep your work, save a
+  [project](projects.md): it keeps much more than a cue sheet.
 
 ## Track names {#track-names}
 
 Type each track's name in the **Title** box (and **Performer**, if it
 differs from the band) in the split list on the right, or fill them from
-the setlist (below). **Album** sets the show title and band for all tracks,
-and **Date** the show date. These are filled in from the recording's tags,
-or the date from a taper-style name such as `gd1977-05-08`, where they can
-be.
+the setlist (below). The band, date and venue come from the
+[Show info](show-info.md) tab; the **Show** line at the top of the list
+shows them.
 
-When you split, each track's name goes into its file's **tags** as the
-title, along with the track number and count, the band (or the track's own
-performer), the show title and the date. Players and tagging programs then
-show the song names. Tags are written for FLAC, WAV, AIFF, APE, WavPack, MP3,
-M4A, Ogg and Opus files; any other format is split without them, and the log
-says so.
+When you [render](render.md), each track's name becomes its title in the
+file's tags (and, with `%t`, part of its file name), along with the track
+number and count, the band (or the track's own performer) and the show's
+details. It's also the track's line in the info file.
 
 ### Names from the setlist {#setlist}
 
 ![The split list with names filled from the setlist, an Intro first and a
 Story inserted mid-show](images/editor-split-names.png)
 
-1. Check the band (**Album**'s performer box) and the **Date**, or paste the
-   show's page into **setlist link** (setlist.fm, phish.net, jerrybase.com,
-   a band's own site: see [Setlist link](info-file.md#setlist-link) for
-   which sites work and how).
-2. Press **Get setlist**. It uses the same sites, saved copies and
-   [keys](profiles.md#setlistfm-key) as the [info file](info-file.md#set-list)
-   lookup. The line under it says how many songs it found and where from.
-3. Choose the split the first song goes on in **from split** and press
+1. The setlist lives on the [Show info](show-info.md#setlist) tab. Look it up
+   there, or press **Get setlist** here, which does the same lookup with the
+   artist and date (or the setlist link) from Show info. When it isn't
+   online, type the songs there, one per line.
+2. Choose the split the first song goes on in **from split** and press
    **Fill names**. If you split off the stage banter before the first song,
    name that track yourself and fill from split 2.
 
-Tick **mark segues >** to put ` >` after songs that run straight into the
-next one (`Scarlet Begonias >`), as many tapers write it.
+Songs that run straight into the next one end in ` >` (`Scarlet Begonias >`)
+when **mark segues >** is ticked on Show info.
 
 A recording rarely has exactly one track per song on the setlist: there may
 be banter before the first song, a long story mid-show, tuning, or an
@@ -351,17 +374,14 @@ Each name has a **…** menu:
 
 Undo (Cmd+Z / Ctrl+Z) takes back a fill, an insert or a removal.
 
-**File names** sets how the track files are named:
-`%n` is the track number, `%t` the title and `%p` the performer. For example
-`%n %t` gives `01 Bertha.flac`. For etree-style names such as
-`gd1977-05-08d1t01`, see [Batch rename](tools.md#batch-rename).
+How the track files are named is set on [Render](render.md#file-names).
 
-## Splitting {#splitting}
+## Splits become tracks {#splitting}
 
-A track length shown in red is shorter than 4 seconds, the shortest track an
-audio CD allows. A CD also holds at most 99 tracks.
+The split list shows how many tracks there will be. A track length shown in
+red is shorter than 4 seconds, the shortest track an audio CD allows. A CD
+also holds at most 99 tracks.
 
-**Split into N tracks** writes one file per track. Your original recording
-is not changed. The tracks go next to the recording, in the same format,
-unless **Convert tab's format and folder** is ticked; then they use the
-format and output folder set on the [Convert](convert.md) tab.
+The Editor doesn't write the tracks: [Render](render.md) does, with all the
+processing applied, in the format you choose. Your recording is not
+changed.

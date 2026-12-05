@@ -33,7 +33,7 @@ use crate::dsp::Biquad;
 use crate::error::{Error, Result};
 
 /// Recentering settings.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Recenter {
     /// How much of the lean to correct: 0 none, 1 all of it (centered),
     /// up to 1.5 (over-corrects, for a lean the detector underestimates).

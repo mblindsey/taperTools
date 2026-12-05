@@ -6,17 +6,18 @@ TaperTools is a free program for people who record live concerts and share
 them. It does the everyday jobs of getting a show from your recorder to a
 torrent or the Live Music Archive:
 
-- **Split** a long recording into tracks ([Editor](editor.md)).
-- **Convert** WAV to FLAC for trading, or FLAC to MP3 for listening
-  ([Convert](convert.md)).
-- **Check** that files are undamaged and weren't made from MP3s, and make
-  checksum files ([Verify](verify.md)).
-- **Fix** tracks so they burn to CD cleanly ([Fix SBEs](fix-sbes.md)).
-- **Tag** files and **write the info file** that goes with a show
-  ([Tags](tags.md), [Info file](info-file.md)).
-- **Improve the sound** with fades, EQ and loudness, or pull channels out of a
-  multitrack recorder's file ([Process](process.md), [Polywav](polywav.md)).
-- **Rename** files and **make torrents** ([Tools](tools.md)).
+- **Join** the files a recorder split at the 2 GB limit back into one
+  recording, or pull the channels you want from a multitrack polywav
+  ([Files](files.md)).
+- **Improve the sound** with fades, EQ, plugins and loudness, and **split**
+  the show into tracks ([Editor](editor.md)).
+- **Render** the finished tracks as FLAC (or WAV, MP3 and more) with their
+  tags, checksums and info file ([Render](render.md),
+  [Show info](show-info.md)).
+- **Save the project** and come back later to fix a split or a typo
+  ([Projects](projects.md)).
+- **Convert**, **check**, **fix SBEs**, **tag**, **rename** and **make
+  torrents** in one-off jobs ([Tools](tools.md)).
 
 It brings together what xACT, Trader's Little Helper and CD Wave do, in one
 program for Windows, macOS and Linux, with nothing else to install.

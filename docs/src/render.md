@@ -1,0 +1,144 @@
+# Render {#render-tab}
+
+Render is step 3, the last one: when the recording sounds right in the
+[Editor](editor.md) and the details are filled in on
+[Show info](show-info.md), Render writes the finished tracks. In one pass
+it:
+
+1. reads the recording, joining files the recorder split at the 2 GB limit
+   end to end, sample for sample;
+2. applies the Editor's [processing](process.md): the track mixer, EQ,
+   plugins, recentering, stereo width, fades and level;
+3. cuts it into tracks at your splits;
+4. writes each track in the format, bit depth and sample rate you choose,
+   with dither when it reduces the bit depth;
+5. tags each track, and writes the checksum files, the info file, a cue
+   sheet and the project, as you tick them.
+
+**Only new files are written.** Your recording's own files are read and
+never changed, and Render refuses to write over one of them.
+
+## What gets rendered {#render-summary}
+
+The top of the tab says which files make up the recording, how many tracks
+your splits make, and what processing is on. If something's wrong, fix it
+in the Editor (or on the Files tab) and come back.
+
+## File format {#format}
+
+Usually **FLAC**: lossless, about half the size of WAV, and what trading
+sites expect. WAV, AIFF, WavPack, APE, SHN and TTA are the other lossless
+formats; MP3, Ogg Vorbis and Opus are lossy, for listening copies only. See
+[Output format](convert.md#output-format) for when to use which, and
+[FLAC level](convert.md#flac-level), [MP3 mode](convert.md#mp3-mode),
+[Vorbis quality](convert.md#vorbis-quality) and
+[Opus bit rate](convert.md#opus-bit-rate) for their settings.
+
+To make MP3s later from FLACs you've already rendered, use
+[Convert](convert.md) on the Tools tab.
+
+## Bit depth {#bit-depth}
+
+How many bits each sample uses, which sets how quiet the quietest detail can
+be. **16** is CD quality, **24** is what most recorders use, **32** is
+32-bit whole numbers and **32f** is 32-bit floating point (WAV, AIFF and
+WavPack only). **as recorded** keeps the recording's own. See
+[bit depth](glossary.md#bit-depth).
+
+## Sample rate {#sample-rate}
+
+Samples per second. **44100 Hz** is CD, **48000 Hz** is video and most
+recorders, and 88.2, 96 kHz and up are "high resolution". **same** keeps the
+recording's own. Choose 44100 Hz for CD. See
+[sample rate](glossary.md#sample-rate).
+
+## Dither {#dither}
+
+When you reduce bit depth (24 to 16), the quietest details are rounded off,
+which can make fade-outs and quiet passages sound grainy. Dither adds a tiny
+amount of noise first, which turns that graininess into a smooth, far quieter
+hiss you'll almost never notice.
+
+- **tpdf**: the safe, standard choice.
+- **shaped**: moves the noise up above 15 kHz, where ears are least
+  sensitive (for 44.1 and 48 kHz).
+- **rpdf**: a lighter, older kind. Rarely the best choice.
+- **none**: plain rounding. Only for special cases.
+
+Dither is only used when going to fewer bits (16 or 24).
+
+## CD audio {#cd-audio}
+
+16-bit, 44.1 kHz stereo is CD audio. Then every split lands on a CD sector
+boundary (1/75 of a second), so the tracks burn back to back without
+[SBEs](glossary.md#sbe), even if the recording was 48 kHz and your splits
+weren't on CD frames. A CD holds at most 99 tracks.
+
+## Output folder {#output-folder}
+
+Out of the box, Render makes a new folder next to the recording, named
+after the show (`2024-05-04 The Band The Hall flac`). **Choose…** picks a
+folder of your own; **Use a new folder next to the recording** goes back.
+
+## File names {#file-names}
+
+How the track files are named: `%n` is the track number, `%t` the title
+(from the Editor's split list) and `%p` the performer. `%n %t` gives
+`01 Bertha.flac`. For etree-style names such as `gd1977-05-08d1t01`, rename
+the rendered files with [Batch rename](tools.md#batch-rename).
+
+## Tags {#tags}
+
+**Write tags from Show info** gives each track its title and number (and
+the number of tracks), and the show's artist, album title, date, genre,
+venue, city, source, lineage, taper, notes (as the comment) and album art,
+from the [Show info](show-info.md) tab. Gaps in source, lineage and taper
+are filled from your [profile](profiles.md). Tags are written for FLAC,
+AIFF, APE, WavPack, MP3, Ogg and Opus files.
+
+## Checksums {#checksums}
+
+- **.ffp**: a FLAC fingerprint of each track's *audio*, as etree and the
+  Live Music Archive expect. FLAC only.
+- **.md5**: a checksum of each *whole file*, so people can check their
+  download.
+
+They're written into the output folder, named after it. More on the
+[Checksums and checks](verify.md#checksum-files) page. To make or check
+checksum files on their own, use the Tools tab.
+
+## Info file {#info-file}
+
+**Info file** writes the show's text file into the output folder, named
+after the folder: the details from [Show info](show-info.md), your profile,
+the track list with each track's title and time, the notes and the checksum
+files' contents. The Show info tab previews it.
+
+## Cue sheet {#cue-sheet}
+
+**Cue sheet** writes a `.cue` listing the rendered tracks, one file each,
+with their titles. CD burning programs can use it to burn the show with no
+gaps between tracks.
+
+## Saving the project {#save-project}
+
+**Save the project with the tracks** puts a [project file](projects.md)
+(`.ttproj`) in the output folder: the recording's files, your splits and
+names, the processing and plugin settings, the show details and these
+render settings. Open it later to fix a split, an EQ setting or a typo in a
+tag, and render again.
+
+## Replace files already there {#replace-files}
+
+When ticked, files already in the output folder with the same names are
+replaced (useful when rendering again after a fix). When off, Render stops
+rather than write over anything.
+
+## Rendering {#rendering}
+
+**Render to output files** starts. If normalization or a true-peak ceiling
+is on, Render first goes through the whole show measuring it, then writes;
+the progress bar runs twice. The log lists each track with the gain applied
+and its loudness and true peak, then the other files. A red line above the
+button says what's missing if it can't start yet. **Stop** stops it; tracks
+already written stay.

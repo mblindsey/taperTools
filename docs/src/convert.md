@@ -1,6 +1,8 @@
 # Convert {#convert-tab}
 
-Convert makes new copies of your files in another format. The usual jobs:
+Convert, on the [Tools](tools.md) tab, makes new copies of the Files tab's
+files in another format: a standalone job, separate from rendering a show.
+The usual jobs:
 
 - **WAV to FLAC** for trading and archiving.
 - **FLAC to MP3** (or Ogg or Opus) for listening on a phone or in the car.
@@ -84,5 +86,5 @@ Where the new files go. Out of the box, each new file is written next to the
 file it was made from. **Choose…** picks a folder for all of them, and
 **Reset** goes back to "next to each file".
 
-The [Fix SBEs](fix-sbes.md), [Polywav](polywav.md), [Process](process.md)
-and [Editor](editor.md) tabs can also use this tab's format and folder.
+[Fix SBEs](fix-sbes.md) writes in this section's format, into its own
+folder. [Render](render.md) has its own format settings.

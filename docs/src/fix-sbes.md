@@ -1,5 +1,8 @@
 # Fix SBEs {#fix-sbes-tab}
 
+This section of the [Tools](tools.md) tab fixes a set of CD-quality tracks
+that don't burn cleanly to CD.
+
 ## What's an SBE? {#what-is-an-sbe}
 
 Audio CDs store sound in sectors of exactly 1/75 of a second (588 samples,
@@ -43,8 +46,9 @@ without changing anything.
 Choose an **Output folder** first; it's required so your originals are never
 overwritten. Then press **Fix**. Files that needed fixing are written to the
 output folder (as **FIXED** in the log); files that didn't are reported as
-unchanged. The fixed files use the [Convert](convert.md) tab's format, or
-FLAC if that's set to a lossy format.
+unchanged. The fixed files use the [Convert](convert.md) section's format,
+or FLAC if that's set to a lossy format.
 
-To avoid SBEs in the first place when splitting a recording, turn on
-[Snap to CD frames](editor.md#snap-to-cd-frames) in the Editor.
+Tracks rendered as CD audio never have SBEs: [Render](render.md#cd-audio)
+puts every split on a sector boundary. Fix SBEs, on the
+[Tools](tools.md) tab, is for tracks made elsewhere.

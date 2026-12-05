@@ -24,9 +24,14 @@ mod editor;
 mod glfix;
 mod help;
 mod mixer;
-mod process_tab;
+mod processing;
+mod project;
+mod render_tab;
+mod show;
 use help::HelpExt;
-use process_tab::{PolyChannel, PolyState, ProcessState};
+use processing::{PolyChannel, PolyState, ProcessState};
+use render_tab::RenderState;
+use show::ShowState;
 
 fn main() -> eframe::Result {
     // Started by the plugin scanner to look at one plugin in isolation.
@@ -55,8 +60,14 @@ fn main() -> eframe::Result {
                 ctx.request_repaint();
             });
             app.main_tasks = Some(rx);
-            if !args.is_empty() {
-                app.add_paths(args);
+            // A project file opens the project; anything else joins the list.
+            let (projects, files): (Vec<PathBuf>, Vec<PathBuf>) =
+                args.into_iter().partition(|p| taper_core::util::has_ext(p, &[project::EXT]));
+            if !files.is_empty() {
+                app.add_paths(files);
+            }
+            if let Some(p) = projects.first() {
+                app.open_project(p, &cc.egui_ctx);
             }
             Ok(Box::new(app))
         }),
@@ -92,6 +103,9 @@ struct Job {
     done: usize,
     total: usize,
 }
+
+/// Draws one section of the Tools tab.
+type ToolSection = fn(&mut App, &mut egui::Ui, &egui::Context);
 
 /// What a background job can use to report back.
 #[derive(Clone)]
@@ -149,15 +163,9 @@ fn s<E: std::fmt::Display>(e: E) -> String {
 enum Tab {
     Files,
     Editor,
-    Convert,
-    Verify,
-    Fix,
-    Tags,
-    Info,
-    Process,
-    Polywav,
+    Render,
+    Show,
     Tools,
-    Profiles,
 }
 
 impl Tab {
@@ -166,15 +174,9 @@ impl Tab {
         match self {
             Tab::Files => "tab.files",
             Tab::Editor => "tab.editor",
-            Tab::Convert => "tab.convert",
-            Tab::Verify => "tab.verify",
-            Tab::Fix => "tab.fix",
-            Tab::Tags => "tab.tags",
-            Tab::Info => "tab.info",
-            Tab::Process => "tab.process",
-            Tab::Polywav => "tab.polywav",
+            Tab::Render => "tab.render",
+            Tab::Show => "tab.show",
             Tab::Tools => "tab.tools",
-            Tab::Profiles => "tab.profiles",
         }
     }
 }
@@ -214,15 +216,22 @@ struct TagState {
     clear: bool,
 }
 
+/// How the Files tab's files become the Editor's recording.
+#[derive(Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+enum Arrange {
+    /// Join only files that stopped at the 2 GB / 4 GB limit with the next.
+    #[default]
+    Auto,
+    /// Every file on one track, end to end, in list order.
+    OneTrack,
+    /// Each file on its own track, side by side.
+    Separate,
+}
+
+/// Tools › Info file for a finished folder.
 #[derive(Default)]
 struct InfoState {
     folder: Option<PathBuf>,
-    artist: String,
-    date: String,
-    venue: String,
-    city: String,
-    notes: String,
-    setlist_url: String,
     use_setlist: bool,
     checksums: bool,
     write_tags: bool,
@@ -252,6 +261,14 @@ struct App {
     process: ProcessState,
     poly: PolyState,
     editor: editor::EditorState,
+    show: ShowState,
+    render: RenderState,
+    arrange: Arrange,
+    /// The Files list's files grouped into recordings (2 GB parts joined),
+    /// for the list they were worked out from.
+    groups: (Vec<PathBuf>, Vec<Vec<PathBuf>>),
+    /// The project file this session was opened from or saved to.
+    project_path: Option<PathBuf>,
     /// Work that must run on the main thread (plugin creation).
     main_tasks: Option<Receiver<Box<dyn FnOnce() + Send>>>,
     store: Store,
@@ -268,9 +285,8 @@ impl App {
         // Open on a given tab (handy for screenshots and docs).
         let tab = match std::env::var("TAPERTOOLS_TAB").unwrap_or_default().to_ascii_lowercase().as_str() {
             "editor" => Tab::Editor,
-            "process" => Tab::Process,
-            "polywav" => Tab::Polywav,
-            "convert" => Tab::Convert,
+            "render" => Tab::Render,
+            "show" => Tab::Show,
             "tools" => Tab::Tools,
             _ => Tab::Files,
         };
@@ -317,8 +333,13 @@ impl App {
                 private: false,
             },
             process: ProcessState::default(),
-            poly: PolyState::default(),
+            poly: PolyState::with_flac(),
             editor: editor::EditorState::default(),
+            show: ShowState::default(),
+            render: RenderState::default(),
+            arrange: Arrange::Auto,
+            groups: (Vec::new(), Vec::new()),
+            project_path: None,
             main_tasks: None,
             store,
             profile_edit,
@@ -468,30 +489,43 @@ impl eframe::App for App {
         let dropped: Vec<PathBuf> = ctx.input(|i| {
             i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| !p.as_os_str().is_empty()).collect()
         });
+        let (projects, dropped): (Vec<PathBuf>, Vec<PathBuf>) =
+            dropped.into_iter().partition(|p| taper_core::util::has_ext(p, &[project::EXT]));
         if !dropped.is_empty() {
             self.add_paths(dropped);
+        }
+        if let Some(p) = projects.first() {
+            self.open_project(p, ui.ctx());
         }
 
         egui::Panel::top("tabs").show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 for (t, name) in [
-                    (Tab::Files, "Files"),
-                    (Tab::Editor, "Editor"),
-                    (Tab::Convert, "Convert"),
-                    (Tab::Verify, "Verify"),
-                    (Tab::Fix, "Fix SBEs"),
-                    (Tab::Tags, "Tags"),
-                    (Tab::Info, "Info file"),
-                    (Tab::Process, "Process"),
-                    (Tab::Polywav, "Polywav"),
+                    (Tab::Files, "1 Files"),
+                    (Tab::Editor, "2 Editor"),
+                    (Tab::Render, "3 Render"),
+                    (Tab::Show, "Show info"),
                     (Tab::Tools, "Tools"),
-                    (Tab::Profiles, "Profiles"),
                 ] {
                     ui.selectable_value(&mut self.tab, t, name).help(t.help_key());
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.button("Help").help("app.help").clicked() {
                         help::open(&ctx, self.tab.help_key());
+                    }
+                    ui.separator();
+                    if ui.button("Save project as…").help("project.save_as").clicked() {
+                        self.save_project_as();
+                    }
+                    if ui.button("Save project").help("project.save").clicked() {
+                        self.save_project();
+                    }
+                    if ui.button("Open project…").help("project.open").clicked() {
+                        self.open_project_dialog(&ctx);
+                    }
+                    if let Some(p) = &self.project_path {
+                        ui.weak(p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
+                            .on_hover_text(p.display().to_string());
                     }
                 });
             });
@@ -532,17 +566,11 @@ impl eframe::App for App {
         });
 
         egui::CentralPanel::default().show(ui, |ui| match self.tab {
-            Tab::Files => self.files_tab(ui),
+            Tab::Files => self.files_tab(ui, &ctx),
             Tab::Editor => self.editor_tab(ui, &ctx),
-            Tab::Convert => self.convert_tab(ui, &ctx),
-            Tab::Verify => self.verify_tab(ui, &ctx),
-            Tab::Fix => self.fix_tab(ui, &ctx),
-            Tab::Tags => self.tags_tab(ui, &ctx),
-            Tab::Info => self.info_tab(ui, &ctx),
-            Tab::Process => self.process_tab(ui, &ctx),
-            Tab::Polywav => self.polywav_tab(ui, &ctx),
+            Tab::Render => self.render_tab(ui, &ctx),
+            Tab::Show => self.show_tab(ui, &ctx),
             Tab::Tools => self.tools_tab(ui, &ctx),
-            Tab::Profiles => self.profiles_tab(ui),
         });
         self.sync_plugin_windows();
         self.fx_window(&ctx);
@@ -613,7 +641,40 @@ impl App {
         self.job.is_some()
     }
 
-    fn files_tab(&mut self, ui: &mut egui::Ui) {
+    /// The Files list grouped into recordings: a file that stopped at the
+    /// 2 GB / 4 GB limit joined with the next (worked out when the list changes).
+    fn file_groups(&mut self) -> Vec<Vec<PathBuf>> {
+        let files: Vec<PathBuf> = self.lossless_targets();
+        if self.groups.0 != files {
+            self.groups = (files.clone(), taper_core::layout::group_parts(&files));
+        }
+        self.groups.1.clone()
+    }
+
+    /// The recording the Files tab's files make, arranged as chosen there.
+    fn recording_from_files(&mut self) -> editor::Recording {
+        let files = self.lossless_targets();
+        let layout = match self.arrange {
+            Arrange::Auto => self.file_groups(),
+            Arrange::OneTrack if files.is_empty() => Vec::new(),
+            Arrange::OneTrack => vec![files],
+            Arrange::Separate => files.into_iter().map(|f| vec![f]).collect(),
+        };
+        editor::Recording { layout, channels: None }
+    }
+
+    fn files_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        if !self.files.is_empty() {
+            egui::Panel::bottom("files-recording").resizable(true).default_size(240.0).show(ui, |ui| {
+                egui::ScrollArea::vertical().id_salt("files-bottom").show(ui, |ui| {
+                    self.recording_section(ui, ctx);
+                    if !self.polywav_files().is_empty() {
+                        ui.separator();
+                        self.polywav_panel(ui, ctx);
+                    }
+                });
+            });
+        }
         ui.horizontal(|ui| {
             if ui.button("Add files…").help("files.add_files").clicked() {
                 if let Some(v) = rfd::FileDialog::new().pick_files() {
@@ -644,6 +705,7 @@ impl App {
             return;
         }
         egui_extras::TableBuilder::new(ui)
+            .id_salt("files-table")
             .striped(true)
             .column(egui_extras::Column::auto())
             .column(egui_extras::Column::remainder().at_least(240.0))
@@ -682,6 +744,55 @@ impl App {
             });
     }
 
+    /// Files tab: how the files become one recording, and opening it in the Editor.
+    fn recording_section(&mut self, ui: &mut egui::Ui, _ctx: &egui::Context) {
+        help::section(ui, "Recording", "files.recording");
+        let groups = self.file_groups();
+        let n = self.lossless_targets().len();
+        let joined: Vec<&Vec<PathBuf>> = groups.iter().filter(|g| g.len() > 1).collect();
+        if !joined.is_empty() {
+            for g in &joined {
+                ui.label(format!(
+                    "These look like one recording that the recorder split at the 2 GB limit: {}",
+                    taper_core::layout::describe_track(g)
+                ));
+            }
+        }
+        if n > 1 {
+            ui.radio_value(
+                &mut self.arrange,
+                Arrange::Auto,
+                "Join only the files the recorder split at the size limit; anything else gets its own track",
+            )
+            .help("files.arrange");
+            ui.radio_value(
+                &mut self.arrange,
+                Arrange::OneTrack,
+                "Put all the files on one track, end to end, in list order",
+            )
+            .help("files.arrange");
+            ui.radio_value(
+                &mut self.arrange,
+                Arrange::Separate,
+                "Give each file its own track (played side by side, like separate mics)",
+            )
+            .help("files.arrange");
+            ui.weak("You can change this later in the Editor: drag a file onto another track to join it on the end.");
+        }
+        ui.horizontal(|ui| {
+            let label =
+                if n == 1 { "Open in the Editor".to_string() } else { format!("Open these {n} files in the Editor") };
+            if ui.add_enabled(n > 0, egui::Button::new(label)).help("files.open_in_editor").clicked() {
+                let rec = self.recording_from_files();
+                self.editor.set_recording(rec);
+                self.tab = Tab::Editor;
+            }
+            ui.weak(
+                "Uses the ticked files, or all of them, in list order (Sort by name puts recorder parts in order).",
+            );
+        });
+    }
+
     fn spec(&self) -> OutputSpec {
         let mut spec = OutputSpec {
             format: self.convert.format,
@@ -696,8 +807,8 @@ impl App {
         spec
     }
 
-    fn convert_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        help::heading(ui, "Convert", "tab.convert");
+    fn convert_section(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        ui.label("Copies of the Files tab's files in another format: say FLAC you made earlier to MP3 for a phone.");
         let c = &mut self.convert;
         egui::Grid::new("convert").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
             ui.label("Output format").help("convert.format");
@@ -791,8 +902,7 @@ impl App {
         }
     }
 
-    fn verify_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        help::heading(ui, "Verify", "tab.verify");
+    fn verify_section(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let files = self.lossless_targets();
         ui.horizontal(|ui| {
             if ui
@@ -898,8 +1008,7 @@ impl App {
         }
     }
 
-    fn fix_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        help::heading(ui, "Fix sector boundary errors", "tab.fix");
+    fn fix_section(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         ui.label("For CD-quality tracks that play back to back. The files are joined in list order and re-split on CD sector boundaries, like shntool fix.");
         ui.horizontal(|ui| {
             ui.label("Move breaks:").help("fix.shift");
@@ -958,8 +1067,7 @@ impl App {
         });
     }
 
-    fn tags_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        help::heading(ui, "Tags", "tab.tags");
+    fn tags_section(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         ui.label(
             "Fill in the fields to write; empty fields are left as they are (unless \"Replace all tags\" is ticked).",
         );
@@ -1068,8 +1176,8 @@ impl App {
         }
     }
 
-    fn info_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        help::heading(ui, "Info file", "tab.info");
+    fn info_section(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        ui.label("Render writes the info file with the tracks. This makes one for a folder of tracks you already have, from the Show info tab's details.");
         pick_dir_button(ui, "Show folder:", "info.folder", &mut self.info.folder);
         ui.horizontal(|ui| {
             ui.label("Profile:").help("info.profile");
@@ -1086,17 +1194,6 @@ impl App {
                 .help("info.profile");
         });
         let i = &mut self.info;
-        egui::Grid::new("info").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
-            field(ui, "Artist", "info.artist", &mut i.artist);
-            field(ui, "Date", "info.date", &mut i.date);
-            field(ui, "Venue", "info.venue", &mut i.venue);
-            field(ui, "City", "info.city", &mut i.city);
-            field(ui, "Setlist link (optional)", "info.setlist_url", &mut i.setlist_url);
-            ui.label("Notes").help("info.notes");
-            ui.add(egui::TextEdit::multiline(&mut i.notes).desired_rows(2).desired_width(f32::INFINITY))
-                .help("info.notes");
-            ui.end_row();
-        });
         ui.horizontal(|ui| {
             ui.checkbox(&mut i.use_setlist, "Look up the setlist online").help("info.setlist");
             ui.checkbox(&mut i.checksums, "Include checksum files").help("info.checksums");
@@ -1113,9 +1210,10 @@ impl App {
                 let profile = self.selected_profile.as_deref().and_then(|n| self.store.get(n)).cloned();
                 let keys = taper_core::setlists::Keys::from_profile(profile.as_ref());
                 let i = &self.info;
-                let setlist_url = opt(&i.setlist_url);
+                let sh = &self.show;
+                let setlist_url = opt(&sh.setlist_url);
                 let (artist, date, venue, city, notes) =
-                    (opt(&i.artist), opt(&i.date), opt(&i.venue), opt(&i.city), i.notes.clone());
+                    (opt(&sh.artist), opt(&sh.date), opt(&sh.venue), opt(&sh.city), sh.notes.clone());
                 let (use_setlist, checksums, write_tags) = (i.use_setlist, i.checksums, i.write_tags);
                 self.start(ctx, "Info file", move |r| {
                     let files = match expand_inputs(std::slice::from_ref(&folder), AUDIO_EXTENSIONS, false) {
@@ -1249,6 +1347,31 @@ impl App {
 
     fn tools_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         help::heading(ui, "Tools", "tab.tools");
+        ui.label(
+            "Quick one-off jobs on the Files tab's files (the ticked ones, or all), separate from the Editor and Render: \
+             for example making MP3s from FLACs you made earlier, or checking a download's checksums.",
+        );
+        egui::ScrollArea::vertical().id_salt("tools").auto_shrink(false).show(ui, |ui| {
+            let sections: [(&str, &str, ToolSection); 7] = [
+                ("Convert", "tools.convert", App::convert_section),
+                ("Checksums and checks", "tools.verify", App::verify_section),
+                ("Fix sector boundary errors (SBEs)", "tools.fix", App::fix_section),
+                ("Edit tags", "tools.tags", App::tags_section),
+                ("Info file for a finished folder", "tools.info", App::info_section),
+                ("ReplayGain, de-emphasis, resample, rename", "tools.misc", App::misc_section),
+                ("Torrent", "tools.torrent_section", App::torrent_section),
+            ];
+            for (title, key, f) in sections {
+                egui::CollapsingHeader::new(egui::RichText::new(title).strong())
+                    .id_salt(key)
+                    .show(ui, |ui| f(self, ui, ctx))
+                    .header_response
+                    .help(key);
+            }
+        });
+    }
+
+    fn misc_section(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let files = self.lossless_targets();
         let busy = self.busy();
         ui.horizontal(|ui| {
@@ -1336,7 +1459,10 @@ impl App {
             }
         });
         ui.label("Tokens: %a artist, %b album, %t title, %n track, %d disc, %y date, %i position, %f current name");
-        ui.separator();
+    }
+
+    fn torrent_section(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let busy = self.busy();
         ui.horizontal(|ui| {
             ui.label("Torrent trackers (one per line)").help("tools.trackers");
             ui.checkbox(&mut self.tools.private, "private").help("tools.private");
@@ -1397,85 +1523,6 @@ impl App {
             };
             OutputSpec { format, ..base.clone() }
         }
-    }
-
-    fn profiles_tab(&mut self, ui: &mut egui::Ui) {
-        help::heading(ui, "Taper profiles", "tab.profiles");
-        ui.label("Saved details fill in info files. Stored on this computer only.");
-        ui.horizontal(|ui| {
-            for p in self.store.profiles.clone() {
-                if ui.selectable_label(self.profile_edit.name == p.name, &p.name).help("profiles.pick").clicked() {
-                    self.profile_edit = p;
-                }
-            }
-            if ui.button("New").help("profiles.new").clicked() {
-                self.profile_edit = Profile { name: "new profile".into(), ..Default::default() };
-            }
-        });
-        ui.separator();
-        let p = &mut self.profile_edit;
-        let o = |v: &mut Option<String>| v.get_or_insert_with(String::new).clone();
-        let mut taper = o(&mut p.taper);
-        let mut email = o(&mut p.email);
-        let mut source = o(&mut p.source);
-        let mut lineage = o(&mut p.lineage);
-        let mut transfer = o(&mut p.transfer);
-        let mut notes = o(&mut p.notes);
-        let mut key = o(&mut p.setlistfm_key);
-        let mut pnet_key = o(&mut p.phishnet_key);
-        let mut folder_tags = p.folder_tags.join(",");
-        egui::Grid::new("prof").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
-            field(ui, "Profile name", "profiles.name", &mut p.name);
-            field(ui, "Taper (name or handle)", "profiles.taper", &mut taper);
-            field(ui, "Email", "profiles.email", &mut email);
-            field(ui, "Source (recording chain)", "profiles.source", &mut source);
-            field(ui, "Lineage (transfer chain)", "profiles.lineage", &mut lineage);
-            field(ui, "Transfer by", "profiles.transfer", &mut transfer);
-            field(ui, "Notes", "profiles.notes", &mut notes);
-            field(ui, "Folder tags (e.g. aud,schoeps)", "profiles.folder_tags", &mut folder_tags);
-            ui.label("setlist.fm API key").help("profiles.setlistfm_key");
-            ui.add(egui::TextEdit::singleline(&mut key).password(true).desired_width(f32::INFINITY))
-                .help("profiles.setlistfm_key");
-            ui.end_row();
-            ui.label("phish.net API key").help("profiles.phishnet_key");
-            ui.add(egui::TextEdit::singleline(&mut pnet_key).password(true).desired_width(f32::INFINITY))
-                .help("profiles.phishnet_key");
-            ui.end_row();
-        });
-        ui.horizontal(|ui| {
-            ui.hyperlink_to("Get a free setlist.fm API key", "https://api.setlist.fm");
-            ui.hyperlink_to("Get a free phish.net API key", "https://api.phish.net/keys");
-        });
-        p.taper = opt(&taper);
-        p.email = opt(&email);
-        p.source = opt(&source);
-        p.lineage = opt(&lineage);
-        p.transfer = opt(&transfer);
-        p.notes = opt(&notes);
-        p.setlistfm_key = opt(&key);
-        p.phishnet_key = opt(&pnet_key);
-        p.folder_tags = folder_tags.split(',').map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect();
-        ui.horizontal(|ui| {
-            if ui.button("Save").help("profiles.save").clicked() && !self.profile_edit.name.trim().is_empty() {
-                self.store.upsert(self.profile_edit.clone());
-                if self.store.profiles.len() == 1 {
-                    self.store.default = Some(self.profile_edit.name.clone());
-                }
-                self.status = match self.store.save() {
-                    Ok(()) => format!("Saved profile {}", self.profile_edit.name),
-                    Err(e) => format!("Could not save: {e}"),
-                };
-            }
-            if ui.button("Make default").help("profiles.default").clicked() {
-                self.store.default = Some(self.profile_edit.name.clone());
-                let _ = self.store.save();
-            }
-            if ui.button("Delete").help("profiles.delete").clicked() {
-                self.store.remove(&self.profile_edit.name.clone());
-                let _ = self.store.save();
-                self.profile_edit = Profile::default();
-            }
-        });
     }
 }
 
