@@ -12,8 +12,8 @@ Fixes found by the first testers and a full review of the code.
 - A plugin bundle whose folder was renamed is still found.
 - Mono audio through a stereo-only plugin keeps both of the plugin's
   output channels (mixed back to mono) instead of only the left.
-- A crash inside plugin code during processing is reported on the job
-  instead of closing the app.
+- If a plugin fails while loading or processing, the job reports it
+  instead of closing the app or leaving it stuck as busy.
 
 ### Files and safety
 - Damaged files of every format are reported as damaged instead of
