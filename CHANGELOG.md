@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.1.2
 
 ### New
 - **Recenter stereo** in the Editor tab: automatically pulls a lopsided
