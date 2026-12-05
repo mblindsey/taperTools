@@ -180,8 +180,17 @@ here or in the Editor's mixer. See [FX chains](editor.md#fx-chains).
 
 ### Plugin settings {#plugin-settings}
 
-Open **Settings** under a plugin to see its controls as sliders, with
-**reset** to go back to the default. Plugins' own windows aren't shown yet.
+On a Mac, a plugin opens in **its own window** when you add it, looking
+just as it does in other recording programs. **Open plugin window** shows it
+again after you close it. The window can go anywhere on the screen, and the
+plugin may open more windows of its own. What you change there is heard as
+the Editor plays, and is kept with the plugin (all its settings are saved
+when you close its window). The FX chain window can be moved outside
+TaperTools' window too.
+
+**Settings** under a plugin shows its controls as plain sliders, with
+**reset** to go back to the default. On Windows and Linux, and for plugins
+without a window of their own, that is how they're set for now.
 
 ## Level {#level}
 

@@ -132,6 +132,48 @@ pub trait Plugin: Send {
     fn save_state(&mut self) -> Result<Vec<u8>>;
     /// Restore settings saved by `save_state` (from the same plugin).
     fn load_state(&mut self, state: &[u8]) -> Result<()>;
+    /// The plugin's own window, if it has one this system can show. The
+    /// handle may be kept and used from the main thread while another
+    /// thread processes audio with this instance.
+    fn ui(&self) -> Option<std::sync::Arc<dyn PluginUi>> {
+        None
+    }
+}
+
+/// A plugin's own window. Every call must be made on the main thread.
+pub trait PluginUi: Send + Sync {
+    /// Show the window, or bring it to the front.
+    fn open(&self) -> Result<()>;
+    /// Call each frame: `Some(true)` while it shows, `Some(false)` once
+    /// after the user has closed it, `None` when there is no window.
+    fn poll(&self) -> Option<bool>;
+    /// Close the window.
+    fn close(&self);
+    /// Parameter changes made in the window since the last call.
+    fn take_edits(&self) -> Vec<(u32, f64)>;
+    /// The plugin's complete settings (as [`Plugin::save_state`]).
+    fn save_state(&self) -> Result<Vec<u8>>;
+}
+
+/// The windows of plugins running in live chains, by place: where the
+/// GUI finds the instance that is actually processing what is heard (so
+/// its meters move), rather than a copy.
+type LiveUis = std::collections::HashMap<(String, usize), (String, std::sync::Weak<dyn PluginUi>)>;
+static LIVE_UIS: std::sync::Mutex<Option<LiveUis>> = std::sync::Mutex::new(None);
+
+/// The window of the live-playing instance of `plugin` at `place`, if any.
+pub fn live_ui(place: &str, index: usize, plugin: &PluginInfo) -> Option<std::sync::Arc<dyn PluginUi>> {
+    let map = LIVE_UIS.lock().ok()?;
+    let (id, weak) = map.as_ref()?.get(&(place.to_string(), index))?;
+    (*id == plugin.id).then(|| weak.upgrade()).flatten()
+}
+
+fn register_live_ui(place: &(String, usize), p: &dyn Plugin) {
+    let Some(ui) = p.ui() else { return };
+    if let Ok(mut map) = LIVE_UIS.lock() {
+        map.get_or_insert_with(Default::default)
+            .insert(place.clone(), (p.info().id.clone(), std::sync::Arc::downgrade(&ui)));
+    }
 }
 
 /// Where plugins live on this system, plus `TAPERTOOLS_PLUGIN_PATH`
@@ -934,6 +976,7 @@ impl Chain {
                     return Err(e);
                 }
             };
+            register_live_ui(&(place.to_string(), i), p.as_ref());
             let lat = p.latency() as usize;
             latency += lat as u64;
             let skip = Skip {
