@@ -259,7 +259,7 @@ tip = "Turn this whole chain on or off. Off, none of its plugins run; on again, 
 doc = "editor.md#fx-chains"
 
 [editor.add_split]
-tip = "Start a new track at the playhead (M key, also works while playing)."
+tip = "Start a new track at the playhead (S key, also works while playing)."
 doc = "editor.md#splits"
 
 [editor.delete_split]
@@ -316,12 +316,48 @@ doc = "editor.md#track-names"
 tip = "How the track files are named: %n track number, %t title, %p performer."
 doc = "editor.md#track-names"
 
+[editor.show_date]
+tip = "The show's date, written into each track's tags and used to look up the setlist. Filled in from the file's tags or a taper-style name such as gd1977-05-08 when it can be."
+doc = "editor.md#setlist"
+
+[editor.setlist_url]
+tip = "Optional: paste the show's page on setlist.fm, phish.net, jerrybase.com, a band's own site or another setlist page to read the songs from it instead of searching by band and date."
+doc = "editor.md#setlist"
+
+[editor.get_setlist]
+tip = "Look up the show's setlist (by the Album performer and the Date, or from the link) so the songs can name the splits."
+doc = "editor.md#setlist"
+
+[editor.segues]
+tip = "Add \" >\" after songs that run straight into the next one, as many tapers do (Scarlet Begonias >)."
+doc = "editor.md#setlist"
+
+[editor.fill_names]
+tip = "Name the splits after the setlist songs, in order, starting at the split you choose. Start after any Intro or Banter track you split off first. Undo takes it back."
+doc = "editor.md#setlist"
+
+[editor.unplaced]
+tip = "Setlist songs that no split is named after yet. Select a split (its number in the list), then click a song to give it that name."
+doc = "editor.md#setlist"
+
+[editor.split_name]
+tip = "This track's name. It becomes the title in the track's tags and, with %t, part of its file name."
+doc = "editor.md#track-names"
+
+[editor.name_shift]
+tip = "Insert: this split gets an empty name and the names below it move down one (for a story or jam that isn't on the setlist). Remove: the names below move up one."
+doc = "editor.md#shifting-names"
+
+[editor.name_menu]
+tip = "Insert or remove a name here and shift the rest, or pick a name: Intro, Crowd, Banter, Tuning, Story, a setlist song and more."
+doc = "editor.md#shifting-names"
+
 [editor.use_convert_format]
 tip = "Write the tracks in the Convert tab's format and output folder. Otherwise they go next to the recording, in the same format."
 doc = "editor.md#splitting"
 
 [editor.split]
-tip = "Write one file per track. The original recording is not changed."
+tip = "Write one file per track, with each track's name, number, the band, show and date in its tags. The original recording is not changed."
 doc = "editor.md#splitting"
 
 # ------------------------------------------------------------------ Convert tab

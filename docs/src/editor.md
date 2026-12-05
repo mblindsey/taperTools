@@ -159,8 +159,9 @@ On the command line, `taper clips FILES` gives the same report.
 A *split* marks where a new track begins. The first track always starts at
 the beginning of the file.
 
-- **Add split** (M key) puts a split at the playhead. This works while
-  playing, so you can tap M as each song starts and tidy up afterwards.
+- **Add split** (S key) puts a split at the playhead. This works while
+  playing, so you can tap S as each song starts and tidy up afterwards.
+  (M, the key earlier versions used, still works too.)
 - Double-click the waveform to add a split there.
 - Drag a split to move it.
 - Select a split (click it, or its number in the track list) and press
@@ -288,9 +289,62 @@ and what it's called. It's a common way to share track splits.
 
 ## Track names {#track-names}
 
-Type each track's **Title** (and **Performer**, if it differs from the
-band) in the list under the waveform. **Album** sets the show title and
-performer for all tracks.
+Type each track's name in the **Title** box (and **Performer**, if it
+differs from the band) in the list under the waveform, or fill them from
+the setlist (below). **Album** sets the show title and band for all tracks,
+and **Date** the show date. These are filled in from the recording's tags,
+or the date from a taper-style name such as `gd1977-05-08`, where they can
+be.
+
+When you split, each track's name goes into its file's **tags** as the
+title, along with the track number and count, the band (or the track's own
+performer), the show title and the date. Players and tagging programs then
+show the song names. Tags are written for FLAC, WAV, AIFF, APE, WavPack, MP3,
+M4A, Ogg and Opus files; any other format is split without them, and the log
+says so.
+
+### Names from the setlist {#setlist}
+
+![The split list with names filled from the setlist, an Intro first and a
+Story inserted mid-show](images/editor-split-names.png)
+
+1. Check the band (**Album**'s performer box) and the **Date**, or paste the
+   show's page into **setlist link** (setlist.fm, phish.net, jerrybase.com,
+   a band's own site: see [Setlist link](info-file.md#setlist-link) for
+   which sites work and how).
+2. Press **Get setlist**. It uses the same sites, saved copies and
+   [keys](profiles.md#setlistfm-key) as the [info file](info-file.md#set-list)
+   lookup. The line under it says how many songs it found and where from.
+3. Choose the split the first song goes on in **from split** and press
+   **Fill names**. If you split off the stage banter before the first song,
+   name that track yourself and fill from split 2.
+
+Tick **mark segues >** to put ` >` after songs that run straight into the
+next one (`Scarlet Begonias >`), as many tapers write it.
+
+A recording rarely has exactly one track per song on the setlist: there may
+be banter before the first song, a long story mid-show, tuning, or an
+encore break. Any songs no split is named after yet are listed under
+**Not on a split yet**: select a split (click its number) and click a song
+to give it that name.
+
+### Inserting and shifting names {#shifting-names}
+
+Each name has a **…** menu:
+
+- **Insert a name here** gives this split an empty name and moves its name
+  and every later one down a split. Use it when the setlist names have
+  lined up until a story or jam that isn't on the setlist: insert at that
+  split, then name it. A name pushed off the last split is listed under
+  **Not on a split yet**.
+- **Remove this name** takes this split's name out and moves every later
+  name up a split.
+- **Intro**, **Crowd**, **Banter**, **Tuning**, **Story**, **Encore Break**
+  and **Outro** name the split in one click. Tapers use different words for
+  these, so type your own if you prefer.
+- **Setlist song** picks any song from the setlist.
+
+Undo (Cmd+Z / Ctrl+Z) takes back a fill, an insert or a removal.
 
 **File names** sets how the track files are named:
 `%n` is the track number, `%t` the title and `%p` the performer. For example

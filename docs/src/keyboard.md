@@ -13,7 +13,7 @@ These work when you're not typing in a box.
 | Key | Does |
 | --- | --- |
 | Space | Play / pause |
-| M | Add a split at the playhead |
+| S (or M) | Add a split at the playhead, also while playing |
 | P | Play from just before the selected split |
 | Cmd+Z / Ctrl+Z | Undo a change to the splits |
 | Shift+Cmd+Z / Shift+Ctrl+Z | Redo |

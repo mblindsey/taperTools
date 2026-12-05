@@ -36,6 +36,15 @@
 - **FX chains on every track** as well as the master: add several VST3
   plugins, reorder them, switch each one on or off, or switch the whole
   chain off. Track plugins are latency-compensated across tracks.
+- **S adds a split** at the playhead in the Editor (M still works).
+- **Song names for splits**: each split's name is written into its track's
+  tags (title, track number, band, show and date) when you split. **Get
+  setlist** looks the show up (or reads a pasted link) and **Fill names**
+  puts the songs on the splits from the split you choose, so an Intro or
+  Banter track can come first. Each name's menu inserts or removes a name
+  and shifts the rest (for a story that isn't on the setlist), or picks
+  Intro, Crowd, Banter, Tuning, Story, Encore Break, Outro or any setlist
+  song. Songs not on a split yet are listed to click onto one.
 
 ## 0.1.1
 
