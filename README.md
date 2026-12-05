@@ -16,6 +16,13 @@ desktop app (file list with drag and drop, and tabs for converting, verifying,
 fixing SBEs, tags, info files, processing, polywav ISO tracks, tools and taper
 profiles, plus a waveform editor for splitting a recording into tracks).
 
+## User guide
+
+A beginner-friendly guide to every tab is at
+**<https://mblindsey.github.io/tapertools/>** (sources in [`docs/`](docs/)).
+In the app, hover any control for a tooltip with a **Learn more** link, or
+press **F1** (**Cmd+?** on macOS) to open the guide at that control.
+
 ## Download
 
 Every push to `main` builds binaries for:

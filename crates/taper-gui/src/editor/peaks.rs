@@ -236,6 +236,28 @@ fn scan(
 mod tests {
     use super::*;
 
+    /// `TT_BENCH=file cargo test --release -p taper-gui bench_scan -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn bench_scan() {
+        let path = std::path::PathBuf::from(std::env::var("TT_BENCH").unwrap());
+        let src = SeekSource::open(&path).unwrap();
+        let (ch, frames) = (src.format.channels as usize, src.frames);
+        let peaks = Mutex::new(Peaks::new(ch, frames));
+        let t = std::time::Instant::now();
+        let ctx = eframe::egui::Context::default();
+        scan(&path, &peaks, &AtomicU64::new(0), &AtomicBool::new(false), &ctx).unwrap();
+        let p = peaks.lock().unwrap();
+        let pairs: usize = p.levels.iter().map(|l| l.data.len()).sum();
+        println!(
+            "{:.1} min of audio scanned in {:.2?}; {} levels, {:.1} MB of peaks",
+            frames as f64 / src.format.sample_rate as f64 / 60.0,
+            t.elapsed(),
+            p.levels.len(),
+            pairs as f64 * 8.0 / 1e6
+        );
+    }
+
     #[test]
     fn finds_quiet_runs() {
         let mut p = Peaks::new(2, 256 * 100);

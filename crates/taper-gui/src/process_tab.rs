@@ -158,7 +158,7 @@ impl App {
     }
 
     pub(crate) fn process_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        ui.heading("Process");
+        help::heading(ui, "Process", "tab.process");
         ui.label(
             "The selected files (or all) are one set, in list order: the fade in goes on the first file and the \
              fade out on the last. Normalization uses one gain for the whole set unless \"each file\" is on.",
@@ -169,40 +169,49 @@ impl App {
         egui::ScrollArea::vertical().id_salt("process").show(ui, |ui| {
             let p = &mut self.process;
             ui.add_space(4.0);
-            ui.strong("Fades");
+            help::section(ui, "Fades", "process.fades");
             ui.horizontal(|ui| {
-                ui.checkbox(&mut p.fade_in_on, "Fade in first track over");
+                ui.checkbox(&mut p.fade_in_on, "Fade in first track over").help("process.fade_in");
                 ui.add_enabled(
                     p.fade_in_on,
                     egui::DragValue::new(&mut p.fade_in).range(0.0..=120.0).speed(0.1).suffix(" s"),
-                );
+                )
+                .help("process.fade_in");
                 ui.add_space(12.0);
-                ui.checkbox(&mut p.fade_out_on, "Fade out last track over");
+                ui.checkbox(&mut p.fade_out_on, "Fade out last track over").help("process.fade_out");
                 ui.add_enabled(
                     p.fade_out_on,
                     egui::DragValue::new(&mut p.fade_out).range(0.0..=120.0).speed(0.1).suffix(" s"),
-                );
+                )
+                .help("process.fade_out");
                 ui.add_space(12.0);
-                egui::ComboBox::from_label("curve").selected_text(p.curve.name()).show_ui(ui, |ui| {
-                    for c in FadeCurve::ALL {
-                        ui.selectable_value(&mut p.curve, c, c.name());
-                    }
-                });
+                egui::ComboBox::from_label("curve")
+                    .selected_text(p.curve.name())
+                    .show_ui(ui, |ui| {
+                        for c in FadeCurve::ALL {
+                            ui.selectable_value(&mut p.curve, c, c.name());
+                        }
+                    })
+                    .response
+                    .help("process.curve");
             });
 
             ui.separator();
-            ui.strong("Tracks");
+            help::section(ui, "Tracks", "process.tracks");
             ui.horizontal(|ui| {
-                ui.checkbox(&mut p.mixer_on, "Split channels into tracks")
-                    .on_hover_text("Each channel gets its own EQ, gain, pan, polarity, mute and solo, then they are mixed back to stereo. The source files are not changed.");
-                ui.checkbox(&mut p.combine, "Combine the files into one")
-                    .on_hover_text("Read the selected files side by side as one recording, e.g. separate left and right mic files, and write one output.");
-                ui.checkbox(&mut p.mono, "mono output");
+                ui.checkbox(&mut p.mixer_on, "Split channels into tracks").help("process.mixer");
+                ui.checkbox(&mut p.combine, "Combine the files into one").help("process.combine");
+                ui.checkbox(&mut p.mono, "mono output").help("process.mono");
             });
             if p.mixer_on {
-                let sources: Vec<PathBuf> = if p.combine { files.clone() } else { files.iter().take(1).cloned().collect() };
+                let sources: Vec<PathBuf> =
+                    if p.combine { files.clone() } else { files.iter().take(1).cloned().collect() };
                 ui.horizontal(|ui| {
-                    if ui.add_enabled(!sources.is_empty(), egui::Button::new("Make tracks")).clicked() {
+                    if ui
+                        .add_enabled(!sources.is_empty(), egui::Button::new("Make tracks"))
+                        .help("process.make_tracks")
+                        .clicked()
+                    {
                         match effects::track_labels(&sources) {
                             Ok(labels) => {
                                 let n = labels.len();
@@ -224,17 +233,22 @@ impl App {
                     for (i, t) in p.tracks.iter_mut().enumerate() {
                         let label = p.labels.get(i).cloned().unwrap_or_else(|| format!("ch {}", t.channel + 1));
                         ui.label(format!("{}  {label}", t.channel + 1));
-                        ui.toggle_value(&mut t.mute, "M").on_hover_text("mute");
-                        ui.toggle_value(&mut t.solo, "S").on_hover_text("solo");
-                        ui.toggle_value(&mut t.invert, "Ø").on_hover_text("flip polarity");
-                        ui.add(egui::DragValue::new(&mut t.gain_db).range(-60.0..=24.0).speed(0.1).suffix(" dB"));
+                        ui.toggle_value(&mut t.mute, "M").help("process.mute");
+                        ui.toggle_value(&mut t.solo, "S").help("process.solo");
+                        ui.toggle_value(&mut t.invert, "Ø").help("process.invert");
+                        ui.add(egui::DragValue::new(&mut t.gain_db).range(-60.0..=24.0).speed(0.1).suffix(" dB"))
+                            .help("process.gain");
                         let mut pan = t.pan.unwrap_or(0.0);
                         let text = match pan {
                             x if x.abs() < 0.005 => "C".to_string(),
                             x if x < 0.0 => format!("L{:.0}", -x * 100.0),
                             x => format!("R{:.0}", x * 100.0),
                         };
-                        if ui.add(egui::Slider::new(&mut pan, -1.0..=1.0).show_value(false).text(text)).changed() {
+                        if ui
+                            .add(egui::Slider::new(&mut pan, -1.0..=1.0).show_value(false).text(text))
+                            .help("process.pan")
+                            .changed()
+                        {
                             t.pan = Some(pan);
                         }
                         ui.collapsing(format!("EQ ({})", t.eq.len()), |ui| {
@@ -242,38 +256,50 @@ impl App {
                             if !t.eq.is_empty() {
                                 eq_curve(ui, &t.eq);
                             }
-                        });
+                        })
+                        .header_response
+                        .help("process.track_eq");
                         ui.end_row();
                     }
                 });
             }
             ui.horizontal(|ui| {
-                ui.checkbox(&mut p.width_on, "Stereo width");
-                ui.add_enabled(p.width_on, egui::Slider::new(&mut p.width, 0.0..=3.0).fixed_decimals(2));
+                ui.checkbox(&mut p.width_on, "Stereo width").help("process.width");
+                ui.add_enabled(p.width_on, egui::Slider::new(&mut p.width, 0.0..=3.0).fixed_decimals(2))
+                    .help("process.width");
                 ui.label("0 = mono, 1 = as recorded, above 1 = wider");
             });
 
             ui.separator();
-            ui.strong("EQ (all channels)");
+            help::section(ui, "EQ (all channels)", "process.eq");
             eq_editor(ui, "master", &mut p.eq);
             if !p.eq.is_empty() {
                 eq_curve(ui, &p.eq);
             }
 
             ui.separator();
-            ui.strong("Plugins (VST3)");
+            help::section(ui, "Plugins (VST3)", "process.plugins");
             ui.horizontal(|ui| {
-                if ui.add_enabled(!busy, egui::Button::new(if p.scanned { "Rescan" } else { "Find plugins" })).clicked() {
+                if ui
+                    .add_enabled(!busy, egui::Button::new(if p.scanned { "Rescan" } else { "Find plugins" }))
+                    .help("process.find_plugins")
+                    .clicked()
+                {
                     scan = true;
                 }
                 if !p.available.is_empty() {
                     let label = p.available.get(p.pick).map_or(String::new(), |i| i.to_string());
-                    egui::ComboBox::from_id_salt("plugpick").selected_text(label).width(320.0).show_ui(ui, |ui| {
-                        for (i, info) in p.available.iter().enumerate() {
-                            ui.selectable_value(&mut p.pick, i, info.to_string());
-                        }
-                    });
-                    if ui.button("Add").clicked() {
+                    egui::ComboBox::from_id_salt("plugpick")
+                        .selected_text(label)
+                        .width(320.0)
+                        .show_ui(ui, |ui| {
+                            for (i, info) in p.available.iter().enumerate() {
+                                ui.selectable_value(&mut p.pick, i, info.to_string());
+                            }
+                        })
+                        .response
+                        .help("process.plugin_pick");
+                    if ui.button("Add").help("process.plugin_add").clicked() {
                         if let Some(info) = p.available.get(p.pick).cloned() {
                             match plug::load(&info) {
                                 Ok(inst) => {
@@ -299,14 +325,18 @@ impl App {
             for (i, (slot, live)) in p.plugins.iter_mut().zip(p.live.iter_mut()).enumerate() {
                 ui.horizontal(|ui| {
                     ui.label(format!("{}. {}", i + 1, slot.plugin.name));
-                    ui.checkbox(&mut slot.bypass, "bypass");
-                    if ui.add_enabled(i > 0, egui::Button::new("Up").small()).clicked() {
+                    ui.checkbox(&mut slot.bypass, "bypass").help("process.plugin_bypass");
+                    if ui.add_enabled(i > 0, egui::Button::new("Up").small()).help("process.plugin_order").clicked() {
                         swap = Some((i, i - 1));
                     }
-                    if ui.add_enabled(i + 1 < n, egui::Button::new("Down").small()).clicked() {
+                    if ui
+                        .add_enabled(i + 1 < n, egui::Button::new("Down").small())
+                        .help("process.plugin_order")
+                        .clicked()
+                    {
                         swap = Some((i, i + 1));
                     }
-                    if ui.small_button("Remove").clicked() {
+                    if ui.small_button("Remove").help("process.plugin_order").clicked() {
                         remove = Some(i);
                     }
                 });
@@ -322,7 +352,7 @@ impl App {
                     ui.colored_label(egui::Color32::LIGHT_RED, "couldn't load this plugin");
                     continue;
                 };
-                egui::CollapsingHeader::new("Settings").id_salt(("plugset", i)).show(ui, |ui| {
+                let settings = egui::CollapsingHeader::new("Settings").id_salt(("plugset", i)).show(ui, |ui| {
                     egui::Grid::new(("plugparams", i)).show(ui, |ui| {
                         for pi in inst.params().into_iter().filter(|p| !p.hidden && !p.read_only && !p.bypass) {
                             let mut v = inst.param(pi.id);
@@ -344,6 +374,7 @@ impl App {
                         }
                     });
                 });
+                settings.header_response.help("process.plugin_settings");
             }
             if let Some(i) = remove {
                 p.plugins.remove(i);
@@ -353,63 +384,79 @@ impl App {
                 p.plugins.swap(a, b);
                 p.live.swap(a, b);
             }
-            ui.label("Plugins run after the EQ, on every file. Their own editor windows aren't shown yet: use the sliders.");
+            ui.label(
+                "Plugins run after the EQ, on every file. Their own editor windows aren't shown yet: use the sliders.",
+            );
 
             ui.separator();
-            ui.strong("Level");
+            help::section(ui, "Level", "process.level");
             ui.horizontal(|ui| {
-                ui.label("Normalize to");
-                ui.radio_value(&mut p.norm, NormKind::Off, "off");
-                ui.radio_value(&mut p.norm, NormKind::Lufs, "loudness");
-                ui.radio_value(&mut p.norm, NormKind::Peak, "sample peak");
-                ui.radio_value(&mut p.norm, NormKind::TruePeak, "true peak");
+                ui.label("Normalize to").help("process.normalize");
+                ui.radio_value(&mut p.norm, NormKind::Off, "off").help("process.normalize");
+                ui.radio_value(&mut p.norm, NormKind::Lufs, "loudness").help("process.normalize");
+                ui.radio_value(&mut p.norm, NormKind::Peak, "sample peak").help("process.normalize");
+                ui.radio_value(&mut p.norm, NormKind::TruePeak, "true peak").help("process.normalize");
                 match p.norm {
                     NormKind::Lufs => {
-                        ui.add(egui::DragValue::new(&mut p.lufs).range(-40.0..=0.0).speed(0.1).suffix(" LUFS"));
+                        ui.add(egui::DragValue::new(&mut p.lufs).range(-40.0..=0.0).speed(0.1).suffix(" LUFS"))
+                            .help("process.normalize");
                     }
                     NormKind::Peak | NormKind::TruePeak => {
-                        ui.add(egui::DragValue::new(&mut p.peak).range(-20.0..=0.0).speed(0.1).suffix(" dB"));
+                        ui.add(egui::DragValue::new(&mut p.peak).range(-20.0..=0.0).speed(0.1).suffix(" dB"))
+                            .help("process.normalize");
                     }
                     NormKind::Off => {}
                 }
-                ui.checkbox(&mut p.per_track, "each file on its own");
+                ui.checkbox(&mut p.per_track, "each file on its own").help("process.per_track");
             });
             ui.horizontal(|ui| {
-                ui.checkbox(&mut p.ceiling_on, "True-peak ceiling");
+                ui.checkbox(&mut p.ceiling_on, "True-peak ceiling").help("process.ceiling");
                 ui.add_enabled(
                     p.ceiling_on,
                     egui::DragValue::new(&mut p.ceiling).range(-20.0..=0.0).speed(0.1).suffix(" dBTP"),
-                );
+                )
+                .help("process.ceiling");
                 ui.add_space(12.0);
-                ui.label("Extra gain");
-                ui.add(egui::DragValue::new(&mut p.gain).range(-40.0..=40.0).speed(0.1).suffix(" dB"));
+                ui.label("Extra gain").help("process.extra_gain");
+                ui.add(egui::DragValue::new(&mut p.gain).range(-40.0..=40.0).speed(0.1).suffix(" dB"))
+                    .help("process.extra_gain");
             });
             ui.label("Common targets: -14 LUFS streaming, -16 LUFS portable/podcast, -23 LUFS broadcast (EBU R128).");
 
             ui.separator();
-            ui.strong("Output");
+            help::section(ui, "Output", "process.output");
             ui.horizontal(|ui| {
-                ui.label("Bit depth");
-                egui::ComboBox::from_id_salt("pbits").selected_text(p.bits.clone()).show_ui(ui, |ui| {
-                    for b in ["same", "16", "24", "32", "32f"] {
-                        ui.selectable_value(&mut p.bits, b.to_string(), b);
-                    }
-                });
-                ui.label("Dither");
-                egui::ComboBox::from_id_salt("dither").selected_text(p.dither.name()).show_ui(ui, |ui| {
-                    for d in Dither::ALL {
-                        ui.selectable_value(&mut p.dither, d, d.name());
-                    }
-                });
-                ui.label("Sample rate");
-                rate_combo(ui, "process-rate", &mut p.rate, true);
-                ui.label("Channels");
-                ui.add(egui::TextEdit::singleline(&mut p.channels).hint_text("all, or e.g. 7,8").desired_width(110.0));
+                ui.label("Bit depth").help("process.bits");
+                egui::ComboBox::from_id_salt("pbits")
+                    .selected_text(p.bits.clone())
+                    .show_ui(ui, |ui| {
+                        for b in ["same", "16", "24", "32", "32f"] {
+                            ui.selectable_value(&mut p.bits, b.to_string(), b);
+                        }
+                    })
+                    .response
+                    .help("process.bits");
+                ui.label("Dither").help("process.dither");
+                egui::ComboBox::from_id_salt("dither")
+                    .selected_text(p.dither.name())
+                    .show_ui(ui, |ui| {
+                        for d in Dither::ALL {
+                            ui.selectable_value(&mut p.dither, d, d.name());
+                        }
+                    })
+                    .response
+                    .help("process.dither");
+                ui.label("Sample rate").help("process.rate");
+                rate_combo(ui, "process-rate", &mut p.rate, true).help("process.rate");
+                ui.label("Channels").help("process.channels");
+                ui.add(egui::TextEdit::singleline(&mut p.channels).hint_text("all, or e.g. 7,8").desired_width(110.0))
+                    .help("process.channels");
             });
             ui.checkbox(
                 &mut p.use_convert_format,
                 "Write in the Convert tab's format and folder (otherwise each file's own format)",
-            );
+            )
+            .help("process.use_convert_format");
             ui.label(
                 "Dither applies when going to 16 or 24 bits. \"shaped\" pushes the noise above 15 kHz (44.1/48 kHz).",
             );
@@ -433,7 +480,7 @@ impl App {
         }
         ui.horizontal(|ui| {
             let ready = !busy && !files.is_empty() && opts.is_ok();
-            if ui.add_enabled(ready, egui::Button::new("Measure levels")).clicked() {
+            if ui.add_enabled(ready, egui::Button::new("Measure levels")).help("process.measure").clicked() {
                 let files = files.clone();
                 let ch = opts.as_ref().ok().and_then(|o| o.channels.clone());
                 self.start(ctx, "Levels", move |r| match effects::measure(&files, ch.as_deref()) {
@@ -463,7 +510,7 @@ impl App {
                 });
             }
             let noop = opts.as_ref().map_or(true, |o| o.is_noop());
-            if ui.add_enabled(ready && !noop, egui::Button::new("Process")).clicked() {
+            if ui.add_enabled(ready && !noop, egui::Button::new("Process")).help("process.run").clicked() {
                 let opts = opts.clone().unwrap();
                 let files = files.clone();
                 let convert_spec = self.spec();
@@ -534,7 +581,7 @@ impl App {
     }
 
     pub(crate) fn polywav_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        ui.heading("Polywav ISO tracks");
+        help::heading(ui, "Polywav ISO tracks", "tab.polywav");
         ui.label(
             "Multitrack recorders (Sound Devices, Zoom, Tascam…) write one WAV holding every input. Pick the \
              channels you want and export them as ISO files, or use them in the Process tab's Channels box.",
@@ -560,21 +607,26 @@ impl App {
         let wavs = self.poly.candidates.clone();
         ui.horizontal(|ui| {
             let label = self.poly.file.as_ref().map_or("choose a file".to_string(), |f| f.display().to_string());
-            egui::ComboBox::from_label("file").selected_text(label).width(420.0).show_ui(ui, |ui| {
-                for w in &wavs {
-                    if ui.selectable_label(self.poly.file.as_ref() == Some(w), w.display().to_string()).clicked() {
-                        self.poly.file = Some(w.clone());
-                        self.poly.channels.clear();
+            egui::ComboBox::from_label("file")
+                .selected_text(label)
+                .width(420.0)
+                .show_ui(ui, |ui| {
+                    for w in &wavs {
+                        if ui.selectable_label(self.poly.file.as_ref() == Some(w), w.display().to_string()).clicked() {
+                            self.poly.file = Some(w.clone());
+                            self.poly.channels.clear();
+                        }
                     }
-                }
-            });
+                })
+                .response
+                .help("polywav.file");
             if wavs.is_empty() {
                 ui.label("(add WAV files with more than two channels in the Files tab)");
             }
         });
         let Some(file) = self.poly.file.clone() else { return };
         if self.poly.channels.is_empty() {
-            if ui.add_enabled(!busy, egui::Button::new("Read channels and levels")).clicked() {
+            if ui.add_enabled(!busy, egui::Button::new("Read channels and levels")).help("polywav.read").clicked() {
                 let f = file.clone();
                 self.start(ctx, "Polywav channels", move |r| {
                     let fmt = match audio::open(&f) {
@@ -619,11 +671,11 @@ impl App {
             ui.strong("");
             ui.strong("Ch");
             ui.strong("Track name");
-            ui.strong("Peak dBFS");
-            ui.strong("RMS dBFS");
+            ui.strong("Peak dBFS").help("polywav.peak");
+            ui.strong("RMS dBFS").help("polywav.rms");
             ui.end_row();
             for (i, c) in self.poly.channels.iter_mut().enumerate() {
-                ui.checkbox(&mut c.selected, "");
+                ui.checkbox(&mut c.selected, "").help("polywav.select");
                 ui.label((i + 1).to_string());
                 ui.label(if c.name.is_empty() { "—" } else { &c.name });
                 ui.label(db(c.peak_db));
@@ -634,18 +686,23 @@ impl App {
         let chosen: Vec<usize> =
             self.poly.channels.iter().enumerate().filter(|(_, c)| c.selected).map(|(i, _)| i).collect();
         ui.horizontal(|ui| {
-            if ui.button("All").clicked() {
+            if ui.button("All").help("polywav.select").clicked() {
                 self.poly.channels.iter_mut().for_each(|c| c.selected = true);
             }
-            if ui.button("None").clicked() {
+            if ui.button("None").help("polywav.select").clicked() {
                 self.poly.channels.iter_mut().for_each(|c| c.selected = false);
             }
-            ui.radio_value(&mut self.poly.together, false, "one mono file per channel");
-            ui.radio_value(&mut self.poly.together, true, "one file with these channels (e.g. a stereo pair)");
+            ui.radio_value(&mut self.poly.together, false, "one mono file per channel").help("polywav.mono");
+            ui.radio_value(&mut self.poly.together, true, "one file with these channels (e.g. a stereo pair)")
+                .help("polywav.together");
         });
         ui.horizontal(|ui| {
             let list = chosen.iter().map(|c| (c + 1).to_string()).collect::<Vec<_>>().join(",");
-            if ui.add_enabled(!busy && !chosen.is_empty(), egui::Button::new("Export ISO tracks")).clicked() {
+            if ui
+                .add_enabled(!busy && !chosen.is_empty(), egui::Button::new("Export ISO tracks"))
+                .help("polywav.export")
+                .clicked()
+            {
                 let groups: Vec<Vec<usize>> =
                     if self.poly.together { vec![chosen.clone()] } else { chosen.iter().map(|&c| vec![c]).collect() };
                 let spec = self.spec();
@@ -663,7 +720,11 @@ impl App {
                     }
                 });
             }
-            if ui.add_enabled(!chosen.is_empty(), egui::Button::new("Use in Process tab")).clicked() {
+            if ui
+                .add_enabled(!chosen.is_empty(), egui::Button::new("Use in Process tab"))
+                .help("polywav.use_in_process")
+                .clicked()
+            {
                 self.process.channels = list.clone();
                 self.tab = Tab::Process;
             }
@@ -679,21 +740,26 @@ fn eq_editor(ui: &mut egui::Ui, id: &str, eq: &mut Vec<EqBand>) {
     let mut remove = None;
     for (i, b) in eq.iter_mut().enumerate() {
         ui.horizontal(|ui| {
-            egui::ComboBox::from_id_salt((id, "eqk", i)).selected_text(b.kind.name()).show_ui(ui, |ui| {
-                for k in EqKind::ALL {
-                    if ui.selectable_value(&mut b.kind, k, k.name()).changed() {
-                        b.q = k.default_q();
+            egui::ComboBox::from_id_salt((id, "eqk", i))
+                .selected_text(b.kind.name())
+                .show_ui(ui, |ui| {
+                    for k in EqKind::ALL {
+                        if ui.selectable_value(&mut b.kind, k, k.name()).changed() {
+                            b.q = k.default_q();
+                        }
                     }
-                }
-            });
+                })
+                .response
+                .help("eq.kind");
             let speed = b.freq * 0.01;
-            ui.add(egui::DragValue::new(&mut b.freq).range(10.0..=40_000.0).speed(speed).suffix(" Hz"));
+            ui.add(egui::DragValue::new(&mut b.freq).range(10.0..=40_000.0).speed(speed).suffix(" Hz")).help("eq.freq");
             if b.kind.has_gain() {
-                ui.add(egui::DragValue::new(&mut b.gain_db).range(-24.0..=24.0).speed(0.1).suffix(" dB"));
+                ui.add(egui::DragValue::new(&mut b.gain_db).range(-24.0..=24.0).speed(0.1).suffix(" dB"))
+                    .help("eq.gain");
             }
-            ui.label("Q");
-            ui.add(egui::DragValue::new(&mut b.q).range(0.1..=20.0).speed(0.01));
-            if ui.small_button("Remove").clicked() {
+            ui.label("Q").help("eq.q");
+            ui.add(egui::DragValue::new(&mut b.q).range(0.1..=20.0).speed(0.01)).help("eq.q");
+            if ui.small_button("Remove").help("eq.remove").clicked() {
                 remove = Some(i);
             }
         });
@@ -702,10 +768,10 @@ fn eq_editor(ui: &mut egui::Ui, id: &str, eq: &mut Vec<EqBand>) {
         eq.remove(i);
     }
     ui.horizontal(|ui| {
-        if ui.button("+ band").clicked() {
+        if ui.button("+ band").help("eq.add_band").clicked() {
             eq.push(EqBand::new(EqKind::Peak, 1000.0, 0.0));
         }
-        if ui.button("+ rumble filter (high-pass 40 Hz)").clicked() {
+        if ui.button("+ rumble filter (high-pass 40 Hz)").help("eq.rumble").clicked() {
             eq.push(EqBand::new(EqKind::HighPass, 40.0, 0.0));
         }
     });
