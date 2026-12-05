@@ -322,7 +322,8 @@ impl Quantizer {
     }
 
     /// Convert interleaved float samples (±1.0 full scale) to output bytes in
-    /// WAV layout, appending to `out`. Values beyond full scale are clipped.
+    /// WAV layout, appending to `out`. For integer output, values beyond full
+    /// scale are clipped; float output keeps them (float files can go above 0 dBFS).
     pub fn quantize(&mut self, samples: &[f32], out: &mut Vec<u8>) {
         if self.float {
             for &s in samples {

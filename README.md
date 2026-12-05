@@ -25,10 +25,22 @@ Every push to `main` builds binaries for:
 | Windows 10/11 (x64) | `taper-windows-x86_64.exe` |
 | macOS 11+ (Apple Silicon and Intel) | `taper-macos-universal` |
 | Linux x64 / arm64 (static, any distribution) | `taper-linux-x86_64`, `taper-linux-arm64` |
-| Desktop app | `tapertools-windows-x86_64.exe`, `tapertools-macos-universal`, `tapertools-linux-x86_64` (glibc, Ubuntu 22.04 or newer) |
+| Desktop app | `tapertools-windows-x86_64.exe`, `TaperTools-macos-universal.zip` (the app), `tapertools-linux-x86_64` (glibc, Ubuntu 22.04 or newer) |
 
 Tagged versions (`v0.1.0`, ...) are published on the Releases page. Builds of
 other commits are under the Actions tab, in each run's artifacts.
+
+### Opening it the first time
+
+The downloads aren't signed with a paid developer certificate yet, so each
+system warns you once:
+
+- **Windows**: SmartScreen says "Windows protected your PC". Click
+  **More info**, then **Run anyway**.
+- **macOS**: unzip `TaperTools-macos-universal.zip`, then right-click
+  (or Control-click) TaperTools and choose **Open**, then **Open** again.
+  Double-clicking the first time only offers to move it to the Trash.
+- **Linux**: make the file executable (`chmod +x tapertools-linux-x86_64`).
 
 ## What it does
 
