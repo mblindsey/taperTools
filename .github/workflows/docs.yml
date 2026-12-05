@@ -1,0 +1,49 @@
+name: Docs
+
+# Builds the user guide (docs/, mdBook) on every push so broken pages are
+# caught early, and publishes it to GitHub Pages from main. Publishing needs
+# Settings > Pages > Build and deployment > Source set to "GitHub Actions".
+
+on:
+  push:
+    branches: ["**"]
+    paths: ["docs/**", "crates/taper-gui/help/**", ".github/workflows/docs.yml"]
+  pull_request:
+    paths: ["docs/**", "crates/taper-gui/help/**", ".github/workflows/docs.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: mdbook
+      - name: Build the guide
+        run: mdbook build docs
+      - uses: actions/upload-pages-artifact@v3
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: docs/book
+
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

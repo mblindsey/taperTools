@@ -392,15 +392,20 @@ impl App {
                 .map(|n| n.to_string_lossy().to_string())
                 .unwrap_or_else(|| "(no file)".into());
             let mut pick = None;
-            egui::ComboBox::from_id_salt("editor-file").selected_text(label).width(320.0).show_ui(ui, |ui| {
-                for p in &files {
-                    let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-                    if ui.selectable_label(current.as_ref() == Some(p), name).clicked() {
-                        pick = Some(p.clone());
+            egui::ComboBox::from_id_salt("editor-file")
+                .selected_text(label)
+                .width(320.0)
+                .show_ui(ui, |ui| {
+                    for p in &files {
+                        let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                        if ui.selectable_label(current.as_ref() == Some(p), name).clicked() {
+                            pick = Some(p.clone());
+                        }
                     }
-                }
-            });
-            if ui.button("Open…").clicked() {
+                })
+                .response
+                .help("editor.file");
+            if ui.button("Open…").help("editor.open").clicked() {
                 pick = rfd::FileDialog::new().add_filter("Audio", AUDIO_EXTENSIONS).pick_file();
             }
             if let Some(p) = pick {
@@ -511,14 +516,14 @@ impl App {
         // ---- transport
         ui.horizontal(|ui| {
             let playing = ed.player.as_ref().is_some_and(|p| p.is_playing());
-            if ui.button("Start").on_hover_text("Go to start (Home)").clicked() {
+            if ui.button("Start").help("editor.start").clicked() {
                 ed.seek(0);
                 ed.view_start = 0.0;
             }
-            if ui.button(if playing { "Pause" } else { "Play" }).on_hover_text("Space").clicked() {
+            if ui.button(if playing { "Pause" } else { "Play" }).help("editor.play").clicked() {
                 toggle_play(ed, &popts, &key, ctx);
             }
-            if ui.button("Stop").on_hover_text("Stop and go back to where playing started").clicked() {
+            if ui.button("Stop").help("editor.stop").clicked() {
                 if let Some(p) = &ed.player {
                     p.pause();
                     p.seek(ed.cursor);
@@ -527,20 +532,17 @@ impl App {
             ui.monospace(format!("{} / {}", clock(ed.position(), rate), clock(total, rate)));
             ui.separator();
             let w = ed.last_width;
-            if ui.button("Zoom in").on_hover_text("Zoom in (+, or scroll)").clicked() {
+            if ui.button("Zoom in").help("editor.zoom_in").clicked() {
                 ed.zoom(0.5, w / 2.0, w);
             }
-            if ui.button("Zoom out").on_hover_text("Zoom out (−)").clicked() {
+            if ui.button("Zoom out").help("editor.zoom_out").clicked() {
                 ed.zoom(2.0, w / 2.0, w);
             }
-            if ui.button("Fit").on_hover_text("Show the whole file").clicked() {
+            if ui.button("Fit").help("editor.fit").clicked() {
                 ed.fit(w);
             }
             ui.separator();
-            ui.checkbox(&mut ed.audition, "Hear Process tab settings").on_hover_text(
-                "Play through the Process tab's channels, track mixer (mute, solo, pan, gain, EQ), stereo width, \
-                 EQ and extra gain. Fades, normalization and plugins are not applied while playing.",
-            );
+            ui.checkbox(&mut ed.audition, "Hear Process tab settings").help("editor.audition");
             if let Some(p) = &ed.player {
                 ui.weak(&p.device);
                 if let Some(w) = p.warning() {
@@ -551,19 +553,18 @@ impl App {
 
         // ---- split tools
         ui.horizontal(|ui| {
-            if ui.button("Add split (M)").on_hover_text("Start a new track at the playhead").clicked() {
+            if ui.button("Add split (M)").help("editor.add_split").clicked() {
                 let at = ed.position();
                 ed.add_mark(at);
             }
             let can_delete = ed.selected.is_some_and(|i| i > 0);
-            if ui.add_enabled(can_delete, egui::Button::new("Delete split (Del)")).clicked() {
+            if ui.add_enabled(can_delete, egui::Button::new("Delete split (Del)")).help("editor.delete_split").clicked()
+            {
                 ed.delete_selected();
             }
-            ui.checkbox(&mut ed.snap, "Snap to CD frames").on_hover_text(
-                "Put splits on 1/75 s boundaries, so the tracks burn to CD without sector boundary errors",
-            );
+            ui.checkbox(&mut ed.snap, "Snap to CD frames").help("editor.snap");
             ui.separator();
-            if ui.button("Import cue…").clicked() {
+            if ui.button("Import cue…").help("editor.import_cue").clicked() {
                 let dir = ed.file.as_ref().and_then(|f| f.path.parent().map(Path::to_path_buf));
                 let mut d = rfd::FileDialog::new().add_filter("Cue sheet", &["cue"]);
                 if let Some(dir) = dir {
@@ -573,7 +574,7 @@ impl App {
                     ed.import_cue(&p);
                 }
             }
-            if ui.button("Export cue…").clicked() {
+            if ui.button("Export cue…").help("editor.export_cue").clicked() {
                 if let (Some((sheet, name)), Some(f)) = (ed.cue_sheet(), ed.file.as_ref()) {
                     let mut d = rfd::FileDialog::new().add_filter("Cue sheet", &["cue"]).set_file_name(format!(
                         "{}.cue",
@@ -727,22 +728,23 @@ impl App {
         // ---- track list
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            ui.label("Album");
-            ui.add(egui::TextEdit::singleline(&mut ed.album_title).hint_text("title").desired_width(200.0));
-            ui.add(egui::TextEdit::singleline(&mut ed.album_performer).hint_text("performer").desired_width(160.0));
+            ui.label("Album").help("editor.album");
+            ui.add(egui::TextEdit::singleline(&mut ed.album_title).hint_text("title").desired_width(200.0))
+                .help("editor.album");
+            ui.add(egui::TextEdit::singleline(&mut ed.album_performer).hint_text("performer").desired_width(160.0))
+                .help("editor.album");
             ui.separator();
-            ui.label("File names");
-            ui.add(egui::TextEdit::singleline(&mut ed.pattern).desired_width(110.0))
-                .on_hover_text("%n track number, %t title, %p performer");
+            ui.label("File names").help("editor.file_names");
+            ui.add(egui::TextEdit::singleline(&mut ed.pattern).desired_width(110.0)).help("editor.file_names");
             ui.checkbox(&mut ed.use_convert_format, "Convert tab's format and folder")
-                .on_hover_text("Otherwise the tracks are written next to the file, in its own format");
+                .help("editor.use_convert_format");
         });
         let mut split_now = false;
         ui.horizontal(|ui| {
             let n = ed.marks.len();
             if ui
                 .add_enabled(!busy && n > 1, egui::Button::new(format!("Split into {n} tracks")))
-                .on_hover_text("Write one file per track. The original file is not changed.")
+                .help("editor.split")
                 .clicked()
             {
                 split_now = true;

@@ -1,0 +1,748 @@
+# TaperTools tooltips
+#
+# Every tooltip in the app comes from this file, so the wording can be changed
+# here without touching the code. Rebuild the app to see changes.
+#
+# Each entry looks like:
+#
+#   [convert.format]                     <- the name the code uses
+#   tip = "Short, plain-English help."   <- shown when you hover the control
+#   doc = "convert.md#output-format"     <- page#anchor in docs/src/ ("Learn more")
+#
+# Tips can span several lines inside """triple quotes"""; single line breaks
+# are joined, and a blank line starts a new paragraph.
+#
+# Every doc anchor must exist in the guide as a heading ending in {#anchor}.
+# `cargo test -p taper-gui` checks that, and that every name the code uses has
+# an entry here.
+
+# Where the user guide is published (GitHub Pages, built from docs/).
+docs_url = "https://mblindsey.github.io/tapertools/"
+
+# ------------------------------------------------------------------ app-wide
+
+[app.help]
+tip = "Open the TaperTools guide at the page for this tab. Hover any control and press F1 (Cmd+? on a Mac) to jump straight to its explanation."
+doc = "getting-started.md#getting-help"
+
+[app.stop]
+tip = "Stop the job that is running. Files already finished are kept; the one in progress may be left incomplete."
+doc = "getting-started.md#the-log"
+
+[app.clear_log]
+tip = "Empty the log below. This doesn't change any files."
+doc = "getting-started.md#the-log"
+
+# ------------------------------------------------------------------ tabs
+
+[tab.files]
+tip = "The list of recordings to work on. Every other tab acts on the files ticked here, or on all of them when none are ticked."
+doc = "files.md#files-tab"
+
+[tab.editor]
+tip = "See the waveform of one recording, listen to it, and mark where each song starts to split it into tracks."
+doc = "editor.md#editor-tab"
+
+[tab.convert]
+tip = "Make copies of your files in another format, for example WAV to FLAC for trading, or FLAC to MP3 for your phone."
+doc = "convert.md#convert-tab"
+
+[tab.verify]
+tip = "Check that files are undamaged, find files that were made from MP3s, and make or check checksum files (.ffp, .md5)."
+doc = "verify.md#verify-tab"
+
+[tab.fix]
+tip = "Fix sector boundary errors (SBEs) so a set of tracks burns to audio CD without tiny gaps or clicks between songs."
+doc = "fix-sbes.md#fix-sbes-tab"
+
+[tab.tags]
+tip = "Write artist, date, venue and other details into the files themselves, so players and trackers show them."
+doc = "tags.md#tags-tab"
+
+[tab.info]
+tip = "Build the text file that goes with a show: who, where, when, recording gear, set list and track times."
+doc = "info-file.md#info-file-tab"
+
+[tab.process]
+tip = "Change the sound: fades, balancing channels, EQ, plugins, loudness, bit depth and sample rate. Writes new copies; your originals are never changed."
+doc = "process.md#process-tab"
+
+[tab.polywav]
+tip = "Pull individual channels out of a multitrack recorder's WAV file (a \"polywav\"), for example just the two mics from an 8-channel file."
+doc = "polywav.md#polywav-tab"
+
+[tab.tools]
+tip = "ReplayGain, de-emphasis, resampling, batch renaming and making torrents."
+doc = "tools.md#tools-tab"
+
+[tab.profiles]
+tip = "Save your name, gear and credits once, and they fill in every info file you make."
+doc = "profiles.md#profiles-tab"
+
+# ------------------------------------------------------------------ Files tab
+
+[files.add_files]
+tip = "Choose audio files to add to the list. You can also drag files or folders anywhere onto the window."
+doc = "files.md#adding-files"
+
+[files.add_folder]
+tip = "Add every audio file inside a folder (and its sub-folders), in the same order your file browser shows them."
+doc = "files.md#adding-files"
+
+[files.remove_selected]
+tip = "Take the ticked files off the list. The files stay on your disk."
+doc = "files.md#choosing-files"
+
+[files.clear]
+tip = "Empty the list. The files stay on your disk."
+doc = "files.md#choosing-files"
+
+[files.sort]
+tip = "Sort by file name the way people count (track 2 before track 10). Order matters for joining, fades and SBE fixing."
+doc = "files.md#file-order"
+
+[files.select]
+tip = "Tick files to work on only those. With nothing ticked, every tab works on the whole list."
+doc = "files.md#choosing-files"
+
+[files.length]
+tip = "Running time (minutes:seconds), the kind of file and its audio format: sample rate, bit depth and number of channels."
+doc = "files.md#the-columns"
+
+[files.problems]
+tip = "Things worth knowing before you share the files: sector boundary errors (SBEs), very short tracks, unusual WAV headers, extra data chunks or a cut-off file."
+doc = "files.md#problems"
+
+# ------------------------------------------------------------------ Editor tab
+
+[editor.file]
+tip = "Which recording to show. Pick from the files in the Files tab."
+doc = "editor.md#opening-a-recording"
+
+[editor.open]
+tip = "Open a recording that isn't in the Files tab."
+doc = "editor.md#opening-a-recording"
+
+[editor.start]
+tip = "Jump back to the beginning (Home key)."
+doc = "editor.md#playback"
+
+[editor.play]
+tip = "Play or pause from the playhead (Space bar)."
+doc = "editor.md#playback"
+
+[editor.stop]
+tip = "Stop and go back to where playing started."
+doc = "editor.md#playback"
+
+[editor.zoom_in]
+tip = "Show less time across the window for a closer look (+ key, or scroll the mouse wheel)."
+doc = "editor.md#zooming"
+
+[editor.zoom_out]
+tip = "Show more time across the window (- key)."
+doc = "editor.md#zooming"
+
+[editor.fit]
+tip = "Fit the whole recording in the window."
+doc = "editor.md#zooming"
+
+[editor.audition]
+tip = """Hear the recording through the Process tab's settings (channels, track mixer, stereo width, EQ and gain)
+while you play. Fades, loudness normalization and plugins are not heard here."""
+doc = "editor.md#hear-process-settings"
+
+# Level meters and clip finding (used once the meters work is merged).
+
+[editor.meters]
+tip = """Peak meters for the left and right channels, showing what you hear after the Process tab's gain and EQ.
+0 dBFS at the top is the digital maximum; healthy peaks sit around -6 to -12. The number is the loudest peak so far."""
+doc = "editor.md#meters"
+
+[editor.clip_light]
+tip = "Lights when the sound hits the maximum (3 or more samples in a row at full scale, or a true peak over it), which can sound like distortion. Click to reset."
+doc = "editor.md#clip-lights"
+
+[editor.clips]
+tip = "How many places in the whole file hit the maximum. Clips are marked in red on the waveform."
+doc = "editor.md#finding-clips"
+
+[editor.prev_clip]
+tip = "Move the playhead to the previous clip (Shift+C)."
+doc = "editor.md#finding-clips"
+
+[editor.next_clip]
+tip = "Move the playhead to the next clip (C)."
+doc = "editor.md#finding-clips"
+
+[editor.add_split]
+tip = "Start a new track at the playhead (M key, also works while playing)."
+doc = "editor.md#splits"
+
+[editor.delete_split]
+tip = "Remove the selected split, joining its track to the one before (Delete key)."
+doc = "editor.md#splits"
+
+[editor.snap]
+tip = """Keep splits on CD frame boundaries (every 1/75 of a second), so the tracks burn to CD without
+sector boundary errors. Leave on for CD-quality (44.1 kHz) recordings."""
+doc = "editor.md#snap-to-cd-frames"
+
+[editor.import_cue]
+tip = "Load track splits and titles from a cue sheet (.cue), a small text file that lists where each track starts."
+doc = "editor.md#cue-sheets"
+
+[editor.export_cue]
+tip = "Save the splits and titles as a cue sheet (.cue), to use later or in other programs."
+doc = "editor.md#cue-sheets"
+
+[editor.album]
+tip = "Show title and performer, written into the cue sheet and the track tags."
+doc = "editor.md#track-names"
+
+[editor.file_names]
+tip = "How the track files are named: %n track number, %t title, %p performer."
+doc = "editor.md#track-names"
+
+[editor.use_convert_format]
+tip = "Write the tracks in the Convert tab's format and output folder. Otherwise they go next to the recording, in the same format."
+doc = "editor.md#splitting"
+
+[editor.split]
+tip = "Write one file per track. The original recording is not changed."
+doc = "editor.md#splitting"
+
+# ------------------------------------------------------------------ Convert tab
+
+[convert.format]
+tip = """The kind of file to make. FLAC is the standard for trading: lossless (sounds identical to the original)
+and about half the size of WAV. MP3, Ogg and Opus are much smaller but lossy, for listening copies only."""
+doc = "convert.md#output-format"
+
+[convert.flac_level]
+tip = """How hard FLAC works to make the file small. Every level sounds exactly the same; higher only means
+slightly smaller files and slower encoding. 5 is the usual default, 8 the smallest."""
+doc = "convert.md#flac-level"
+
+[convert.mp3]
+tip = """MP3 quality. V0 is variable bit rate at the highest quality and the common choice; higher V numbers are
+smaller. 320, 256, 192 and 128 are fixed bit rates in kbps."""
+doc = "convert.md#mp3-mode"
+
+[convert.vorbis]
+tip = "Ogg Vorbis quality from -1 (smallest) to 10 (best). 5 or 6 sounds transparent to most people."
+doc = "convert.md#vorbis-quality"
+
+[convert.opus]
+tip = "Opus bit rate in kilobits per second. 128 to 160 kbps is very good for music; Opus sounds good at lower rates than MP3."
+doc = "convert.md#opus-bit-rate"
+
+[convert.ffp]
+tip = """Also write an .ffp file per folder: a FLAC fingerprint that lets anyone check the audio is unchanged,
+even if the tags are edited. Only for FLAC."""
+doc = "convert.md#checksums"
+
+[convert.md5]
+tip = "Also write an .md5 file per folder: a checksum of each whole file, so others can check their download is complete and undamaged."
+doc = "convert.md#checksums"
+
+[convert.overwrite]
+tip = "Replace files that already exist at the destination. When off, existing files are left alone."
+doc = "convert.md#replace-existing-files"
+
+[convert.out_dir]
+tip = "Where the new files go. By default each new file is written next to the file it was made from."
+doc = "convert.md#output-folder"
+
+[convert.run]
+tip = "Convert the lossless files that are ticked in the Files tab (or all of them). Tags and album art are copied, except into WAV and AIFF."
+doc = "convert.md#convert-tab"
+
+# ------------------------------------------------------------------ Verify tab
+
+[verify.test]
+tip = """Decode every file from start to finish to make sure it isn't damaged. FLAC, WavPack and APE files
+also carry a fingerprint of their audio, which is checked."""
+doc = "verify.md#test-files"
+
+[verify.lossy]
+tip = """Look for the sharp cut-off in the high frequencies that MP3 and other lossy formats leave behind.
+A file flagged here was probably made from an MP3, even though it is now WAV or FLAC."""
+doc = "verify.md#check-for-lossy-source"
+
+[verify.kind]
+tip = """Which kind of checksum file to make, one per folder: ffp (FLAC fingerprint, the etree standard),
+md5 (whole file), st5 (shntool audio checksum) or sfv (CRC, used by some older traders)."""
+doc = "verify.md#checksum-files"
+
+[verify.create]
+tip = "Write the chosen checksum file into each folder of the files being worked on."
+doc = "verify.md#checksum-files"
+
+[verify.verify_files]
+tip = "Pick .ffp, .md5, .st5 or .sfv files and check every file they list. Run this on a download before you share it on."
+doc = "verify.md#verify-checksum-files"
+
+# ------------------------------------------------------------------ Fix SBEs tab
+
+[fix.shift]
+tip = """Which way to move each track break to the nearest CD sector boundary. Backward is what shntool does by
+default and is right for almost everyone."""
+doc = "fix-sbes.md#move-breaks"
+
+[fix.out_dir]
+tip = "Where to write the fixed files. Required, so your originals are never overwritten."
+doc = "fix-sbes.md#fixing"
+
+[fix.check]
+tip = "List which files have sector boundary errors, without changing anything."
+doc = "fix-sbes.md#checking"
+
+[fix.fix]
+tip = "Write fixed copies of every file to the output folder. Files that didn't need fixing are reported as unchanged."
+doc = "fix-sbes.md#fixing"
+
+# ------------------------------------------------------------------ Tags tab
+
+[tags.load]
+tip = "Fill in the boxes from the tags already in the first file, to copy or correct them."
+doc = "tags.md#loading-tags"
+
+[tags.artist]
+tip = "The band or performer."
+doc = "tags.md#the-fields"
+
+[tags.album]
+tip = "Usually the date and venue, for example \"1977-05-08 Barton Hall\"."
+doc = "tags.md#the-fields"
+
+[tags.date]
+tip = "The show date. YYYY-MM-DD (1977-05-08) sorts correctly everywhere."
+doc = "tags.md#the-fields"
+
+[tags.genre]
+tip = "Optional, for example Rock or Jazz."
+doc = "tags.md#the-fields"
+
+[tags.venue]
+tip = "Where the show was, for example \"Barton Hall, Cornell University\"."
+doc = "tags.md#taper-fields"
+
+[tags.location]
+tip = "The city and state or country, for example \"Ithaca, NY\"."
+doc = "tags.md#taper-fields"
+
+[tags.source]
+tip = """The recording chain: microphones, preamp and recorder, for example \"Schoeps MK4 > Sonosax > Sound Devices
+722\". \"SBD\" means it came from the soundboard, \"AUD\" from mics in the audience."""
+doc = "tags.md#taper-fields"
+
+[tags.lineage]
+tip = """How the recording got from the recorder to these files, for example \"722 > SD card > Audacity > FLAC\".
+Traders use it to judge how many copies away from the original a file is."""
+doc = "tags.md#taper-fields"
+
+[tags.taper]
+tip = "Who recorded the show."
+doc = "tags.md#taper-fields"
+
+[tags.comment]
+tip = "Anything else worth noting."
+doc = "tags.md#the-fields"
+
+[tags.cover]
+tip = "A picture (JPEG, PNG or GIF) to embed in each file as album art."
+doc = "tags.md#album-art"
+
+[tags.number]
+tip = "Set track numbers 1, 2, 3 ... in the order of the Files tab."
+doc = "tags.md#track-numbers"
+
+[tags.clear]
+tip = "Remove every tag that isn't filled in here. When off, empty boxes leave the existing tags alone."
+doc = "tags.md#replace-all-tags"
+
+[tags.write]
+tip = "Write the filled-in tags to the ticked files (or all of them)."
+doc = "tags.md#tags-tab"
+
+# ------------------------------------------------------------------ Info file tab
+
+[info.folder]
+tip = "The folder holding one show's files. The info file is saved in it, named after the folder."
+doc = "info-file.md#making-an-info-file"
+
+[info.profile]
+tip = "Fill in your name, gear, lineage and setlist.fm key from a saved taper profile (see the Profiles tab)."
+doc = "info-file.md#profile"
+
+[info.artist]
+tip = "The band or performer. Also used to look up the set list."
+doc = "info-file.md#show-details"
+
+[info.date]
+tip = "The show date, best as YYYY-MM-DD. Also used to look up the set list."
+doc = "info-file.md#show-details"
+
+[info.venue]
+tip = "Where the show was."
+doc = "info-file.md#show-details"
+
+[info.city]
+tip = "The city and state or country."
+doc = "info-file.md#show-details"
+
+[info.notes]
+tip = "Anything else to say about the recording, such as problems, patches or thanks."
+doc = "info-file.md#show-details"
+
+[info.setlist]
+tip = "Get the song titles from setlist.fm and match them to the tracks. Needs a free setlist.fm API key in your profile."
+doc = "info-file.md#set-list"
+
+[info.checksums]
+tip = "Paste the contents of the folder's .ffp, .md5 and .st5 files at the end of the info file."
+doc = "info-file.md#checksums"
+
+[info.write_tags]
+tip = "Also write the song titles, track numbers and show details into the audio files' tags when the preview is made."
+doc = "info-file.md#writing-tags"
+
+[info.generate]
+tip = "Build the info file from the folder's files, the details above, your profile and the set list. Nothing is saved yet."
+doc = "info-file.md#making-an-info-file"
+
+[info.save]
+tip = "Save the text below into the show folder."
+doc = "info-file.md#saving"
+
+[info.text]
+tip = "The info file. Edit anything you like before saving."
+doc = "info-file.md#saving"
+
+# ------------------------------------------------------------------ Process tab
+
+[process.fades]
+tip = "Fade the first track in and the last track out, to soften a hard start or the crowd noise at the end."
+doc = "process.md#fades"
+
+[process.fade_in]
+tip = "Fade the start of the first file in, over this many seconds."
+doc = "process.md#fades"
+
+[process.fade_out]
+tip = "Fade the end of the last file out, over this many seconds."
+doc = "process.md#fades"
+
+[process.curve]
+tip = "The shape of the fades. Sine and log sound smoother to the ear than a straight (linear) fade."
+doc = "process.md#fade-curve"
+
+[process.tracks]
+tip = "Treat each channel (each mic or input) on its own: set its level, left/right position and EQ, then mix them back to stereo."
+doc = "process.md#track-mixer"
+
+[process.mixer]
+tip = """Give each channel its own EQ, gain, pan, polarity, mute and solo, then mix them back to stereo.
+Useful for matrixing an audience recording with a soundboard feed. The source files are not changed."""
+doc = "process.md#track-mixer"
+
+[process.combine]
+tip = "Read the selected files side by side as one recording, for example separate left and right mic files, and write one output."
+doc = "process.md#combining-files"
+
+[process.mono]
+tip = "Mix everything down to a single channel."
+doc = "process.md#track-mixer"
+
+[process.make_tracks]
+tip = "Make one mixer row per channel."
+doc = "process.md#track-mixer"
+
+[process.mute]
+tip = "Mute: leave this channel out of the mix."
+doc = "process.md#mixer-controls"
+
+[process.solo]
+tip = "Solo: hear only the soloed channels."
+doc = "process.md#mixer-controls"
+
+[process.invert]
+tip = """Flip polarity (Ø). If two mics sound thin or hollow when mixed together, flipping one of them often
+fixes it."""
+doc = "process.md#polarity"
+
+[process.gain]
+tip = "Make this channel louder or quieter, in decibels (dB). +6 dB is about twice the level, -6 dB about half."
+doc = "process.md#mixer-controls"
+
+[process.pan]
+tip = "Where the channel sits between the left and right speakers. C is centre."
+doc = "process.md#mixer-controls"
+
+[process.track_eq]
+tip = "EQ for this channel only."
+doc = "process.md#eq"
+
+[process.width]
+tip = "Make the stereo image narrower or wider. 0 is mono, 1 is as recorded, above 1 is wider."
+doc = "process.md#stereo-width"
+
+[process.eq]
+tip = """EQ (equalization) turns ranges of frequencies up or down: cut low rumble, tame a harsh top end or bring out
+vocals. Applied to every channel."""
+doc = "process.md#eq"
+
+[eq.kind]
+tip = """The kind of filter. peak: boost or cut around a frequency. low-shelf / high-shelf: everything below or
+above. highpass: remove everything below (rumble, wind). lowpass: remove everything above (hiss)."""
+doc = "process.md#eq-filter-types"
+
+[eq.freq]
+tip = "The frequency the filter works at, in hertz (Hz). Bass is roughly 40-250 Hz, voices 300 Hz-3 kHz, cymbals and air above 6 kHz."
+doc = "process.md#eq-frequency"
+
+[eq.gain]
+tip = "How much to boost (+) or cut (-) in decibels. Small changes (2-3 dB) go a long way."
+doc = "process.md#eq-gain"
+
+[eq.q]
+tip = "How wide the filter is. Low Q (0.5-1) is broad and gentle; high Q (5+) is narrow, for notching out one ringing tone."
+doc = "process.md#eq-q"
+
+[eq.remove]
+tip = "Remove this EQ band."
+doc = "process.md#eq"
+
+[eq.add_band]
+tip = "Add an EQ band, starting as a flat peak at 1 kHz."
+doc = "process.md#eq"
+
+[eq.rumble]
+tip = "Add a high-pass filter at 40 Hz to remove stage rumble, wind and handling noise you can't really hear but that eats up level."
+doc = "process.md#rumble-filter"
+
+[process.plugins]
+tip = "Use VST3 effect plugins (the plugin format most audio software uses) as part of the processing."
+doc = "process.md#plugins"
+
+[process.find_plugins]
+tip = "Look for VST3 plugins in the standard plugin folders. Each one is tested on its own, so a broken plugin can't crash TaperTools."
+doc = "process.md#finding-plugins"
+
+[process.plugin_pick]
+tip = "The plugin to add."
+doc = "process.md#finding-plugins"
+
+[process.plugin_add]
+tip = "Add the chosen plugin to the end of the chain."
+doc = "process.md#plugin-chain"
+
+[process.plugin_bypass]
+tip = "Bypass: keep the plugin in the chain but don't use it."
+doc = "process.md#plugin-chain"
+
+[process.plugin_order]
+tip = "Plugins run in order from the top. Move this one up or down, or remove it."
+doc = "process.md#plugin-chain"
+
+[process.plugin_settings]
+tip = "The plugin's controls, as sliders. Its own window isn't shown yet."
+doc = "process.md#plugin-settings"
+
+[process.level]
+tip = "Set how loud the result is, and make sure it never clips (goes over the maximum and distorts)."
+doc = "process.md#level"
+
+[process.normalize]
+tip = """Raise or lower the whole set to a target. Loudness (LUFS) matches how loud it sounds, best for listening.
+Sample peak or true peak sets the loudest moment to a level."""
+doc = "process.md#normalize"
+
+[process.per_track]
+tip = "Normalize each file separately. Off keeps the level differences between songs, as they were on the night."
+doc = "process.md#normalize-each-file"
+
+[process.ceiling]
+tip = """Never let the peaks go above this level, measured as true peak (dBTP), which also catches peaks between
+samples. -1 dBTP is a safe ceiling for files that will be turned into MP3s."""
+doc = "process.md#true-peak-ceiling"
+
+[process.extra_gain]
+tip = "Turn everything up or down by this many decibels, after normalizing."
+doc = "process.md#extra-gain"
+
+[process.output]
+tip = "The bit depth, sample rate and channels of the files that are written."
+doc = "process.md#output"
+
+[process.bits]
+tip = """Bits per sample. 16 is CD quality, 24 is what most recorders use, 32f is floating point.
+\"same\" keeps each file's own."""
+doc = "process.md#bit-depth"
+
+[process.dither]
+tip = """A tiny amount of noise added when reducing bit depth (24 to 16) so quiet passages fade smoothly instead of
+getting grainy. tpdf is the safe default; shaped pushes the noise to where ears are less sensitive."""
+doc = "process.md#dither"
+
+[process.rate]
+tip = "Samples per second. 44100 Hz is CD, 48000 Hz is video and most recorders. \"same\" keeps each file's own."
+doc = "process.md#sample-rate"
+
+[process.channels]
+tip = "Which channels to keep, by number, for example 7,8 for one pair out of a multitrack file. Leave as \"all\" to keep every channel."
+doc = "process.md#channels"
+
+[process.use_convert_format]
+tip = "Write in the Convert tab's format and output folder. Otherwise each file is written next to the original, in its own format."
+doc = "process.md#output"
+
+[process.measure]
+tip = "Measure loudness (LUFS), sample peak and true peak of each file and of the whole set, without changing anything."
+doc = "process.md#measuring-levels"
+
+[process.run]
+tip = "Write processed copies, with \"-processed\" added to the names. Your original files are not changed."
+doc = "process.md#process-tab"
+
+# ------------------------------------------------------------------ Polywav tab
+
+[polywav.file]
+tip = "The multitrack WAV to look at. Only WAV files with more than two channels from the Files tab are listed."
+doc = "polywav.md#choosing-a-file"
+
+[polywav.read]
+tip = "Read the channel names your recorder stored in the file and measure each channel's level."
+doc = "polywav.md#channels-and-levels"
+
+[polywav.peak]
+tip = "The loudest single sample on each channel, in dB below full scale (dBFS). 0 means it touched the maximum and may have clipped."
+doc = "polywav.md#channels-and-levels"
+
+[polywav.rms]
+tip = "The average level of each channel (RMS). Useful for spotting a dead or very quiet input."
+doc = "polywav.md#channels-and-levels"
+
+[polywav.select]
+tip = "Tick the channels to export."
+doc = "polywav.md#exporting"
+
+[polywav.mono]
+tip = "Write each ticked channel as its own mono file (an \"ISO\" track)."
+doc = "polywav.md#exporting"
+
+[polywav.together]
+tip = "Write the ticked channels together in one file, for example two mics as a stereo pair."
+doc = "polywav.md#exporting"
+
+[polywav.export]
+tip = "Write the ticked channels, in the Convert tab's format and folder."
+doc = "polywav.md#exporting"
+
+[polywav.use_in_process]
+tip = "Put the ticked channel numbers in the Process tab's Channels box and go there, to process just those."
+doc = "polywav.md#processing-channels"
+
+# ------------------------------------------------------------------ Tools tab
+
+[tools.replaygain]
+tip = """Measure how loud each track and each folder (album) is, and store it in the tags so players can play
+everything at an even volume. The audio itself isn't changed."""
+doc = "tools.md#replaygain"
+
+[tools.deemph]
+tip = """Undo pre-emphasis, a treble boost some early CDs and DATs were recorded with. Only use it on recordings
+that sound too bright and are known to be emphasized. Writes \"-deemph\" copies."""
+doc = "tools.md#de-emphasis"
+
+[tools.rate]
+tip = "The sample rate to convert to. 44100 Hz for CD, 48000 Hz for video."
+doc = "tools.md#resample"
+
+[tools.bits]
+tip = "The bit depth to convert to. Going down (24 to 16) adds dither automatically."
+doc = "tools.md#resample"
+
+[tools.resample]
+tip = "Write copies at the new sample rate and bit depth, with \"-resampled\" added to the names."
+doc = "tools.md#resample"
+
+[tools.rename_pattern]
+tip = """How to name the files. %a artist, %b album, %t title, %n track, %d disc, %y date, %i position in the list,
+%f current name. For example gd77-05-08d1t%n."""
+doc = "tools.md#batch-rename"
+
+[tools.rename]
+tip = "Rename the files on disk now, using the pattern. Check the pattern first: this happens straight away."
+doc = "tools.md#batch-rename"
+
+[tools.trackers]
+tip = "Tracker addresses (announce URLs) for the torrent, one per line. Your tracker shows these on its upload page."
+doc = "tools.md#torrents"
+
+[tools.private]
+tip = "Mark the torrent private, as most trading trackers require. It then only uses the tracker, not DHT or peer exchange."
+doc = "tools.md#torrents"
+
+[tools.torrent]
+tip = "Pick a show folder and make a .torrent file for it, saved next to the folder."
+doc = "tools.md#torrents"
+
+# ------------------------------------------------------------------ Profiles tab
+
+[profiles.pick]
+tip = "Edit this saved profile."
+doc = "profiles.md#profiles-tab"
+
+[profiles.new]
+tip = "Start a new profile, for example one per recording rig."
+doc = "profiles.md#profiles-tab"
+
+[profiles.name]
+tip = "A name for this profile, for example \"Schoeps rig\"."
+doc = "profiles.md#the-fields"
+
+[profiles.taper]
+tip = "Your name or handle, as it should appear in info files."
+doc = "profiles.md#the-fields"
+
+[profiles.email]
+tip = "Optional contact address for the info file."
+doc = "profiles.md#the-fields"
+
+[profiles.source]
+tip = "Your usual recording chain, for example \"Schoeps MK4 > CMC6 > Sound Devices MixPre-6\"."
+doc = "profiles.md#the-fields"
+
+[profiles.lineage]
+tip = "Your usual transfer steps, for example \"MixPre-6 > SD > TaperTools > FLAC\"."
+doc = "profiles.md#the-fields"
+
+[profiles.transfer]
+tip = "Who did the transfer, if not the taper."
+doc = "profiles.md#the-fields"
+
+[profiles.notes]
+tip = "Text added to every info file made with this profile."
+doc = "profiles.md#the-fields"
+
+[profiles.folder_tags]
+tip = "Short words added to folder names when naming a show, for example aud,schoeps gives gd1977-05-08.aud.schoeps."
+doc = "profiles.md#folder-tags"
+
+[profiles.setlistfm_key]
+tip = "Your own free setlist.fm API key, used to look up set lists. Stays on this computer."
+doc = "profiles.md#setlistfm-key"
+
+[profiles.save]
+tip = "Save this profile on this computer."
+doc = "profiles.md#profiles-tab"
+
+[profiles.default]
+tip = "Use this profile unless another is chosen."
+doc = "profiles.md#profiles-tab"
+
+[profiles.delete]
+tip = "Delete this profile."
+doc = "profiles.md#profiles-tab"

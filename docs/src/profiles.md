@@ -1,0 +1,35 @@
+# Taper profiles {#profiles-tab}
+
+A profile stores the details that stay the same from show to show, so you
+type them once. The [Info file](info-file.md#profile) tab uses them. Make one
+profile per rig if you have more than one setup.
+
+Click a profile's name to edit it, or **New** to start one. **Save** stores
+it on this computer (nothing is uploaded). **Make default** picks the profile
+used when you don't choose one, and **Delete** removes it.
+
+## The fields {#the-fields}
+
+- **Profile name**: just for you, for example "Schoeps rig".
+- **Taper**: your name or handle, as it should appear in info files.
+- **Email**: optional contact address.
+- **Source**: your usual recording chain, for example
+  `Schoeps CMC6/MK4 (ORTF, FOB) > Sound Devices MixPre-6`.
+- **Lineage**: your usual transfer steps, for example
+  `MixPre-6 > SD card > TaperTools (FLAC 8)`.
+- **Transfer by**: who did the transfer, when it's not the taper.
+- **Notes**: lines added to every info file made with this profile.
+
+## Folder tags {#folder-tags}
+
+Short words added to show folder names when the command-line
+`taper name` command names a show, separated by commas. For example
+`aud,schoeps` gives folders like `gd1977-05-08.aud.schoeps.flac16`.
+
+## setlist.fm API key {#setlistfm-key}
+
+setlist.fm lets programs look up set lists with a free personal key. To get
+one, sign in at [setlist.fm](https://www.setlist.fm), go to
+[api.setlist.fm](https://api.setlist.fm) and apply for a key (it's free and
+quick for personal use). Paste it here and save. It's stored only on this
+computer, and is used only to look up set lists for your info files.

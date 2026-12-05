@@ -12,8 +12,9 @@ path = "src/main.rs"
 
 [dependencies]
 taper-core = { path = "../taper-core" }
-eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts", "wayland", "x11"] }
+eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts", "links", "wayland", "x11"] }
 egui_extras = "0.38"
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
 cpal = "0.18"
 rtrb = "0.4"
+toml = "1.2"

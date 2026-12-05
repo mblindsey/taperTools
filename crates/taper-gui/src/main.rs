@@ -21,7 +21,9 @@ use taper_core::util::{expand_inputs, natural_sort_paths};
 use taper_core::{infofile, online, OutputFormat};
 
 mod editor;
+mod help;
 mod process_tab;
+use help::HelpExt;
 use process_tab::{PolyChannel, PolyState, ProcessState};
 
 fn main() -> eframe::Result {
@@ -149,6 +151,25 @@ enum Tab {
     Polywav,
     Tools,
     Profiles,
+}
+
+impl Tab {
+    /// The tab's entry in help/tooltips.toml.
+    fn help_key(self) -> &'static str {
+        match self {
+            Tab::Files => "tab.files",
+            Tab::Editor => "tab.editor",
+            Tab::Convert => "tab.convert",
+            Tab::Verify => "tab.verify",
+            Tab::Fix => "tab.fix",
+            Tab::Tags => "tab.tags",
+            Tab::Info => "tab.info",
+            Tab::Process => "tab.process",
+            Tab::Polywav => "tab.polywav",
+            Tab::Tools => "tab.tools",
+            Tab::Profiles => "tab.profiles",
+        }
+    }
 }
 
 struct FileRow {
@@ -419,6 +440,7 @@ impl eframe::App for App {
         }
         self.poll_job();
         let ctx = ui.ctx().clone();
+        help::begin_frame(&ctx);
         let dropped: Vec<PathBuf> = ctx.input(|i| {
             i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| !p.as_os_str().is_empty()).collect()
         });
@@ -441,8 +463,13 @@ impl eframe::App for App {
                     (Tab::Tools, "Tools"),
                     (Tab::Profiles, "Profiles"),
                 ] {
-                    ui.selectable_value(&mut self.tab, t, name);
+                    ui.selectable_value(&mut self.tab, t, name).help(t.help_key());
                 }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button("Help").help("app.help").clicked() {
+                        help::open(&ctx, self.tab.help_key());
+                    }
+                });
             });
         });
 
@@ -456,14 +483,14 @@ impl eframe::App for App {
                             .desired_width(240.0)
                             .text(format!("{} {}/{}", job.name, job.done, job.total)),
                     );
-                    if ui.button("Stop").clicked() {
+                    if ui.button("Stop").help("app.stop").clicked() {
                         job.cancel.store(true, Ordering::Relaxed);
                     }
                 } else {
                     ui.label(&self.status);
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("Clear log").clicked() {
+                    if ui.button("Clear log").help("app.clear_log").clicked() {
                         self.log.clear();
                     }
                 });
@@ -493,15 +520,16 @@ impl eframe::App for App {
             Tab::Tools => self.tools_tab(ui, &ctx),
             Tab::Profiles => self.profiles_tab(ui),
         });
+        help::end_frame(&ctx, self.tab.help_key());
     }
 }
 
-fn pick_dir_button(ui: &mut egui::Ui, label: &str, slot: &mut Option<PathBuf>) {
+fn pick_dir_button(ui: &mut egui::Ui, label: &str, key: &str, slot: &mut Option<PathBuf>) {
     ui.horizontal(|ui| {
-        ui.label(label);
+        ui.label(label).help(key);
         let text = slot.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "next to each file".into());
         ui.monospace(text);
-        if ui.button("Choose…").clicked() {
+        if ui.button("Choose…").help(key).clicked() {
             if let Some(d) = rfd::FileDialog::new().pick_folder() {
                 *slot = Some(d);
             }
@@ -516,21 +544,25 @@ fn pick_dir_button(ui: &mut egui::Ui, label: &str, slot: &mut Option<PathBuf>) {
 const RATES: &[u32] = &[22050, 32000, 44100, 48000, 88200, 96000, 176400, 192000];
 
 /// A sample rate picker. With `allow_same`, an empty value means "same as the input".
-fn rate_combo(ui: &mut egui::Ui, id: &str, v: &mut String, allow_same: bool) {
+fn rate_combo(ui: &mut egui::Ui, id: &str, v: &mut String, allow_same: bool) -> egui::Response {
     let shown = if v.trim().is_empty() { "same".to_string() } else { format!("{} Hz", v.trim()) };
-    egui::ComboBox::from_id_salt(id).selected_text(shown).show_ui(ui, |ui| {
-        if allow_same {
-            ui.selectable_value(v, String::new(), "same");
-        }
-        for r in RATES {
-            ui.selectable_value(v, r.to_string(), format!("{r} Hz"));
-        }
-    });
+    egui::ComboBox::from_id_salt(id)
+        .selected_text(shown)
+        .show_ui(ui, |ui| {
+            if allow_same {
+                ui.selectable_value(v, String::new(), "same");
+            }
+            for r in RATES {
+                ui.selectable_value(v, r.to_string(), format!("{r} Hz"));
+            }
+        })
+        .response
 }
 
-fn field(ui: &mut egui::Ui, label: &str, v: &mut String) {
-    ui.label(label);
-    ui.add(egui::TextEdit::singleline(v).desired_width(f32::INFINITY));
+/// A labelled one-line text box in a grid, with the tooltip `key` on both.
+fn field(ui: &mut egui::Ui, label: &str, key: &str, v: &mut String) {
+    ui.label(label).help(key);
+    ui.add(egui::TextEdit::singleline(v).desired_width(f32::INFINITY)).help(key);
     ui.end_row();
 }
 
@@ -546,23 +578,23 @@ impl App {
 
     fn files_tab(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            if ui.button("Add files…").clicked() {
+            if ui.button("Add files…").help("files.add_files").clicked() {
                 if let Some(v) = rfd::FileDialog::new().pick_files() {
                     self.add_paths(v);
                 }
             }
-            if ui.button("Add folder…").clicked() {
+            if ui.button("Add folder…").help("files.add_folder").clicked() {
                 if let Some(d) = rfd::FileDialog::new().pick_folder() {
                     self.add_paths(vec![d]);
                 }
             }
-            if ui.button("Remove selected").clicked() {
+            if ui.button("Remove selected").help("files.remove_selected").clicked() {
                 self.files.retain(|f| !f.selected);
             }
-            if ui.button("Clear").clicked() {
+            if ui.button("Clear").help("files.clear").clicked() {
                 self.files.clear();
             }
-            if ui.button("Sort by name").clicked() {
+            if ui.button("Sort by name").help("files.sort").clicked() {
                 let mut paths: Vec<PathBuf> = self.files.iter().map(|f| f.path.clone()).collect();
                 natural_sort_paths(&mut paths);
                 self.files.sort_by_key(|f| paths.iter().position(|p| *p == f.path));
@@ -586,17 +618,17 @@ impl App {
                     ui.strong("File");
                 });
                 h.col(|ui| {
-                    ui.strong("Length / format");
+                    ui.strong("Length / format").help("files.length");
                 });
                 h.col(|ui| {
-                    ui.strong("Problems");
+                    ui.strong("Problems").help("files.problems");
                 });
             })
             .body(|mut body| {
                 for f in &mut self.files {
                     body.row(20.0, |mut row| {
                         row.col(|ui| {
-                            ui.checkbox(&mut f.selected, "");
+                            ui.checkbox(&mut f.selected, "").help("files.select");
                         });
                         row.col(|ui| {
                             ui.label(f.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
@@ -628,69 +660,79 @@ impl App {
     }
 
     fn convert_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        ui.heading("Convert");
+        help::heading(ui, "Convert", "tab.convert");
         let c = &mut self.convert;
         egui::Grid::new("convert").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
-            ui.label("Output format");
-            egui::ComboBox::from_id_salt("fmt").selected_text(c.format.extension().to_uppercase()).show_ui(ui, |ui| {
-                for f in [
-                    OutputFormat::Flac,
-                    OutputFormat::Wav,
-                    OutputFormat::Aiff,
-                    OutputFormat::WavPack,
-                    OutputFormat::Ape,
-                    OutputFormat::Shn,
-                    OutputFormat::Tta,
-                    OutputFormat::Mp3,
-                    OutputFormat::Ogg,
-                    OutputFormat::Opus,
-                ] {
-                    ui.selectable_value(&mut c.format, f, f.extension().to_uppercase());
-                }
-            });
+            ui.label("Output format").help("convert.format");
+            egui::ComboBox::from_id_salt("fmt")
+                .selected_text(c.format.extension().to_uppercase())
+                .show_ui(ui, |ui| {
+                    for f in [
+                        OutputFormat::Flac,
+                        OutputFormat::Wav,
+                        OutputFormat::Aiff,
+                        OutputFormat::WavPack,
+                        OutputFormat::Ape,
+                        OutputFormat::Shn,
+                        OutputFormat::Tta,
+                        OutputFormat::Mp3,
+                        OutputFormat::Ogg,
+                        OutputFormat::Opus,
+                    ] {
+                        ui.selectable_value(&mut c.format, f, f.extension().to_uppercase());
+                    }
+                })
+                .response
+                .help("convert.format");
             ui.end_row();
             match c.format {
                 OutputFormat::Flac => {
-                    ui.label("FLAC level");
-                    ui.add(egui::Slider::new(&mut c.flac_level, 0..=8));
+                    ui.label("FLAC level").help("convert.flac_level");
+                    ui.add(egui::Slider::new(&mut c.flac_level, 0..=8)).help("convert.flac_level");
                     ui.end_row();
                 }
                 OutputFormat::Mp3 => {
-                    ui.label("MP3 mode");
-                    egui::ComboBox::from_id_salt("mp3").selected_text(c.mp3.clone()).show_ui(ui, |ui| {
-                        for m in ["V0", "V1", "V2", "V3", "V4", "V5", "320", "256", "192", "128"] {
-                            ui.selectable_value(&mut c.mp3, m.to_string(), m);
-                        }
-                    });
+                    ui.label("MP3 mode").help("convert.mp3");
+                    egui::ComboBox::from_id_salt("mp3")
+                        .selected_text(c.mp3.clone())
+                        .show_ui(ui, |ui| {
+                            for m in ["V0", "V1", "V2", "V3", "V4", "V5", "320", "256", "192", "128"] {
+                                ui.selectable_value(&mut c.mp3, m.to_string(), m);
+                            }
+                        })
+                        .response
+                        .help("convert.mp3");
                     ui.end_row();
                 }
                 OutputFormat::Ogg => {
-                    ui.label("Vorbis quality");
-                    ui.add(egui::Slider::new(&mut c.vorbis_q, -1.0..=10.0).step_by(0.5));
+                    ui.label("Vorbis quality").help("convert.vorbis");
+                    ui.add(egui::Slider::new(&mut c.vorbis_q, -1.0..=10.0).step_by(0.5)).help("convert.vorbis");
                     ui.end_row();
                 }
                 OutputFormat::Opus => {
-                    ui.label("Opus kbps");
-                    ui.add(egui::Slider::new(&mut c.opus_kbps, 32..=510));
+                    ui.label("Opus kbps").help("convert.opus");
+                    ui.add(egui::Slider::new(&mut c.opus_kbps, 32..=510)).help("convert.opus");
                     ui.end_row();
                 }
                 _ => {}
             }
-            ui.label("Checksums");
+            ui.label("Checksums").help("convert.md5");
             ui.horizontal(|ui| {
-                ui.add_enabled(c.format == OutputFormat::Flac, egui::Checkbox::new(&mut c.ffp, ".ffp"));
-                ui.checkbox(&mut c.md5, ".md5");
+                ui.add_enabled(c.format == OutputFormat::Flac, egui::Checkbox::new(&mut c.ffp, ".ffp"))
+                    .help("convert.ffp");
+                ui.checkbox(&mut c.md5, ".md5").help("convert.md5");
             });
             ui.end_row();
             ui.label("");
-            ui.checkbox(&mut c.overwrite, "Replace existing files");
+            ui.checkbox(&mut c.overwrite, "Replace existing files").help("convert.overwrite");
             ui.end_row();
         });
-        pick_dir_button(ui, "Output folder:", &mut self.convert.out_dir);
+        pick_dir_button(ui, "Output folder:", "convert.out_dir", &mut self.convert.out_dir);
         ui.add_space(8.0);
         let files = self.lossless_targets();
         if ui
             .add_enabled(!self.busy() && !files.is_empty(), egui::Button::new(format!("Convert {} files", files.len())))
+            .help("convert.run")
             .clicked()
         {
             let spec = self.spec();
@@ -713,11 +755,12 @@ impl App {
     }
 
     fn verify_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        ui.heading("Verify");
+        help::heading(ui, "Verify", "tab.verify");
         let files = self.lossless_targets();
         ui.horizontal(|ui| {
             if ui
                 .add_enabled(!self.busy() && !files.is_empty(), egui::Button::new("Test files (decode + MD5)"))
+                .help("verify.test")
                 .clicked()
             {
                 let files = files.clone();
@@ -729,7 +772,10 @@ impl App {
                     })
                 });
             }
-            if ui.add_enabled(!self.busy() && !files.is_empty(), egui::Button::new("Check for lossy source")).clicked()
+            if ui
+                .add_enabled(!self.busy() && !files.is_empty(), egui::Button::new("Check for lossy source"))
+                .help("verify.lossy")
+                .clicked()
             {
                 let files = files.clone();
                 self.start(ctx, "Lossy check", move |r| {
@@ -763,16 +809,24 @@ impl App {
         });
         ui.separator();
         ui.horizontal(|ui| {
-            ui.label("Create checksum file per folder:");
+            ui.label("Create checksum file per folder:").help("verify.kind");
             for k in [ChecksumKind::Ffp, ChecksumKind::Md5, ChecksumKind::St5, ChecksumKind::Sfv] {
-                ui.selectable_value(&mut self.checksum_kind, k, format!("{k:?}").to_lowercase());
+                ui.selectable_value(&mut self.checksum_kind, k, format!("{k:?}").to_lowercase()).help("verify.kind");
             }
-            if ui.add_enabled(!self.busy() && !files.is_empty(), egui::Button::new("Create")).clicked() {
+            if ui
+                .add_enabled(!self.busy() && !files.is_empty(), egui::Button::new("Create"))
+                .help("verify.create")
+                .clicked()
+            {
                 let (files, kind) = (files.clone(), self.checksum_kind);
                 self.start(ctx, "Checksums", move |r| write_folder_checksums_kind(&r, &files, kind));
             }
         });
-        if ui.add_enabled(!self.busy(), egui::Button::new("Verify checksum files…")).clicked() {
+        if ui
+            .add_enabled(!self.busy(), egui::Button::new("Verify checksum files…"))
+            .help("verify.verify_files")
+            .clicked()
+        {
             if let Some(list) =
                 rfd::FileDialog::new().add_filter("Checksums", &["md5", "ffp", "st5", "sfv"]).pick_files()
             {
@@ -808,19 +862,20 @@ impl App {
     }
 
     fn fix_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        ui.heading("Fix sector boundary errors");
+        help::heading(ui, "Fix sector boundary errors", "tab.fix");
         ui.label("For CD-quality tracks that play back to back. The files are joined in list order and re-split on CD sector boundaries, like shntool fix.");
         ui.horizontal(|ui| {
-            ui.label("Move breaks:");
-            ui.selectable_value(&mut self.fix_shift, BreakShift::Backward, "backward (default)");
-            ui.selectable_value(&mut self.fix_shift, BreakShift::Forward, "forward");
-            ui.selectable_value(&mut self.fix_shift, BreakShift::Nearest, "nearest");
+            ui.label("Move breaks:").help("fix.shift");
+            ui.selectable_value(&mut self.fix_shift, BreakShift::Backward, "backward (default)").help("fix.shift");
+            ui.selectable_value(&mut self.fix_shift, BreakShift::Forward, "forward").help("fix.shift");
+            ui.selectable_value(&mut self.fix_shift, BreakShift::Nearest, "nearest").help("fix.shift");
         });
-        pick_dir_button(ui, "Output folder:", &mut self.fix_dir);
+        pick_dir_button(ui, "Output folder:", "fix.out_dir", &mut self.fix_dir);
         let files = self.lossless_targets();
         let opts = FixOptions { shift: self.fix_shift, ..Default::default() };
         ui.horizontal(|ui| {
-            if ui.add_enabled(!self.busy() && !files.is_empty(), egui::Button::new("Check")).clicked() {
+            if ui.add_enabled(!self.busy() && !files.is_empty(), egui::Button::new("Check")).help("fix.check").clicked()
+            {
                 let (files, opts) = (files.clone(), opts.clone());
                 self.start(ctx, "SBE check", move |r| match ops::plan_fix(&files, &opts) {
                     Ok(plan) => {
@@ -840,6 +895,7 @@ impl App {
             let can_fix = self.fix_dir.is_some();
             if ui
                 .add_enabled(!self.busy() && !files.is_empty() && can_fix, egui::Button::new("Fix"))
+                .help("fix.fix")
                 .on_disabled_hover_text("Choose an output folder first")
                 .clicked()
             {
@@ -866,11 +922,11 @@ impl App {
     }
 
     fn tags_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        ui.heading("Tags");
+        help::heading(ui, "Tags", "tab.tags");
         ui.label(
             "Fill in the fields to write; empty fields are left as they are (unless \"Replace all tags\" is ticked).",
         );
-        if ui.button("Load from first file").clicked() {
+        if ui.button("Load from first file").help("tags.load").clicked() {
             if let Some(f) = self.targets().first() {
                 if let Ok(t) = tags::read(f) {
                     let g = |o: &Option<String>| o.clone().unwrap_or_default();
@@ -896,29 +952,30 @@ impl App {
         let busy = self.busy();
         let t = &mut self.tags;
         egui::Grid::new("tags").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
-            field(ui, "Artist", &mut t.artist);
-            field(ui, "Album", &mut t.album);
-            field(ui, "Date", &mut t.date);
-            field(ui, "Genre", &mut t.genre);
-            field(ui, "Venue", &mut t.venue);
-            field(ui, "Location", &mut t.location);
-            field(ui, "Source", &mut t.source);
-            field(ui, "Lineage", &mut t.lineage);
-            field(ui, "Taper", &mut t.taper);
-            field(ui, "Comment", &mut t.comment);
-            ui.label("Album art");
+            field(ui, "Artist", "tags.artist", &mut t.artist);
+            field(ui, "Album", "tags.album", &mut t.album);
+            field(ui, "Date", "tags.date", &mut t.date);
+            field(ui, "Genre", "tags.genre", &mut t.genre);
+            field(ui, "Venue", "tags.venue", &mut t.venue);
+            field(ui, "Location", "tags.location", &mut t.location);
+            field(ui, "Source", "tags.source", &mut t.source);
+            field(ui, "Lineage", "tags.lineage", &mut t.lineage);
+            field(ui, "Taper", "tags.taper", &mut t.taper);
+            field(ui, "Comment", "tags.comment", &mut t.comment);
+            ui.label("Album art").help("tags.cover");
             ui.horizontal(|ui| {
                 ui.monospace(t.cover.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "none".into()));
-                if ui.button("Choose…").clicked() {
+                if ui.button("Choose…").help("tags.cover").clicked() {
                     t.cover = rfd::FileDialog::new().add_filter("Images", &["jpg", "jpeg", "png", "gif"]).pick_file();
                 }
             });
             ui.end_row();
         });
-        ui.checkbox(&mut t.number, "Number tracks 1..N in list order");
-        ui.checkbox(&mut t.clear, "Replace all tags (remove fields left empty)");
+        ui.checkbox(&mut t.number, "Number tracks 1..N in list order").help("tags.number");
+        ui.checkbox(&mut t.clear, "Replace all tags (remove fields left empty)").help("tags.clear");
         if ui
             .add_enabled(!busy && !files.is_empty(), egui::Button::new(format!("Write tags to {} files", files.len())))
+            .help("tags.write")
             .clicked()
         {
             let mut base = TagSet {
@@ -975,36 +1032,45 @@ impl App {
     }
 
     fn info_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        ui.heading("Info file");
-        pick_dir_button(ui, "Show folder:", &mut self.info.folder);
+        help::heading(ui, "Info file", "tab.info");
+        pick_dir_button(ui, "Show folder:", "info.folder", &mut self.info.folder);
         ui.horizontal(|ui| {
-            ui.label("Profile:");
+            ui.label("Profile:").help("info.profile");
             let current = self.selected_profile.clone().unwrap_or_else(|| "(none)".into());
-            egui::ComboBox::from_id_salt("infoprof").selected_text(current).show_ui(ui, |ui| {
-                ui.selectable_value(&mut self.selected_profile, None, "(none)");
-                for p in &self.store.profiles {
-                    ui.selectable_value(&mut self.selected_profile, Some(p.name.clone()), &p.name);
-                }
-            });
+            egui::ComboBox::from_id_salt("infoprof")
+                .selected_text(current)
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut self.selected_profile, None, "(none)");
+                    for p in &self.store.profiles {
+                        ui.selectable_value(&mut self.selected_profile, Some(p.name.clone()), &p.name);
+                    }
+                })
+                .response
+                .help("info.profile");
         });
         let i = &mut self.info;
         egui::Grid::new("info").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
-            field(ui, "Artist", &mut i.artist);
-            field(ui, "Date", &mut i.date);
-            field(ui, "Venue", &mut i.venue);
-            field(ui, "City", &mut i.city);
-            ui.label("Notes");
-            ui.add(egui::TextEdit::multiline(&mut i.notes).desired_rows(2).desired_width(f32::INFINITY));
+            field(ui, "Artist", "info.artist", &mut i.artist);
+            field(ui, "Date", "info.date", &mut i.date);
+            field(ui, "Venue", "info.venue", &mut i.venue);
+            field(ui, "City", "info.city", &mut i.city);
+            ui.label("Notes").help("info.notes");
+            ui.add(egui::TextEdit::multiline(&mut i.notes).desired_rows(2).desired_width(f32::INFINITY))
+                .help("info.notes");
             ui.end_row();
         });
         ui.horizontal(|ui| {
-            ui.checkbox(&mut i.use_setlist, "Look up the setlist on setlist.fm");
-            ui.checkbox(&mut i.checksums, "Include checksum files");
-            ui.checkbox(&mut i.write_tags, "Write titles and show details to tags");
+            ui.checkbox(&mut i.use_setlist, "Look up the setlist on setlist.fm").help("info.setlist");
+            ui.checkbox(&mut i.checksums, "Include checksum files").help("info.checksums");
+            ui.checkbox(&mut i.write_tags, "Write titles and show details to tags").help("info.write_tags");
         });
         let folder = i.folder.clone();
         ui.horizontal(|ui| {
-            if ui.add_enabled(!self.busy() && folder.is_some(), egui::Button::new("Generate preview")).clicked() {
+            if ui
+                .add_enabled(!self.busy() && folder.is_some(), egui::Button::new("Generate preview"))
+                .help("info.generate")
+                .clicked()
+            {
                 let folder = folder.clone().unwrap();
                 let profile = self.selected_profile.as_deref().and_then(|n| self.store.get(n)).cloned();
                 let key = profile.as_ref().and_then(|p| p.setlistfm_key.clone());
@@ -1104,7 +1170,11 @@ impl App {
                     true
                 });
             }
-            if ui.add_enabled(folder.is_some() && !self.info.preview.is_empty(), egui::Button::new("Save")).clicked() {
+            if ui
+                .add_enabled(folder.is_some() && !self.info.preview.is_empty(), egui::Button::new("Save"))
+                .help("info.save")
+                .clicked()
+            {
                 let path = infofile::default_path(folder.as_ref().unwrap());
                 match std::fs::write(&path, &self.info.preview) {
                     Ok(()) => self.status = format!("Saved {}", path.display()),
@@ -1118,21 +1188,29 @@ impl App {
                     .font(egui::TextStyle::Monospace)
                     .desired_width(f32::INFINITY)
                     .desired_rows(16),
-            );
+            )
+            .help("info.text");
         });
     }
 
     fn tools_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        ui.heading("Tools");
+        help::heading(ui, "Tools", "tab.tools");
         let files = self.lossless_targets();
         let busy = self.busy();
         ui.horizontal(|ui| {
-            if ui.add_enabled(!busy && !files.is_empty(), egui::Button::new("ReplayGain (album per folder)")).clicked()
+            if ui
+                .add_enabled(!busy && !files.is_empty(), egui::Button::new("ReplayGain (album per folder)"))
+                .help("tools.replaygain")
+                .clicked()
             {
                 let files = files.clone();
                 self.start(ctx, "ReplayGain", move |r| replaygain(&r, &files));
             }
-            if ui.add_enabled(!busy && !files.is_empty(), egui::Button::new("De-emphasize")).clicked() {
+            if ui
+                .add_enabled(!busy && !files.is_empty(), egui::Button::new("De-emphasize"))
+                .help("tools.deemph")
+                .clicked()
+            {
                 let (files, spec) = (files.clone(), self.spec_like_input());
                 self.start(ctx, "De-emphasis", move |r| {
                     each(&r, &files, |f| {
@@ -1146,16 +1224,24 @@ impl App {
         });
         ui.separator();
         ui.horizontal(|ui| {
-            ui.label("Resample to");
-            rate_combo(ui, "tools-rate", &mut self.tools.rate, false);
+            ui.label("Resample to").help("tools.resample");
+            rate_combo(ui, "tools-rate", &mut self.tools.rate, false).help("tools.rate");
             ui.label("at");
-            egui::ComboBox::from_id_salt("bits").selected_text(self.tools.bits.clone()).show_ui(ui, |ui| {
-                for b in ["16", "24", "32", "32f"] {
-                    ui.selectable_value(&mut self.tools.bits, b.to_string(), b);
-                }
-            });
+            egui::ComboBox::from_id_salt("bits")
+                .selected_text(self.tools.bits.clone())
+                .show_ui(ui, |ui| {
+                    for b in ["16", "24", "32", "32f"] {
+                        ui.selectable_value(&mut self.tools.bits, b.to_string(), b);
+                    }
+                })
+                .response
+                .help("tools.bits");
             ui.label("bits");
-            if ui.add_enabled(!busy && !files.is_empty(), egui::Button::new("Resample")).clicked() {
+            if ui
+                .add_enabled(!busy && !files.is_empty(), egui::Button::new("Resample"))
+                .help("tools.resample")
+                .clicked()
+            {
                 let rate = self.tools.rate.trim().parse::<u32>().ok();
                 let bits = self.tools.bits.parse::<ops::SampleFormat>().ok();
                 let (files, spec) = (files.clone(), self.spec_like_input());
@@ -1171,9 +1257,14 @@ impl App {
         });
         ui.separator();
         ui.horizontal(|ui| {
-            ui.label("Rename pattern");
-            ui.add(egui::TextEdit::singleline(&mut self.tools.rename_pattern).desired_width(240.0));
-            if ui.add_enabled(!busy && !self.files.is_empty(), egui::Button::new("Rename")).clicked() {
+            ui.label("Rename pattern").help("tools.rename_pattern");
+            ui.add(egui::TextEdit::singleline(&mut self.tools.rename_pattern).desired_width(240.0))
+                .help("tools.rename_pattern");
+            if ui
+                .add_enabled(!busy && !self.files.is_empty(), egui::Button::new("Rename"))
+                .help("tools.rename")
+                .clicked()
+            {
                 match ops::rename_plan(&self.targets(), &self.tools.rename_pattern).and_then(|plan| {
                     ops::rename_apply(&plan)?;
                     Ok(plan)
@@ -1193,11 +1284,12 @@ impl App {
         ui.label("Tokens: %a artist, %b album, %t title, %n track, %d disc, %y date, %i position, %f current name");
         ui.separator();
         ui.horizontal(|ui| {
-            ui.label("Torrent trackers (one per line)");
-            ui.checkbox(&mut self.tools.private, "private");
+            ui.label("Torrent trackers (one per line)").help("tools.trackers");
+            ui.checkbox(&mut self.tools.private, "private").help("tools.private");
         });
-        ui.add(egui::TextEdit::multiline(&mut self.tools.trackers).desired_rows(2).desired_width(f32::INFINITY));
-        if ui.add_enabled(!busy, egui::Button::new("Create torrent of a folder…")).clicked() {
+        ui.add(egui::TextEdit::multiline(&mut self.tools.trackers).desired_rows(2).desired_width(f32::INFINITY))
+            .help("tools.trackers");
+        if ui.add_enabled(!busy, egui::Button::new("Create torrent of a folder…")).help("tools.torrent").clicked() {
             if let Some(dir) = rfd::FileDialog::new().pick_folder() {
                 let opts = taper_core::torrent::CreateOptions {
                     trackers: self
@@ -1254,15 +1346,15 @@ impl App {
     }
 
     fn profiles_tab(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Taper profiles");
+        help::heading(ui, "Taper profiles", "tab.profiles");
         ui.label("Saved details fill in info files. Stored on this computer only.");
         ui.horizontal(|ui| {
             for p in self.store.profiles.clone() {
-                if ui.selectable_label(self.profile_edit.name == p.name, &p.name).clicked() {
+                if ui.selectable_label(self.profile_edit.name == p.name, &p.name).help("profiles.pick").clicked() {
                     self.profile_edit = p;
                 }
             }
-            if ui.button("New").clicked() {
+            if ui.button("New").help("profiles.new").clicked() {
                 self.profile_edit = Profile { name: "new profile".into(), ..Default::default() };
             }
         });
@@ -1278,16 +1370,17 @@ impl App {
         let mut key = o(&mut p.setlistfm_key);
         let mut folder_tags = p.folder_tags.join(",");
         egui::Grid::new("prof").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
-            field(ui, "Profile name", &mut p.name);
-            field(ui, "Taper (name or handle)", &mut taper);
-            field(ui, "Email", &mut email);
-            field(ui, "Source (recording chain)", &mut source);
-            field(ui, "Lineage (transfer chain)", &mut lineage);
-            field(ui, "Transfer by", &mut transfer);
-            field(ui, "Notes", &mut notes);
-            field(ui, "Folder tags (e.g. aud,schoeps)", &mut folder_tags);
-            ui.label("setlist.fm API key");
-            ui.add(egui::TextEdit::singleline(&mut key).password(true).desired_width(f32::INFINITY));
+            field(ui, "Profile name", "profiles.name", &mut p.name);
+            field(ui, "Taper (name or handle)", "profiles.taper", &mut taper);
+            field(ui, "Email", "profiles.email", &mut email);
+            field(ui, "Source (recording chain)", "profiles.source", &mut source);
+            field(ui, "Lineage (transfer chain)", "profiles.lineage", &mut lineage);
+            field(ui, "Transfer by", "profiles.transfer", &mut transfer);
+            field(ui, "Notes", "profiles.notes", &mut notes);
+            field(ui, "Folder tags (e.g. aud,schoeps)", "profiles.folder_tags", &mut folder_tags);
+            ui.label("setlist.fm API key").help("profiles.setlistfm_key");
+            ui.add(egui::TextEdit::singleline(&mut key).password(true).desired_width(f32::INFINITY))
+                .help("profiles.setlistfm_key");
             ui.end_row();
         });
         ui.hyperlink_to("Get a free setlist.fm API key", "https://api.setlist.fm");
@@ -1300,7 +1393,7 @@ impl App {
         p.setlistfm_key = opt(&key);
         p.folder_tags = folder_tags.split(',').map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect();
         ui.horizontal(|ui| {
-            if ui.button("Save").clicked() && !self.profile_edit.name.trim().is_empty() {
+            if ui.button("Save").help("profiles.save").clicked() && !self.profile_edit.name.trim().is_empty() {
                 self.store.upsert(self.profile_edit.clone());
                 if self.store.profiles.len() == 1 {
                     self.store.default = Some(self.profile_edit.name.clone());
@@ -1310,11 +1403,11 @@ impl App {
                     Err(e) => format!("Could not save: {e}"),
                 };
             }
-            if ui.button("Make default").clicked() {
+            if ui.button("Make default").help("profiles.default").clicked() {
                 self.store.default = Some(self.profile_edit.name.clone());
                 let _ = self.store.save();
             }
-            if ui.button("Delete").clicked() {
+            if ui.button("Delete").help("profiles.delete").clicked() {
                 self.store.remove(&self.profile_edit.name.clone());
                 let _ = self.store.save();
                 self.profile_edit = Profile::default();
