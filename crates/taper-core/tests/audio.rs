@@ -47,7 +47,24 @@ fn convert_roundtrips_all_formats_and_depths() {
         let data = pcm(fmt.block_align() as usize * 12345, rate + ch as u32);
         let src = dir.path().join(format!("src-{rate}-{ch}-{bits}.wav"));
         write_wav(&src, fmt, &data);
-        for of in [OutputFormat::Flac, OutputFormat::Aiff, OutputFormat::Wav] {
+        for of in [
+            OutputFormat::Flac,
+            OutputFormat::Aiff,
+            OutputFormat::Wav,
+            OutputFormat::WavPack,
+            OutputFormat::Ape,
+            OutputFormat::Shn,
+            OutputFormat::Tta,
+        ] {
+            let supported = match of {
+                OutputFormat::Ape => bits <= 24 && ch <= 2,
+                OutputFormat::Shn => bits <= 16,
+                OutputFormat::Tta => bits == 16 || bits == 24,
+                _ => true,
+            };
+            if !supported {
+                continue;
+            }
             let out = dir.path().join(format!("out-{rate}-{ch}-{bits}.{}", of.extension()));
             ops::convert(&src, &out, &OutputSpec { format: of, overwrite: true, ..Default::default() }).unwrap();
             let info = audio::info(&out).unwrap();
@@ -238,4 +255,23 @@ fn wav_layout_flags() {
     let i2 = audio::info(&s).unwrap();
     assert!(!i2.non_canonical && !i2.extra_chunks);
     assert_eq!(ops::cmp(&p, &s).unwrap(), CmpResult::Identical);
+}
+
+#[test]
+fn integrity_tests_catch_damage() {
+    use taper_core::flac::VerifyOutcome;
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("s.wav");
+    write_wav(&src, PcmFormat::CD, &pcm(SECTOR_BYTES as usize * 2000, 3));
+    for of in [OutputFormat::Flac, OutputFormat::WavPack, OutputFormat::Ape] {
+        let out = dir.path().join(format!("s.{}", of.extension()));
+        ops::convert(&src, &out, &spec(dir.path(), of)).unwrap();
+        assert_eq!(audio::test_file(&out).unwrap(), VerifyOutcome::Ok, "{of}");
+        let mut b = std::fs::read(&out).unwrap();
+        let i = b.len() * 2 / 3;
+        b[i] ^= 0x5a;
+        b[i + 1] ^= 0xa5;
+        std::fs::write(&out, b).unwrap();
+        assert!(!matches!(audio::test_file(&out), Ok(VerifyOutcome::Ok)), "{of} damage not detected");
+    }
 }

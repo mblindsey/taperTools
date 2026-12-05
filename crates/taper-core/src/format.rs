@@ -55,6 +55,10 @@ pub enum OutputFormat {
     Wav,
     Aiff,
     Flac,
+    WavPack,
+    Ape,
+    Shn,
+    Tta,
 }
 
 impl OutputFormat {
@@ -63,6 +67,10 @@ impl OutputFormat {
             OutputFormat::Wav => "wav",
             OutputFormat::Aiff => "aiff",
             OutputFormat::Flac => "flac",
+            OutputFormat::WavPack => "wv",
+            OutputFormat::Ape => "ape",
+            OutputFormat::Shn => "shn",
+            OutputFormat::Tta => "tta",
         }
     }
 }
@@ -74,7 +82,11 @@ impl FromStr for OutputFormat {
             "wav" | "wave" => Ok(OutputFormat::Wav),
             "aif" | "aiff" => Ok(OutputFormat::Aiff),
             "flac" => Ok(OutputFormat::Flac),
-            other => Err(format!("unknown output format '{other}' (use wav, aiff or flac)")),
+            "wv" | "wavpack" => Ok(OutputFormat::WavPack),
+            "ape" | "mac" => Ok(OutputFormat::Ape),
+            "shn" | "shorten" => Ok(OutputFormat::Shn),
+            "tta" => Ok(OutputFormat::Tta),
+            other => Err(format!("unknown output format '{other}' (use wav, aiff, flac, wv, ape, shn or tta)")),
         }
     }
 }

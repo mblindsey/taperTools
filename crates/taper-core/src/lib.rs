@@ -11,11 +11,13 @@ pub mod cue;
 pub mod error;
 pub mod flac;
 pub mod format;
+pub mod legacy;
 pub mod ops;
 pub mod timefmt;
 pub mod torrent;
 pub mod util;
 pub mod wav;
+pub mod wavpack;
 
 pub use error::{Error, Result};
 pub use format::{OutputFormat, PcmFormat, SECTOR_BYTES};

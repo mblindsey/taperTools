@@ -7,6 +7,7 @@ use std::path::Path;
 use crate::error::{Error, IoContext, Result};
 use crate::flac::{FlacOptions, FlacReader, FlacWriter};
 use crate::format::{OutputFormat, PcmFormat};
+use crate::legacy::{self, MemoryCodec, MemoryWriter};
 use crate::{aiff, flac, wav};
 
 /// A source of PCM bytes in WAV layout.
@@ -30,6 +31,10 @@ pub enum AudioKind {
     Wav,
     Aiff,
     Flac,
+    WavPack,
+    Ape,
+    Shn,
+    Tta,
 }
 
 impl AudioKind {
@@ -38,12 +43,16 @@ impl AudioKind {
             AudioKind::Wav => "wav",
             AudioKind::Aiff => "aiff",
             AudioKind::Flac => "flac",
+            AudioKind::WavPack => "wv",
+            AudioKind::Ape => "ape",
+            AudioKind::Shn => "shn",
+            AudioKind::Tta => "tta",
         }
     }
 }
 
 /// Extensions TaperTools treats as audio when expanding folders.
-pub const AUDIO_EXTENSIONS: &[&str] = &["wav", "wave", "aif", "aiff", "aifc", "flac"];
+pub const AUDIO_EXTENSIONS: &[&str] = &["wav", "wave", "aif", "aiff", "aifc", "flac", "wv", "ape", "shn", "tta"];
 
 /// Identify a file by its contents.
 pub fn detect(path: &Path) -> Result<AudioKind> {
@@ -73,6 +82,15 @@ fn detect_magic(h: &[u8]) -> Option<AudioKind> {
     if h.len() >= 12 && &h[0..4] == b"FORM" && (&h[8..12] == b"AIFF" || &h[8..12] == b"AIFC") {
         return Some(AudioKind::Aiff);
     }
+    if h.len() >= 4 {
+        match &h[0..4] {
+            b"wvpk" => return Some(AudioKind::WavPack),
+            b"MAC " => return Some(AudioKind::Ape),
+            b"ajkg" => return Some(AudioKind::Shn),
+            b"TTA1" => return Some(AudioKind::Tta),
+            _ => {}
+        }
+    }
     None
 }
 
@@ -81,12 +99,18 @@ pub fn open(path: &Path) -> Result<Box<dyn PcmRead>> {
         AudioKind::Wav => Box::new(wav::WavReader::open(path)?),
         AudioKind::Aiff => Box::new(aiff::AiffReader::open(path)?),
         AudioKind::Flac => Box::new(FlacReader::open(path)?),
+        AudioKind::WavPack => Box::new(crate::wavpack::WavpackReader::open(path)?),
+        AudioKind::Ape => Box::new(legacy::ApeReader::open(path)?),
+        AudioKind::Shn => Box::new(legacy::open_shn(path)?),
+        AudioKind::Tta => Box::new(legacy::open_tta(path)?),
     })
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct WriteOptions {
     pub flac: FlacOptions,
+    pub wavpack: crate::wavpack::WavpackOptions,
+    pub legacy: legacy::LegacyOptions,
 }
 
 pub fn create(
@@ -100,6 +124,10 @@ pub fn create(
         OutputFormat::Wav => Box::new(wav::WavWriter::create(path, format)?),
         OutputFormat::Aiff => Box::new(aiff::AiffWriter::create(path, format)?),
         OutputFormat::Flac => Box::new(FlacWriter::create(path, format, total_bytes_hint, &opts.flac)?),
+        OutputFormat::WavPack => Box::new(crate::wavpack::WavpackWriter::create(path, format, &opts.wavpack)?),
+        OutputFormat::Ape => Box::new(MemoryWriter::create(path, MemoryCodec::Ape, format, &opts.legacy)?),
+        OutputFormat::Shn => Box::new(MemoryWriter::create(path, MemoryCodec::Shn, format, &opts.legacy)?),
+        OutputFormat::Tta => Box::new(MemoryWriter::create(path, MemoryCodec::Tta, format, &opts.legacy)?),
     })
 }
 
@@ -193,7 +221,47 @@ pub fn info(path: &Path) -> Result<AudioInfo> {
                 flac: Some(si),
             }
         }
+        // Other codecs: open a decoder for the format and length.
+        _ => {
+            let file_size = std::fs::metadata(path).at(path)?.len();
+            let (format, data_len) = match kind {
+                AudioKind::Tta => tta_header(path)?,
+                _ => {
+                    let r = open(path)?;
+                    (r.format(), r.data_len())
+                }
+            };
+            AudioInfo {
+                kind,
+                format,
+                data_len,
+                file_size,
+                header_len: 0,
+                non_canonical: false,
+                extra_chunks: false,
+                extensible: false,
+                id3v2: false,
+                truncated: false,
+                trailing_bytes: 0,
+                flac: None,
+            }
+        }
     })
+}
+
+/// Format and PCM length from a TTA1 header, without decoding.
+fn tta_header(path: &Path) -> Result<(PcmFormat, u64)> {
+    let mut f = File::open(path).at(path)?;
+    let mut h = [0u8; 22];
+    f.read_exact(&mut h).map_err(|_| Error::format(path, "truncated TTA header"))?;
+    let format = PcmFormat {
+        channels: u16::from_le_bytes([h[6], h[7]]),
+        bits_per_sample: u16::from_le_bytes([h[8], h[9]]),
+        sample_rate: u32::from_le_bytes([h[10], h[11], h[12], h[13]]),
+    };
+    format.validate().map_err(|m| Error::format(path, m))?;
+    let samples = u32::from_le_bytes([h[14], h[15], h[16], h[17]]) as u64;
+    Ok((format, samples * format.block_align() as u64))
 }
 
 /// Decode a whole file just to count its PCM bytes.
@@ -242,4 +310,53 @@ pub fn read_full(r: &mut dyn PcmRead, buf: &mut [u8]) -> Result<usize> {
         got += n;
     }
     Ok(got)
+}
+
+/// Test a file's integrity the way each format allows:
+/// FLAC and WavPack decode fully and compare the stored audio MD5;
+/// Monkey's Audio checks its file MD5 and every frame's CRC; TTA checks frame
+/// CRCs; Shorten (which has no checksum) and WAV/AIFF are checked for a clean
+/// decode and a complete header.
+pub fn test_file(path: &Path) -> Result<flac::VerifyOutcome> {
+    use flac::VerifyOutcome;
+    let drain = |r: &mut dyn PcmRead| -> Result<u64> {
+        let mut buf = vec![0u8; 1 << 16];
+        let mut total = 0;
+        loop {
+            let n = r.read(&mut buf)?;
+            if n == 0 {
+                return Ok(total);
+            }
+            total += n as u64;
+        }
+    };
+    match detect(path)? {
+        AudioKind::Flac => flac::test_file(path),
+        AudioKind::WavPack => crate::wavpack::test_file(path),
+        AudioKind::Ape => {
+            let mut r = legacy::ApeReader::open(path)?;
+            let md5_ok = r.verify_md5()?;
+            let expect = r.data_len();
+            let got = drain(&mut r)?;
+            if got != expect {
+                return Err(Error::format(path, format!("decoded {got} bytes, expected {expect}")));
+            }
+            Ok(if md5_ok { VerifyOutcome::Ok } else { VerifyOutcome::Md5Mismatch })
+        }
+        AudioKind::Tta | AudioKind::Shn => {
+            let mut r = open(path)?;
+            drain(r.as_mut())?;
+            Ok(VerifyOutcome::NoMd5)
+        }
+        AudioKind::Wav | AudioKind::Aiff => {
+            let i = info(path)?;
+            if i.truncated {
+                return Err(Error::format(path, "file is truncated"));
+            }
+            if !i.block_aligned() {
+                return Err(Error::format(path, "audio data ends in the middle of a sample"));
+            }
+            Ok(VerifyOutcome::NoMd5)
+        }
+    }
 }

@@ -1,0 +1,449 @@
+//! WavPack support through the reference libwavpack (vendored, BSD-3-Clause).
+
+use std::ffi::{c_char, c_int, c_void, CStr, CString};
+use std::fs::File;
+use std::io::{BufWriter, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+
+use md5::{Digest, Md5};
+
+use crate::error::{Error, IoContext, Result};
+use crate::format::PcmFormat;
+
+#[repr(C)]
+struct WavpackContext {
+    _p: [u8; 0],
+}
+
+#[repr(C)]
+struct WavpackConfig {
+    bitrate: f32,
+    shaping_weight: f32,
+    bits_per_sample: c_int,
+    bytes_per_sample: c_int,
+    qmode: c_int,
+    flags: c_int,
+    xmode: c_int,
+    num_channels: c_int,
+    float_norm_exp: c_int,
+    block_samples: i32,
+    extra_flags: i32,
+    sample_rate: i32,
+    channel_mask: i32,
+    md5_checksum: [u8; 16],
+    md5_read: u8,
+    num_tag_strings: c_int,
+    tag_strings: *mut *mut c_char,
+}
+
+impl Default for WavpackConfig {
+    fn default() -> Self {
+        // An all-zero config (null tag_strings) is what libwavpack expects as a base.
+        unsafe { std::mem::zeroed() }
+    }
+}
+
+type BlockOutput = unsafe extern "C" fn(id: *mut c_void, data: *mut c_void, bcount: i32) -> c_int;
+
+extern "C" {
+    fn WavpackOpenFileInput(
+        name: *const c_char,
+        error: *mut c_char,
+        flags: c_int,
+        norm_offset: c_int,
+    ) -> *mut WavpackContext;
+    fn WavpackGetMode(wpc: *mut WavpackContext) -> c_int;
+    fn WavpackGetQualifyMode(wpc: *mut WavpackContext) -> c_int;
+    fn WavpackGetErrorMessage(wpc: *mut WavpackContext) -> *mut c_char;
+    fn WavpackUnpackSamples(wpc: *mut WavpackContext, buffer: *mut i32, samples: u32) -> u32;
+    fn WavpackGetNumSamples64(wpc: *mut WavpackContext) -> i64;
+    fn WavpackGetNumErrors(wpc: *mut WavpackContext) -> c_int;
+    fn WavpackLossyBlocks(wpc: *mut WavpackContext) -> c_int;
+    fn WavpackCloseFile(wpc: *mut WavpackContext) -> *mut WavpackContext;
+    fn WavpackGetSampleRate(wpc: *mut WavpackContext) -> u32;
+    fn WavpackGetBitsPerSample(wpc: *mut WavpackContext) -> c_int;
+    fn WavpackGetBytesPerSample(wpc: *mut WavpackContext) -> c_int;
+    fn WavpackGetNumChannels(wpc: *mut WavpackContext) -> c_int;
+    fn WavpackGetMD5Sum(wpc: *mut WavpackContext, data: *mut u8) -> c_int;
+
+    fn WavpackOpenFileOutput(blockout: BlockOutput, wv_id: *mut c_void, wvc_id: *mut c_void) -> *mut WavpackContext;
+    fn WavpackSetConfiguration64(
+        wpc: *mut WavpackContext,
+        config: *mut WavpackConfig,
+        total_samples: i64,
+        chan_ids: *const u8,
+    ) -> c_int;
+    fn WavpackStoreMD5Sum(wpc: *mut WavpackContext, data: *mut u8) -> c_int;
+    fn WavpackPackInit(wpc: *mut WavpackContext) -> c_int;
+    fn WavpackPackSamples(wpc: *mut WavpackContext, buffer: *mut i32, count: u32) -> c_int;
+    fn WavpackFlushSamples(wpc: *mut WavpackContext) -> c_int;
+    fn WavpackUpdateNumSamples(wpc: *mut WavpackContext, first_block: *mut c_void);
+}
+
+const OPEN_WVC: c_int = 0x1;
+const OPEN_FILE_UTF8: c_int = 0x80;
+const MODE_FLOAT: c_int = 0x8;
+const QMODE_DSD_AUDIO: c_int = 0x30;
+
+const CONFIG_FAST_FLAG: c_int = 0x200;
+const CONFIG_HIGH_FLAG: c_int = 0x800;
+const CONFIG_VERY_HIGH_FLAG: c_int = 0x1000;
+const CONFIG_EXTRA_MODE: c_int = 0x2000000;
+const CONFIG_MD5_CHECKSUM: c_int = 0x8000000;
+
+fn c_path(path: &Path) -> Result<CString> {
+    let s = path.to_str().ok_or_else(|| Error::format(path, "file name is not valid UTF-8"))?;
+    CString::new(s).map_err(|_| Error::format(path, "file name contains a NUL byte"))
+}
+
+fn error_message(wpc: *mut WavpackContext) -> String {
+    unsafe {
+        let p = WavpackGetErrorMessage(wpc);
+        if p.is_null() {
+            "unknown WavPack error".into()
+        } else {
+            CStr::from_ptr(p).to_string_lossy().into_owned()
+        }
+    }
+}
+
+/// Streams decoded PCM out of a WavPack file (lossless or hybrid-with-.wvc).
+pub struct WavpackReader {
+    wpc: *mut WavpackContext,
+    path: PathBuf,
+    format: PcmFormat,
+    total_samples: u64,
+    samples_done: u64,
+    ibuf: Vec<i32>,
+    out: Vec<u8>,
+    out_pos: usize,
+    md5: Option<Md5>,
+}
+
+unsafe impl Send for WavpackReader {}
+
+impl WavpackReader {
+    pub fn open(path: &Path) -> Result<Self> {
+        let name = c_path(path)?;
+        let mut err = [0 as c_char; 128];
+        let wpc = unsafe { WavpackOpenFileInput(name.as_ptr(), err.as_mut_ptr(), OPEN_WVC | OPEN_FILE_UTF8, 0) };
+        if wpc.is_null() {
+            let msg = unsafe { CStr::from_ptr(err.as_ptr()) }.to_string_lossy().into_owned();
+            return Err(Error::format(path, format!("WavPack: {msg}")));
+        }
+        let mut r = WavpackReader {
+            wpc,
+            path: path.to_path_buf(),
+            format: PcmFormat::CD,
+            total_samples: 0,
+            samples_done: 0,
+            ibuf: Vec::new(),
+            out: Vec::new(),
+            out_pos: 0,
+            md5: None,
+        };
+        unsafe {
+            if WavpackGetMode(wpc) & MODE_FLOAT != 0 {
+                return Err(Error::format(path, "32-bit float WavPack files are not supported yet"));
+            }
+            if WavpackGetQualifyMode(wpc) & QMODE_DSD_AUDIO != 0 {
+                return Err(Error::format(path, "DSD WavPack files cannot be decoded to PCM yet"));
+            }
+            let bytes = WavpackGetBytesPerSample(wpc) as u16;
+            r.format = PcmFormat {
+                sample_rate: WavpackGetSampleRate(wpc),
+                channels: WavpackGetNumChannels(wpc) as u16,
+                bits_per_sample: bytes * 8,
+            };
+            let n = WavpackGetNumSamples64(wpc);
+            if n < 0 {
+                return Err(Error::format(path, "WavPack file has an unknown length"));
+            }
+            r.total_samples = n as u64;
+        }
+        r.format.validate().map_err(|m| Error::format(path, m))?;
+        Ok(r)
+    }
+
+    /// Bits per sample as stored (e.g. 20), before rounding up to whole bytes.
+    pub fn stored_bits(&self) -> u32 {
+        unsafe { WavpackGetBitsPerSample(self.wpc) as u32 }
+    }
+
+    pub fn is_lossless(&self) -> bool {
+        unsafe { WavpackLossyBlocks(self.wpc) == 0 }
+    }
+
+    /// The MD5 of the audio stored at encode time, if any.
+    pub fn stored_md5(&self) -> Option<[u8; 16]> {
+        let mut m = [0u8; 16];
+        let ok = unsafe { WavpackGetMD5Sum(self.wpc, m.as_mut_ptr()) } != 0;
+        ok.then_some(m)
+    }
+
+    fn enable_md5(&mut self) {
+        self.md5 = Some(Md5::new());
+    }
+}
+
+impl crate::audio::PcmRead for WavpackReader {
+    fn format(&self) -> PcmFormat {
+        self.format
+    }
+    fn data_len(&self) -> u64 {
+        self.total_samples * self.format.block_align() as u64
+    }
+    fn read(&mut self, buf: &mut [u8]) -> Result<usize> {
+        if self.out_pos == self.out.len() {
+            if self.samples_done >= self.total_samples {
+                return Ok(0);
+            }
+            let ch = self.format.channels as usize;
+            let frames = 4096u32;
+            self.ibuf.resize(frames as usize * ch, 0);
+            let got = unsafe { WavpackUnpackSamples(self.wpc, self.ibuf.as_mut_ptr(), frames) } as usize;
+            if got == 0 {
+                return Err(Error::format(&self.path, "WavPack file ended early"));
+            }
+            self.samples_done += got as u64;
+            let bps = self.format.bytes_per_sample() as usize;
+            self.out.clear();
+            self.out_pos = 0;
+            for &v in &self.ibuf[..got * ch] {
+                match bps {
+                    1 => self.out.push((v + 128) as u8),
+                    2 => self.out.extend_from_slice(&(v as i16).to_le_bytes()),
+                    3 => self.out.extend_from_slice(&v.to_le_bytes()[..3]),
+                    _ => self.out.extend_from_slice(&v.to_le_bytes()),
+                }
+            }
+            if let Some(h) = self.md5.as_mut() {
+                h.update(&self.out);
+            }
+        }
+        let n = (self.out.len() - self.out_pos).min(buf.len());
+        buf[..n].copy_from_slice(&self.out[self.out_pos..self.out_pos + n]);
+        self.out_pos += n;
+        Ok(n)
+    }
+}
+
+impl Drop for WavpackReader {
+    fn drop(&mut self) {
+        unsafe {
+            WavpackCloseFile(self.wpc);
+        }
+    }
+}
+
+/// Decode a WavPack file completely, checking block CRCs and the stored MD5.
+pub fn test_file(path: &Path) -> Result<crate::flac::VerifyOutcome> {
+    use crate::audio::PcmRead;
+    use crate::flac::VerifyOutcome;
+    let mut r = WavpackReader::open(path)?;
+    let stored = r.stored_md5();
+    r.enable_md5();
+    let mut buf = vec![0u8; 1 << 16];
+    while r.read(&mut buf)? > 0 {}
+    let errors = unsafe { WavpackGetNumErrors(r.wpc) };
+    if errors > 0 {
+        return Err(Error::format(path, format!("{errors} damaged WavPack block(s)")));
+    }
+    let actual: [u8; 16] = r.md5.take().unwrap().finalize().into();
+    Ok(match stored {
+        None => VerifyOutcome::NoMd5,
+        Some(m) if m == actual => VerifyOutcome::Ok,
+        Some(_) => VerifyOutcome::Md5Mismatch,
+    })
+}
+
+// ---------------------------------------------------------------- encoding
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WavpackMode {
+    Fast,
+    #[default]
+    Normal,
+    High,
+    VeryHigh,
+}
+
+#[derive(Clone, Debug)]
+pub struct WavpackOptions {
+    pub mode: WavpackMode,
+    /// Extra processing level 0-6 (`wavpack -x`).
+    pub extra: u8,
+}
+
+impl Default for WavpackOptions {
+    fn default() -> Self {
+        WavpackOptions { mode: WavpackMode::High, extra: 0 }
+    }
+}
+
+struct OutState {
+    file: BufWriter<File>,
+    first_block: Option<Vec<u8>>,
+    error: Option<String>,
+}
+
+unsafe extern "C" fn block_out(id: *mut c_void, data: *mut c_void, bcount: i32) -> c_int {
+    let st = &mut *(id as *mut OutState);
+    let bytes = std::slice::from_raw_parts(data as *const u8, bcount as usize);
+    if st.first_block.is_none() {
+        st.first_block = Some(bytes.to_vec());
+    }
+    match st.file.write_all(bytes) {
+        Ok(()) => 1,
+        Err(e) => {
+            st.error = Some(e.to_string());
+            0
+        }
+    }
+}
+
+pub struct WavpackWriter {
+    wpc: *mut WavpackContext,
+    state: Box<OutState>,
+    path: PathBuf,
+    format: PcmFormat,
+    carry: Vec<u8>,
+    ibuf: Vec<i32>,
+    md5: Md5,
+    started: bool,
+    closed: bool,
+}
+
+unsafe impl Send for WavpackWriter {}
+
+impl WavpackWriter {
+    pub fn create(path: &Path, format: PcmFormat, opts: &WavpackOptions) -> Result<Self> {
+        format.validate().map_err(|m| Error::format(path, m))?;
+        let file = File::create(path).at(path)?;
+        let mut state =
+            Box::new(OutState { file: BufWriter::with_capacity(1 << 16, file), first_block: None, error: None });
+        let wpc = unsafe {
+            WavpackOpenFileOutput(block_out, &mut *state as *mut OutState as *mut c_void, std::ptr::null_mut())
+        };
+        if wpc.is_null() {
+            return Err(Error::msg("could not allocate WavPack encoder"));
+        }
+        let mut cfg = WavpackConfig {
+            bits_per_sample: format.bits_per_sample as c_int,
+            bytes_per_sample: format.bytes_per_sample() as c_int,
+            num_channels: format.channels as c_int,
+            sample_rate: format.sample_rate as i32,
+            channel_mask: match format.channels {
+                1 => 0x4,
+                2 => 0x3,
+                6 => 0x3F,
+                8 => 0x63F,
+                _ => 0,
+            },
+            flags: CONFIG_MD5_CHECKSUM
+                | match opts.mode {
+                    WavpackMode::Fast => CONFIG_FAST_FLAG,
+                    WavpackMode::Normal => 0,
+                    WavpackMode::High => CONFIG_HIGH_FLAG,
+                    WavpackMode::VeryHigh => CONFIG_HIGH_FLAG | CONFIG_VERY_HIGH_FLAG,
+                },
+            ..Default::default()
+        };
+        if opts.extra > 0 {
+            cfg.flags |= CONFIG_EXTRA_MODE;
+            cfg.xmode = opts.extra.min(6) as c_int;
+        }
+        let mut w = WavpackWriter {
+            wpc,
+            state,
+            path: path.to_path_buf(),
+            format,
+            carry: Vec::new(),
+            ibuf: Vec::new(),
+            md5: Md5::new(),
+            started: false,
+            closed: false,
+        };
+        unsafe {
+            if WavpackSetConfiguration64(wpc, &mut cfg, -1, std::ptr::null()) == 0 || WavpackPackInit(wpc) == 0 {
+                return Err(Error::format(path, format!("WavPack: {}", error_message(wpc))));
+            }
+        }
+        w.started = true;
+        Ok(w)
+    }
+
+    fn fail(&self) -> Error {
+        match &self.state.error {
+            Some(e) => Error::format(&self.path, e.clone()),
+            None => Error::format(&self.path, format!("WavPack: {}", error_message(self.wpc))),
+        }
+    }
+}
+
+impl crate::audio::PcmWrite for WavpackWriter {
+    fn write(&mut self, data: &[u8]) -> Result<()> {
+        self.md5.update(data);
+        let block = self.format.block_align() as usize;
+        let bps = self.format.bytes_per_sample() as usize;
+        self.carry.extend_from_slice(data);
+        let whole = self.carry.len() / block * block;
+        if whole == 0 {
+            return Ok(());
+        }
+        self.ibuf.clear();
+        for s in self.carry[..whole].chunks_exact(bps) {
+            self.ibuf.push(match bps {
+                1 => s[0] as i32 - 128,
+                2 => i16::from_le_bytes([s[0], s[1]]) as i32,
+                3 => i32::from_le_bytes([0, s[0], s[1], s[2]]) >> 8,
+                _ => i32::from_le_bytes([s[0], s[1], s[2], s[3]]),
+            });
+        }
+        self.carry.drain(..whole);
+        let frames = (whole / block) as u32;
+        if unsafe { WavpackPackSamples(self.wpc, self.ibuf.as_mut_ptr(), frames) } == 0 {
+            return Err(self.fail());
+        }
+        Ok(())
+    }
+
+    fn finish(mut self: Box<Self>) -> Result<()> {
+        if !self.carry.is_empty() {
+            return Err(Error::format(&self.path, "PCM data ended in the middle of a sample frame"));
+        }
+        let mut digest: [u8; 16] = std::mem::take(&mut self.md5).finalize().into();
+        unsafe {
+            if WavpackFlushSamples(self.wpc) == 0 {
+                return Err(self.fail());
+            }
+            WavpackStoreMD5Sum(self.wpc, digest.as_mut_ptr());
+            if WavpackFlushSamples(self.wpc) == 0 {
+                return Err(self.fail());
+            }
+            // Rewrite the first block now that the total length is known.
+            if let Some(mut first) = self.state.first_block.take() {
+                WavpackUpdateNumSamples(self.wpc, first.as_mut_ptr() as *mut c_void);
+                let path = self.path.clone();
+                self.state.file.flush().at(&path)?;
+                self.state.file.seek(SeekFrom::Start(0)).at(&path)?;
+                self.state.file.write_all(&first).at(&path)?;
+            }
+            WavpackCloseFile(self.wpc);
+        }
+        self.closed = true;
+        let path = self.path.clone();
+        self.state.file.flush().at(&path)?;
+        Ok(())
+    }
+}
+
+impl Drop for WavpackWriter {
+    fn drop(&mut self) {
+        if !self.closed {
+            unsafe {
+                WavpackCloseFile(self.wpc);
+            }
+        }
+    }
+}

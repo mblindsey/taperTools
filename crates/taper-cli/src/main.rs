@@ -42,7 +42,7 @@ enum Cmd {
         #[arg(required = true)]
         files: Vec<PathBuf>,
     },
-    /// Convert audio files between WAV, AIFF and FLAC
+    /// Convert audio files between WAV, AIFF, FLAC, WavPack, APE, SHN and TTA
     Convert(ConvertArgs),
     /// Encode to FLAC (same as `convert -f flac`)
     Encode(ConvertArgs),
@@ -148,7 +148,7 @@ struct OutArgs {
     /// Output folder (default: next to each input)
     #[arg(short = 'd', long)]
     dir: Option<PathBuf>,
-    /// Output format: wav, aiff or flac
+    /// Output format: wav, aiff, flac, wv, ape, shn or tta
     #[arg(short = 'f', long)]
     format: Option<OutputFormat>,
     /// FLAC compression level, 0 (fast) to 8 (small)
@@ -160,6 +160,15 @@ struct OutArgs {
     /// Encoder threads per FLAC file
     #[arg(long, default_value_t = 1)]
     flac_threads: u32,
+    /// WavPack mode: fast, normal, high or very-high
+    #[arg(long, default_value = "high")]
+    wv_mode: String,
+    /// WavPack extra processing, 0-6
+    #[arg(long, default_value_t = 0, value_parser = clap::value_parser!(u8).range(0..=6))]
+    wv_extra: u8,
+    /// Monkey's Audio level: 1 fast, 2 normal, 3 high, 4 extra high, 5 insane
+    #[arg(long, default_value_t = 2, value_parser = clap::value_parser!(u8).range(1..=5))]
+    ape_level: u8,
     /// Replace files that already exist
     #[arg(long)]
     force: bool,
@@ -167,11 +176,20 @@ struct OutArgs {
 
 impl OutArgs {
     fn spec(&self, default: OutputFormat) -> OutputSpec {
+        use taper_core::wavpack::{WavpackMode, WavpackOptions};
+        let mode = match self.wv_mode.to_ascii_lowercase().as_str() {
+            "fast" | "f" => WavpackMode::Fast,
+            "normal" | "n" => WavpackMode::Normal,
+            "very-high" | "veryhigh" | "hh" => WavpackMode::VeryHigh,
+            _ => WavpackMode::High,
+        };
         OutputSpec {
             format: self.format.unwrap_or(default),
             dir: self.dir.clone(),
             write: WriteOptions {
                 flac: FlacOptions { level: self.flac_level, verify: !self.no_verify, threads: self.flac_threads },
+                wavpack: WavpackOptions { mode, extra: self.wv_extra },
+                legacy: taper_core::legacy::LegacyOptions { ape_level: self.ape_level },
             },
             overwrite: self.force,
         }
@@ -394,6 +412,7 @@ fn run(cmd: Cmd) -> Result<bool> {
                 |f| f.display().to_string(),
             );
             println!("{}", if ok { "All files passed." } else { "Some files FAILED." });
+            println!("(OK* = decoded without errors; the file stores no checksum to compare against.)");
             Ok(ok)
         }
         Cmd::Checksum(c) => checksum_cmd(c),
@@ -524,23 +543,16 @@ fn each_file(files: &[PathBuf], f: impl Fn(&Path) -> Result<String>) -> Result<b
 }
 
 fn test_one(f: &Path) -> Result<&'static str> {
-    match audio::detect(f)? {
-        audio::AudioKind::Flac => Ok(match taper_core::flac::test_file(f)? {
-            VerifyOutcome::Ok => "OK",
-            VerifyOutcome::NoMd5 => "OK*",
-            VerifyOutcome::Md5Mismatch => bail!("decoded audio does not match the MD5 stored in the file"),
-        }),
-        _ => {
-            let i = audio::info(f)?;
-            if i.truncated {
-                bail!("file is truncated");
-            }
-            if !i.block_aligned() {
-                bail!("audio data ends in the middle of a sample");
-            }
-            Ok("OK")
-        }
-    }
+    let kind = audio::detect(f)?;
+    Ok(match audio::test_file(f)? {
+        VerifyOutcome::Ok => "OK",
+        // Decoded cleanly, but there was no stored MD5 to compare against.
+        VerifyOutcome::NoMd5 => match kind {
+            audio::AudioKind::Wav | audio::AudioKind::Aiff => "OK",
+            _ => "OK*",
+        },
+        VerifyOutcome::Md5Mismatch => bail!("the audio does not match the MD5 stored in the file"),
+    })
 }
 
 fn convert(a: ConvertArgs, forced: Option<OutputFormat>) -> Result<bool> {
