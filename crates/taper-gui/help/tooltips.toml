@@ -155,7 +155,7 @@ doc = "editor.md#hear-process-settings"
 # Level meters and clip finding (used once the meters work is merged).
 
 [editor.meters]
-tip = """Peak meters for the left and right channels, showing what you hear after the Process tab's gain and EQ.
+tip = """Peak meters for the left and right channels, showing what you hear after the mixer, EQ, FX and gain.
 0 dBFS at the top is the digital maximum; healthy peaks sit around -6 to -12. The number is the loudest peak so far."""
 doc = "editor.md#meters"
 
@@ -204,7 +204,7 @@ doc = "editor.md#recenter-mono-bass"
 [editor.recenter_lean]
 tip = """Where the sound sits while it plays: the grey mark is the recording as it is, the green mark is after
 recentering. The text says how far the recording leans. An orange note means one side seems to be
-polarity-flipped (wired backwards), which recentering can't fix: use the Ø (polarity) button in the Process tab's mixer."""
+polarity-flipped (wired backwards), which recentering can't fix: press Ø (polarity) on that track's lane or mixer strip."""
 doc = "editor.md#recenter-gauge"
 
 [editor.show_splits]
