@@ -13,6 +13,7 @@ use taper_core::audio::{self, WriteOptions, AUDIO_EXTENSIONS};
 use taper_core::checksum::{self, ChecksumKind, Status};
 use taper_core::flac::{FlacOptions, VerifyOutcome};
 use taper_core::ops::{self, BreakShift, CmpResult, FixOptions, OutputSpec, SplitNames};
+use taper_core::tags::{self, TagSet, WriteMode};
 use taper_core::timefmt::{format_length, parse_split_point};
 use taper_core::util::{expand_inputs, natural_sort_paths};
 use taper_core::{cue, torrent, OutputFormat, SECTOR_BYTES};
@@ -137,6 +138,9 @@ enum Cmd {
     /// Create, inspect and hash-check .torrent files
     #[command(subcommand)]
     Torrent(TorrentCmd),
+    /// Show, write, copy or remove metadata tags
+    #[command(subcommand)]
+    Tags(TagsCmd),
 }
 
 fn default_jobs() -> usize {
@@ -214,6 +218,9 @@ struct ConvertArgs {
     /// After converting, write an .md5 file per output folder
     #[arg(long)]
     md5: bool,
+    /// Don't copy tags and album art to the new files
+    #[arg(long)]
+    no_tags: bool,
 }
 
 #[derive(Args)]
@@ -525,6 +532,7 @@ fn run(cmd: Cmd) -> Result<bool> {
         }
         Cmd::Fix(a) => fix_cmd(a),
         Cmd::Torrent(t) => torrent_cmd(t),
+        Cmd::Tags(t) => tags_cmd(t),
     }
 }
 
@@ -574,6 +582,10 @@ fn convert(a: ConvertArgs, forced: Option<OutputFormat>) -> Result<bool> {
                 bail!("output would replace the input; choose another --dir or --format");
             }
             ops::convert(f, &dest, &spec)?;
+            // WAV and AIFF stay canonical (no tag chunks) for trading.
+            if !a.no_tags && !matches!(spec.format, OutputFormat::Wav | OutputFormat::Aiff) {
+                tags::copy(f, &dest).with_context(|| format!("copying tags to {}", dest.display()))?;
+            }
             if a.delete_source {
                 std::fs::remove_file(f).with_context(|| format!("could not delete {}", f.display()))?;
             }
@@ -928,4 +940,220 @@ fn torrent_cmd(t: TorrentCmd) -> Result<bool> {
             Ok(r.complete())
         }
     }
+}
+
+// ---------------------------------------------------------------- tags
+
+#[derive(Subcommand)]
+enum TagsCmd {
+    /// Print the tags in each file
+    Show {
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+    },
+    /// Write tags (fields you don't give are kept, unless --clear)
+    Set(Box<TagSetArgs>),
+    /// Copy all tags and album art from one file to another
+    Copy { from: PathBuf, to: PathBuf },
+    /// Remove all tags and album art
+    Remove {
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+    },
+}
+
+#[derive(Args)]
+struct TagSetArgs {
+    /// Files, in track order (folders are expanded and sorted naturally)
+    #[arg(required = true)]
+    files: Vec<PathBuf>,
+    #[arg(long)]
+    title: Option<String>,
+    #[arg(long)]
+    artist: Option<String>,
+    #[arg(long)]
+    album_artist: Option<String>,
+    #[arg(long)]
+    album: Option<String>,
+    /// Recording date: YYYY, YYYY-MM or YYYY-MM-DD
+    #[arg(long)]
+    date: Option<String>,
+    #[arg(long)]
+    track: Option<u32>,
+    /// Total number of tracks
+    #[arg(long)]
+    tracks: Option<u32>,
+    #[arg(long)]
+    disc: Option<u32>,
+    /// Total number of discs
+    #[arg(long)]
+    discs: Option<u32>,
+    #[arg(long)]
+    genre: Option<String>,
+    #[arg(long)]
+    comment: Option<String>,
+    #[arg(long)]
+    venue: Option<String>,
+    #[arg(long)]
+    location: Option<String>,
+    /// Recording source (e.g. "Schoeps MK4 > Sound Devices MixPre-6")
+    #[arg(long)]
+    source: Option<String>,
+    #[arg(long)]
+    lineage: Option<String>,
+    #[arg(long)]
+    taper: Option<String>,
+    /// Any other field, as KEY=VALUE (repeatable)
+    #[arg(long = "field", value_name = "KEY=VALUE")]
+    fields: Vec<String>,
+    /// Front cover image (JPEG, PNG or GIF)
+    #[arg(long)]
+    cover: Option<PathBuf>,
+    /// Number the files 1..N in order and set the track total
+    #[arg(long)]
+    number: bool,
+    /// Take titles, performers and album from a cue sheet, in track order
+    #[arg(long, conflicts_with = "titles")]
+    from_cue: Option<PathBuf>,
+    /// Text file with one title per line, in track order
+    #[arg(long)]
+    titles: Option<PathBuf>,
+    /// Remove fields that aren't given (and album art, unless --cover)
+    #[arg(long)]
+    clear: bool,
+}
+
+fn tag_inputs(files: &[PathBuf]) -> Result<Vec<PathBuf>> {
+    let v = expand_inputs(files, tags::TAG_EXTENSIONS, false)?;
+    if v.is_empty() {
+        bail!("no taggable audio files found");
+    }
+    Ok(v)
+}
+
+fn tags_cmd(c: TagsCmd) -> Result<bool> {
+    match c {
+        TagsCmd::Show { files } => {
+            let mut ok = true;
+            for f in tag_inputs(&files)? {
+                match tags::read(&f) {
+                    Ok(t) if t.is_empty() => println!("{}: no tags", f.display()),
+                    Ok(t) => print!("{}:\n{}", f.display(), tags::describe(&t)),
+                    Err(e) => {
+                        ok = false;
+                        println!("FAILED  {}: {e:#}", f.display());
+                    }
+                }
+            }
+            Ok(ok)
+        }
+        TagsCmd::Copy { from, to } => {
+            if !tags::supported(&from) || !tags::supported(&to) {
+                bail!("both files must be in a format that holds tags");
+            }
+            tags::copy(&from, &to)?;
+            println!("{} -> {}", from.display(), to.display());
+            Ok(true)
+        }
+        TagsCmd::Remove { files } => each_tag_file(&tag_inputs(&files)?, |f, _| {
+            tags::remove(f)?;
+            Ok("tags removed".into())
+        }),
+        TagsCmd::Set(a) => tags_set(*a),
+    }
+}
+
+fn each_tag_file(files: &[PathBuf], f: impl Fn(&Path, usize) -> Result<String>) -> Result<bool> {
+    let mut ok = true;
+    for (i, p) in files.iter().enumerate() {
+        match f(p, i) {
+            Ok(m) => println!("{}: {m}", p.display()),
+            Err(e) => {
+                ok = false;
+                println!("FAILED  {}: {e:#}", p.display());
+            }
+        }
+    }
+    Ok(ok)
+}
+
+fn tags_set(a: TagSetArgs) -> Result<bool> {
+    let files = tag_inputs(&a.files)?;
+    let mut base = TagSet {
+        title: a.title.clone(),
+        artist: a.artist.clone(),
+        album_artist: a.album_artist.clone(),
+        album: a.album.clone(),
+        date: a.date.clone(),
+        track: a.track,
+        track_total: a.tracks,
+        disc: a.disc,
+        disc_total: a.discs,
+        genre: a.genre.clone(),
+        comment: a.comment.clone(),
+        ..Default::default()
+    };
+    for (k, v) in [
+        ("VENUE", &a.venue),
+        ("LOCATION", &a.location),
+        ("SOURCE", &a.source),
+        ("LINEAGE", &a.lineage),
+        ("TAPER", &a.taper),
+    ] {
+        if let Some(v) = v {
+            base.extra.push((k.into(), v.clone()));
+        }
+    }
+    for kv in &a.fields {
+        let (k, v) = kv.split_once('=').ok_or_else(|| anyhow!("--field needs KEY=VALUE, got {kv:?}"))?;
+        if k.is_empty() {
+            bail!("--field needs a key name: {kv:?}");
+        }
+        base.extra.push((k.trim().to_ascii_uppercase(), v.to_string()));
+    }
+    if let Some(c) = &a.cover {
+        base.cover = Some(tags::Cover::from_file(c)?);
+    }
+    let sheet = a.from_cue.as_deref().map(cue::read).transpose()?;
+    if let Some(s) = &sheet {
+        if s.tracks.len() != files.len() {
+            bail!("the cue sheet has {} tracks but {} files were given", s.tracks.len(), files.len());
+        }
+    }
+    let titles: Option<Vec<String>> = match &a.titles {
+        Some(p) => {
+            let text = std::fs::read_to_string(p).with_context(|| format!("reading {}", p.display()))?;
+            let v: Vec<String> = text.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect();
+            if v.len() != files.len() {
+                bail!("{} has {} titles but {} files were given", p.display(), v.len(), files.len());
+            }
+            Some(v)
+        }
+        None => None,
+    };
+    if a.title.is_some() && files.len() > 1 && titles.is_none() && sheet.is_none() {
+        eprintln!("note: giving every file the same --title");
+    }
+    let mode = if a.clear { WriteMode::Replace } else { WriteMode::Merge };
+    let n = files.len() as u32;
+    each_tag_file(&files, |f, i| {
+        let mut t = base.clone();
+        if let Some(s) = &sheet {
+            let c = tags::from_cue(s, i);
+            t.title = t.title.or(c.title);
+            t.artist = t.artist.or(c.artist);
+            t.album = t.album.or(c.album);
+            t.track = t.track.or(c.track);
+            t.track_total = t.track_total.or(c.track_total);
+        }
+        if let Some(v) = &titles {
+            t.title = Some(v[i].clone());
+        }
+        if a.number {
+            t.track = Some(i as u32 + 1);
+            t.track_total = t.track_total.or(Some(n));
+        }
+        tags::write(f, &t, mode)?;
+        Ok("tags written".into())
+    })
 }

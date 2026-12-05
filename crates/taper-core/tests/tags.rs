@@ -1,0 +1,97 @@
+use std::path::Path;
+
+use taper_core::audio::PcmWrite;
+use taper_core::ops::{self, OutputSpec};
+use taper_core::tags::{self, Cover, TagSet, WriteMode};
+use taper_core::wav::WavWriter;
+use taper_core::{OutputFormat, PcmFormat};
+
+// A 1x1 PNG.
+const PNG: &[u8] = &[
+    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00,
+    0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0D, 0x49,
+    0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00,
+    0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+];
+
+fn make(dir: &Path, name: &str, format: OutputFormat) -> std::path::PathBuf {
+    let wav = dir.join(format!("{name}.wav"));
+    let mut w: Box<dyn PcmWrite> = Box::new(WavWriter::create(&wav, PcmFormat::CD).unwrap());
+    w.write(&(0..2352 * 20).map(|i| (i % 251) as u8).collect::<Vec<_>>()).unwrap();
+    w.finish().unwrap();
+    if format == OutputFormat::Wav {
+        return wav;
+    }
+    let out = dir.join(format!("{name}.{}", format.extension()));
+    ops::convert(&wav, &out, &OutputSpec { format, ..Default::default() }).unwrap();
+    out
+}
+
+fn sample() -> TagSet {
+    TagSet {
+        title: Some("Tweezer".into()),
+        artist: Some("Phish".into()),
+        album: Some("1997-11-22 Hampton Coliseum".into()),
+        date: Some("1997-11-22".into()),
+        track: Some(3),
+        track_total: Some(12),
+        disc: Some(1),
+        disc_total: Some(3),
+        genre: Some("Rock".into()),
+        comment: Some("SBD".into()),
+        extra: vec![("VENUE".into(), "Hampton Coliseum".into()), ("SOURCE".into(), "SBD > DAT".into())],
+        cover: Some(Cover { mime: "image/png".into(), data: PNG.to_vec() }),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn tags_roundtrip_in_lossless_formats() {
+    let dir = tempfile::tempdir().unwrap();
+    for format in [OutputFormat::Flac, OutputFormat::WavPack, OutputFormat::Ape] {
+        let f = make(dir.path(), "t", format);
+        let want = sample();
+        tags::write(&f, &want, WriteMode::Merge).unwrap();
+        let got = tags::read(&f).unwrap();
+        assert_eq!(got.title, want.title, "{format}");
+        assert_eq!(got.artist, want.artist, "{format}");
+        assert_eq!(got.album, want.album, "{format}");
+        assert_eq!(got.date, want.date, "{format}");
+        assert_eq!((got.track, got.track_total), (Some(3), Some(12)), "{format}");
+        assert_eq!((got.disc, got.disc_total), (Some(1), Some(3)), "{format}");
+        assert_eq!(got.comment, want.comment, "{format}");
+        assert_eq!(got.extra, want.extra, "{format}");
+        assert_eq!(got.cover.as_ref().map(|c| c.data.as_slice()), Some(PNG), "{format}");
+
+        // Merge keeps what isn't given; Replace drops it.
+        tags::write(&f, &TagSet { title: Some("Ghost".into()), ..Default::default() }, WriteMode::Merge).unwrap();
+        let got = tags::read(&f).unwrap();
+        assert_eq!((got.title.as_deref(), got.artist.as_deref()), (Some("Ghost"), Some("Phish")), "{format}");
+        assert_eq!(got.extra.len(), 2, "{format}");
+        tags::write(&f, &TagSet { title: Some("Ghost".into()), ..Default::default() }, WriteMode::Replace).unwrap();
+        let got = tags::read(&f).unwrap();
+        assert_eq!(got, TagSet { title: Some("Ghost".into()), ..Default::default() }, "{format}");
+
+        // Tags never touch the audio.
+        assert_eq!(taper_core::audio::test_file(&f).unwrap(), taper_core::flac::VerifyOutcome::Ok, "{format}");
+        tags::remove(&f).unwrap();
+        assert!(tags::read(&f).unwrap().is_empty(), "{format}");
+    }
+}
+
+#[test]
+fn tags_copy_between_formats() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = make(dir.path(), "src", OutputFormat::WavPack);
+    tags::write(&src, &sample(), WriteMode::Merge).unwrap();
+    for format in [OutputFormat::Flac, OutputFormat::Ape] {
+        let dst = make(dir.path(), "dst", format);
+        tags::copy(&src, &dst).unwrap();
+        let mut got = tags::read(&dst).unwrap();
+        let mut want = sample();
+        got.cover = None;
+        want.cover = None;
+        assert_eq!(got, want, "{format}");
+        assert!(tags::read(&dst).unwrap().cover.is_some(), "{format}");
+    }
+}

@@ -13,6 +13,7 @@ pub mod flac;
 pub mod format;
 pub mod legacy;
 pub mod ops;
+pub mod tags;
 pub mod timefmt;
 pub mod torrent;
 pub mod util;
