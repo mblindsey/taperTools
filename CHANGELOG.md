@@ -10,6 +10,10 @@
 - The **FX chain window** is now a window of its own that can be moved
   outside TaperTools' main window.
 
+### Fixed
+- Quitting TaperTools after playing through a plugin (Ozone 11, for one)
+  could crash it.
+
 ## 0.1.3
 
 ### New

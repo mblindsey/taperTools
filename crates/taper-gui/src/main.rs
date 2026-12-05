@@ -548,6 +548,17 @@ impl eframe::App for App {
         self.fx_window(&ctx);
         help::end_frame(&ctx, self.tab.help_key());
     }
+
+    /// Quitting with plugins loaded: end the process here, once eframe has
+    /// saved. Tearing down normally frees plugins while playback threads
+    /// still hand theirs to a main thread that has stopped taking work,
+    /// which crashed TaperTools on quit (and some plugins crash in their own
+    /// clean-up code anyway).
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        if taper_core::plugins::any_loaded() {
+            taper_core::plugins::exit_now(0);
+        }
+    }
 }
 
 fn pick_dir_button(ui: &mut egui::Ui, label: &str, key: &str, slot: &mut Option<PathBuf>) {
