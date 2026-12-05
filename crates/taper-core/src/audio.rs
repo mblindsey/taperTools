@@ -1,4 +1,11 @@
 //! Format-independent reading and writing of PCM audio.
+//!
+//! Every format module provides a reader implementing [`PcmRead`] and a
+//! writer implementing [`PcmWrite`], so the operations in [`crate::ops`] and
+//! [`crate::effects`] work on any combination of input and output formats
+//! without knowing about them. Files are recognized by their first bytes
+//! ("magic numbers"), never by their extension: a FLAC file named `.wav` is
+//! still read as FLAC.
 
 use std::fs::File;
 use std::io::Read;
@@ -12,6 +19,7 @@ use crate::{aiff, flac, wav};
 
 /// A source of PCM bytes in WAV layout.
 pub trait PcmRead: Send {
+    /// The sample format of the bytes [`read`](PcmRead::read) produces.
     fn format(&self) -> PcmFormat;
     /// Total PCM bytes this source will produce.
     fn data_len(&self) -> u64;
@@ -21,23 +29,34 @@ pub trait PcmRead: Send {
 
 /// A sink for PCM bytes in WAV layout.
 pub trait PcmWrite: Send {
+    /// Append PCM bytes. Calls may split a sample frame; writers that need whole
+    /// samples keep the remainder until the next call.
     fn write(&mut self, data: &[u8]) -> Result<()>;
     /// Flush and finalise headers. Must be called; dropping without it leaves a broken file.
     fn finish(self: Box<Self>) -> Result<()>;
 }
 
+/// Lossless audio formats TaperTools can read, as detected from a file's contents.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AudioKind {
+    /// RIFF WAVE (including RF64/BW64).
     Wav,
+    /// AIFF or uncompressed AIFF-C.
     Aiff,
+    /// FLAC.
     Flac,
+    /// WavPack.
     WavPack,
+    /// Monkey's Audio.
     Ape,
+    /// Shorten.
     Shn,
+    /// True Audio.
     Tta,
 }
 
 impl AudioKind {
+    /// Short name, as used for the file extension.
     pub fn name(&self) -> &'static str {
         match self {
             AudioKind::Wav => "wav",
@@ -72,6 +91,7 @@ pub fn detect(path: &Path) -> Result<AudioKind> {
     detect_magic(head).ok_or_else(|| Error::Unsupported(path.into()))
 }
 
+/// Match the first bytes of a file against each format's signature.
 fn detect_magic(h: &[u8]) -> Option<AudioKind> {
     if h.len() >= 4 && &h[0..4] == b"fLaC" {
         return Some(AudioKind::Flac);
@@ -94,6 +114,8 @@ fn detect_magic(h: &[u8]) -> Option<AudioKind> {
     None
 }
 
+/// Open any supported lossless file for reading, choosing the decoder from
+/// the file's contents.
 pub fn open(path: &Path) -> Result<Box<dyn PcmRead>> {
     Ok(match detect(path)? {
         AudioKind::Wav => Box::new(wav::WavReader::open(path)?),
@@ -106,14 +128,27 @@ pub fn open(path: &Path) -> Result<Box<dyn PcmRead>> {
     })
 }
 
+/// Encoder settings for every output format, passed to [`create`]. The
+/// defaults are sensible for trading (FLAC level 8 with verification, and so on).
 #[derive(Clone, Debug, Default)]
 pub struct WriteOptions {
+    /// FLAC compression level, verification and threads.
     pub flac: FlacOptions,
+    /// WavPack mode and options.
     pub wavpack: crate::wavpack::WavpackOptions,
+    /// Monkey's Audio compression level.
     pub legacy: legacy::LegacyOptions,
+    /// MP3 / Vorbis / Opus quality.
     pub lossy: crate::lossy::LossyOptions,
 }
 
+/// Create an output file in format `out` for audio in `format`.
+///
+/// `total_bytes_hint` is the PCM length when known in advance: FLAC writes it
+/// into its header (so players see the length without scanning) and checks
+/// it at the end. Formats that can't hold the audio (floating point in FLAC,
+/// more than 8 channels in FLAC, more than 2 in MP3, ...) are refused here,
+/// before anything is written.
 pub fn create(
     path: &Path,
     out: OutputFormat,
@@ -147,17 +182,28 @@ pub fn create(
 /// Everything `len` and `info` report about a file.
 #[derive(Clone, Debug)]
 pub struct AudioInfo {
+    /// Which format the file is in.
     pub kind: AudioKind,
+    /// Decoded sample format.
     pub format: PcmFormat,
+    /// Decoded PCM length in bytes.
     pub data_len: u64,
+    /// Size of the file on disk.
     pub file_size: u64,
+    /// WAV/AIFF: bytes before the audio. 0 for compressed formats.
     pub header_len: u64,
     /// WAV only: header is not the canonical 44-byte form.
     pub non_canonical: bool,
+    /// WAV/AIFF: chunks besides the format and audio chunks are present.
     pub extra_chunks: bool,
+    /// WAV: the `fmt ` chunk uses WAVE_FORMAT_EXTENSIBLE (fine for players,
+    /// but not the canonical form shntool expects).
     pub extensible: bool,
+    /// An ID3v2 tag precedes the audio (some taggers add one to FLAC and WAV).
     pub id3v2: bool,
+    /// The file is shorter than its header says.
     pub truncated: bool,
+    /// WAV: bytes after the last chunk that belong to no chunk.
     pub trailing_bytes: u64,
     /// FLAC only.
     pub flac: Option<flac::StreamInfo>,
@@ -173,11 +219,17 @@ impl AudioInfo {
             self.file_size as f64 / wav as f64
         }
     }
+    /// True when the audio holds a whole number of sample frames. Anything else
+    /// means the last frame was cut off.
     pub fn block_aligned(&self) -> bool {
         self.data_len % self.format.block_align() as u64 == 0
     }
 }
 
+/// Report a file's format, length and header details. Reads headers only,
+/// except for FLAC files whose header has no length (some streaming encoders
+/// leave it 0) and the codecs that keep no length in their header, which
+/// are decoded to count.
 pub fn info(path: &Path) -> Result<AudioInfo> {
     let kind = detect(path)?;
     Ok(match kind {

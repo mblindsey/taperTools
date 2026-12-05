@@ -1,4 +1,13 @@
 //! Cue sheet parsing and generation.
+//!
+//! A cue sheet is a small text file describing the tracks of a CD image:
+//! `FILE` lines name the audio, `TRACK` starts each track and `INDEX 01 mm:ss:ff`
+//! gives where it starts (`ff` counts CD frames, 1/75 second; `INDEX 00` marks
+//! the start of a pregap). Tapers use them to split a whole-set recording
+//! into tracks, and CD burners use them to put track marks on a disc.
+//!
+//! Cue sheets from old Windows tools are often Latin-1 rather than UTF-8;
+//! [`read`] accepts both.
 
 use std::path::Path;
 
@@ -6,10 +15,14 @@ use crate::error::{Error, IoContext, Result};
 use crate::format::SECTOR_BYTES;
 use crate::timefmt::{cue_time, parse_cue_time};
 
+/// One `TRACK` of a cue sheet.
 #[derive(Clone, Debug, Default)]
 pub struct CueTrack {
+    /// The track number as written (normally 1, 2, 3, ...).
     pub number: u32,
+    /// `TITLE` inside the track.
     pub title: Option<String>,
+    /// `PERFORMER` inside the track (falls back to the sheet's when absent).
     pub performer: Option<String>,
     /// INDEX 00 (pregap start) in CD frames, if present.
     pub index0: Option<u64>,
@@ -19,11 +32,16 @@ pub struct CueTrack {
     pub file: Option<String>,
 }
 
+/// A parsed cue sheet.
 #[derive(Clone, Debug, Default)]
 pub struct CueSheet {
+    /// The sheet-level `TITLE` (album / show title).
     pub title: Option<String>,
+    /// The sheet-level `PERFORMER` (the band).
     pub performer: Option<String>,
+    /// Every `FILE` named, in order.
     pub files: Vec<String>,
+    /// The tracks, in order.
     pub tracks: Vec<CueTrack>,
 }
 
@@ -33,6 +51,23 @@ impl CueSheet {
     /// as shntool does.
     pub fn split_points(&self) -> Vec<u64> {
         self.tracks.iter().skip(1).map(|t| t.index1 * SECTOR_BYTES).filter(|&b| b > 0).collect()
+    }
+
+    /// The same split points for audio in any format. Cue times count CD
+    /// frames (1/75 second); every common rate (44.1, 48, 88.2, 96, 176.4,
+    /// 192 kHz) is a whole number of samples per frame, so the positions are
+    /// exact. For other rates they round down to the sample before.
+    pub fn split_points_for(&self, fmt: &crate::format::PcmFormat) -> Vec<u64> {
+        if fmt.is_cd_quality() {
+            return self.split_points();
+        }
+        let align = fmt.block_align() as u64;
+        self.tracks
+            .iter()
+            .skip(1)
+            .map(|t| t.index1.saturating_mul(fmt.sample_rate as u64) / 75 * align)
+            .filter(|&b| b > 0)
+            .collect()
     }
 }
 
@@ -63,6 +98,8 @@ fn tokens(line: &str) -> Vec<String> {
     out
 }
 
+/// Parse cue sheet text. Unknown commands (`REM`, `CATALOG`, `FLAGS`, ...)
+/// are skipped; a track without `INDEX 01` is an error.
 pub fn parse(text: &str) -> std::result::Result<CueSheet, String> {
     let mut sheet = CueSheet::default();
     let mut current_file: Option<String> = None;
@@ -132,6 +169,7 @@ pub fn parse(text: &str) -> std::result::Result<CueSheet, String> {
     Ok(sheet)
 }
 
+/// Read and parse the cue sheet at `path` (UTF-8 or Latin-1).
 pub fn read(path: &Path) -> Result<CueSheet> {
     let bytes = std::fs::read(path).at(path)?;
     // Cue sheets are often Latin-1; fall back byte-for-byte when not UTF-8.
@@ -142,8 +180,24 @@ pub fn read(path: &Path) -> Result<CueSheet> {
     parse(&text).map_err(|m| Error::format(path, m))
 }
 
+/// Quote a value for a cue sheet. The format has no escape character, so
+/// quotes inside become apostrophes, and line breaks and other control
+/// characters (a title from a tag could hold them) become spaces, so a value
+/// can never start a new cue command.
 fn quote(s: &str) -> String {
-    format!("\"{}\"", s.replace('"', "'"))
+    let clean: String = s
+        .chars()
+        .map(|c| {
+            if c == '"' {
+                '\''
+            } else if c.is_control() {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect();
+    format!("\"{clean}\"")
 }
 
 impl CueSheet {
@@ -252,5 +306,7 @@ FILE "show.wav" WAVE
         let c = parse(&s).unwrap();
         assert_eq!(c.tracks.len(), 2);
         assert_eq!(c.split_points(), vec![2352 * 75 * 10]);
+        let hires = crate::format::PcmFormat { sample_rate: 96000, channels: 2, bits_per_sample: 24, float: false };
+        assert_eq!(c.split_points_for(&hires), vec![96000 * 6 * 10]);
     }
 }

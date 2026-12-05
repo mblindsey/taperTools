@@ -1,6 +1,11 @@
 //! Internet lookups: setlists from setlist.fm, and band abbreviations and
 //! Live Music Archive membership from archive.org. Parsing is kept apart
 //! from fetching so it can be tested offline.
+//!
+//! Both services are optional: nothing here runs unless the user asks for a
+//! lookup, and setlist.fm needs each user's own free API key (TaperTools has
+//! none built in). Requests time out after 20 seconds, carry a TaperTools user
+//! agent and send nothing about the user beyond the search itself.
 
 use serde::Deserialize;
 
@@ -35,42 +40,58 @@ fn percent_encode(s: &str) -> String {
 
 // ---------------------------------------------------------------- setlist.fm
 
+/// A show's setlist, from setlist.fm.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Setlist {
+    /// The artist as setlist.fm names it.
     pub artist: String,
+    /// Show date.
     pub date: ShowDate,
+    /// Venue name.
     pub venue: Option<String>,
     /// "Ithaca, NY" or "Amsterdam, Netherlands".
     pub city: Option<String>,
+    /// Tour name, if setlist.fm has one.
     pub tour: Option<String>,
+    /// The sets in order (encores included).
     pub sets: Vec<Set>,
+    /// Notes about the show.
     pub info: Option<String>,
     /// The setlist's page, which setlist.fm requires as attribution.
     pub url: String,
 }
 
+/// One set of a show (a set, or an encore).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Set {
     /// "Set 1", "Set 2", "Encore", or the set's own name.
     pub name: String,
+    /// The songs in order.
     pub songs: Vec<Song>,
 }
 
+/// One song in a set.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Song {
+    /// Song title.
     pub name: String,
     /// Song continues into the next one (written "->" by tapers).
     pub segue: bool,
+    /// Original artist, when the song is a cover.
     pub cover_of: Option<String>,
+    /// Guest performer.
     pub guest: Option<String>,
+    /// Other notes ("acoustic", "with tease of ...").
     pub info: Option<String>,
 }
 
 impl Setlist {
+    /// Songs in all sets.
     pub fn song_count(&self) -> usize {
         self.sets.iter().map(|s| s.songs.len()).sum()
     }
 
+    /// All songs in order, across sets.
     pub fn songs(&self) -> impl Iterator<Item = &Song> {
         self.sets.iter().flat_map(|s| s.songs.iter())
     }
@@ -314,19 +335,30 @@ pub fn abbreviation_from_identifiers(json: &str) -> Result<Option<String>> {
 pub struct LmaBand {
     /// Collection identifier (needed when uploading).
     pub collection: String,
+    /// The collection's title (the band name as the archive writes it).
     pub title: String,
+    /// The abbreviation most of its items start with.
     pub abbreviation: Option<String>,
 }
 
 /// Find a band in the Live Music Archive. `None` means the band has no LMA
 /// collection, so its shows can't be uploaded there.
 pub fn lookup_lma_band(band: &str) -> Result<Option<LmaBand>> {
-    let q = format!("mediatype:collection AND collection:etree AND title:(\"{}\")", band.replace('"', ""));
+    // The band name goes inside a quoted phrase of archive.org's search
+    // language; quotes and backslashes are dropped so the name can't end the
+    // phrase early and change the query.
+    let phrase: String = band.chars().filter(|c| !matches!(c, '"' | '\\')).collect();
+    let q = format!("mediatype:collection AND collection:etree AND title:(\"{phrase}\")");
     let found = parse_collections(&ia_search(&q, "identifier,title", 10)?)?;
     let norm = |s: &str| s.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect::<String>();
     let Some((collection, title)) = found.iter().find(|(_, t)| norm(t) == norm(band)).or(found.first()).cloned() else {
         return Ok(None);
     };
+    // The identifier comes from archive.org's answer and goes unquoted into
+    // the next query: only accept identifier characters.
+    if collection.is_empty() || !collection.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')) {
+        return Err(Error::msg(format!("archive.org returned an odd collection identifier {collection:?}")));
+    }
     let items = ia_search(&format!("collection:{collection} AND mediatype:etree"), "identifier", 50)?;
     Ok(Some(LmaBand { collection, title, abbreviation: abbreviation_from_identifiers(&items)? }))
 }

@@ -27,6 +27,7 @@ pub struct ChannelSelect {
 }
 
 impl ChannelSelect {
+    /// Keep only `channels` (0-based, in this order; repeats allowed) of `inner`.
     pub fn new(inner: Box<dyn PcmRead>, channels: Vec<usize>) -> Result<ChannelSelect> {
         let src = inner.format();
         if channels.is_empty() {
@@ -93,6 +94,11 @@ pub fn parse_channel_list(s: &str) -> std::result::Result<Vec<usize>, String> {
         let b: usize = b.parse().map_err(|_| format!("bad channel {part:?}"))?;
         if a == 0 || b == 0 || b < a {
             return Err(format!("bad channel range {part:?} (channels count from 1)"));
+        }
+        // No file has more than 64 channels; this also stops a typo like
+        // `1-1000000000` from building a billion-entry list.
+        if b > 64 {
+            return Err(format!("bad channel {part:?} (files have at most 64 channels)"));
         }
         out.extend((a..=b).map(|c| c - 1));
     }
@@ -168,7 +174,9 @@ fn read_ixml(path: &Path) -> Result<Option<String>> {
             f.read_exact(&mut b).at(path)?;
             return Ok(Some(String::from_utf8_lossy(&b).trim_end_matches('\0').to_string()));
         }
-        pos += 8 + size + (size & 1);
+        // Saturating: a damaged RF64 size near 2^64 must end the walk, not
+        // wrap around and restart it.
+        pos = pos.saturating_add(8).saturating_add(size).saturating_add(size & 1);
     }
     Ok(None)
 }
@@ -176,10 +184,14 @@ fn read_ixml(path: &Path) -> Result<Option<String>> {
 /// Per-channel peak and RMS level in dBFS.
 #[derive(Clone, Debug)]
 pub struct ChannelLevel {
+    /// Highest sample level, dBFS (negative infinity for silence).
     pub peak_db: f64,
+    /// Average (RMS) level, dBFS.
     pub rms_db: f64,
 }
 
+/// Peak and RMS level of every channel of a file, for spotting the live and
+/// dead tracks of a polywav at a glance. Decodes the whole file.
 pub fn channel_levels(path: &Path) -> Result<Vec<ChannelLevel>> {
     let mut r = audio::open(path)?;
     let fmt = r.format();

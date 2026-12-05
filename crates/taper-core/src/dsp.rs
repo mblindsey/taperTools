@@ -89,6 +89,7 @@ pub struct Loudness {
 }
 
 impl LoudnessMeter {
+    /// A meter for audio in `fmt` (its rate sets the K-weighting filters).
     pub fn new(fmt: PcmFormat) -> LoudnessMeter {
         let channels = fmt.channels as usize;
         LoudnessMeter {
@@ -103,6 +104,7 @@ impl LoudnessMeter {
         }
     }
 
+    /// Feed interleaved samples (any chunk size).
     pub fn process(&mut self, interleaved: &[f32]) {
         for frame in interleaved.chunks_exact(self.channels) {
             let mut e = 0.0;
@@ -122,6 +124,7 @@ impl LoudnessMeter {
         }
     }
 
+    /// End the measurement (closing the last partial gating block).
     pub fn finish(self) -> Loudness {
         let blocks = self.segments.windows(4).map(|w| w.iter().sum::<f64>() / 4.0).collect();
         Loudness { blocks, peak: self.peak }
@@ -158,6 +161,7 @@ pub fn integrated<'a>(tracks: impl IntoIterator<Item = &'a Loudness> + Clone) ->
 /// ReplayGain 2.0 reference loudness.
 pub const REPLAYGAIN_REFERENCE_LUFS: f64 = -18.0;
 
+/// ReplayGain 2.0 gain for audio at `lufs`: the change that brings it to −18 LUFS.
 pub fn replaygain_db(lufs: f64) -> f64 {
     REPLAYGAIN_REFERENCE_LUFS - lufs
 }
@@ -176,6 +180,7 @@ pub struct Deemphasis {
 }
 
 impl Deemphasis {
+    /// A de-emphasis filter for audio in `fmt`.
     pub fn new(fmt: PcmFormat) -> Deemphasis {
         let fs = fmt.sample_rate as f64;
         // H(s) = (1 + s*t2) / (1 + s*t1) mapped with the matched-z transform
@@ -195,6 +200,7 @@ impl Deemphasis {
         }
     }
 
+    /// Filter interleaved samples in place.
     pub fn process(&mut self, interleaved: &mut [f32]) {
         for frame in interleaved.chunks_exact_mut(self.channels) {
             for (c, s) in frame.iter_mut().enumerate() {
@@ -228,8 +234,10 @@ pub enum Dither {
 }
 
 impl Dither {
+    /// Every choice, for menus.
     pub const ALL: [Dither; 4] = [Dither::None, Dither::Rpdf, Dither::Tpdf, Dither::Shaped];
 
+    /// Name used on the command line and in settings.
     pub fn name(self) -> &'static str {
         match self {
             Dither::None => "none",
@@ -277,10 +285,15 @@ pub struct Quantizer {
 }
 
 impl Quantizer {
+    /// A quantizer to `fmt` with TPDF dither.
     pub fn new(fmt: PcmFormat) -> Quantizer {
         Quantizer::with_dither(fmt, Dither::Tpdf)
     }
 
+    /// A quantizer to `fmt` with the given dither. Dither only applies when the
+    /// output is integer PCM of fewer than 32 bits; samples already exactly on
+    /// the output grid (audio that was never changed) pass through untouched,
+    /// so a copy stays bit-identical.
     pub fn with_dither(fmt: PcmFormat, dither: Dither) -> Quantizer {
         let channels = fmt.channels.max(1) as usize;
         let shape = dither == Dither::Shaped
@@ -308,6 +321,9 @@ impl Quantizer {
         (self.rng.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 11) as f64 / (1u64 << 53) as f64
     }
 
+    /// Convert interleaved float samples (±1.0 full scale) to output bytes in
+    /// WAV layout, appending to `out`. For integer output, values beyond full
+    /// scale are clipped; float output keeps them (float files can go above 0 dBFS).
     pub fn quantize(&mut self, samples: &[f32], out: &mut Vec<u8>) {
         if self.float {
             for &s in samples {

@@ -2,6 +2,14 @@
 //!
 //! Samples are converted to and from the WAV byte layout (little-endian,
 //! 8-bit unsigned) so the rest of the library sees one PCM layout.
+//!
+//! AIFF is Apple's counterpart to WAV, built on the same idea (an IFF
+//! container of chunks) but big-endian: the `FORM` header, then a `COMM` chunk
+//! (channels, frame count, bits, and the sample rate as an 80-bit extended
+//! float) and an `SSND` chunk holding the samples. AIFF-C adds a compression
+//! type to `COMM`: `NONE`/`twos` (big-endian PCM), `sowt` (little-endian PCM,
+//! as some Macs write) and `fl32`/`fl64` (floating point) are read here;
+//! genuinely compressed AIFF-C is refused.
 
 use std::fs::File;
 use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
@@ -10,15 +18,22 @@ use std::path::{Path, PathBuf};
 use crate::error::{Error, IoContext, Result};
 use crate::format::PcmFormat;
 
+/// Where the audio is in an AIFF file, and what the header says about it.
 #[derive(Clone, Debug)]
 pub struct AiffLayout {
+    /// Sample format from `COMM` (bits rounded up to whole bytes).
     pub format: PcmFormat,
+    /// Byte offset of the first sample (after the `SSND` offset field).
     pub data_offset: u64,
+    /// Bytes of whole sample frames actually present in the file.
     pub data_len: u64,
+    /// Bytes the `SSND` chunk claims (more than `data_len` when truncated).
     pub declared_data_len: u64,
+    /// Size of the whole file.
     pub file_size: u64,
     /// AIFF-C 'sowt': samples are already little-endian.
     pub little_endian: bool,
+    /// Chunks other than `COMM` and `SSND` are present (names, markers, ...).
     pub extra_chunks: bool,
 }
 
@@ -30,6 +45,10 @@ fn be32(b: &[u8]) -> u32 {
 }
 
 /// Decode an 80-bit IEEE 754 extended float (big-endian) to f64.
+///
+/// AIFF stores the sample rate in this old 68k/x87 format: 1 sign bit, a
+/// 15-bit exponent biased by 16383, and a 64-bit mantissa with an explicit
+/// leading 1 bit. The value is mantissa × 2^(exponent − 16383 − 63).
 pub fn ext80_to_f64(b: &[u8; 10]) -> f64 {
     let sign = b[0] & 0x80 != 0;
     let exp = (((b[0] & 0x7f) as i32) << 8) | b[1] as i32;
@@ -59,6 +78,8 @@ pub fn u32_to_ext80(v: u32) -> [u8; 10] {
     out
 }
 
+/// Walk an AIFF/AIFF-C file's chunks and report where the audio is. Reads
+/// headers only.
 pub fn parse_layout(path: &Path) -> Result<AiffLayout> {
     let mut f = File::open(path).at(path)?;
     let file_size = f.metadata().at(path)?.len();
@@ -105,8 +126,13 @@ pub fn parse_layout(path: &Path) -> Result<AiffLayout> {
                         }
                     }
                 }
-                // Container size rounds up to whole bytes.
-                let container_bits = (bits as u32).div_ceil(8) as u16 * 8;
+                // Container size rounds up to whole bytes (20-bit audio sits in
+                // 24-bit containers). A damaged header can claim any size, so
+                // anything over 64 bits is refused before the arithmetic.
+                if bits == 0 || bits > 64 {
+                    return Err(Error::format(path, format!("unsupported sample size {bits} bits")));
+                }
+                let container_bits = bits.div_ceil(8) * 8;
                 let pf =
                     PcmFormat { sample_rate: rate.round() as u32, channels, bits_per_sample: container_bits, float };
                 pf.validate().map_err(|m| Error::format(path, m))?;
@@ -148,6 +174,7 @@ pub fn swap_layout(buf: &mut [u8], bytes_per_sample: usize) {
     }
 }
 
+/// Streams an AIFF file's samples, converted to the WAV byte layout.
 pub struct AiffReader {
     inner: BufReader<File>,
     remaining: u64,
@@ -157,6 +184,7 @@ pub struct AiffReader {
 }
 
 impl AiffReader {
+    /// Open `path` and position the reader at the first sample.
     pub fn open(path: &Path) -> Result<Self> {
         let layout = parse_layout(path)?;
         let mut f = File::open(path).at(path)?;
@@ -169,6 +197,7 @@ impl AiffReader {
             pos: 0,
         })
     }
+    /// What [`parse_layout`] found.
     pub fn layout(&self) -> &AiffLayout {
         &self.layout
     }
@@ -207,14 +236,18 @@ impl crate::audio::PcmRead for AiffReader {
     }
 }
 
+/// Writes an AIFF file (AIFF-C for floating point) from WAV-layout bytes;
+/// the header's sizes are filled in by `finish`.
 pub struct AiffWriter {
     out: BufWriter<File>,
     path: PathBuf,
     written: u64,
     format: PcmFormat,
+    // Bytes of a sample split across two `write` calls, kept until the rest arrives.
     carry: Vec<u8>,
 }
 
+/// The FORM, (FVER,) COMM and SSND headers for `data_len` bytes of samples.
 fn aiff_header(format: PcmFormat, data_len: u64) -> Result<Vec<u8>> {
     // Floating point needs AIFF-C ('fl32'/'fl64'), which adds an FVER chunk
     // and a compression type and name to COMM.
@@ -261,6 +294,7 @@ fn aiff_header(format: PcmFormat, data_len: u64) -> Result<Vec<u8>> {
 }
 
 impl AiffWriter {
+    /// Create `path` (replacing any existing file) with a placeholder header.
     pub fn create(path: &Path, format: PcmFormat) -> Result<Self> {
         let f = File::create(path).at(path)?;
         let mut out = BufWriter::with_capacity(1 << 16, f);

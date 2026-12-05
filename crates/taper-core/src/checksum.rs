@@ -4,6 +4,16 @@
 //! * `.ffp` - FLAC fingerprint: the MD5 of the audio stored in each FLAC header
 //! * `.st5` - MD5 of the decoded audio data (`shntool hash` format)
 //! * `.sfv` - CRC32 of each whole file
+//!
+//! Why so many kinds: a plain `.md5` changes whenever a tag is edited, while
+//! `.ffp` and `.st5` cover only the audio, so they still match after
+//! retagging, and an `.st5` matches across formats (the same audio as WAV,
+//! FLAC or SHN gives the same value). Traders use them to prove a copy is
+//! bit-for-bit the same recording as the original circulation.
+//!
+//! Checksum files come from anywhere, so the names they list are resolved
+//! with [`crate::util::resolve_listed`], which refuses names that lead
+//! outside the checksum file's own folder.
 
 use std::fs::File;
 use std::io::Read;
@@ -15,15 +25,21 @@ use crate::error::{Error, IoContext, Result};
 use crate::util::{hex, rel_slash, resolve_listed};
 use crate::{flac, ops};
 
+/// The checksum file formats TaperTools reads and writes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChecksumKind {
+    /// `.md5`: MD5 of each whole file.
     Md5,
+    /// `.ffp`: the audio MD5 from each FLAC file's header.
     Ffp,
+    /// `.st5`: MD5 of each file's decoded audio (any lossless format).
     St5,
+    /// `.sfv`: CRC32 of each whole file.
     Sfv,
 }
 
 impl ChecksumKind {
+    /// The file extension for this kind.
     pub fn extension(&self) -> &'static str {
         match self {
             ChecksumKind::Md5 => "md5",
@@ -32,6 +48,7 @@ impl ChecksumKind {
             ChecksumKind::Sfv => "sfv",
         }
     }
+    /// The kind a checksum file's extension names, if any.
     pub fn from_extension(p: &Path) -> Option<Self> {
         let e = p.extension()?.to_str()?.to_ascii_lowercase();
         Some(match e.as_str() {
@@ -93,6 +110,7 @@ pub fn compute(kind: ChecksumKind, path: &Path) -> Result<String> {
 }
 
 /// One line of a checksum file.
+/// One line of a checksum file, in the layout the usual tools write.
 pub fn format_line(kind: ChecksumKind, name: &str, value: &str) -> String {
     match kind {
         ChecksumKind::Md5 => format!("{value} *{name}"),
@@ -132,9 +150,12 @@ pub fn create(kind: ChecksumKind, files: &[PathBuf], out: &Path, mut progress: i
     Ok(text)
 }
 
+/// One line read from a checksum file.
 #[derive(Clone, Debug)]
 pub struct Entry {
+    /// The file name as listed (relative, with either slash style).
     pub name: String,
+    /// The checksum it should have (MD5s lowercase, CRC32s uppercase).
     pub expected: String,
 }
 
@@ -189,18 +210,31 @@ fn parse_hash_first(line: &str) -> Option<Entry> {
     Some(Entry { name: rest.to_string(), expected: hash.to_ascii_lowercase() })
 }
 
+/// What verifying one entry found.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Status {
+    /// The file is there and matches.
     Ok,
-    Mismatch { actual: String },
+    /// The file is there but its checksum differs: it is damaged or a different
+    /// version.
+    Mismatch {
+        /// The checksum the file has now.
+        actual: String,
+    },
+    /// The listed file doesn't exist.
     Missing,
+    /// The file couldn't be checked (unreadable, not audio for `.st5`, an unsafe name).
     Error(String),
 }
 
+/// The result for one entry of a checksum file.
 #[derive(Clone, Debug)]
 pub struct VerifyLine {
+    /// The file name as listed in the checksum file.
     pub name: String,
+    /// Where the file was looked for.
     pub path: PathBuf,
+    /// What was found.
     pub status: Status,
 }
 
@@ -220,7 +254,17 @@ pub fn verify(path: &Path, mut progress: impl FnMut(&VerifyLine)) -> Result<Vec<
     let base = path.parent().map(Path::to_path_buf).unwrap_or_default();
     let mut out = Vec::new();
     for e in entries {
-        let file = resolve_listed(&base, &e.name);
+        let Some(file) = resolve_listed(&base, &e.name) else {
+            // A name like `../../x`: refuse it rather than read outside the folder.
+            let line = VerifyLine {
+                name: e.name,
+                path: base.clone(),
+                status: Status::Error("the name points outside this folder; not checked".into()),
+            };
+            progress(&line);
+            out.push(line);
+            continue;
+        };
         let status = if !file.exists() {
             Status::Missing
         } else {

@@ -84,10 +84,36 @@ fn binary_path(bundle: &Path) -> Result<PathBuf> {
     } else {
         vec![bundle.join("Contents").join(format!("{arch}-linux")).join(format!("{stem}.so"))]
     };
-    candidates
-        .into_iter()
-        .find(|p| p.is_file())
-        .ok_or_else(|| Error::msg(format!("{} has no binary for this computer ({arch})", bundle.display())))
+    if let Some(p) = candidates.iter().find(|p| p.is_file()) {
+        return Ok(p.clone());
+    }
+    // The binary is normally named after the bundle, but a bundle folder
+    // renamed by the user (or an installer) no longer matches: then take
+    // the one binary in the folder for this computer, if there is exactly one.
+    for dir in candidates.iter().filter_map(|c| c.parent()) {
+        let Ok(rd) = std::fs::read_dir(dir) else { continue };
+        let want = if cfg!(target_os = "macos") {
+            None
+        } else if cfg!(windows) {
+            Some("vst3")
+        } else {
+            Some("so")
+        };
+        let files: Vec<PathBuf> = rd
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| {
+                p.is_file()
+                    && match want {
+                        None => true,
+                        Some(x) => p.extension().is_some_and(|e| e.eq_ignore_ascii_case(x)),
+                    }
+            })
+            .collect();
+        if let [only] = files.as_slice() {
+            return Ok(only.clone());
+        }
+    }
+    Err(Error::msg(format!("{} has no binary for this computer ({arch})", bundle.display())))
 }
 
 #[cfg(target_os = "macos")]
@@ -104,6 +130,13 @@ mod cf {
         pub fn CFBundleCreate(alloc: *const c_void, url: *mut c_void) -> *mut c_void;
         pub fn CFRelease(cf: *mut c_void);
     }
+}
+
+static LOADED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// True once any plugin binary has been loaded into this process.
+pub(crate) fn any_loaded() -> bool {
+    LOADED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 impl Module {
@@ -127,6 +160,7 @@ impl Module {
         let fail = |what: &str| Error::msg(format!("{}: {what}", bundle.display()));
         unsafe {
             let lib = libloading::Library::new(&bin).map_err(|e| fail(&format!("can't load ({e})")))?;
+            LOADED.store(true, std::sync::atomic::Ordering::Relaxed);
             #[cfg(target_os = "linux")]
             {
                 type Entry = unsafe extern "system" fn(*mut c_void) -> bool;
@@ -281,6 +315,10 @@ impl IHostApplicationTrait for HostApp {
 }
 
 /// An in-memory IBStream for plugin state.
+///
+/// The plugin calls these methods from C++, so they must never panic (a
+/// panic can't unwind into C++ and would abort the program): arithmetic is
+/// saturating and every position is checked against the buffer.
 struct MemStream {
     data: RefCell<Vec<u8>>,
     pos: Cell<usize>,
@@ -295,7 +333,14 @@ impl IBStreamTrait for MemStream {
         let d = self.data.borrow();
         let pos = self.pos.get();
         let n = (n.max(0) as usize).min(d.len().saturating_sub(pos));
-        std::ptr::copy_nonoverlapping(d.as_ptr().add(pos), buffer as *mut u8, n);
+        // n is 0 when pos is at or past the end (after a seek beyond it), and
+        // then the pointer must not even be formed.
+        if n > 0 {
+            if buffer.is_null() {
+                return kInvalidArgument;
+            }
+            std::ptr::copy_nonoverlapping(d.as_ptr().add(pos), buffer as *mut u8, n);
+        }
         self.pos.set(pos + n);
         if !read.is_null() {
             *read = n as i32;
@@ -307,8 +352,21 @@ impl IBStreamTrait for MemStream {
         let mut d = self.data.borrow_mut();
         let pos = self.pos.get();
         let n = n.max(0) as usize;
-        if d.len() < pos + n {
-            d.resize(pos + n, 0);
+        if n == 0 {
+            if !written.is_null() {
+                *written = 0;
+            }
+            return kResultOk;
+        }
+        // Plugin state is kilobytes to a few megabytes; a write that would
+        // grow it past 1 GiB (say after a seek to a huge offset) is refused
+        // rather than allowed to exhaust memory.
+        let end = match pos.checked_add(n) {
+            Some(e) if e <= 1 << 30 && !buffer.is_null() => e,
+            _ => return kResultFalse,
+        };
+        if d.len() < end {
+            d.resize(end, 0);
         }
         std::ptr::copy_nonoverlapping(buffer as *const u8, d.as_mut_ptr().add(pos), n);
         self.pos.set(pos + n);
@@ -326,7 +384,7 @@ impl IBStreamTrait for MemStream {
             m if m == IStreamSeekMode_::kIBSeekEnd as i32 => len,
             _ => return kInvalidArgument,
         };
-        let p = (base + pos).max(0);
+        let p = base.saturating_add(pos).max(0);
         self.pos.set(p as usize);
         if !result.is_null() {
             *result = p;
@@ -364,7 +422,7 @@ impl IParamValueQueueTrait for ValueQueue {
         1
     }
     unsafe fn getPoint(&self, index: i32, offset: *mut i32, value: *mut f64) -> tresult {
-        if index != 0 {
+        if index != 0 || offset.is_null() || value.is_null() {
             return kResultFalse;
         }
         *offset = 0;
@@ -401,6 +459,15 @@ impl IParameterChangesTrait for Changes {
 
 // ---------------------------------------------------------------- instance
 
+/// A loaded instance of a VST3 effect.
+///
+/// A VST3 plugin is two COM-style objects: the component (`IComponent` +
+/// `IAudioProcessor`, which processes audio) and the edit controller
+/// (`IEditController`, which owns parameters and their display). Simple
+/// plugins implement both in one object; most keep them separate and talk
+/// through `IConnectionPoint`. Parameter changes are sent to both: to the
+/// controller right away (so it reports the new value) and to the processor
+/// with the next audio block, as the VST3 rules require.
 pub struct Vst3Plugin {
     info: PluginInfo,
     component: ComPtr<IComponent>,
@@ -425,6 +492,8 @@ pub struct Vst3Plugin {
 unsafe impl Send for Vst3Plugin {}
 
 impl Vst3Plugin {
+    /// Create and initialize the plugin class `info` describes. Must run on the
+    /// main thread (see [`crate::plugins::load`], which ensures it).
     pub fn load(info: &PluginInfo) -> Result<Vst3Plugin> {
         let module = Module::open(&info.path)?;
         let cid = unhex(&info.id).ok_or_else(|| Error::msg("bad VST3 class ID"))?;
@@ -643,7 +712,17 @@ impl Plugin for Vst3Plugin {
         if !self.active {
             return Err(Error::msg("plugin not active"));
         }
-        // Map our channels onto the plugin's: repeat mono, average extras.
+        // The buffers were sized for max_block in activate().
+        if input.is_empty() || frames > self.in_bufs[0].len() {
+            return Err(Error::msg(format!(
+                "{}: bad block ({frames} frames, {} channels)",
+                self.info.name,
+                input.len()
+            )));
+        }
+        // Map our channels onto the plugin's input: when the plugin has more
+        // channels than we do, ours repeat (mono feeds both sides of a
+        // stereo-only plugin).
         for (c, buf) in self.in_bufs.iter_mut().enumerate().take(self.in_ch) {
             let src = &input[c % input.len()];
             buf[..frames].copy_from_slice(&src[..frames]);
@@ -701,9 +780,24 @@ impl Plugin for Vst3Plugin {
             return Err(Error::msg(format!("{}: processing failed ({r})", self.info.name)));
         }
         self.pos += frames as i64;
-        for (c, out) in output.iter_mut().enumerate() {
-            let src = &self.out_bufs[c.min(self.out_ch - 1)];
-            out[..frames].copy_from_slice(&src[..frames]);
+        if output.len() == 1 && self.out_ch > 1 {
+            // Mono through a stereo-only plugin: mix its outputs back to one
+            // channel, so nothing it put on the right side is lost.
+            let scale = 1.0 / self.out_ch as f32;
+            let out = &mut output[0][..frames];
+            out.fill(0.0);
+            for b in &self.out_bufs {
+                for (o, &v) in out.iter_mut().zip(&b[..frames]) {
+                    *o += v * scale;
+                }
+            }
+        } else {
+            // Otherwise channel for channel; if the plugin has fewer outputs
+            // than we need, its last output fills the rest.
+            for (c, out) in output.iter_mut().enumerate() {
+                let src = &self.out_bufs[c.min(self.out_ch - 1)];
+                out[..frames].copy_from_slice(&src[..frames]);
+            }
         }
         Ok(())
     }

@@ -1,4 +1,17 @@
 //! BitTorrent (v1) metainfo files: create, inspect and hash-check.
+//!
+//! A `.torrent` file describes a folder (or single file) as a list of files and
+//! the SHA-1 hash of every fixed-size "piece" of their concatenated bytes. It
+//! is how live recordings are shared on trackers like etree's: the hashes let
+//! [`verify`] check a downloaded copy piece by piece and name the damaged files.
+//!
+//! The file format is "bencode": integers `i42e`, byte strings `5:hello`,
+//! lists `l...e` and dictionaries `d...e` with keys in sorted order. The
+//! torrent's identity (the info hash) is the SHA-1 of the bencoded `info`
+//! dictionary exactly as stored in the file.
+//!
+//! Torrents come from anyone; [`parse`] refuses file names that could point
+//! outside the download folder and sizes that don't add up.
 
 use std::collections::BTreeMap;
 use std::fs::File;
@@ -11,18 +24,25 @@ use crate::error::{Error, IoContext, Result};
 
 // ---------------------------------------------------------------- bencode
 
+/// A bencoded value.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Value {
+    /// `i<number>e`
     Int(i64),
+    /// `<length>:<bytes>` (text or binary)
     Bytes(Vec<u8>),
+    /// `l<values>e`
     List(Vec<Value>),
+    /// `d<key><value>...e`, keys sorted (a BTreeMap keeps them that way).
     Dict(BTreeMap<Vec<u8>, Value>),
 }
 
 impl Value {
+    /// A byte string holding `s`.
     pub fn str(s: &str) -> Value {
         Value::Bytes(s.as_bytes().to_vec())
     }
+    /// Append the bencoding of this value to `out`.
     pub fn encode(&self, out: &mut Vec<u8>) {
         match self {
             Value::Int(i) => out.extend_from_slice(format!("i{i}e").as_bytes()),
@@ -45,32 +65,38 @@ impl Value {
             }
         }
     }
+    /// The bencoding of this value.
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut v = Vec::new();
         self.encode(&mut v);
         v
     }
+    /// A dictionary entry, if this is a dictionary that has `key`.
     pub fn get(&self, key: &str) -> Option<&Value> {
         match self {
             Value::Dict(d) => d.get(key.as_bytes()),
             _ => None,
         }
     }
+    /// The bytes, if this is a byte string.
     pub fn as_bytes(&self) -> Option<&[u8]> {
         match self {
             Value::Bytes(b) => Some(b),
             _ => None,
         }
     }
+    /// The byte string as text (invalid UTF-8 replaced).
     pub fn as_str(&self) -> Option<String> {
         self.as_bytes().map(|b| String::from_utf8_lossy(b).into_owned())
     }
+    /// The number, if this is an integer.
     pub fn as_int(&self) -> Option<i64> {
         match self {
             Value::Int(i) => Some(*i),
             _ => None,
         }
     }
+    /// The items, if this is a list.
     pub fn as_list(&self) -> Option<&[Value]> {
         match self {
             Value::List(l) => Some(l),
@@ -80,6 +106,9 @@ impl Value {
 }
 
 /// Decode one value; returns it and the bytes consumed.
+///
+/// Nesting is limited to 64 levels, so a file of a million `l`s can't
+/// exhaust the stack.
 pub fn decode(data: &[u8]) -> std::result::Result<(Value, usize), String> {
     fn go(d: &[u8], i: usize, depth: u32) -> std::result::Result<(Value, usize), String> {
         if depth > 64 {
@@ -154,32 +183,48 @@ fn raw_info_slice(data: &[u8]) -> Option<&[u8]> {
 
 // ---------------------------------------------------------------- model
 
+/// One file listed in a torrent.
 #[derive(Clone, Debug)]
 pub struct TorrentFile {
     /// Path components relative to the torrent root.
     pub path: Vec<String>,
+    /// Size in bytes.
     pub length: u64,
 }
 
+/// What a `.torrent` file says.
 #[derive(Clone, Debug)]
 pub struct Torrent {
+    /// Name of the top folder (or of the single file).
     pub name: String,
+    /// Bytes per piece (the last piece may be shorter).
     pub piece_length: u64,
+    /// SHA-1 of each piece.
     pub pieces: Vec<[u8; 20]>,
     /// Empty for a single-file torrent's implicit file (see `files()`).
     pub files: Vec<TorrentFile>,
+    /// Set for a single-file torrent.
     pub single_file_length: Option<u64>,
+    /// The main tracker URL.
     pub announce: Option<String>,
+    /// Tracker tiers (BEP 12), if given.
     pub announce_list: Vec<Vec<String>>,
+    /// Free-text comment.
     pub comment: Option<String>,
+    /// The program that made the torrent.
     pub created_by: Option<String>,
+    /// Creation time, Unix seconds.
     pub creation_date: Option<i64>,
+    /// Private torrents (BEP 27) only use the listed trackers, no DHT or peer exchange.
     pub private: bool,
+    /// The `source` tag some private trackers require.
     pub source: Option<String>,
+    /// SHA-1 of the bencoded `info` dictionary: the torrent's identity.
     pub info_hash: [u8; 20],
 }
 
 impl Torrent {
+    /// Total bytes of all files.
     pub fn total_length(&self) -> u64 {
         self.single_file_length.unwrap_or_else(|| self.files.iter().map(|f| f.length).sum())
     }
@@ -198,35 +243,85 @@ impl Torrent {
                 .collect(),
         }
     }
+    /// The info hash as 40 hex digits (as magnet links show it).
     pub fn info_hash_hex(&self) -> String {
         crate::util::hex(&self.info_hash)
     }
 }
 
+/// True when `c` is safe to use as one component of a path on any of the
+/// systems TaperTools runs on.
+///
+/// A torrent comes from anyone, and its file names are later joined onto a
+/// folder on this computer (see [`verify`]). A name like `..`, one holding a
+/// slash or backslash, or a Windows drive (`C:`) could point outside that
+/// folder. BitTorrent clients refuse such torrents, and so do we. A colon
+/// is legal in Linux and macOS names (`Song: Reprise.flac`), but on Windows
+/// it names a drive or a hidden data stream, so it is refused there only.
+fn safe_component(c: &str) -> bool {
+    !c.is_empty() && c != "." && c != ".." && !c.contains(['/', '\\', '\0']) && !(cfg!(windows) && c.contains(':'))
+}
+
+/// Read a `.torrent` file's bytes. Checks everything later code relies on:
+/// sizes are positive and add up without overflowing, and every file name
+/// is safe to join onto a folder.
 pub fn parse(data: &[u8]) -> std::result::Result<Torrent, String> {
     let (root, _) = decode(data)?;
     let info = root.get("info").ok_or("no info dictionary")?;
     let name = info.get("name").and_then(Value::as_str).ok_or("no name")?;
-    let piece_length = info.get("piece length").and_then(Value::as_int).ok_or("no piece length")? as u64;
+    if !safe_component(&name) {
+        return Err(format!("unsafe torrent name {name:?}"));
+    }
+    let piece_length = info.get("piece length").and_then(Value::as_int).ok_or("no piece length")?;
+    // Real torrents use 16 KiB to 64 MiB pieces; anything outside 1 byte to
+    // 1 GiB is damage (and a negative value would wrap to a huge size).
+    if !(1..=1 << 30).contains(&piece_length) {
+        return Err(format!("bad piece length {piece_length}"));
+    }
+    let piece_length = piece_length as u64;
     let pieces_raw = info.get("pieces").and_then(Value::as_bytes).ok_or("no pieces")?;
     if pieces_raw.len() % 20 != 0 {
         return Err("pieces field is not a multiple of 20 bytes".into());
     }
     let pieces = pieces_raw.chunks_exact(20).map(|c| c.try_into().unwrap()).collect();
-    let single_file_length = info.get("length").and_then(Value::as_int).map(|l| l as u64);
+    // A file length must not be negative (it would wrap to a huge number).
+    let length_of = |v: Option<i64>| -> std::result::Result<u64, String> {
+        match v {
+            Some(l) if l >= 0 => Ok(l as u64),
+            Some(l) => Err(format!("negative file length {l}")),
+            None => Err("file without length".into()),
+        }
+    };
+    let single_file_length = match info.get("length") {
+        Some(v) => Some(length_of(v.as_int())?),
+        None => None,
+    };
     let mut files = Vec::new();
+    let mut total = single_file_length.unwrap_or(0);
     if let Some(list) = info.get("files").and_then(Value::as_list) {
         for f in list {
-            let length = f.get("length").and_then(Value::as_int).ok_or("file without length")? as u64;
-            let path = f
+            let length = length_of(f.get("length").and_then(Value::as_int))?;
+            total = total.checked_add(length).ok_or("file lengths add up to more than 16 EiB")?;
+            let path: Vec<String> = f
                 .get("path")
                 .and_then(Value::as_list)
                 .ok_or("file without path")?
                 .iter()
                 .filter_map(Value::as_str)
                 .collect();
+            if path.is_empty() {
+                return Err("file with an empty path".into());
+            }
+            if let Some(bad) = path.iter().find(|c| !safe_component(c)) {
+                return Err(format!("unsafe file name {bad:?} in {}", path.join("/")));
+            }
             files.push(TorrentFile { path, length });
         }
+    }
+    // Every piece index times the piece length must fit in a u64 (verify
+    // computes piece offsets that way).
+    if (pieces_raw.len() as u64 / 20).checked_mul(piece_length).is_none() {
+        return Err("too many pieces".into());
     }
     let announce_list = root
         .get("announce-list")
@@ -253,6 +348,7 @@ pub fn parse(data: &[u8]) -> std::result::Result<Torrent, String> {
     })
 }
 
+/// Read and parse the `.torrent` file at `path`.
 pub fn read(path: &Path) -> Result<Torrent> {
     let data = std::fs::read(path).at(path)?;
     parse(&data).map_err(|m| Error::format(path, m))
@@ -260,12 +356,16 @@ pub fn read(path: &Path) -> Result<Torrent> {
 
 // ---------------------------------------------------------------- create
 
+/// Settings for a new torrent.
 #[derive(Clone, Debug, Default)]
 pub struct CreateOptions {
     /// Tracker announce URLs; each becomes its own tier.
     pub trackers: Vec<String>,
+    /// Free-text comment stored in the torrent.
     pub comment: Option<String>,
+    /// Mark the torrent private (trackers only; no DHT or peer exchange).
     pub private: bool,
+    /// A `source` tag, which some private trackers require.
     pub source: Option<String>,
     /// Piece size in bytes; `None` picks one from the total size.
     pub piece_length: Option<u64>,
@@ -278,6 +378,8 @@ fn ignored(name: &str) -> bool {
     matches!(name, ".DS_Store" | "Thumbs.db" | "desktop.ini") || name.starts_with("._") || name.ends_with(".taper-tmp")
 }
 
+/// Collect the files under `dir`, sorted by name at each level (as other
+/// torrent makers do), with their path components relative to the root.
 fn walk(dir: &Path, rel: &mut Vec<String>, out: &mut Vec<(Vec<String>, PathBuf)>) -> Result<()> {
     let mut entries: Vec<_> = std::fs::read_dir(dir).at(dir)?.collect::<std::io::Result<_>>().at(dir)?;
     entries.sort_by_key(|e| e.file_name());
@@ -287,8 +389,15 @@ fn walk(dir: &Path, rel: &mut Vec<String>, out: &mut Vec<(Vec<String>, PathBuf)>
             continue;
         }
         let p = e.path();
+        // A link to a folder is skipped: following it could include files
+        // from elsewhere, or loop forever on a link to a parent folder.
+        // A link to a file is included like the file itself.
+        let ft = e.file_type().at(&p)?;
+        if ft.is_symlink() && p.is_dir() {
+            continue;
+        }
         rel.push(name);
-        if p.is_dir() {
+        if ft.is_dir() {
             walk(&p, rel, out)?;
         } else {
             out.push((rel.clone(), p));
@@ -307,6 +416,9 @@ pub fn auto_piece_length(total: u64) -> u64 {
     p
 }
 
+/// Make a torrent of the folder (or file) `root` and return its bytes.
+/// `progress` gets (bytes hashed, total bytes). OS clutter files
+/// (`.DS_Store`, `Thumbs.db`, ...) are left out.
 pub fn create(root: &Path, opts: &CreateOptions, mut progress: impl FnMut(u64, u64)) -> Result<Vec<u8>> {
     let name = root
         .file_name()
@@ -407,9 +519,12 @@ pub fn create(root: &Path, opts: &CreateOptions, mut progress: impl FnMut(u64, u
 
 // ---------------------------------------------------------------- verify
 
+/// What [`verify`] found.
 #[derive(Clone, Debug)]
 pub struct VerifyReport {
+    /// Pieces in the torrent.
     pub pieces_total: usize,
+    /// Pieces whose data matched their hash.
     pub pieces_ok: usize,
     /// Files that are missing or have the wrong size.
     pub file_problems: Vec<(String, String)>,
@@ -418,6 +533,7 @@ pub struct VerifyReport {
 }
 
 impl VerifyReport {
+    /// True when every piece matched and every file is present at the right size.
     pub fn complete(&self) -> bool {
         self.pieces_ok == self.pieces_total && self.file_problems.is_empty()
     }
@@ -505,6 +621,33 @@ mod tests {
         let bytes = v.to_bytes();
         assert_eq!(bytes, b"d1:ai-3e1:bl1:xi0eee");
         assert_eq!(decode(&bytes).unwrap().0, v);
+    }
+
+    #[test]
+    fn refuses_unsafe_torrents() {
+        // Builds a one-file multi-file torrent with the given name, path and sizes.
+        let make = |name: &str, path: &[&str], length: i64, piece: i64| {
+            let mut file = BTreeMap::new();
+            file.insert(b"length".to_vec(), Value::Int(length));
+            file.insert(b"path".to_vec(), Value::List(path.iter().map(|p| Value::str(p)).collect()));
+            let mut info = BTreeMap::new();
+            info.insert(b"files".to_vec(), Value::List(vec![Value::Dict(file)]));
+            info.insert(b"name".to_vec(), Value::str(name));
+            info.insert(b"piece length".to_vec(), Value::Int(piece));
+            info.insert(b"pieces".to_vec(), Value::Bytes(vec![0; 20]));
+            let mut root = BTreeMap::new();
+            root.insert(b"info".to_vec(), Value::Dict(info));
+            Value::Dict(root).to_bytes()
+        };
+        assert!(parse(&make("show", &["d1", "t01.flac"], 10, 16384)).is_ok());
+        assert!(parse(&make("show", &["..", "..", "evil"], 10, 16384)).is_err());
+        assert!(parse(&make("show", &["a/b"], 10, 16384)).is_err());
+        assert!(parse(&make("show", &["a\\b"], 10, 16384)).is_err());
+        assert!(parse(&make("..", &["x"], 10, 16384)).is_err());
+        assert!(parse(&make("show", &[], 10, 16384)).is_err());
+        assert!(parse(&make("show", &["x"], -1, 16384)).is_err());
+        assert!(parse(&make("show", &["x"], 10, 0)).is_err());
+        assert!(parse(&make("show", &["x"], 10, -16384)).is_err());
     }
 
     #[test]

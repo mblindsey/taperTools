@@ -12,8 +12,11 @@ use std::fmt;
 /// A concert date. Month and day may be unknown (`00`), as tapers write them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ShowDate {
+    /// Four-digit year.
     pub year: u16,
+    /// 1-12, or 0 when unknown.
     pub month: u8,
+    /// 1-31, or 0 when unknown.
     pub day: u8,
 }
 
@@ -54,10 +57,12 @@ impl ShowDate {
         None
     }
 
+    /// `yyyy-mm-dd`, the form archive.org prefers.
     pub fn long(&self) -> String {
         format!("{:04}-{:02}-{:02}", self.year, self.month, self.day)
     }
 
+    /// `yy-mm-dd`, the traditional etree form.
     pub fn short(&self) -> String {
         format!("{:02}-{:02}-{:02}", self.year % 100, self.month, self.day)
     }
@@ -71,7 +76,9 @@ impl fmt::Display for ShowDate {
 
 /// Reduce text to the characters taper names and archive.org identifiers
 /// allow: letters, digits, `.`, `_` and `-`; spaces and other characters
-/// are dropped, accents folded.
+/// are dropped, accents folded. Leading dots are dropped too: archive.org
+/// identifiers can't start with one, and as a file or folder name it would
+/// hide the file or (for `.` and `..`) point at another folder.
 pub fn sanitize(s: &str) -> String {
     let mut out = String::new();
     for c in s.chars() {
@@ -80,7 +87,7 @@ pub fn sanitize(s: &str) -> String {
             out.push(c);
         }
     }
-    out
+    out.trim_start_matches('.').to_string()
 }
 
 fn fold_accent(c: char) -> char {
@@ -119,10 +126,12 @@ pub enum YearStyle {
 pub struct ShowName {
     /// Band abbreviation, e.g. `gd`, `ph`, `wsp`.
     pub abbr: String,
+    /// The show date.
     pub date: Option<ShowDate>,
     /// Extra folder-name parts after the date: source, taper, format
     /// (`["sbd", "miller", "flac16"]`).
     pub tags: Vec<String>,
+    /// Two- or four-digit years in track names.
     pub year_style: YearStyle,
 }
 

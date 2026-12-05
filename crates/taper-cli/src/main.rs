@@ -592,18 +592,23 @@ enum TorrentCmd {
 
 fn main() -> ExitCode {
     // Started by the plugin scanner to look at one plugin in isolation.
-    if let Some(code) = taper_core::plugins::run_scan_child() {
-        return ExitCode::from(code as u8);
-    }
+    // (It ends the process itself and never returns.)
+    taper_core::plugins::run_scan_child();
     let cli = Cli::parse();
-    match run(cli.cmd) {
-        Ok(true) => ExitCode::SUCCESS,
-        Ok(false) => ExitCode::from(1),
+    let code = match run(cli.cmd) {
+        Ok(true) => 0,
+        Ok(false) => 1,
         Err(e) => {
             eprintln!("taper: {e:#}");
-            ExitCode::from(2)
+            2
         }
+    };
+    // Some plugins crash in their own clean-up code when a program quits
+    // normally. Everything is written by now, so skip it.
+    if taper_core::plugins::any_loaded() {
+        taper_core::plugins::exit_now(code);
     }
+    ExitCode::from(code as u8)
 }
 
 fn audio_inputs(files: &[PathBuf]) -> Result<Vec<PathBuf>> {
@@ -1137,9 +1142,6 @@ fn split_cmd(a: SplitArgs) -> Result<bool> {
         a.at.iter().map(|l| parse_split_point(l, fmt).map_err(|e| anyhow!(e))).collect::<Result<_>>()?
     } else if let Some(c) = &a.cue {
         let sheet = cue::read(c)?;
-        if !fmt.is_cd_quality() {
-            bail!("cue sheet positions are in CD frames; the audio is {fmt}");
-        }
         names.titles = sheet.tracks.iter().map(|t| t.title.clone()).collect();
         names.performers =
             sheet.tracks.iter().map(|t| t.performer.clone().or_else(|| sheet.performer.clone())).collect();
@@ -1147,7 +1149,8 @@ fn split_cmd(a: SplitArgs) -> Result<bool> {
         if a.names.is_none() && names.titles.iter().any(Option::is_some) {
             names.pattern = "%n %t".into();
         }
-        sheet.split_points()
+        // Cue times are CD frames (1/75 s); converted exactly for hi-res audio too.
+        sheet.split_points_for(&fmt)
     } else if let Some(m) = a.every {
         if m <= 0.0 {
             bail!("--every must be positive");

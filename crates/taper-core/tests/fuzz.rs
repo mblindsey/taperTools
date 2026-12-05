@@ -1,0 +1,295 @@
+//! Robustness against damaged and hostile input files.
+//!
+//! Live-music archives are full of truncated downloads, half-written files
+//! and odd encoders, and a file can come from anyone. Whatever a file holds,
+//! reading it must end in a result or an error: never a crash (panic), a
+//! hang, or an attempt to allocate an absurd amount of memory.
+//!
+//! These tests write a small valid file in each format, then damage copies of
+//! it (random bytes overwritten, cut short, header fields set to extremes)
+//! and run every reader over each copy. Each case runs on its own thread
+//! with a time limit, so a hang is reported instead of stalling the suite.
+//!
+//! `cargo test --release -p taper-core --test fuzz` runs the same cases with
+//! release-build arithmetic (no overflow checks), which is how users run it.
+//! Set `TAPER_FUZZ_CASES` to run more cases per format.
+
+use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+use std::time::Duration;
+
+use taper_core::audio::{self, WriteOptions};
+use taper_core::{OutputFormat, PcmFormat};
+
+/// Small xorshift generator: deterministic, so a failure can be replayed.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+    fn below(&mut self, n: usize) -> usize {
+        (self.next() % n.max(1) as u64) as usize
+    }
+}
+
+fn cases() -> usize {
+    std::env::var("TAPER_FUZZ_CASES").ok().and_then(|s| s.parse().ok()).unwrap_or(150)
+}
+
+/// Write a short valid file of `of`, with a ramp so it isn't silent.
+fn sample_file(dir: &Path, of: OutputFormat) -> PathBuf {
+    let fmt = PcmFormat { sample_rate: 44100, channels: 2, bits_per_sample: 16, float: false };
+    let path = dir.join(format!("sample.{}", of.extension()));
+    let mut w = audio::create(&path, of, fmt, None, &WriteOptions::default()).unwrap();
+    let data: Vec<u8> = (0..4 * 6000u32).map(|i| (i.wrapping_mul(2654435761) >> 13) as u8).collect();
+    w.write(&data).unwrap();
+    w.finish().unwrap();
+    path
+}
+
+/// One damaged copy of `orig`: a mix of byte flips, extreme 32-bit values
+/// (which hit size fields), truncation and appended junk.
+fn damage(orig: &[u8], rng: &mut Rng) -> Vec<u8> {
+    let mut v = orig.to_vec();
+    for _ in 0..1 + rng.below(6) {
+        if v.is_empty() {
+            return v;
+        }
+        // Most damage is near the start, where the headers are.
+        let hot = v.len().min(256);
+        match rng.below(5) {
+            0 | 1 => {
+                let i = if rng.below(4) > 0 { rng.below(hot) } else { rng.below(v.len()) };
+                v[i] = rng.next() as u8;
+            }
+            2 => {
+                let i = rng.below(hot.saturating_sub(4));
+                let val: u32 = [0, 1, 0x7FFF_FFFF, 0x8000_0000, 0xFFFF_FFFF, 0xFFFF_FFFE][rng.below(6)];
+                if i + 4 <= v.len() {
+                    v[i..i + 4].copy_from_slice(&val.to_le_bytes());
+                }
+            }
+            3 => {
+                let n = rng.below(v.len());
+                v.truncate(n);
+            }
+            _ => {
+                for _ in 0..rng.below(64) {
+                    v.push(rng.next() as u8);
+                }
+            }
+        }
+    }
+    v
+}
+
+/// Run every reader over `path`. Errors are fine; the caller checks this
+/// returns at all.
+fn read_everything(path: &Path) {
+    let _ = audio::detect(path);
+    let _ = audio::info(path);
+    if let Ok(mut r) = audio::open(path) {
+        // Read in pieces until the end, with a cap so a reader that claims
+        // endless data still stops: the test is about crashes and hangs.
+        let mut buf = vec![0u8; 1 << 14];
+        let mut total = 0u64;
+        while let Ok(n) = r.read(&mut buf) {
+            if n == 0 || total > 64 << 20 {
+                break;
+            }
+            total += n as u64;
+        }
+    }
+    let _ = audio::test_file(path);
+    let _ = taper_core::tags::read(path);
+    let _ = taper_core::polywav::track_names(path);
+    let _ = taper_core::checksum::compute(taper_core::checksum::ChecksumKind::Ffp, path);
+}
+
+/// Run `f` on a thread with a time limit; report a panic or a hang.
+fn guarded(label: String, f: impl FnOnce() + Send + 'static) -> Result<(), String> {
+    let (tx, rx) = mpsc::channel();
+    let handle = std::thread::Builder::new()
+        .name(label.clone())
+        .spawn(move || {
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+            let _ = tx.send(r.is_ok());
+        })
+        .unwrap();
+    match rx.recv_timeout(Duration::from_secs(20)) {
+        Ok(true) => {
+            let _ = handle.join();
+            Ok(())
+        }
+        Ok(false) => Err(format!("{label}: panicked")),
+        // The thread is left running; the test fails anyway.
+        Err(_) => Err(format!("{label}: still running after 20 s (hang?)")),
+    }
+}
+
+fn fuzz_format(of: OutputFormat, seed: u64) {
+    let dir = tempfile::tempdir().unwrap();
+    let orig = std::fs::read(sample_file(dir.path(), of)).unwrap();
+    let mut rng = Rng(seed);
+    let mut failures = Vec::new();
+    for case in 0..cases() {
+        let bytes = damage(&orig, &mut rng);
+        let path = dir.path().join(format!("case{case}.{}", of.extension()));
+        std::fs::write(&path, &bytes).unwrap();
+        let keep = path.clone();
+        if let Err(e) = guarded(format!("{} case {case}", of.extension()), move || read_everything(&keep)) {
+            // Keep the file for replaying.
+            let saved = std::env::temp_dir().join(format!("taper-fuzz-{}-{case}.{}", seed, of.extension()));
+            let _ = std::fs::copy(&path, &saved);
+            failures.push(format!("{e} (file saved as {})", saved.display()));
+        }
+        let _ = std::fs::remove_file(&path);
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn damaged_wav() {
+    fuzz_format(OutputFormat::Wav, 0x5741_5601);
+}
+
+#[test]
+fn damaged_aiff() {
+    fuzz_format(OutputFormat::Aiff, 0x4149_4602);
+}
+
+#[test]
+fn damaged_flac() {
+    fuzz_format(OutputFormat::Flac, 0x464c_4103);
+}
+
+#[test]
+fn damaged_wavpack() {
+    fuzz_format(OutputFormat::WavPack, 0x5756_5004);
+}
+
+#[test]
+fn damaged_shn() {
+    fuzz_format(OutputFormat::Shn, 0x5348_4e05);
+}
+
+#[test]
+fn damaged_tta() {
+    fuzz_format(OutputFormat::Tta, 0x5454_4106);
+}
+
+#[test]
+fn damaged_ape() {
+    fuzz_format(OutputFormat::Ape, 0x4150_4507);
+}
+
+/// Text formats: cue sheets, checksum lists, torrents, setlist.fm JSON and
+/// file names. Same idea, on the parsers that take text or bytes directly.
+#[test]
+fn damaged_text_inputs() {
+    let cue = "PERFORMER \"Band\"\nTITLE \"Show\"\nFILE \"a.wav\" WAVE\n  TRACK 01 AUDIO\n    TITLE \"One\"\n    INDEX 01 00:00:00\n  TRACK 02 AUDIO\n    INDEX 00 01:02:03\n    INDEX 01 01:04:00\n";
+    let ffp = "d01t01.flac:0123456789abcdef0123456789abcdef\nd01t02.flac:fedcba9876543210fedcba9876543210\n";
+    let md5 = "0123456789abcdef0123456789abcdef *d01t01.flac\n0123456789abcdef0123456789abcdef  d01t02.flac\n";
+    let torrent = b"d8:announce3:url4:infod5:filesld6:lengthi10e4:pathl5:a.wavee\
+d6:lengthi20e4:pathl3:sub5:b.wavee\
+e4:name4:show12:piece lengthi16384e6:pieces20:aaaaaaaaaaaaaaaaaaaaee";
+    let json = r#"{"setlist":[{"eventDate":"01-02-2003","artist":{"name":"Band"},"venue":{"name":"Hall","city":{"name":"Town","state":"ST","country":{"name":"USA"}}},"sets":{"set":[{"song":[{"name":"One"},{"name":"Two"}]},{"encore":1,"song":[{"name":"Three"}]}]}}]}"#;
+    let name = "gd1977-05-08.sbd.miller.12345.d1t01.flac";
+    let mut rng = Rng(0x7465_7874);
+    let mut failures = Vec::new();
+    for case in 0..cases() * 4 {
+        let c = damage(cue.as_bytes(), &mut rng);
+        let f = damage(ffp.as_bytes(), &mut rng);
+        let m = damage(md5.as_bytes(), &mut rng);
+        let t = damage(torrent, &mut rng);
+        let j = damage(json.as_bytes(), &mut rng);
+        let n = damage(name.as_bytes(), &mut rng);
+        if let Err(e) = guarded(format!("text case {case}"), move || {
+            use taper_core::checksum::{parse, ChecksumKind};
+            let _ = taper_core::cue::parse(&String::from_utf8_lossy(&c));
+            let _ = parse(ChecksumKind::Ffp, &String::from_utf8_lossy(&f));
+            let _ = parse(ChecksumKind::Md5, &String::from_utf8_lossy(&m));
+            if let Ok(t) = taper_core::torrent::parse(&t) {
+                let _ = t.files();
+                let _ = t.total_length();
+            }
+            let _ = taper_core::torrent::decode(&t);
+            let _ = taper_core::online::parse_setlists(&String::from_utf8_lossy(&j));
+            let n = String::from_utf8_lossy(&n);
+            let _ = taper_core::naming::parse(&n);
+            let _ = taper_core::naming::check_identifier(&n);
+            let _ = taper_core::naming::sanitize(&n);
+            let _ = taper_core::naming::ShowDate::parse(&n);
+        }) {
+            failures.push(e);
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Option strings typed by users (command line, settings files): every
+/// parser must give a value or an error, never a crash.
+#[test]
+fn damaged_option_strings() {
+    use taper_core::effects::{parse_pan, EqBand, FadeCurve, Normalize, Track};
+    let samples = [
+        "peak:1.5k:-2:1.4",
+        "low-shelf:100:+3",
+        "hp:40",
+        "lufs:-16",
+        "tp:-1",
+        "2,pan=L30,gain=-3,eq=peak:1k:-2,mute,solo,invert,name=Vocal",
+        "R75",
+        "1:02.37",
+        "1:02.375",
+        "123456",
+        "V0",
+        "320",
+        "24",
+        "32f",
+        "1,2,5-8",
+        "tpdf",
+        "sine",
+    ];
+    let fmt = taper_core::PcmFormat::CD;
+    let hires = taper_core::PcmFormat::int(96000, 2, 24);
+    let mut rng = Rng(0x6f70_7473);
+    let mut failures = Vec::new();
+    for case in 0..cases() * 4 {
+        let base = samples[rng.below(samples.len())];
+        let s = String::from_utf8_lossy(&damage(base.as_bytes(), &mut rng)).into_owned();
+        if let Err(e) = guarded(format!("option case {case} ({s:?})"), move || {
+            let _ = s.parse::<EqBand>();
+            let _ = s.parse::<Normalize>();
+            let _ = s.parse::<Track>();
+            let _ = s.parse::<FadeCurve>();
+            let _ = parse_pan(&s);
+            let _ = taper_core::timefmt::parse_split_point(&s, fmt);
+            let _ = taper_core::timefmt::parse_split_point(&s, hires);
+            let _ = taper_core::timefmt::parse_cue_time(&s);
+            let _ = s.parse::<taper_core::lossy::Mp3Mode>();
+            let _ = s.parse::<taper_core::ops::SampleFormat>();
+            let _ = s.parse::<taper_core::dsp::Dither>();
+            let _ = taper_core::polywav::parse_channel_list(&s);
+        }) {
+            failures.push(e);
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Deeply nested bencode must not overflow the stack.
+#[test]
+fn deeply_nested_torrent() {
+    let mut deep = vec![b'l'; 1_000_000];
+    deep.extend(std::iter::repeat_n(b'e', 1_000_000));
+    guarded("nested torrent".into(), move || {
+        let _ = taper_core::torrent::decode(&deep);
+        let _ = taper_core::torrent::parse(&deep);
+    })
+    .unwrap();
+}

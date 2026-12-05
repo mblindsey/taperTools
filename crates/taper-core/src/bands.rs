@@ -58,9 +58,13 @@ pub fn initials(band: &str) -> String {
 /// Where an abbreviation came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AbbrSource {
+    /// From your own list in Settings (always wins).
     Yours,
+    /// From TaperTools' built-in list of well-known bands.
     BuiltIn,
+    /// The most common prefix in the band's Live Music Archive collection.
     LiveMusicArchive,
+    /// Made from the band name's initials (a last resort).
     Initials,
 }
 

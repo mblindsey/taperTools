@@ -1,4 +1,14 @@
 //! WavPack support through the reference libwavpack (vendored, BSD-3-Clause).
+//!
+//! WavPack (`.wv`) is a lossless format popular with tapers for high-resolution
+//! and 32-bit float recordings, which FLAC can't hold. This module calls the
+//! reference C library, compiled into the program from the `vendor` folder by
+//! `build.rs`; the declarations below mirror the parts of `wavpack.h` used.
+//!
+//! Hybrid WavPack files keep a lossy `.wv` plus a `.wvc` correction file; with
+//! both present (same name, next to each other) decoding is lossless again,
+//! which the reader asks for with `OPEN_WVC`. Like FLAC, WavPack can store the
+//! MD5 of the decoded audio, which [`test_file`] checks.
 
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::fs::File;
@@ -10,11 +20,13 @@ use md5::{Digest, Md5};
 use crate::error::{Error, IoContext, Result};
 use crate::format::PcmFormat;
 
+// Opaque handle owned by libwavpack.
 #[repr(C)]
 struct WavpackContext {
     _p: [u8; 0],
 }
 
+// Mirrors libwavpack's WavpackConfig (field order and types must match the C struct).
 #[repr(C)]
 struct WavpackConfig {
     bitrate: f32,
@@ -43,6 +55,7 @@ impl Default for WavpackConfig {
     }
 }
 
+// libwavpack calls this with each finished block of encoded bytes.
 type BlockOutput = unsafe extern "C" fn(id: *mut c_void, data: *mut c_void, bcount: i32) -> c_int;
 
 extern "C" {
@@ -80,6 +93,7 @@ extern "C" {
     fn WavpackUpdateNumSamples(wpc: *mut WavpackContext, first_block: *mut c_void);
 }
 
+// Flags and modes from wavpack.h.
 const OPEN_WVC: c_int = 0x1;
 const OPEN_FILE_UTF8: c_int = 0x80;
 const MODE_FLOAT: c_int = 0x8;
@@ -91,11 +105,37 @@ const CONFIG_VERY_HIGH_FLAG: c_int = 0x1000;
 const CONFIG_EXTRA_MODE: c_int = 0x2000000;
 const CONFIG_MD5_CHECKSUM: c_int = 0x8000000;
 
+/// The path as the C library opens it.
+///
+/// On macOS and Linux a file name is just bytes, and old trades often have
+/// Latin-1 names that aren't valid UTF-8: pass the bytes through as they
+/// are. On Windows the library converts UTF-8 to the system's UTF-16 itself
+/// (OPEN_FILE_UTF8), but opens files without the long-path prefix, so a path
+/// over 260 characters (deep folders of long show names) is first turned
+/// into the `\\?\` form, which has no length limit.
 fn c_path(path: &Path) -> Result<CString> {
-    let s = path.to_str().ok_or_else(|| Error::format(path, "file name is not valid UTF-8"))?;
-    CString::new(s).map_err(|_| Error::format(path, "file name contains a NUL byte"))
+    let nul = || Error::format(path, "file name contains a NUL byte");
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        CString::new(path.as_os_str().as_bytes()).map_err(|_| nul())
+    }
+    #[cfg(not(unix))]
+    {
+        let long;
+        let path = if path.as_os_str().len() > 240 {
+            // canonicalize gives the \\?\C:\... form on Windows.
+            long = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+            long.as_path()
+        } else {
+            path
+        };
+        let s = path.to_str().ok_or_else(|| Error::format(path, "file name is not valid Unicode"))?;
+        CString::new(s).map_err(|_| nul())
+    }
 }
 
+/// The library's last error message for `wpc`.
 fn error_message(wpc: *mut WavpackContext) -> String {
     unsafe {
         let p = WavpackGetErrorMessage(wpc);
@@ -123,6 +163,8 @@ pub struct WavpackReader {
 unsafe impl Send for WavpackReader {}
 
 impl WavpackReader {
+    /// Open `path` (and its `.wvc` correction file, if present) for decoding.
+    /// DSD (1-bit) WavPack files are refused: they aren't PCM.
     pub fn open(path: &Path) -> Result<Self> {
         let name = c_path(path)?;
         let mut err = [0 as c_char; 128];
@@ -150,9 +192,15 @@ impl WavpackReader {
                 return Err(Error::format(path, "DSD WavPack files cannot be decoded to PCM yet"));
             }
             let bytes = WavpackGetBytesPerSample(wpc) as u16;
+            // The unpack buffer is sized from this count, so it must not be
+            // truncated by the cast below (WavPack itself allows 4096).
+            let channels = WavpackGetNumChannels(wpc);
+            if !(1..=u16::MAX as i32).contains(&channels) {
+                return Err(Error::format(path, format!("WavPack file claims {channels} channels")));
+            }
             r.format = PcmFormat {
                 sample_rate: WavpackGetSampleRate(wpc),
-                channels: WavpackGetNumChannels(wpc) as u16,
+                channels: channels as u16,
                 bits_per_sample: bytes * 8,
                 float,
             };
@@ -171,6 +219,7 @@ impl WavpackReader {
         unsafe { WavpackGetBitsPerSample(self.wpc) as u32 }
     }
 
+    /// False for hybrid (lossy) files decoded without their `.wvc` correction file.
     pub fn is_lossless(&self) -> bool {
         unsafe { WavpackLossyBlocks(self.wpc) == 0 }
     }
@@ -182,6 +231,7 @@ impl WavpackReader {
         ok.then_some(m)
     }
 
+    /// Compute the MD5 of everything decoded from now on (for [`test_file`]).
     fn enable_md5(&mut self) {
         self.md5 = Some(Md5::new());
     }
@@ -192,7 +242,8 @@ impl crate::audio::PcmRead for WavpackReader {
         self.format
     }
     fn data_len(&self) -> u64 {
-        self.total_samples * self.format.block_align() as u64
+        // Saturating: the sample count comes from the file's header.
+        self.total_samples.saturating_mul(self.format.block_align() as u64)
     }
     fn read(&mut self, buf: &mut [u8]) -> Result<usize> {
         if self.out_pos == self.out.len() {
@@ -212,7 +263,8 @@ impl crate::audio::PcmRead for WavpackReader {
             self.out_pos = 0;
             for &v in &self.ibuf[..got * ch] {
                 match bps {
-                    1 => self.out.push((v + 128) as u8),
+                    // 8-bit WAV is unsigned.
+                    1 => self.out.push(v.wrapping_add(128) as u8),
                     2 => self.out.extend_from_slice(&(v as i16).to_le_bytes()),
                     3 => self.out.extend_from_slice(&v.to_le_bytes()[..3]),
                     _ => self.out.extend_from_slice(&v.to_le_bytes()),
@@ -260,17 +312,24 @@ pub fn test_file(path: &Path) -> Result<crate::flac::VerifyOutcome> {
 
 // ---------------------------------------------------------------- encoding
 
+/// How hard the encoder works (`wavpack -f`, default, `-h`, `-hh`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum WavpackMode {
+    /// `-f`: fastest, largest.
     Fast,
+    /// Default.
     #[default]
     Normal,
+    /// `-h`: smaller, slower (TaperTools' default).
     High,
+    /// `-hh`: smallest, slowest to encode and decode.
     VeryHigh,
 }
 
+/// WavPack encoder settings.
 #[derive(Clone, Debug)]
 pub struct WavpackOptions {
+    /// Speed / size trade-off.
     pub mode: WavpackMode,
     /// Extra processing level 0-6 (`wavpack -x`).
     pub extra: u8,
@@ -282,12 +341,16 @@ impl Default for WavpackOptions {
     }
 }
 
+/// What the block callback shares with [`WavpackWriter`].
 struct OutState {
     file: BufWriter<File>,
+    // A copy of the first block: its header gets the final sample count
+    // (WavpackUpdateNumSamples) and is written back when the stream ends.
     first_block: Option<Vec<u8>>,
     error: Option<String>,
 }
 
+/// Write one block of encoded bytes (called by libwavpack).
 unsafe extern "C" fn block_out(id: *mut c_void, data: *mut c_void, bcount: i32) -> c_int {
     let st = &mut *(id as *mut OutState);
     let bytes = std::slice::from_raw_parts(data as *const u8, bcount as usize);
@@ -303,6 +366,8 @@ unsafe extern "C" fn block_out(id: *mut c_void, data: *mut c_void, bcount: i32) 
     }
 }
 
+/// Encodes WAV-layout PCM (integer or 32-bit float) to a WavPack file, with
+/// the audio MD5 stored in the file.
 pub struct WavpackWriter {
     wpc: *mut WavpackContext,
     state: Box<OutState>,
@@ -318,6 +383,7 @@ pub struct WavpackWriter {
 unsafe impl Send for WavpackWriter {}
 
 impl WavpackWriter {
+    /// Create `path` and start a WavPack stream for audio in `format`.
     pub fn create(path: &Path, format: PcmFormat, opts: &WavpackOptions) -> Result<Self> {
         format.validate().map_err(|m| Error::format(path, m))?;
         if format.float && format.bits_per_sample != 32 {
@@ -379,6 +445,8 @@ impl WavpackWriter {
         Ok(w)
     }
 
+    /// The most useful error after a failed library call: a write error from the
+    /// callback if there was one, else libwavpack's own message.
     fn fail(&self) -> Error {
         match &self.state.error {
             Some(e) => Error::format(&self.path, e.clone()),

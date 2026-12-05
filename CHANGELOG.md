@@ -1,0 +1,43 @@
+# Changes
+
+## 0.1.1
+
+Fixes found by the first testers and a full review of the code.
+
+### Plugins
+- **Find plugins no longer crashes or shows crash windows** on macOS with
+  Native Instruments plugins (Bite and others). They crashed in their own
+  clean-up code after being listed; the scanner now skips that clean-up and
+  keeps the result.
+- A plugin bundle whose folder was renamed is still found.
+- Mono audio through a stereo-only plugin keeps both of the plugin's
+  output channels (mixed back to mono) instead of only the left.
+- If a plugin fails while loading or processing, the job reports it
+  instead of closing the app or leaving it stuck as busy.
+
+### Files and safety
+- Damaged files of every format are reported as damaged instead of
+  crashing or hanging (tested with thousands of deliberately damaged files).
+- Torrents and checksum files can no longer point at files outside their
+  own folder (`../..` names), and torrents with impossible sizes are refused.
+- File names made from tags, cue sheets and polywav track names are safe on
+  Windows too: reserved names like `CON` or `AUX`, trailing dots and
+  over-long names are handled.
+- Renaming files rolls back cleanly if one file can't be renamed (for
+  example, open in a player on Windows).
+- WavPack files with Latin-1 names (macOS/Linux) and very long paths
+  (Windows) open.
+- The settings file, which can hold API keys, is private to your user from
+  the moment it is created.
+
+### Audio
+- Polywav files with up to 64 channels open (was 8); FLAC output explains
+  that it holds at most 8.
+- Cue sheets can split high-resolution audio (48, 88.2, 96, 192 kHz), not
+  only CD audio.
+- Unusual sample-rate pairs that would need gigabytes of memory to convert
+  are refused with a message.
+
+## 0.1.0
+
+First test release.
