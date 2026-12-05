@@ -23,6 +23,86 @@ take a moment to read; a small progress bar shows how far along it is.
 The small strip above the waveform is an overview of the whole file; click
 it to jump anywhere.
 
+## The layout {#layout}
+
+The Editor is laid out like a recording program's main window:
+
+- the **toolbar** along the top (file, transport, zoom, splits);
+- the **track lanes** in the middle: one horizontal lane per channel of the
+  recording, with its controls at the left end and its waveform to the right;
+- the **mixer** docked along the bottom, with a strip for each track and one
+  for the master (the mix that goes into your files);
+- the **split list** on the right (the CD tracks the file will be cut into).
+
+![The Editor: track lanes, the mixer dock and the split list](images/editor-lanes-and-mixer.png)
+
+**Mixer** and **Split list** in the toolbar show and hide the dock and the
+list, to give the waveform more room. Drag the edge of either to resize it.
+
+The tracks here are the same as the Process tab's [track
+mixer](process.md#track-mixer): change something in one place and it changes
+in the other, and it's used when you process or split the files. Until you
+touch one of the controls the mixer stays off and the recording plays as it
+was made.
+
+### Track lanes {#track-lanes}
+
+Each lane starts with the track's number, colour and name, then:
+
+- **M** (mute) leaves the track out of the mix; its waveform dims.
+- **S** (solo) plays only the soloed tracks; the others dim.
+- **Ø** flips the track's [polarity](process.md#polarity).
+- The **knob** is the pan: where the track sits between left and right. Drag
+  it up or right to move right, down or left to move left; hold Shift for
+  fine steps, and double-click it for the centre.
+- The **dB** box is the track's level. Drag it or type a value.
+- **FX** opens the track's [effect chain](#fx-chains); the number on it says
+  how many plugins it has. The power button beside it turns the whole chain
+  on or off.
+
+### The mixer dock {#mixer-dock}
+
+Each track has a strip with the same controls as its lane, plus a **fader**
+(drag it, Shift for fine steps, double-click for 0 dB) and a **meter**. The
+meter shows the track's channel as you hear it: after its level, mute and
+solo. The light at the top of a track meter comes on when the track reaches
+full scale (0 dBFS); click it to clear it.
+
+The **master** strip at the left is the whole mix:
+
+- its fader is the Process tab's extra **gain**;
+- **Mono** mixes everything down to one channel;
+- **FX** opens the master effect chain, which runs on the mix after the
+  master EQ, and the power button turns it on or off;
+- its meter is the [left and right meters](#meters), standing up, with the
+  [CLIP lights](#clip-lights) underneath. Click a light or a number to reset.
+
+### FX chains {#fx-chains}
+
+Every track, and the master, can have a chain of [VST3
+plugins](process.md#plugins). **FX** opens it in a window:
+
+- **Find plugins** (or **Rescan**) looks for the plugins installed on your
+  computer. Pick one and press **Add** to put it at the end of the chain. Add
+  as many as you like; they run from the top down.
+- The tick box beside each plugin turns just that one on or off (bypass).
+- **Up** and **Down** change the order, and **Remove** takes it out.
+- **Settings** shows the plugin's controls as sliders.
+- **Chain on** (the power button on the strip) turns the whole chain off at
+  once, so you can compare with and without, and back on with everything as
+  it was.
+
+A track's plugins get the track as a stereo pair, so stereo effects such as
+reverb work, and the pan then places the result like a balance control. If
+the plugins delay the sound (many look ahead a little), the other tracks are
+delayed to match, so everything stays lined up and the files keep their
+length.
+
+![A track's FX chain with two plugins, the second switched off](images/editor-fx-chain.png)
+
+Plugins are used when you process or split files. Playback in the Editor
+doesn't run them yet, so what you hear is without them.
+
 ## Zooming {#zooming}
 
 **Zoom in** (+ key, or scroll the mouse wheel) shows less time across the

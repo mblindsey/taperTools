@@ -573,12 +573,6 @@ impl MixState {
         })
     }
 
-    /// Frames each track's plugins hold back (the mixer makes up for it).
-    #[cfg(test)]
-    fn latency(&self) -> u64 {
-        self.latency
-    }
-
     fn mix(&mut self, input: &[f32], out: &mut Vec<f32>) -> Result<()> {
         out.clear();
         let frames = input.len() / self.in_ch;

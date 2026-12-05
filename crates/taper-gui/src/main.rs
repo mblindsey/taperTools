@@ -22,6 +22,7 @@ use taper_core::{infofile, online, OutputFormat};
 
 mod editor;
 mod help;
+mod mixer;
 mod process_tab;
 use help::HelpExt;
 use process_tab::{PolyChannel, PolyState, ProcessState};
@@ -32,7 +33,7 @@ fn main() -> eframe::Result {
     taper_core::plugins::run_scan_child();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1100.0, 760.0])
+            .with_inner_size([1360.0, 900.0])
             .with_min_inner_size([760.0, 480.0])
             .with_drag_and_drop(true),
         ..Default::default()
@@ -492,7 +493,7 @@ impl eframe::App for App {
             });
         });
 
-        egui::Panel::bottom("log").resizable(true).default_size(200.0).show(ui, |ui| {
+        egui::Panel::bottom("log").resizable(true).default_size(130.0).show(ui, |ui| {
             ui.horizontal(|ui| {
                 if let Some(job) = &self.job {
                     ui.spinner();
@@ -539,6 +540,7 @@ impl eframe::App for App {
             Tab::Tools => self.tools_tab(ui, &ctx),
             Tab::Profiles => self.profiles_tab(ui),
         });
+        self.fx_window(&ctx);
         help::end_frame(&ctx, self.tab.help_key());
     }
 }

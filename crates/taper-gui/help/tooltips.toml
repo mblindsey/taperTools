@@ -207,6 +207,57 @@ recentering. The text says how far the recording leans. An orange note means one
 polarity-flipped (wired backwards), which recentering can't fix: use the Ø (polarity) button in the Process tab's mixer."""
 doc = "editor.md#recenter-gauge"
 
+[editor.show_splits]
+tip = "Show or hide the split list: the CD tracks this file will be cut into, with their titles."
+doc = "editor.md#layout"
+
+# The mixer dock, track lanes and FX chains.
+
+[mixer.show]
+tip = """Show or hide the mixer: a strip for each track and one for the master. It's the Process tab's track mixer,
+so what you set here is used when you process or split files."""
+doc = "editor.md#mixer-dock"
+
+[mixer.track_name]
+tip = "The track's channel number and name (from the recorder's track names when it saved them)."
+doc = "editor.md#track-lanes"
+
+[mixer.fader]
+tip = "The track's level. Drag it (hold Shift for fine steps), scroll on it, or double-click it for 0 dB."
+doc = "editor.md#mixer-dock"
+
+[mixer.track_meter]
+tip = """The track's level as you hear it: after its fader, mute and solo. The light at the top comes on when it
+reaches full scale; click to clear it."""
+doc = "editor.md#mixer-dock"
+
+[mixer.master_meter]
+tip = """The mix's left and right levels as you hear it. The numbers are the loudest peaks so far and the L/R lights
+are CLIP lights; click either to reset them."""
+doc = "editor.md#mixer-dock"
+
+[mixer.master_gain]
+tip = "The level of the whole mix (the Process tab's extra gain). Double-click the fader for 0 dB."
+doc = "editor.md#mixer-dock"
+
+[mixer.fx]
+tip = """Open this track's effect chain: add VST3 plugins, put them in order and switch each one on or off. The
+number says how many plugins it has."""
+doc = "editor.md#fx-chains"
+
+[mixer.master_fx]
+tip = "Open the master effect chain: plugins that run on the whole mix."
+doc = "editor.md#fx-chains"
+
+[mixer.fx_power]
+tip = """Turn the whole effect chain on or off at once, to compare with and without. Each plugin keeps its own
+on/off switch."""
+doc = "editor.md#fx-chains"
+
+[mixer.fx_chain_on]
+tip = "Turn this whole chain on or off. Off, none of its plugins run; on again, each is as you left it."
+doc = "editor.md#fx-chains"
+
 [editor.add_split]
 tip = "Start a new track at the playhead (M key, also works while playing)."
 doc = "editor.md#splits"
@@ -605,7 +656,7 @@ tip = "Add the chosen plugin to the end of the chain."
 doc = "process.md#plugin-chain"
 
 [process.plugin_bypass]
-tip = "Bypass: keep the plugin in the chain but don't use it."
+tip = "Turn this plugin on or off. Off (bypassed), it stays in the chain but isn't used."
 doc = "process.md#plugin-chain"
 
 [process.plugin_order]

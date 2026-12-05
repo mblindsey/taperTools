@@ -164,8 +164,12 @@ more.
 ### The plugin chain {#plugin-chain}
 
 Plugins run in order from the top. **Up** and **Down** change the order,
-**Remove** takes a plugin out, and **bypass** keeps it in the chain but
-switched off, to compare with and without.
+**Remove** takes a plugin out, and the tick box beside each one switches it
+off (bypass) while keeping it in the chain, to compare with and without.
+**Master chain on** switches the whole chain off and on.
+
+Each track of the mixer can have its own chain too: press its **FX** button
+here or in the Editor's mixer. See [FX chains](editor.md#fx-chains).
 
 ### Plugin settings {#plugin-settings}
 
