@@ -77,7 +77,6 @@ the beginning of the file.
 - Drag a split to move it.
 - Select a split (click it, or its number in the track list) and press
   **Delete split** (Delete key) to remove it.
-
 - **Hear split** (P key) plays from three seconds before the selected
   split, so you can check it lands in the right place.
 
