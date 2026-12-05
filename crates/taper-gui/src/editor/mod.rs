@@ -1,6 +1,8 @@
 //! The Editor tab: a CD Wave Editor-style view of one recording, with
 //! playback, split points (track markers), cue sheets and splitting.
 
+mod clipscan;
+mod meter;
 mod peaks;
 mod player;
 mod source;
@@ -9,7 +11,9 @@ use std::sync::atomic::Ordering;
 use std::sync::mpsc::{channel, Receiver};
 
 use super::*;
+use clipscan::ClipJob;
 use eframe::egui::{Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, Vec2};
+use meter::{Meter, CLIP_RED};
 use peaks::PeakJob;
 use player::Player;
 use source::SeekSource;
@@ -37,6 +41,8 @@ struct Loaded {
     format: PcmFormat,
     frames: u64,
     peaks: PeakJob,
+    /// Clipping found in the file (filled in the background).
+    clips: ClipJob,
 }
 
 /// Samples for a close-up view, read in the background.
@@ -68,6 +74,7 @@ pub(crate) struct EditorState {
     audition: bool,
     use_convert_format: bool,
     player: Option<Player>,
+    meter: Meter,
     options_key: String,
     detail: Option<Detail>,
     detail_rx: Option<Receiver<Detail>>,
@@ -93,6 +100,7 @@ impl Default for EditorState {
             audition: true,
             use_convert_format: false,
             player: None,
+            meter: Meter::default(),
             options_key: String::new(),
             detail: None,
             detail_rx: None,
@@ -229,7 +237,9 @@ impl EditorState {
         match SeekSource::open(path) {
             Ok(src) => {
                 let peaks = PeakJob::start(path.into(), src.format.channels as usize, src.frames, ctx.clone());
-                self.file = Some(Loaded { path: path.into(), format: src.format, frames: src.frames, peaks });
+                let clips = ClipJob::start(path.into(), ctx.clone());
+                self.file = Some(Loaded { path: path.into(), format: src.format, frames: src.frames, peaks, clips });
+                self.meter.reset();
                 self.fit(self.last_width);
                 self.message = String::new();
                 // A cue sheet next to the file: load its split points.
@@ -318,6 +328,25 @@ impl EditorState {
                 .collect(),
         };
         Some((sheet, name))
+    }
+
+    /// Move the playhead to the next (or previous) clip found in the file,
+    /// and bring it to the middle of the view.
+    fn jump_to_clip(&mut self, forward: bool) {
+        let pos = self.position();
+        let Some(f) = &self.file else { return };
+        let target = {
+            let res = f.clips.result.lock().unwrap();
+            let Some(Ok(r)) = res.as_ref() else { return };
+            if forward { r.next_clip(pos + 1) } else { r.prev_clip(pos) }.map(|e| e.start)
+        };
+        let Some(frame) = target else { return };
+        self.selected = None;
+        self.seek(frame);
+        // Centre it, so Zoom in closes in on the clip.
+        let span = self.fpp * self.last_width as f64;
+        self.view_start = frame as f64 - span / 2.0;
+        self.clamp_view(self.last_width);
     }
 
     /// Ask for samples around the view when zoomed in past the overview's detail.
@@ -452,7 +481,7 @@ impl App {
 
         // ---- keys (not while typing in a text box)
         if !ctx.egui_wants_keyboard_input() {
-            let (space, m, del, left, right, home, end, plus, minus, shift) = ctx.input(|i| {
+            let (space, m, del, left, right, home, end, plus, minus, shift, next_clip) = ctx.input(|i| {
                 (
                     i.key_pressed(egui::Key::Space),
                     i.key_pressed(egui::Key::M),
@@ -464,8 +493,12 @@ impl App {
                     i.key_pressed(egui::Key::Plus) || i.key_pressed(egui::Key::Equals),
                     i.key_pressed(egui::Key::Minus),
                     i.modifiers.shift,
+                    i.key_pressed(egui::Key::C),
                 )
             });
+            if next_clip {
+                ed.jump_to_clip(!shift);
+            }
             if space {
                 toggle_play(ed, &popts, &key, ctx);
             }
@@ -548,6 +581,50 @@ impl App {
                 }
             }
         });
+
+        // ---- levels: live meters and the file's clipping
+        let (now, counts) = ed.player.as_ref().map_or(([0.0; 2], [0; 2]), |p| (p.take_levels(), p.clip_counts()));
+        if ed.meter.update(now, counts) {
+            ctx.request_repaint();
+        }
+        let mut jump = None;
+        ui.horizontal(|ui| {
+            ed.meter.show(ui, 240.0);
+            ui.separator();
+            let Some(f) = ed.file.as_ref() else { return };
+            let res = f.clips.result.lock().unwrap();
+            match res.as_ref() {
+                None => {
+                    let done = f.clips.done.load(Ordering::Relaxed) as f32 / f.frames.max(1) as f32;
+                    ui.add(egui::ProgressBar::new(done).desired_width(140.0).text("checking for clipping"));
+                    ctx.request_repaint_after(std::time::Duration::from_millis(200));
+                }
+                Some(Err(e)) => {
+                    ui.colored_label(Color32::LIGHT_RED, format!("Can't check for clipping: {e}"));
+                }
+                Some(Ok(r)) => {
+                    let text = format!("File: {}", r.verdict());
+                    let label = if r.is_clipped() { ui.colored_label(CLIP_RED, text) } else { ui.label(text) };
+                    label.on_hover_text(clip_details(r));
+                    ui.weak(format!(
+                        "peak {:+.1} dBFS, true peak {:+.1} dBTP",
+                        taper_core::dsp::to_db(r.peak()),
+                        taper_core::dsp::to_db(r.true_peak())
+                    ));
+                    if r.is_clipped() {
+                        if ui.button("Previous clip").on_hover_text("Shift+C").clicked() {
+                            jump = Some(false);
+                        }
+                        if ui.button("Next clip").on_hover_text("C").clicked() {
+                            jump = Some(true);
+                        }
+                    }
+                }
+            }
+        });
+        if let Some(forward) = jump {
+            ed.jump_to_clip(forward);
+        }
 
         // ---- split tools
         ui.horizontal(|ui| {
@@ -858,6 +935,36 @@ fn toggle_play(ed: &mut EditorState, opts: &ProcessOptions, key: &str, ctx: &egu
     }
 }
 
+/// Per channel levels and clip counts, for a hover.
+fn clip_details(r: &taper_core::clip::ClipReport) -> String {
+    let mut s = String::from(
+        "A clip is 3 or more samples in a row at full scale: the waveform's top was cut off \
+         when it was recorded or processed.\n\n",
+    );
+    for (c, ch) in r.channels.iter().enumerate() {
+        s += &format!(
+            "Channel {}: {} clip{}, peak {:+.1} dBFS, true peak {:+.1} dBTP\n",
+            c + 1,
+            ch.clips,
+            if ch.clips == 1 { "" } else { "s" },
+            ch.peak_db(),
+            ch.true_peak_db()
+        );
+    }
+    if r.overs() > 0 {
+        s += &format!(
+            "\n{} sample{} go over 0 dBTP between samples (true peak). That doesn't clip the file, \
+             but it can clip a player or an MP3 made from it.",
+            r.overs(),
+            if r.overs() == 1 { "" } else { "s" }
+        );
+    }
+    if r.truncated {
+        s += &format!("\nOnly the first {} clips are marked.", taper_core::clip::MAX_EVENTS);
+    }
+    s
+}
+
 fn draw_overview(ed: &EditorState, painter: &egui::Painter, rect: Rect, total: u64, pos: u64) {
     let Some(f) = &ed.file else { return };
     painter.rect_filled(rect, 2.0, Color32::from_gray(24));
@@ -884,6 +991,20 @@ fn draw_overview(ed: &EditorState, painter: &egui::Painter, rect: Rect, total: u
     }
     drop(peaks);
     let fx = |frame: f64| rect.left() + (frame / total.max(1) as f64 * w as f64) as f32;
+    // Clips: red ticks along the top.
+    if let Some(Ok(r)) = f.clips.result.lock().unwrap().as_ref() {
+        let mut last = f32::NEG_INFINITY;
+        for e in &r.events {
+            let x = fx(e.start as f64).floor() + 0.5;
+            if x > last {
+                painter.line_segment(
+                    [Pos2::new(x, rect.top()), Pos2::new(x, rect.top() + 6.0)],
+                    Stroke::new(1.0, CLIP_RED),
+                );
+                last = x;
+            }
+        }
+    }
     for m in ed.marks.iter().skip(1) {
         let x = fx(m.frame as f64);
         painter.line_segment([Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())], Stroke::new(1.0, MARK_COLOR));
@@ -1030,6 +1151,39 @@ fn draw_wave(ed: &EditorState, painter: &egui::Painter, rect: Rect, rate: u32, p
         }
     }
     drop(peaks);
+
+    // Clips: a red band over the channel, with its edges marked, where the
+    // waveform is cut off at full scale.
+    if let Some(Ok(r)) = f.clips.result.lock().unwrap().as_ref() {
+        let vs = ed.view_start;
+        let ve = vs + ed.fpp * wave.width() as f64;
+        // Clips are short; start a little before the view for one that runs into it.
+        let first = r.events.partition_point(|e| (e.start as f64) < vs - (1 << 16) as f64);
+        let mut last_x = vec![f32::NEG_INFINITY; ch];
+        for e in &r.events[first..] {
+            if e.start as f64 > ve {
+                break;
+            }
+            let c = e.channel as usize;
+            if c >= ch {
+                continue;
+            }
+            let x0 = x_of(e.start as f64);
+            let x1 = x_of((e.start + e.len as u64) as f64).max(x0 + 2.0);
+            if x1 < wave.left() || x1 <= last_x[c] + 0.5 {
+                continue;
+            }
+            last_x[c] = x1;
+            let top = wave.top() + c as f32 * lane_h;
+            let band =
+                Rect::from_min_max(Pos2::new(x0.max(wave.left()), top), Pos2::new(x1.min(wave.right()), top + lane_h));
+            painter.rect_filled(band, 0.0, CLIP_RED.gamma_multiply(0.3));
+            for y in [band.top() + 1.0, band.bottom() - 1.0] {
+                painter
+                    .line_segment([Pos2::new(band.left(), y), Pos2::new(band.right(), y)], Stroke::new(2.0, CLIP_RED));
+            }
+        }
+    }
 
     // Split points.
     for (i, m) in ed.marks.iter().enumerate().skip(1) {

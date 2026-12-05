@@ -383,6 +383,11 @@ pub struct TruePeakMeter {
     hist: Vec<Vec<f64>>,
     pos: usize,
     peak: f64,
+    /// Highest peak of each channel.
+    chan_peak: Vec<f64>,
+    /// Per channel, input samples where the signal (or the curve between
+    /// it and its neighbours) goes over full scale.
+    overs: Vec<u64>,
 }
 
 impl TruePeakMeter {
@@ -424,7 +429,17 @@ impl TruePeakMeter {
             })
             .collect();
         let channels = fmt.channels.max(1) as usize;
-        TruePeakMeter { channels, factor, taps, phases, hist: vec![vec![0.0; taps]; channels], pos: 0, peak: 0.0 }
+        TruePeakMeter {
+            channels,
+            factor,
+            taps,
+            phases,
+            hist: vec![vec![0.0; taps]; channels],
+            pos: 0,
+            peak: 0.0,
+            chan_peak: vec![0.0; channels],
+            overs: vec![0; channels],
+        }
     }
 
     pub fn process(&mut self, interleaved: &[f32]) {
@@ -432,19 +447,33 @@ impl TruePeakMeter {
             let c = self.pos;
             self.pos = if c + 1 == self.channels { 0 } else { c + 1 };
             let x = s as f64;
-            self.peak = self.peak.max(x.abs());
-            if self.factor == 1 {
-                continue;
+            let mut m = x.abs();
+            if self.factor > 1 {
+                let h = &mut self.hist[c];
+                h.copy_within(1.., 0);
+                h[self.taps - 1] = x;
+                for ph in &self.phases {
+                    // Coefficients run oldest-to-newest reversed (convolution).
+                    let y: f64 = ph.iter().rev().zip(h.iter()).map(|(k, v)| k * v).sum();
+                    m = m.max(y.abs());
+                }
             }
-            let h = &mut self.hist[c];
-            h.copy_within(1.., 0);
-            h[self.taps - 1] = x;
-            for ph in &self.phases {
-                // Coefficients run oldest-to-newest reversed (convolution).
-                let y: f64 = ph.iter().rev().zip(h.iter()).map(|(k, v)| k * v).sum();
-                self.peak = self.peak.max(y.abs());
+            self.peak = self.peak.max(m);
+            self.chan_peak[c] = self.chan_peak[c].max(m);
+            if m > 1.0 {
+                self.overs[c] += 1;
             }
         }
+    }
+
+    /// Highest linear peak of each channel so far.
+    pub fn channel_peaks(&self) -> &[f64] {
+        &self.chan_peak
+    }
+
+    /// Per channel, how many samples so far reach over 0 dBTP.
+    pub fn overs(&self) -> &[u64] {
+        &self.overs
     }
 
     /// Highest linear peak so far.

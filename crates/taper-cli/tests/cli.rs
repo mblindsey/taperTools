@@ -331,3 +331,40 @@ fn plugin_scan_survives_broken_plugins() {
     assert!(ok, "{out}");
     assert!(d.join("t-processed.wav").exists());
 }
+
+#[test]
+fn clips_command_finds_flat_tops() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    // Stereo 16-bit, 44.1 cycles (89 flat tops): left is a sine at four times full scale (hard
+    // clipped), right is quiet.
+    let frames = 4410;
+    let mut data = Vec::new();
+    for i in 0..frames {
+        let s = (2.0 * std::f64::consts::PI * 441.0 * i as f64 / 44100.0).sin();
+        let l = (s * 4.0 * 32768.0).round().clamp(-32768.0, 32767.0) as i16;
+        let r = (s * 0.1 * 32768.0).round() as i16;
+        data.extend_from_slice(&l.to_le_bytes());
+        data.extend_from_slice(&r.to_le_bytes());
+    }
+    write_cd_wav(&d.join("hot.wav"), data.len(), 0);
+    let mut bytes = std::fs::read(d.join("hot.wav")).unwrap();
+    bytes.truncate(44);
+    bytes.extend_from_slice(&data);
+    std::fs::write(d.join("hot.wav"), bytes).unwrap();
+    write_cd_wav(&d.join("quiet.wav"), 2352 * 10, 0);
+    // Quiet: halve every sample so nothing is near full scale.
+    let mut q = std::fs::read(d.join("quiet.wav")).unwrap();
+    for c in q[44..].chunks_exact_mut(2) {
+        let v = i16::from_le_bytes([c[0], c[1]]) / 2;
+        c.copy_from_slice(&v.to_le_bytes());
+    }
+    std::fs::write(d.join("quiet.wav"), q).unwrap();
+
+    let (ok, out) = taper(&["clips", "--list", "hot.wav"], d);
+    assert!(!ok, "clipped file should fail: {out}");
+    assert!(out.contains("hot.wav: 89 clips"), "{out}");
+    assert!(out.contains("ch  1"), "{out}");
+    let (ok, out) = taper(&["clips", "quiet.wav"], d);
+    assert!(ok && out.contains("no clipping"), "{out}");
+}

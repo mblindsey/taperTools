@@ -5,9 +5,13 @@
 //! ring buffer; the audio callback only copies from it. The stream runs the
 //! whole time the editor has a player, playing silence while paused, so a
 //! seek can always clear the buffer through the callback.
+//!
+//! The callback also meters what it plays, before the output clamps it to
+//! full scale, so the level meters show exactly what is heard (Process tab
+//! gain and EQ included) and catch clipping the clamp would hide.
 
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -34,6 +38,11 @@ struct Shared {
     played: AtomicU64,
     /// The decoder reached the end of the file.
     ended: AtomicBool,
+    /// Highest absolute sample per output channel since the meters last
+    /// looked (f32 bits; for non-negative floats, bigger bits = bigger value).
+    level: [AtomicU32; 2],
+    /// Clips heard per output channel, counted up (see [`is_clip`]).
+    clips: [AtomicU64; 2],
     /// Live-preview settings could not be used; playing as recorded.
     warning: Mutex<Option<String>>,
     quit: AtomicBool,
@@ -74,6 +83,8 @@ impl Player {
             base: AtomicU64::new(0),
             played: AtomicU64::new(0),
             ended: AtomicBool::new(false),
+            level: [AtomicU32::new(0), AtomicU32::new(0)],
+            clips: [AtomicU64::new(0), AtomicU64::new(0)],
             warning: Mutex::new(None),
             quit: AtomicBool::new(false),
         });
@@ -123,8 +134,52 @@ impl Player {
         (base + played * self.src_rate as u64 / self.out_rate as u64).min(self.frames)
     }
 
+    /// Peak level of each output channel (linear) since the last call.
+    pub fn take_levels(&self) -> [f32; 2] {
+        [0, 1].map(|c| f32::from_bits(self.shared.level[c].swap(0, Ordering::Relaxed)))
+    }
+
+    /// Clips heard on each output channel since the player started.
+    pub fn clip_counts(&self) -> [u64; 2] {
+        [0, 1].map(|c| self.shared.clips[c].load(Ordering::Relaxed))
+    }
+
     pub fn warning(&self) -> Option<String> {
         self.shared.warning.lock().unwrap().clone()
+    }
+}
+
+/// Full scale for a 16-bit file (32767/32768): the loudest value most
+/// recordings can hold. 24-bit and float full scale is at or above it.
+const FULL_SCALE: f32 = 32767.0 / 32768.0;
+
+/// Tracks runs of full-scale samples on the two output channels.
+#[derive(Default)]
+struct ClipWatch {
+    /// Full-scale (or louder) samples in a row, per channel.
+    run: [u32; 2],
+    /// This run has been counted already.
+    counted: [bool; 2],
+}
+
+impl ClipWatch {
+    /// Feed one sample of channel `c` (before clamping). True when it makes
+    /// a clip: the third full-scale sample in a row (the usual digital
+    /// meter "over"), or any sample louder than full scale, which the output
+    /// is about to flatten. Each run counts once.
+    fn is_clip(&mut self, c: usize, v: f32) -> bool {
+        let a = v.abs();
+        if a < FULL_SCALE {
+            self.run[c] = 0;
+            self.counted[c] = false;
+            return false;
+        }
+        self.run[c] = self.run[c].saturating_add(1);
+        if !self.counted[c] && (a > 1.0 || self.run[c] >= taper_core::clip::MIN_RUN) {
+            self.counted[c] = true;
+            return true;
+        }
+        false
     }
 }
 
@@ -136,6 +191,7 @@ fn build<T: SizedSample + FromSample<f32> + Send + 'static>(
     shared: Arc<Shared>,
 ) -> Result<cpal::Stream, String> {
     let silence = T::from_sample(0.0f32);
+    let mut watch = ClipWatch::default();
     device
         .build_output_stream(
             *config,
@@ -146,12 +202,18 @@ fn build<T: SizedSample + FromSample<f32> + Send + 'static>(
                 }
                 let playing = shared.playing.load(Ordering::Relaxed);
                 let mut played = 0u64;
+                let mut peak = [0f32; 2];
+                let mut clips = [0u64; 2];
                 for frame in data.chunks_mut(dev_ch) {
                     let lr = if playing && cons.slots() >= 2 {
-                        let l = cons.pop().unwrap_or(0.0).clamp(-1.0, 1.0);
-                        let r = cons.pop().unwrap_or(0.0).clamp(-1.0, 1.0);
+                        let l = cons.pop().unwrap_or(0.0);
+                        let r = cons.pop().unwrap_or(0.0);
+                        for (c, v) in [l, r].into_iter().enumerate() {
+                            peak[c] = peak[c].max(v.abs());
+                            clips[c] += watch.is_clip(c, v) as u64;
+                        }
                         played += 1;
-                        Some((l, r))
+                        Some((l.clamp(-1.0, 1.0), r.clamp(-1.0, 1.0)))
                     } else {
                         None
                     };
@@ -166,6 +228,14 @@ fn build<T: SizedSample + FromSample<f32> + Send + 'static>(
                     }
                 }
                 shared.played.fetch_add(played, Ordering::Relaxed);
+                for c in 0..2 {
+                    if peak[c].is_finite() && peak[c] > 0.0 {
+                        shared.level[c].fetch_max(peak[c].to_bits(), Ordering::Relaxed);
+                    }
+                    if clips[c] > 0 {
+                        shared.clips[c].fetch_add(clips[c], Ordering::Relaxed);
+                    }
+                }
                 if playing && played == 0 && shared.ended.load(Ordering::Relaxed) {
                     shared.playing.store(false, Ordering::Relaxed);
                 }
@@ -262,5 +332,24 @@ fn decode(
         if !pending.is_empty() || shared.ended.load(Ordering::Relaxed) {
             std::thread::sleep(Duration::from_millis(4));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clip_watch_counts_runs_and_overs() {
+        let mut w = ClipWatch::default();
+        let feed = |w: &mut ClipWatch, vals: &[f32]| vals.iter().filter(|&&v| w.is_clip(0, v)).count();
+        // A lone full-scale peak is not a clip; three in a row is one.
+        assert_eq!(feed(&mut w, &[0.5, FULL_SCALE, 0.5]), 0);
+        assert_eq!(feed(&mut w, &[FULL_SCALE, -1.0, FULL_SCALE, FULL_SCALE, 0.0]), 1);
+        // Anything over full scale is a clip at once, counted once per run.
+        assert_eq!(feed(&mut w, &[0.0, 1.2, 1.3, 1.1, 1.4, 0.2]), 1);
+        assert_eq!(feed(&mut w, &[1.01, 0.0, -1.01]), 2);
+        // Channels are separate.
+        assert!(!w.is_clip(1, FULL_SCALE));
     }
 }

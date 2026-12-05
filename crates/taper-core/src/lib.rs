@@ -8,6 +8,7 @@ pub mod aiff;
 pub mod audio;
 pub mod bands;
 pub mod checksum;
+pub mod clip;
 pub mod cue;
 pub mod dsp;
 pub mod effects;

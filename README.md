@@ -59,6 +59,7 @@ other commits are under the Actions tab, in each run's artifacts.
 | Fades, EQ, normalize | `taper process FILES --fade-in 3 --fade-out 8 --eq highpass:40 --normalize lufs:-16 --true-peak -1` | See [Mastering a set](#mastering-a-set) |
 | VST3 plugins | `taper plugins list`, `taper plugins params NAME`, `taper process FILES --plugin "NAME\|PARAM=0.5"` | Effect plugins in the processing chain, with latency compensated |
 | Loudness and peaks | `taper levels FILES [-c 7,8]` | Integrated LUFS, sample peak and true peak (dBTP) per file and for the set |
+| Clipping | `taper clips FILES [--list]` | Clips (3+ samples in a row at full scale), sample and true peak, and inter-sample overs per channel; `--list` gives each clip's time. Exits 1 if any file clips |
 | Polywav ISO tracks | `taper polywav info FILE`, `taper polywav split FILE [-c 1,2] [-g 7,8]` | Channel names from iXML, levels per channel; mono ISO files or stereo pairs |
 | De-emphasis | `taper deemph FILES` | For CDs and DATs recorded with 50/15 µs pre-emphasis |
 | Batch rename | `taper rename FILES -p "gd77-05-08d1t%n"` | Tokens from tags or position; `-n` previews |
@@ -150,6 +151,19 @@ next to the file is loaded automatically; **Import cue…** and **Export cue…*
 read and write single-file cue sheets. **Split into N tracks** writes one file
 per track, named from the titles (`%n %t` by default), in the file's own format
 or the Convert tab's.
+
+### Levels and clipping (desktop app)
+
+Under the transport buttons in the Editor tab, two peak meters (left and
+right) show what you hear, after the Process tab's gain and EQ. They jump up at
+once and fall back slowly, like a recorder's meters; the number beside each is
+the loudest peak so far. **CLIP** lights when three samples in a row hit full
+scale (0 dBFS), or the sound goes over it, and stays lit until you click it.
+
+The editor also checks the whole file for clipping as soon as it opens it.
+Clips show as red bands on the waveform (and red ticks on the overview strip),
+and **Previous clip** / **Next clip** (Shift+C / C) move the playhead from one
+to the next. Hover over the summary for each channel's peak and true peak.
 
 ### Example: prepare a show for trading
 

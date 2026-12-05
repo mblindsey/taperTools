@@ -174,6 +174,15 @@ enum Cmd {
         #[arg(short = 'c', long)]
         channels: Option<Chans>,
     },
+    /// Find clipping: runs of 3+ full-scale samples, plus sample and true peak per channel.
+    /// Exits with status 1 when any file clips.
+    Clips {
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        /// Also list where each clip is (time, channel, length)
+        #[arg(short, long)]
+        list: bool,
+    },
     /// List VST3 effect plugins and their parameters (use them with `taper process --plugin`)
     #[command(subcommand)]
     Plugins(PluginsCmd),
@@ -799,6 +808,7 @@ fn run(cmd: Cmd) -> Result<bool> {
         }),
         Cmd::Process(a) => process_cmd(*a),
         Cmd::Levels { files, channels } => levels_cmd(&files, channels.as_ref().map(|c| c.0.as_slice())),
+        Cmd::Clips { files, list } => clips_cmd(&files, list),
         Cmd::Polywav(c) => polywav_cmd(c),
         Cmd::Plugins(c) => plugins_cmd(c),
         Cmd::Replaygain { files, dry_run, no_album } => replaygain_cmd(&files, dry_run, no_album),
@@ -1731,6 +1741,41 @@ fn levels_cmd(files: &[PathBuf], channels: Option<&[usize]>) -> Result<bool> {
         );
     }
     Ok(true)
+}
+
+fn clips_cmd(files: &[PathBuf], list: bool) -> Result<bool> {
+    use taper_core::clip;
+    let files = audio_inputs(files)?;
+    let mut clean = true;
+    for f in &files {
+        let Some(r) = clip::scan(f, |_| true)? else { continue };
+        clean &= !r.is_clipped();
+        println!("{}: {}", f.display(), r.verdict());
+        println!("  {:>3} {:>7} {:>7} {:>11} {:>7} {:>9}", "ch", "peak", "TP", "full-scale", "clips", "TP overs");
+        for (c, ch) in r.channels.iter().enumerate() {
+            println!(
+                "  {:>3} {:>7} {:>7} {:>11} {:>7} {:>9}",
+                c + 1,
+                db(ch.peak_db()),
+                db(ch.true_peak_db()),
+                ch.full_scale,
+                ch.clips,
+                ch.overs
+            );
+        }
+        if list {
+            let rate = r.format.sample_rate.max(1) as u64;
+            for e in &r.events {
+                let cs = e.start * 100 / rate;
+                let (h, m, s, c) = (cs / 360_000, cs / 6000 % 60, cs / 100 % 60, cs % 100);
+                println!("  {h}:{m:02}:{s:02}.{c:02}  ch {:>2}  {} samples  (frame {})", e.channel + 1, e.len, e.start);
+            }
+            if r.truncated {
+                println!("  (only the first {} clips are listed)", clip::MAX_EVENTS);
+            }
+        }
+    }
+    Ok(clean)
 }
 
 fn polywav_cmd(c: PolywavCmd) -> Result<bool> {
