@@ -885,8 +885,9 @@ impl App {
                 });
                 ui.separator();
                 ui.weak(
-                    "Plugins are applied when you process or split files. Playback here doesn't run them yet, \
-                     so what you hear is without them.",
+                    "You hear the plugins as the Editor plays (with \"Hear Process tab settings\" on), and \
+                     they're applied when you process or split files. Adding a plugin may cause a short gap \
+                     in the sound; changing settings or switching plugins on and off doesn't.",
                 );
                 if on_now != on {
                     match target {

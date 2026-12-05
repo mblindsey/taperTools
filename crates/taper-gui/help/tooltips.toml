@@ -148,8 +148,8 @@ tip = "Fit the whole recording in the window."
 doc = "editor.md#zooming"
 
 [editor.audition]
-tip = """Hear the recording through the Process tab's settings (channels, track mixer, stereo width, EQ and gain)
-while you play. Fades, loudness normalization and plugins are not heard here."""
+tip = """Hear the recording through the Process tab's settings (channels, track mixer, FX plugins, stereo width,
+EQ and gain) while you play. Fades and loudness normalization are not heard here."""
 doc = "editor.md#hear-process-settings"
 
 # Level meters and clip finding (used once the meters work is merged).
@@ -227,7 +227,7 @@ tip = "The track's level. Drag it (hold Shift for fine steps), scroll on it, or 
 doc = "editor.md#mixer-dock"
 
 [mixer.track_meter]
-tip = """The track's level as you hear it: after its fader, mute and solo. The light at the top comes on when it
+tip = """The track's level as you hear it: after its EQ, FX, fader, mute and solo. The light at the top comes on when it
 reaches full scale; click to clear it."""
 doc = "editor.md#mixer-dock"
 

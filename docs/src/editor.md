@@ -64,8 +64,8 @@ Each lane starts with the track's number, colour and name, then:
 
 Each track has a strip with the same controls as its lane, plus a **fader**
 (drag it, Shift for fine steps, double-click for 0 dB) and a **meter**. The
-meter shows the track's channel as you hear it: after its level, mute and
-solo. The light at the top of a track meter comes on when the track reaches
+meter shows the track as you hear it: after its EQ, FX plugins, level, mute
+and solo (before the pan). The light at the top of a track meter comes on when the track reaches
 full scale (0 dBFS); click it to clear it.
 
 The **master** strip at the left is the whole mix:
@@ -100,8 +100,15 @@ length.
 
 ![A track's FX chain with two plugins, the second switched off](images/editor-fx-chain.png)
 
-Plugins are used when you process or split files. Playback in the Editor
-doesn't run them yet, so what you hear is without them.
+You hear the plugins as the Editor plays (with [Hear Process tab
+settings](#hear-process-settings) on), and they're applied when you process
+or split files. Changing a plugin's settings, switching plugins on and off,
+switching a whole chain and reordering are heard within a fraction of a
+second, without reloading anything. Adding a plugin loads it, which may cause
+a short gap in the sound.
+
+The playhead and meters allow for the delay some plugins add, so they stay
+in step with what you hear.
 
 ## Zooming {#zooming}
 
@@ -198,8 +205,8 @@ It does no harm on others.
 
 With **Hear Process tab settings** on, playback goes through the
 [Process](process.md) tab's channel choice, track mixer (mute, solo, pan,
-gain, EQ), stereo width, EQ and extra gain, so you can hear your changes
-before writing anything. Fades, loudness normalization and plugins are
+gain, EQ, FX), stereo width, EQ, master FX and extra gain, so you can hear
+your changes before writing anything. Fades and loudness normalization are
 applied only when the files are written, not while playing.
 
 ## Recenter stereo {#recenter}

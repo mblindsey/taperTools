@@ -185,9 +185,13 @@ fn preview_options(o: &ProcessOptions, recenter: Option<Recenter>) -> (ProcessOp
         width: o.width,
         eq: o.eq.clone(),
         gain_db: o.gain_db,
+        plugins: o.plugins.clone(),
         ..Default::default()
     };
-    let key = format!("{:?}|{:?}|{:?}|{:?}|{:?}|{}", p.channels, p.mixer, p.recenter, p.width, p.eq, p.gain_db);
+    let key = format!(
+        "{:?}|{:?}|{:?}|{:?}|{:?}|{}|{:?}",
+        p.channels, p.mixer, p.recenter, p.width, p.eq, p.gain_db, p.plugins
+    );
     (p, key)
 }
 
@@ -725,14 +729,19 @@ impl App {
         if ed.meter.update(now, counts) {
             ctx.request_repaint();
         }
-        // Each track's meter: its channel as recorded, after its level, mute and solo.
-        let levels = ed.player.as_ref().map(|p| p.take_channel_levels(n_ch)).unwrap_or_default();
+        // Each track's meter: as the track is heard, plugins included (or its
+        // channel as recorded, after its level, mute and solo).
+        let (levels, as_heard) = ed.player.as_ref().map(|p| p.take_channel_levels(n_ch)).unwrap_or_default();
         let any_solo = mix.tracks.iter().any(|t| t.solo);
         ed.track_meters.resize_with(mix.tracks.len(), Default::default);
         for (t, m) in mix.tracks.iter().zip(&mut ed.track_meters) {
             let heard = !t.mute && (!any_solo || t.solo);
             let raw = levels.get(t.channel).copied().unwrap_or(0.0);
-            let v = if heard { raw * 10f32.powf(t.gain_db as f32 / 20.0) } else { 0.0 };
+            let v = match (as_heard, heard) {
+                (true, _) => raw,
+                (false, true) => raw * 10f32.powf(t.gain_db as f32 / 20.0),
+                (false, false) => 0.0,
+            };
             if m.update(v) {
                 ctx.request_repaint();
             }
