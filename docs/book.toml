@@ -8,7 +8,7 @@ src = "src"
 [output.html]
 git-repository-url = "https://github.com/mblindsey/tapertools"
 edit-url-template = "https://github.com/mblindsey/tapertools/edit/main/docs/{path}"
-site-url = "/tapertools/"
+site-url = "/taperTools/"
 
 [output.html.search]
 enable = true

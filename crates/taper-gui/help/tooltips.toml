@@ -17,7 +17,7 @@
 # an entry here.
 
 # Where the user guide is published (GitHub Pages, built from docs/).
-docs_url = "https://mblindsey.github.io/tapertools/"
+docs_url = "https://mblindsey.github.io/taperTools/"
 
 # ------------------------------------------------------------------ app-wide
 
