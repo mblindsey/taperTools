@@ -16,6 +16,8 @@ desktop app (file list with drag and drop, and tabs for converting, verifying,
 fixing SBEs, tags, info files, processing, polywav ISO tracks, tools and taper
 profiles, plus a waveform editor for splitting a recording into tracks).
 
+![The TaperTools editor: a four-channel show with track lanes, the mixer along the bottom and the split list on the right](docs/src/images/tapertools-editor.png)
+
 ## User guide
 
 A beginner-friendly guide to every tab is at
