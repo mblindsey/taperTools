@@ -1,0 +1,49 @@
+# Editing this guide and the tooltips {#contributing}
+
+This page is for anyone improving TaperTools' help.
+
+## Where things live {#where-things-live}
+
+| What | Where |
+| --- | --- |
+| This guide | `docs/src/*.md`, table of contents in `docs/src/SUMMARY.md` |
+| Every tooltip in the app | `crates/taper-gui/help/tooltips.toml` |
+| Where the guide is published | `docs_url` at the top of `tooltips.toml` |
+
+## How a tooltip links here {#how-links-work}
+
+Each entry in `tooltips.toml` looks like this:
+
+```toml
+[convert.flac_level]
+tip = "How hard FLAC works to make the file small. ..."
+doc = "convert.md#flac-level"
+```
+
+`tip` is the text shown when hovering. `doc` names a page in `docs/src/` and
+an anchor on it. Anchors are written at the end of a heading, so they don't
+change if the heading's wording does:
+
+```markdown
+## FLAC level {#flac-level}
+```
+
+The tooltip's **Learn more** link, F1 and the **?** buttons all open
+`docs_url` + `convert.html#flac-level`.
+
+## Rules of thumb {#rules-of-thumb}
+
+- Write for someone who knows taping but not audio engineering. Explain a
+  term the first time it appears, or link to the [Glossary](glossary.md).
+- Keep tooltips to one to three sentences: what it does, and when you'd use
+  it. Put the details in the guide.
+- Say what happens to the user's files (copies or changes in place).
+- Never rename an anchor that a tooltip uses; add a new one instead.
+
+## Checking your changes {#checking-changes}
+
+`cargo test -p taper-gui` fails if a tooltip links to a page or anchor that
+doesn't exist, or if the code uses a tooltip name missing from
+`tooltips.toml`. To preview the guide, install
+[mdBook](https://rust-lang.github.io/mdBook/) and run
+`mdbook serve docs --open`.

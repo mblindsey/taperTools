@@ -1,0 +1,14 @@
+[book]
+title = "TaperTools Guide"
+description = "How to use TaperTools, for people who record and trade live concerts."
+authors = ["TaperTools contributors"]
+language = "en"
+src = "src"
+
+[output.html]
+git-repository-url = "https://github.com/mblindsey/tapertools"
+edit-url-template = "https://github.com/mblindsey/tapertools/edit/main/docs/{path}"
+site-url = "/tapertools/"
+
+[output.html.search]
+enable = true

@@ -1,0 +1,27 @@
+# Keyboard shortcuts {#keyboard-shortcuts}
+
+## Everywhere {#everywhere}
+
+| Key | Does |
+| --- | --- |
+| F1 (macOS: Cmd+?) | Open this guide at the control under the pointer, or at the current tab's page |
+
+## Editor {#editor}
+
+These work when you're not typing in a box.
+
+| Key | Does |
+| --- | --- |
+| Space | Play / pause |
+| M | Add a split at the playhead |
+| P | Play from just before the selected split |
+| Cmd+Z / Ctrl+Z | Undo a change to the splits |
+| Shift+Cmd+Z / Shift+Ctrl+Z | Redo |
+| C / Shift+C | Next / previous clip |
+| Delete or Backspace | Delete the selected split |
+| Left / Right arrow | Move the playhead, or nudge the selected split by one CD frame (Shift: one second) |
+| Home / End | Go to the start / end |
+| + or = | Zoom in |
+| - | Zoom out |
+| Mouse wheel | Zoom in and out |
+| Double-click the waveform | Add a split |
