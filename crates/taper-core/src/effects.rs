@@ -489,6 +489,11 @@ struct MixTrack {
     /// Delay that lines this track up with the slowest plugin chain, as
     /// left/right pairs (empty when nothing needs delaying).
     delay: std::collections::VecDeque<(f32, f32)>,
+    /// Level and polarity (before pan), for the track's meter.
+    level: f64,
+    /// Highest level since the meters last looked (after EQ, plugins and
+    /// level, before pan).
+    peak: f32,
 }
 
 struct MixState {
@@ -506,7 +511,10 @@ struct MixState {
 }
 
 impl MixState {
-    fn new(m: &Mixer, in_ch: usize, rate: u32) -> Result<MixState> {
+    /// With `live`, track plugins come from (and go back to) a pool for
+    /// live playback, and the mix comes out late by the plugins' latency
+    /// instead of being shifted back.
+    fn new(m: &Mixer, in_ch: usize, rate: u32, mut live: Option<&mut crate::plugins::PluginPool>) -> Result<MixState> {
         // No tracks: every channel as a track, where it sits.
         let all;
         let list = if m.tracks.is_empty() {
@@ -540,7 +548,15 @@ impl MixState {
                 p if p >= 1.0 => (0.0, 1.0),
                 _ => (theta.cos(), theta.sin()),
             };
-            let fx = if t.has_active_fx() {
+            let fx = if let Some(pool) = live.as_deref_mut() {
+                // Loaded even when switched off, so switching is instant.
+                (!t.plugins.is_empty())
+                    .then(|| {
+                        let place = format!("track {}", t.channel);
+                        crate::plugins::Chain::live(&t.plugins, !t.fx_bypass, rate as f64, 2, &place, pool)
+                    })
+                    .transpose()?
+            } else if t.has_active_fx() {
                 let mut chain = crate::plugins::Chain::new(&t.plugins, rate as f64, 2)?;
                 // The mixer lines the tracks up itself.
                 chain.set_compensate(false);
@@ -555,6 +571,8 @@ impl MixState {
                 eq: t.eq.iter().map(|b| b.biquad(rate)).collect(),
                 fx,
                 delay: Default::default(),
+                level: g.abs(),
+                peak: 0.0,
             });
         }
         let latency = tracks.iter().filter_map(|t| t.fx.as_ref().map(|c| c.latency())).max().unwrap_or(0);
@@ -567,7 +585,7 @@ impl MixState {
             out_ch: if m.mono { 1 } else { 2 },
             tracks,
             latency,
-            skip: latency,
+            skip: if live.is_some() { 0 } else { latency },
             stereo: Vec::new(),
             acc: Vec::new(),
         })
@@ -585,6 +603,7 @@ impl MixState {
                     for b in t.eq.iter_mut() {
                         x = b.run(x);
                     }
+                    t.peak = t.peak.max((x.abs() * t.level) as f32);
                     l += x * t.gl;
                     r += x * t.gr;
                 }
@@ -615,6 +634,7 @@ impl MixState {
                 } else {
                     (p[0], p[1])
                 };
+                t.peak = t.peak.max((l.abs().max(r.abs()) as f64 * t.level) as f32);
                 self.acc[i].0 += l as f64 * t.gl;
                 self.acc[i].1 += r as f64 * t.gr;
             }
@@ -880,8 +900,34 @@ pub(crate) struct Stage {
 
 impl Stage {
     pub(crate) fn new(src: PcmFormat, frames: u64, opts: &ProcessOptions, first: bool, last: bool) -> Result<Stage> {
-        let mixer =
-            opts.mixer.as_ref().map(|m| MixState::new(m, src.channels as usize, src.sample_rate)).transpose()?;
+        Stage::build(src, frames, opts, first, last, None)
+    }
+
+    /// A stage for live playback: plugins come from `pool`, run in real-time
+    /// mode and stay loaded when switched off, and the output comes out late
+    /// by [`Stage::live_latency`] instead of being shifted back.
+    pub(crate) fn new_live(
+        src: PcmFormat,
+        frames: u64,
+        opts: &ProcessOptions,
+        pool: &mut crate::plugins::PluginPool,
+    ) -> Result<Stage> {
+        Stage::build(src, frames, opts, false, false, Some(pool))
+    }
+
+    fn build(
+        src: PcmFormat,
+        frames: u64,
+        opts: &ProcessOptions,
+        first: bool,
+        last: bool,
+        mut live: Option<&mut crate::plugins::PluginPool>,
+    ) -> Result<Stage> {
+        let mixer = opts
+            .mixer
+            .as_ref()
+            .map(|m| MixState::new(m, src.channels as usize, src.sample_rate, live.as_deref_mut()))
+            .transpose()?;
         let channels = mixer.as_ref().map_or(src.channels as usize, |m| m.out_ch);
         let width = opts.width.filter(|&w| w != 1.0);
         if let Some(w) = width {
@@ -910,7 +956,11 @@ impl Stage {
         }
         let eq = opts.eq.iter().map(|b| vec![b.biquad(rate); channels]).collect();
         let secs = |s: f64| ((s.max(0.0) * rate as f64).round() as u64).min(total);
-        let plugins = if opts.plugins.iter().any(|p| !p.bypass) {
+        let plugins = if let Some(pool) = live {
+            (!opts.plugins.is_empty())
+                .then(|| crate::plugins::Chain::live(&opts.plugins, true, rate as f64, channels, "master", pool))
+                .transpose()?
+        } else if opts.plugins.iter().any(|p| !p.bypass) {
             Some(crate::plugins::Chain::new(&opts.plugins, rate as f64, channels)?)
         } else {
             None
@@ -981,6 +1031,36 @@ impl Stage {
     }
 
     /// The recentering processor, when it's on (for its lean readout).
+    /// Each mixed track's input channel and its highest level since the last
+    /// call (after its EQ, plugins and level; before pan). Muted and
+    /// soloed-out tracks aren't listed. `None` without the mixer.
+    pub(crate) fn take_track_peaks(&mut self) -> Option<Vec<(usize, f32)>> {
+        let m = self.mixer.as_mut()?;
+        Some(m.tracks.iter_mut().map(|t| (t.channel, std::mem::take(&mut t.peak))).collect())
+    }
+
+    /// Give a live stage's plugins back to the pool, still running.
+    pub(crate) fn release(&mut self, pool: &mut crate::plugins::PluginPool) {
+        if let Some(m) = &mut self.mixer {
+            for t in &mut m.tracks {
+                if let Some(c) = &mut t.fx {
+                    c.release(pool);
+                }
+            }
+        }
+        if let Some(c) = &mut self.plugins {
+            c.release(pool);
+        }
+    }
+
+    /// How late a live stage's output is, in input frames (at `src_rate`):
+    /// the track plugins' latency plus the master plugins'.
+    pub(crate) fn live_latency(&self, src_rate: u32) -> u64 {
+        let mix = self.mixer.as_ref().map_or(0, |m| m.latency);
+        let master = self.plugins.as_ref().map_or(0, |c| c.latency());
+        mix + master * src_rate as u64 / self.rate.max(1) as u64
+    }
+
     pub(crate) fn recenter(&self) -> Option<&crate::recenter::Processor> {
         self.recenter.as_ref()
     }

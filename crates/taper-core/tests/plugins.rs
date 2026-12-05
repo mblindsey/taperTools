@@ -155,3 +155,62 @@ fn track_plugins_run_on_their_own_track() {
         assert!((x - y).abs() < 1e-6, "{x} {y}");
     }
 }
+
+#[test]
+fn live_preview_keeps_plugins_loaded_between_changes() {
+    use taper_core::effects::{Mixer, Track};
+    use taper_core::plugins::PluginPool;
+    use taper_core::preview::Preview;
+    let bundle = gain_plugin();
+    let (list, _) = plugins::scan_in_process(std::slice::from_ref(&bundle));
+    let info = list.iter().find(|p| p.path == bundle).expect("gain plugin listed").clone();
+    let fmt = PcmFormat::float(48_000, 2, 32);
+    let input: Vec<f32> = (0..4096).flat_map(|i| [(i % 50) as f32 / 100.0, -0.25]).collect();
+    let run = |p: &mut Preview| {
+        let mut out = Vec::new();
+        p.process(&input, &mut out).unwrap();
+        assert_eq!(out.len(), input.len());
+        out
+    };
+    // Half gain on the left track and half again on the master.
+    let mut slot = PluginSlot::new(info);
+    slot.params.push((0, 0.5));
+    let mut left = Track::new(0);
+    left.plugins.push(slot.clone());
+    let opts = |left: &Track, master: &PluginSlot| ProcessOptions {
+        mixer: Some(Mixer { tracks: vec![left.clone(), Track::new(1)], mono: false }),
+        plugins: vec![master.clone()],
+        ..Default::default()
+    };
+    let mut pool = PluginPool::default();
+    let mut p = Preview::new_live(fmt, &opts(&left, &slot), 48_000, &mut pool).unwrap();
+    assert_eq!(p.latency(), 0);
+    let out = run(&mut p);
+    for (i, (x, y)) in input.iter().zip(&out).enumerate() {
+        let want = if i % 2 == 0 { x * 0.25 } else { x * 0.5 };
+        assert!((want - y).abs() < 1e-6, "sample {i}: {want} {y}");
+    }
+    // A settings change: the same two plugins come back from the pool.
+    p.release(&mut pool);
+    assert_eq!(pool.len(), 2);
+    left.plugins[0].params = vec![(0, 1.0)];
+    let mut p = Preview::new_live(fmt, &opts(&left, &slot), 48_000, &mut pool).unwrap();
+    assert!(pool.is_empty(), "both plugins reused");
+    let out = run(&mut p);
+    for (i, (x, y)) in input.iter().zip(&out).enumerate() {
+        let want = x * 0.5;
+        assert!((want - y).abs() < 1e-6, "sample {i}: {want} {y}");
+    }
+    // The track's chain switched off: still loaded, not heard.
+    p.release(&mut pool);
+    left.fx_bypass = true;
+    let mut master_off = slot.clone();
+    master_off.bypass = true;
+    let mut p = Preview::new_live(fmt, &opts(&left, &master_off), 48_000, &mut pool).unwrap();
+    assert!(pool.is_empty(), "switched-off plugins stay in the chain");
+    let out = run(&mut p);
+    for (x, y) in input.iter().zip(&out) {
+        assert!((x - y).abs() < 1e-6, "{x} {y}");
+    }
+    p.release(&mut pool);
+}

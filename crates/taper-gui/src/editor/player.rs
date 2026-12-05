@@ -1,5 +1,12 @@
 //! Playback through the system's default output device, with the Process
-//! tab's mixer, width, EQ and gain, and the editor's recentering, applied live.
+//! tab's mixer, width, EQ, plugins and gain, and the editor's recentering,
+//! applied live.
+//!
+//! Plugins stay loaded in a pool for as long as the player runs, so a
+//! settings change rebuilds the chain without reloading them. They run in
+//! the decoder thread, ahead of the audio callback, and their latency is
+//! taken off the playhead position so the playhead and meters match what is
+//! heard.
 //!
 //! A decoder thread reads the file, runs the preview chain and fills a small
 //! ring buffer; the audio callback only copies from it. The stream runs the
@@ -19,6 +26,7 @@ use std::time::{Duration, Instant};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SizedSample};
 use taper_core::effects::ProcessOptions;
+use taper_core::plugins::PluginPool;
 use taper_core::preview::Preview;
 
 use super::source::SeekSource;
@@ -36,6 +44,8 @@ struct Shared {
     base: AtomicU64,
     /// Output frames played since `base`.
     played: AtomicU64,
+    /// How late the preview's output is (plugin latency), in source frames.
+    latency: AtomicU64,
     /// The decoder reached the end of the file.
     ended: AtomicBool,
     /// Highest absolute sample per output channel since the meters last
@@ -48,7 +58,10 @@ struct Shared {
     /// Peak of each of the file's channels (before the mixer), per chunk
     /// the decoder read, with the source frame the chunk starts at. The
     /// track meters take the chunks that have been heard.
-    channel_peaks: Mutex<std::collections::VecDeque<(u64, Vec<f32>)>>,
+    /// `true` with each chunk when the peaks are as the tracks are heard
+    /// (after their EQ, plugins, level, mute and solo), `false` when they're
+    /// the file's channels as recorded.
+    channel_peaks: Mutex<std::collections::VecDeque<(u64, Vec<f32>, bool)>>,
     /// Live-preview settings could not be used; playing as recorded.
     warning: Mutex<Option<String>>,
     quit: AtomicBool,
@@ -88,6 +101,7 @@ impl Player {
             flush: AtomicBool::new(false),
             base: AtomicU64::new(0),
             played: AtomicU64::new(0),
+            latency: AtomicU64::new(0),
             ended: AtomicBool::new(false),
             level: [AtomicU32::new(0), AtomicU32::new(0)],
             clips: [AtomicU64::new(0), AtomicU64::new(0)],
@@ -139,7 +153,9 @@ impl Player {
     pub fn position(&self) -> u64 {
         let base = self.shared.base.load(Ordering::Relaxed);
         let played = self.shared.played.load(Ordering::Relaxed);
-        (base + played * self.src_rate as u64 / self.out_rate as u64).min(self.frames)
+        let latency = self.shared.latency.load(Ordering::Relaxed);
+        // What's heard first after a seek is the plugins catching up.
+        (base + (played * self.src_rate as u64 / self.out_rate as u64).saturating_sub(latency)).min(self.frames)
     }
 
     /// Peak level of each output channel (linear) since the last call.
@@ -157,22 +173,26 @@ impl Player {
         *self.shared.recenter.lock().unwrap()
     }
 
-    /// Peak level (linear) of each of the file's channels, as recorded, for
-    /// the audio heard since the last call.
-    pub fn take_channel_levels(&self, channels: usize) -> Vec<f32> {
+    /// Peak level (linear) of each of the file's channels for the audio
+    /// heard since the last call, and whether that's as its track is heard
+    /// (after the track's EQ, plugins, level, mute and solo) rather than as
+    /// recorded.
+    pub fn take_channel_levels(&self, channels: usize) -> (Vec<f32>, bool) {
         let pos = self.position();
         let mut out = vec![0f32; channels];
+        let mut heard = true;
         if !self.is_playing() {
-            return out;
+            return (out, heard);
         }
         let mut q = self.shared.channel_peaks.lock().unwrap();
-        while q.front().is_some_and(|(start, _)| *start <= pos) {
-            let (_, peaks) = q.pop_front().unwrap();
+        while q.front().is_some_and(|(start, _, _)| *start <= pos) {
+            let (_, peaks, post) = q.pop_front().unwrap();
+            heard = post;
             for (o, p) in out.iter_mut().zip(peaks) {
                 *o = o.max(p);
             }
         }
-        out
+        (out, heard)
     }
 
     pub fn warning(&self) -> Option<String> {
@@ -277,8 +297,15 @@ fn build<T: SizedSample + FromSample<f32> + Send + 'static>(
         .map_err(|e| e.to_string())
 }
 
-fn make_preview(src: &SeekSource, opts: &ProcessOptions, out_rate: u32, shared: &Shared) -> Preview {
-    match Preview::new(src.format, opts, out_rate) {
+/// A preview chain for `opts`, with its plugins from `pool`.
+fn make_preview(
+    src: &SeekSource,
+    opts: &ProcessOptions,
+    out_rate: u32,
+    shared: &Shared,
+    pool: &mut PluginPool,
+) -> Preview {
+    let p = match Preview::new_live(src.format, opts, out_rate, pool) {
         Ok(p) => {
             *shared.warning.lock().unwrap() = None;
             p
@@ -287,7 +314,23 @@ fn make_preview(src: &SeekSource, opts: &ProcessOptions, out_rate: u32, shared: 
             *shared.warning.lock().unwrap() = Some(format!("playing as recorded: {e}"));
             Preview::new(src.format, &ProcessOptions::default(), out_rate).expect("plain preview")
         }
-    }
+    };
+    shared.latency.store(p.latency(), Ordering::Relaxed);
+    p
+}
+
+/// Replace `preview` with one for `opts`, handing its plugins over.
+fn rebuild(
+    preview: &mut Preview,
+    src: &SeekSource,
+    opts: &ProcessOptions,
+    out_rate: u32,
+    shared: &Shared,
+    pool: &mut PluginPool,
+) {
+    preview.release(pool);
+    let old = std::mem::replace(preview, make_preview(src, opts, out_rate, shared, pool));
+    preview.continue_from(&old);
 }
 
 fn decode(
@@ -300,7 +343,8 @@ fn decode(
     ctx: eframe::egui::Context,
 ) {
     const CHUNK: usize = 2048;
-    let mut preview = make_preview(&src, &opts, out_rate, &shared);
+    let mut pool = PluginPool::default();
+    let mut preview = make_preview(&src, &opts, out_rate, &shared, &mut pool);
     let mut input = Vec::new();
     let mut out = Vec::new();
     // Output not yet pushed (the ring was full).
@@ -329,13 +373,11 @@ fn decode(
                     shared.base.store(frame, Ordering::Relaxed);
                     shared.played.store(0, Ordering::Relaxed);
                     shared.ended.store(false, Ordering::Relaxed);
-                    let old = std::mem::replace(&mut preview, make_preview(&src, &opts, out_rate, &shared));
-                    preview.continue_from(&old);
+                    rebuild(&mut preview, &src, &opts, out_rate, &shared, &mut pool);
                 }
                 Ok(Cmd::Options(o)) => {
                     opts = *o;
-                    let old = std::mem::replace(&mut preview, make_preview(&src, &opts, out_rate, &shared));
-                    preview.continue_from(&old);
+                    rebuild(&mut preview, &src, &opts, out_rate, &shared, &mut pool);
                     *shared.recenter.lock().unwrap() = preview.recenter_status();
                     ctx.request_repaint();
                 }
@@ -353,24 +395,32 @@ fn decode(
                 shared.ended.store(true, Ordering::Relaxed);
                 continue;
             }
-            let mut peaks = vec![0f32; ch];
-            for frame in input.chunks_exact(ch) {
-                for (p, v) in peaks.iter_mut().zip(frame) {
-                    *p = p.max(v.abs());
-                }
+            if let Err(e) = preview.process(&input, &mut out) {
+                *shared.warning.lock().unwrap() = Some(e.to_string());
             }
+            // The tracks' levels as heard, or failing that the channels as recorded.
+            let entry = match preview.take_track_peaks() {
+                // They come out of the plugins late, with the audio.
+                Some(peaks) => (at.saturating_sub(preview.latency()), peaks, true),
+                None => {
+                    let mut peaks = vec![0f32; ch];
+                    for frame in input.chunks_exact(ch) {
+                        for (p, v) in peaks.iter_mut().zip(frame) {
+                            *p = p.max(v.abs());
+                        }
+                    }
+                    (at, peaks, false)
+                }
+            };
             {
                 let mut q = shared.channel_peaks.lock().unwrap();
                 // Far more than the ring holds; only a stalled GUI gets here.
                 if q.len() > 512 {
                     q.pop_front();
                 }
-                q.push_back((at, peaks));
+                q.push_back(entry);
             }
             at += (input.len() / ch) as u64;
-            if let Err(e) = preview.process(&input, &mut out) {
-                *shared.warning.lock().unwrap() = Some(e.to_string());
-            }
             *shared.recenter.lock().unwrap() = preview.recenter_status();
             if preview.out_channels() == 1 {
                 pending.extend(out.iter().flat_map(|&s| [s, s]));
