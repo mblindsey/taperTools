@@ -34,7 +34,11 @@ impl Preview {
                 return Err(Error::msg("no channels selected"));
             }
         }
-        let mixer = opts.mixer.clone().unwrap_or_default();
+        let mut mixer = opts.mixer.clone().unwrap_or_default();
+        // Plugins run in offline mode, so they are left out here (see above).
+        for t in &mut mixer.tracks {
+            t.plugins.clear();
+        }
         let out_ch = if mixer.mono { 1 } else { 2 };
         let chain = ProcessOptions {
             channels: None,

@@ -109,3 +109,49 @@ fn scan_load_params_state_and_process() {
     assert_eq!(read_float(&res[0].output), a);
     let _ = state;
 }
+
+#[test]
+fn track_plugins_run_on_their_own_track() {
+    use taper_core::effects::{Mixer, Track};
+    let bundle = gain_plugin();
+    let (list, _) = plugins::scan_in_process(std::slice::from_ref(&bundle));
+    let info = list.iter().find(|p| p.path == bundle).expect("gain plugin listed").clone();
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("in.wav");
+    // Longer than one plugin block, so the chain runs several times.
+    write_float(&f, 2, 50_000, |i, c| ((i % 100) as f32 / 100.0 - 0.5) * if c == 0 { 1.0 } else { 0.5 });
+    let mut slot = PluginSlot::new(info);
+    slot.params.push((0, 0.5));
+    let mut left = Track::new(0);
+    left.plugins.push(slot);
+    let mixer = Mixer { tracks: vec![left.clone(), Track::new(1)], mono: false };
+    let opts = ProcessOptions { mixer: Some(mixer), ..Default::default() };
+    let spec = OutputSpec { dir: Some(dir.path().join("out")), overwrite: true, ..Default::default() };
+    let run = |opts: &ProcessOptions| {
+        let res = effects::process(
+            std::slice::from_ref(&f),
+            opts,
+            |_| Ok(spec.clone()),
+            |f, s| s.path_for(f, ""),
+            |_| Ok(()),
+        )
+        .unwrap();
+        read_float(&res[0].output)
+    };
+    let a = read_float(&f);
+    let b = run(&opts);
+    assert_eq!(a.len(), b.len());
+    for (i, (x, y)) in a.iter().zip(&b).enumerate() {
+        // Left goes through the plugin at half gain; right is untouched.
+        let want = if i % 2 == 0 { x * 0.5 } else { *x };
+        assert!((want - y).abs() < 1e-6, "sample {i}: {want} {y}");
+    }
+    // The track's chain switched off: the plain split, which is the input.
+    left.fx_bypass = true;
+    let opts =
+        ProcessOptions { mixer: Some(Mixer { tracks: vec![left, Track::new(1)], mono: false }), ..Default::default() };
+    let c = run(&opts);
+    for (x, y) in a.iter().zip(&c) {
+        assert!((x - y).abs() < 1e-6, "{x} {y}");
+    }
+}

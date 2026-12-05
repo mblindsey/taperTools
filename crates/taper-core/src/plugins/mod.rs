@@ -619,6 +619,19 @@ impl Chain {
         })
     }
 
+    /// Frames the chain's plugins hold back in total.
+    pub fn latency(&self) -> u64 {
+        self.latency
+    }
+
+    /// Whether to drop the latency frames from the start of the output (the
+    /// default), so it lines up with the input. Off, output comes out as the
+    /// plugins give it, `latency` frames late, for a caller that lines up
+    /// several chains itself.
+    pub fn set_compensate(&mut self, on: bool) {
+        self.skip = if on { self.latency } else { 0 };
+    }
+
     /// True when no plugin is active (everything bypassed).
     pub fn is_empty(&self) -> bool {
         self.plugins.is_empty()
