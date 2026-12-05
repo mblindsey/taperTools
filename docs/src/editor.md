@@ -27,7 +27,8 @@ it to jump anywhere.
 
 The Editor is laid out like a recording program's main window:
 
-- the **toolbar** along the top (file, transport, zoom, splits);
+- the **toolbar** along the top (file, transport, zoom, splits), with the
+  clipping summary and the [Recenter stereo](#recenter) row under it;
 - the **track lanes** in the middle: one horizontal lane per channel of the
   recording, with its controls at the left end and its waveform to the right;
 - the **mixer** docked along the bottom, with a strip for each track and one
@@ -41,7 +42,9 @@ list, to give the waveform more room. Drag the edge of either to resize it.
 
 The tracks here are the same as the Process tab's [track
 mixer](process.md#track-mixer): change something in one place and it changes
-in the other, and it's used when you process or split the files. Until you
+in the other, and it's used when you process files. (**Split into N tracks**
+copies the recording exactly as it was made, without the mixer: to get mixed
+tracks, split first, then process the tracks.) Until you
 touch one of the controls the mixer stays off and the recording plays as it
 was made.
 
@@ -120,8 +123,10 @@ shows more, and **Fit** shows the whole file.
 
 ### Meters {#meters}
 
-Under the transport buttons, two peak meters (left and right) show the level
-of what you're hearing, after the [Process](process.md) tab's gain and EQ.
+The two peak meters (left and right) are on the master strip of the
+[mixer dock](#mixer-dock), or under the transport buttons when the dock is
+hidden. They show the level of what you're hearing, after the mixer, EQ,
+FX plugins and gain.
 Like a recorder's meters, they jump up at once and fall back slowly. The
 number beside each is the loudest peak so far, in
 [dBFS](glossary.md#decibel): 0 is the digital maximum ("full scale"), so a
@@ -218,7 +223,7 @@ one channel's level was set hotter, or you were standing off to the side.
 recording and evens out the two sides, so it also fixes a lean that comes
 and goes, such as a soloist who moves across the stage.
 
-It is separate from the [track mixer](process.md#track-mixer)'s pan. Pan
+It is separate from each track's [pan](#track-lanes). Pan
 puts each track where you choose; recentering then moves the whole picture
 back to the middle. Turn it on and off at any time to compare.
 
@@ -231,7 +236,7 @@ When it's on:
 - **Split into N tracks** still copies the audio exactly as recorded. To
   get recentered tracks, split first, then process the tracks.
 
-It needs a stereo recording (or a track mixer that makes stereo). It only
+It needs a stereo recording (or a mixer that makes stereo). It only
 turns each side up or down: it never mixes one side into the other, so the
 stereo width is kept and the result still sounds right in mono. It holds its
 setting through quiet gaps between songs instead of chasing the hiss, and it
@@ -274,9 +279,9 @@ An orange note, **one side sounds flipped**, means the two channels carry
 the same sound with one of them upside down (reversed polarity, usually a
 mic or cable wired backwards). It sounds hollow, hard to place, and nearly
 disappears when played in mono. Recentering only evens out the levels, so
-it can't fix this. Set up the [track mixer](process.md#track-mixer) and
-press **Ø** on the flipped channel (see [Polarity](process.md#polarity));
-it fixes the problem exactly.
+it can't fix this. Press **Ø** on the flipped track's [lane](#track-lanes)
+or mixer strip (see [Polarity](process.md#polarity)); it fixes the problem
+exactly.
 
 ## Cue sheets {#cue-sheets}
 
@@ -290,7 +295,7 @@ and what it's called. It's a common way to share track splits.
 ## Track names {#track-names}
 
 Type each track's name in the **Title** box (and **Performer**, if it
-differs from the band) in the list under the waveform, or fill them from
+differs from the band) in the split list on the right, or fill them from
 the setlist (below). **Album** sets the show title and band for all tracks,
 and **Date** the show date. These are filled in from the recording's tags,
 or the date from a taper-style name such as `gd1977-05-08`, where they can
