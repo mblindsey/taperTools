@@ -68,7 +68,7 @@ fn read_float(path: &Path) -> Vec<f32> {
 #[test]
 fn scan_load_params_state_and_process() {
     let bundle = gain_plugin();
-    let (list, failed) = plugins::scan(std::slice::from_ref(&bundle));
+    let (list, failed) = plugins::scan_in_process(std::slice::from_ref(&bundle));
     assert!(failed.is_empty(), "{failed:?}");
     let info = list.iter().find(|p| p.path == bundle).expect("gain plugin listed").clone();
     assert!(info.name.starts_with("Gain"), "{}", info.name);

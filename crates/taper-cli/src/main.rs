@@ -582,6 +582,10 @@ enum TorrentCmd {
 }
 
 fn main() -> ExitCode {
+    // Started by the plugin scanner to look at one plugin in isolation.
+    if let Some(code) = taper_core::plugins::run_scan_child() {
+        return ExitCode::from(code as u8);
+    }
     let cli = Cli::parse();
     match run(cli.cmd) {
         Ok(true) => ExitCode::SUCCESS,

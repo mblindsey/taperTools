@@ -172,24 +172,142 @@ fn find_bundles(dirs: &[PathBuf], ext: &str) -> Vec<PathBuf> {
     out
 }
 
-/// List the effect plugins installed on this computer (and in `extra`
-/// folders or bundle paths). Plugins that fail to load are skipped and
-/// reported in the second list.
-pub fn scan(extra: &[PathBuf]) -> (Vec<PluginInfo>, Vec<(PathBuf, String)>) {
-    let mut found = Vec::new();
-    let mut failed = Vec::new();
+/// The plugin bundles to look at: `extra` bundles and folders, then the
+/// standard folders.
+pub fn bundles(extra: &[PathBuf]) -> Vec<PathBuf> {
     let mut vst3_dirs: Vec<PathBuf> = extra.to_vec();
     vst3_dirs.extend(default_dirs(Format::Vst3));
     let mut bundles: Vec<PathBuf> = extra.iter().filter(|p| has_ext(p, "vst3")).cloned().collect();
     bundles.extend(find_bundles(&vst3_dirs, "vst3"));
     dedup_paths(&mut bundles);
-    for b in bundles {
+    bundles
+}
+
+/// List the effect plugins in this process. A plugin that crashes while
+/// loading takes the program down with it: prefer [`scan`].
+pub fn scan_in_process(extra: &[PathBuf]) -> (Vec<PluginInfo>, Vec<(PathBuf, String)>) {
+    let mut found = Vec::new();
+    let mut failed = Vec::new();
+    for b in bundles(extra) {
         match vst3::list(&b) {
             Ok(list) => found.extend(list),
             Err(e) => failed.push((b, e.to_string())),
         }
     }
     (found, failed)
+}
+
+/// The argument that makes a TaperTools program list one plugin bundle as
+/// JSON and exit (see [`run_scan_child`]).
+pub const SCAN_ARG: &str = "--tapertools-scan-plugin";
+
+/// Call first thing in `main`: when started by [`scan`] to look at one
+/// plugin, do that and return the exit code.
+pub fn run_scan_child() -> Option<i32> {
+    let mut args = std::env::args_os().skip(1);
+    if args.next()? != SCAN_ARG {
+        return None;
+    }
+    let bundle = PathBuf::from(args.next()?);
+    Some(match vst3::list(&bundle) {
+        Ok(list) => {
+            println!("{}", serde_json::to_string(&list).unwrap_or_else(|_| "[]".into()));
+            0
+        }
+        Err(e) => {
+            eprintln!("{e}");
+            2
+        }
+    })
+}
+
+/// List the effect plugins installed on this computer (and in `extra`
+/// folders or bundle paths). Each bundle is opened in a separate copy of
+/// this program, so a plugin that crashes or hangs is only reported (in the
+/// second list) instead of taking TaperTools down. The program must call
+/// [`run_scan_child`] at the start of `main`.
+pub fn scan(extra: &[PathBuf]) -> (Vec<PluginInfo>, Vec<(PathBuf, String)>) {
+    let Ok(exe) = std::env::current_exe() else { return scan_in_process(extra) };
+    let list = bundles(extra);
+    let results: Vec<std::result::Result<Vec<PluginInfo>, String>> = {
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let out = std::sync::Mutex::new(vec![Err(String::new()); list.len()]);
+        std::thread::scope(|s| {
+            for _ in 0..4.min(list.len().max(1)) {
+                s.spawn(|| loop {
+                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(b) = list.get(i) else { break };
+                    let r = scan_one(&exe, b);
+                    out.lock().unwrap()[i] = r;
+                });
+            }
+        });
+        out.into_inner().unwrap()
+    };
+    let mut found = Vec::new();
+    let mut failed = Vec::new();
+    for (b, r) in list.into_iter().zip(results) {
+        match r {
+            Ok(v) => found.extend(v),
+            Err(e) => failed.push((b, e)),
+        }
+    }
+    (found, failed)
+}
+
+fn scan_one(exe: &Path, bundle: &Path) -> std::result::Result<Vec<PluginInfo>, String> {
+    use std::io::Read;
+    use std::process::{Command, Stdio};
+    let mut child = Command::new(exe)
+        .arg(SCAN_ARG)
+        .arg(bundle)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("couldn't start the scanner: {e}"))?;
+    let mut stdout = child.stdout.take().unwrap();
+    let mut stderr = child.stderr.take().unwrap();
+    let reader = std::thread::spawn(move || {
+        let mut s = String::new();
+        let _ = stdout.read_to_string(&mut s);
+        s
+    });
+    let err_reader = std::thread::spawn(move || {
+        let mut s = String::new();
+        let _ = stderr.read_to_string(&mut s);
+        s
+    });
+    let start = std::time::Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break Some(st),
+            Ok(None) if start.elapsed() > std::time::Duration::from_secs(30) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break None;
+            }
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(20)),
+            Err(e) => return Err(e.to_string()),
+        }
+    };
+    let out = reader.join().unwrap_or_default();
+    let err = err_reader.join().unwrap_or_default();
+    match status {
+        None => Err("didn't finish loading within 30 seconds".into()),
+        Some(st) if st.success() => {
+            let line = out.lines().rev().find(|l| l.trim_start().starts_with('[')).unwrap_or("[]");
+            serde_json::from_str(line).map_err(|e| format!("unreadable scan result: {e}"))
+        }
+        Some(st) => {
+            let msg = err.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").to_string();
+            if st.code() == Some(2) && !msg.is_empty() {
+                Err(msg)
+            } else {
+                Err(format!("crashed while loading ({st})"))
+            }
+        }
+    }
 }
 
 fn has_ext(p: &Path, ext: &str) -> bool {
@@ -205,19 +323,12 @@ fn dedup_paths(v: &mut Vec<PathBuf>) {
 /// bundle path.
 pub fn find(query: &str, extra: &[PathBuf]) -> Result<PluginInfo> {
     let as_path = PathBuf::from(query);
-    let mut extra = extra.to_vec();
     if as_path.exists() {
-        extra.push(as_path.clone());
+        // A bundle named outright: open just that one.
+        let list = vst3::list(&as_path)?;
+        return list.into_iter().next().ok_or_else(|| Error::msg(format!("{query} has no effect plugins")));
     }
-    let (list, _) = scan(&extra);
-    if as_path.exists() {
-        let canon = std::fs::canonicalize(&as_path).unwrap_or(as_path);
-        let hits: Vec<&PluginInfo> =
-            list.iter().filter(|p| std::fs::canonicalize(&p.path).is_ok_and(|c| c == canon)).collect();
-        if let Some(p) = hits.first() {
-            return Ok((*p).clone());
-        }
-    }
+    let (list, _) = scan(extra);
     let q = query.to_lowercase();
     if let Some(p) = list.iter().find(|p| p.name.to_lowercase() == q || p.id.to_lowercase() == q) {
         return Ok(p.clone());
