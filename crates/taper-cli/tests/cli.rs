@@ -111,3 +111,114 @@ fn tags_set_show_and_copy_on_convert() {
     let (ok, out) = taper(&["tags", "set", "gd77 d1t01.flac", "gd77 d1t02.flac", "--titles", "one.txt"], d);
     assert!(!ok, "{out}");
 }
+
+fn taper_env(args: &[&str], cwd: &Path, cfg: &Path) -> (bool, String) {
+    let out = Command::new(env!("CARGO_BIN_EXE_taper"))
+        .args(args)
+        .current_dir(cwd)
+        .env("TAPERTOOLS_CONFIG_DIR", cfg)
+        .env_remove("SETLISTFM_API_KEY")
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
+    (out.status.success(), text)
+}
+
+#[test]
+fn profile_name_and_infofile_workflow() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let show = d.join("raw show");
+    std::fs::create_dir(&show).unwrap();
+    write_cd_wav(&show.join("Track 1.wav"), 2352 * 75 * 3, 1);
+    write_cd_wav(&show.join("Track 2.wav"), 2352 * 75 * 2, 2);
+    let (ok, out) = taper_env(&["encode", "raw show"], d, cfg.path());
+    assert!(ok, "{out}");
+    for f in ["Track 1.wav", "Track 2.wav"] {
+        std::fs::remove_file(show.join(f)).unwrap();
+    }
+
+    let (ok, out) = taper_env(
+        &[
+            "profile",
+            "set",
+            "rig",
+            "--taper",
+            "Betty",
+            "--email",
+            "b@example.com",
+            "--source",
+            "Schoeps MK4 > MixPre-6",
+            "--folder-tags",
+            "aud,schoeps,flac16",
+            "--setlistfm-key",
+            "secret",
+        ],
+        d,
+        cfg.path(),
+    );
+    assert!(ok, "{out}");
+    let (_, out) = taper_env(&["profile", "show"], d, cfg.path());
+    assert!(out.contains("rig (default)") && out.contains("Betty") && out.contains("(set)"), "{out}");
+    assert!(!out.contains("secret"), "API keys must not be printed: {out}");
+
+    let (ok, out) = taper_env(&["abbr", "Grateful Dead"], d, cfg.path());
+    assert!(ok && out.contains("gd (built-in list)"), "{out}");
+    let (ok, out) = taper_env(&["abbr", "Tea Leaf Green", "--set", "tlg"], d, cfg.path());
+    assert!(ok, "{out}");
+    let (_, out) = taper_env(&["abbr", "tea leaf green"], d, cfg.path());
+    assert!(out.contains("tlg (your list)"), "{out}");
+
+    let (ok, out) = taper_env(
+        &["name", "raw show", "--artist", "Grateful Dead", "--date", "5/8/77", "--rename-folder"],
+        d,
+        cfg.path(),
+    );
+    assert!(ok, "{out}");
+    let folder = d.join("gd1977-05-08.aud.schoeps.flac16");
+    assert!(folder.join("gd1977-05-08d1t01.flac").exists(), "{out}");
+    assert!(folder.join("gd1977-05-08d1t02.flac").exists());
+
+    let (ok, out) = taper_env(&["checksum", "create", "-t", "ffp", "gd1977-05-08.aud.schoeps.flac16"], d, cfg.path());
+    assert!(ok, "{out}");
+    let (ok, out) = taper_env(
+        &[
+            "infofile",
+            "gd1977-05-08.aud.schoeps.flac16",
+            "--artist",
+            "Grateful Dead",
+            "--venue",
+            "Barton Hall",
+            "--city",
+            "Ithaca, NY",
+            "--no-setlist",
+            "--checksums",
+            "--note",
+            "Great show.",
+            "--write-tags",
+        ],
+        d,
+        cfg.path(),
+    );
+    assert!(ok, "{out}");
+    let text = std::fs::read_to_string(folder.join("gd1977-05-08.aud.schoeps.flac16.txt")).unwrap();
+    for want in [
+        "Grateful Dead\n1977-05-08\nBarton Hall\nIthaca, NY\n",
+        "Source: Schoeps MK4 > MixPre-6",
+        "Taper: Betty (b@example.com)",
+        "d1t01  Track 1",
+        "0:03",
+        "Total time: 0:05",
+        "Great show.",
+        "gd1977-05-08d1t01.flac:",
+    ] {
+        assert!(text.contains(want), "missing {want:?} in\n{text}");
+    }
+    let (_, out) =
+        taper_env(&["tags", "show", "gd1977-05-08.aud.schoeps.flac16/gd1977-05-08d1t02.flac"], d, cfg.path());
+    assert!(out.contains("Barton Hall") && out.contains("1977-05-08"), "{out}");
+    // Without --force an existing info file is kept.
+    let (ok, _) = taper_env(&["infofile", "gd1977-05-08.aud.schoeps.flac16", "--no-setlist"], d, cfg.path());
+    assert!(!ok);
+}

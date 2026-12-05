@@ -56,6 +56,11 @@ other commits are under the Actions tab, in each run's artifacts.
 | De-emphasis | `taper deemph FILES` | For CDs and DATs recorded with 50/15 µs pre-emphasis |
 | Batch rename | `taper rename FILES -p "gd77-05-08d1t%n"` | Tokens from tags or position; `-n` previews |
 | MP3-source check | `taper lossy-check FILES` | Finds the brick-wall lowpass that lossy encoders leave behind |
+| Taper profiles | `taper profile set NAME --taper ... --email ... --source ... --lineage ...` | Saved gear and credits fill in info files; also holds your setlist.fm and archive.org keys (`list`, `show`, `remove`, `path`) |
+| Band abbreviation | `taper abbr "Grateful Dead" [--online] [--set gd]` | Your list, a built-in list, then the Live Music Archive's own item names |
+| Setlist | `taper setlist "Phish" 1997-11-22` | From setlist.fm with your own free API key |
+| Taper naming | `taper name FOLDER --artist ... --date ... [--rename-folder]` | `gd1977-05-08d1t01.flac` tracks and `gd1977-05-08.sbd.miller.flac16` folders; `--two-digit-year`, `-n` previews |
+| Info file | `taper infofile FOLDER [--venue ... --city ...] [--checksums] [--write-tags]` | Etree-style .txt from tags, file names, lengths, your profile and the setlist.fm setlist |
 
 **32-bit float audio** (common from field recorders such as the Zoom F-series
 and Sound Devices MixPre in 32-bit float mode) is kept exactly in WAV, AIFF-C
@@ -85,7 +90,7 @@ taper torrent create flac16 -t https://tracker.example/announce --private
 
 1. **Command-line core** (done): WAV, AIFF and FLAC; checksums; all shntool functions; torrents.
 2. **More formats and tags** (done): SHN, APE, WavPack, TTA; MP3, Opus, Vorbis; tag editing with album art; ReplayGain, de-emphasis, resampling, batch rename, MP3-source detection. Still to come: SHN seek tables (.skt), ALAC.
-3. **Info files and naming**: etree-style info .txt generation, taper file naming, band abbreviation lookup, setlist lookup, saved taper profiles (name, email, gear).
+3. **Info files and naming** (command line done): etree-style info .txt generation, taper file naming, band abbreviation lookup, setlist lookup, saved taper profiles (name, email, gear).
 4. **Desktop GUI**: tabbed window with drag and drop and a job queue.
 5. **Waveform editor**: zoom, play, split markers, auto-split on silence, cue sheets, recording.
 6. **CD extraction and desktop integration**: secure ripping, MusicBrainz/GnuDB lookup, right-click menus.

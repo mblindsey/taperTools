@@ -12,7 +12,11 @@ use clap::{Args, Parser, Subcommand};
 use taper_core::audio::{self, WriteOptions, AUDIO_EXTENSIONS};
 use taper_core::checksum::{self, ChecksumKind, Status};
 use taper_core::flac::{FlacOptions, VerifyOutcome};
+use taper_core::infofile;
+use taper_core::naming::{self, ShowDate, ShowName, YearStyle};
+use taper_core::online;
 use taper_core::ops::{self, BreakShift, CmpResult, FixOptions, OutputSpec, SplitNames};
+use taper_core::profile::{Profile, Store};
 use taper_core::tags::{self, TagSet, WriteMode};
 use taper_core::timefmt::{format_length, parse_split_point};
 use taper_core::util::{expand_inputs, natural_sort_paths};
@@ -187,6 +191,31 @@ enum Cmd {
         #[arg(short = 'j', long, default_value_t = default_jobs())]
         jobs: usize,
     },
+    /// Manage saved taper profiles (name, email, gear, API keys) for info files
+    #[command(subcommand)]
+    Profile(ProfileCmd),
+    /// Look up a band's taper abbreviation (gd, ph, wsp...)
+    Abbr {
+        band: String,
+        /// Ask the Live Music Archive when the band isn't in your or the built-in list
+        #[arg(long)]
+        online: bool,
+        /// Save this abbreviation for the band in your own list
+        #[arg(long)]
+        set: Option<String>,
+    },
+    /// Fetch a show's setlist from setlist.fm (needs your free API key in a profile)
+    Setlist {
+        artist: String,
+        /// Show date, e.g. 1977-05-08
+        date: String,
+        #[arg(short = 'p', long)]
+        profile: Option<String>,
+    },
+    /// Write an etree-style info .txt for a show folder
+    Infofile(InfoArgs),
+    /// Rename a show's files (and folder) to taper naming: gd1977-05-08d1t01.flac
+    Name(NameArgs),
     /// Find or fix sector boundary errors (SBEs) in a set of CD-quality tracks
     Fix(FixArgs),
     /// Create, inspect and hash-check .torrent files
@@ -668,6 +697,42 @@ fn run(cmd: Cmd) -> Result<bool> {
             }
             Ok(ok && n == 0)
         }
+        Cmd::Profile(c) => profile_cmd(c),
+        Cmd::Abbr { band, online, set } => abbr_cmd(&band, online, set),
+        Cmd::Setlist { artist, date, profile } => {
+            let date = ShowDate::parse(&date).ok_or_else(|| anyhow!("can't read the date {date:?}"))?;
+            let store = Store::load()?;
+            let key = setlist_key(&store, profile.as_deref())?;
+            let found = online::fetch_setlist(&key, &artist, date)?;
+            let Some(s) = found.first() else {
+                println!("No setlist found on setlist.fm for {artist} on {date}.");
+                return Ok(false);
+            };
+            println!("{} - {}", s.artist, s.date);
+            for v in [&s.venue, &s.city, &s.tour].into_iter().flatten() {
+                println!("{v}");
+            }
+            for set in &s.sets {
+                println!("\n{}:", set.name);
+                for so in &set.songs {
+                    let mut l = so.name.clone();
+                    if let Some(c) = &so.cover_of {
+                        l += &format!(" ({c} cover)");
+                    }
+                    if let Some(g) = &so.guest {
+                        l += &format!(" (with {g})");
+                    }
+                    if so.segue {
+                        l += " >";
+                    }
+                    println!("  {l}");
+                }
+            }
+            println!("\nSource: {}", s.url);
+            Ok(true)
+        }
+        Cmd::Infofile(a) => infofile_cmd(a),
+        Cmd::Name(a) => name_cmd(a),
         Cmd::Fix(a) => fix_cmd(a),
         Cmd::Torrent(t) => torrent_cmd(t),
         Cmd::Tags(t) => tags_cmd(t),
@@ -1373,4 +1438,446 @@ fn replaygain_cmd(files: &[PathBuf], dry_run: bool, no_album: bool) -> Result<bo
         }
     }
     Ok(ok)
+}
+
+// ---------------------------------------------------------------- profiles
+
+#[derive(Subcommand)]
+enum ProfileCmd {
+    /// List saved profiles
+    List,
+    /// Show one profile (API keys are hidden)
+    Show { name: Option<String> },
+    /// Create or update a profile; only the options given change
+    Set(ProfileSetArgs),
+    /// Delete a profile
+    Remove { name: String },
+    /// Print where profiles are stored
+    Path,
+}
+
+#[derive(Args)]
+struct ProfileSetArgs {
+    name: String,
+    /// Name or handle shown as "Taper:"
+    #[arg(long)]
+    taper: Option<String>,
+    #[arg(long)]
+    email: Option<String>,
+    /// Recording chain, e.g. "Schoeps MK4 (ORTF) > Sound Devices MixPre-6"
+    #[arg(long)]
+    source: Option<String>,
+    /// Transfer chain, e.g. "SD card > TaperTools (FLAC 8)"
+    #[arg(long)]
+    lineage: Option<String>,
+    /// Shown as "Transfer:" when someone else transfers
+    #[arg(long)]
+    transfer: Option<String>,
+    /// Notes added to every info file
+    #[arg(long)]
+    notes: Option<String>,
+    /// Folder name parts after the date, comma separated (e.g. aud,schoeps)
+    #[arg(long, value_delimiter = ',')]
+    folder_tags: Option<Vec<String>>,
+    /// Your setlist.fm API key (free at https://api.setlist.fm)
+    #[arg(long)]
+    setlistfm_key: Option<String>,
+    /// Your archive.org S3 access key
+    #[arg(long)]
+    archive_access_key: Option<String>,
+    /// Your archive.org S3 secret key
+    #[arg(long)]
+    archive_secret_key: Option<String>,
+    /// Make this the default profile
+    #[arg(long)]
+    default: bool,
+}
+
+fn describe_profile(p: &Profile, is_default: bool) -> String {
+    let mut s = format!("{}{}\n", p.name, if is_default { " (default)" } else { "" });
+    let mut line = |k: &str, v: &Option<String>| {
+        if let Some(v) = v {
+            s.push_str(&format!("  {k:<14}{v}\n"));
+        }
+    };
+    line("Taper:", &p.taper);
+    line("Email:", &p.email);
+    line("Source:", &p.source);
+    line("Lineage:", &p.lineage);
+    line("Transfer:", &p.transfer);
+    line("Notes:", &p.notes);
+    line("Folder tags:", &(!p.folder_tags.is_empty()).then(|| p.folder_tags.join(".")));
+    let hidden = |k: &Option<String>| k.as_ref().map(|_| "(set)".to_string());
+    line("setlist.fm:", &hidden(&p.setlistfm_key));
+    line("archive.org:", &hidden(&p.archive_access_key));
+    s
+}
+
+fn profile_cmd(c: ProfileCmd) -> Result<bool> {
+    let mut store = Store::load()?;
+    match c {
+        ProfileCmd::List => {
+            if store.profiles.is_empty() {
+                println!("No profiles yet. Create one with `taper profile set NAME --taper ... --source ...`.");
+            }
+            for p in &store.profiles {
+                let d = store.default.as_deref().is_some_and(|d| d.eq_ignore_ascii_case(&p.name));
+                println!("{}{}", p.name, if d { " (default)" } else { "" });
+            }
+        }
+        ProfileCmd::Show { name } => {
+            let p = store.pick(name.as_deref())?.ok_or_else(|| anyhow!("no default profile; name one"))?;
+            let d = store.default.as_deref().is_some_and(|d| d.eq_ignore_ascii_case(&p.name));
+            print!("{}", describe_profile(p, d));
+        }
+        ProfileCmd::Set(a) => {
+            let mut p = store.get(&a.name).cloned().unwrap_or(Profile { name: a.name.clone(), ..Default::default() });
+            let set = |slot: &mut Option<String>, v: Option<String>| {
+                if let Some(v) = v {
+                    *slot = if v.is_empty() { None } else { Some(v) };
+                }
+            };
+            set(&mut p.taper, a.taper);
+            set(&mut p.email, a.email);
+            set(&mut p.source, a.source);
+            set(&mut p.lineage, a.lineage);
+            set(&mut p.transfer, a.transfer);
+            set(&mut p.notes, a.notes);
+            set(&mut p.setlistfm_key, a.setlistfm_key);
+            set(&mut p.archive_access_key, a.archive_access_key);
+            set(&mut p.archive_secret_key, a.archive_secret_key);
+            if let Some(t) = a.folder_tags {
+                p.folder_tags = t.into_iter().filter(|t| !t.is_empty()).collect();
+            }
+            let name = p.name.clone();
+            store.upsert(p);
+            if a.default || store.profiles.len() == 1 {
+                store.default = Some(name.clone());
+            }
+            store.save()?;
+            println!("Saved profile {name:?}.");
+        }
+        ProfileCmd::Remove { name } => {
+            if !store.remove(&name) {
+                bail!("no profile named {name:?}");
+            }
+            store.save()?;
+            println!("Removed profile {name:?}.");
+        }
+        ProfileCmd::Path => println!("{}", taper_core::profile::store_path()?.display()),
+    }
+    Ok(true)
+}
+
+fn setlist_key(store: &Store, profile: Option<&str>) -> Result<String> {
+    if let Ok(k) = std::env::var("SETLISTFM_API_KEY") {
+        return Ok(k);
+    }
+    store
+        .pick(profile)?
+        .and_then(|p| p.setlistfm_key.clone())
+        .ok_or_else(|| anyhow!("no setlist.fm API key: get a free one at https://api.setlist.fm and save it with `taper profile set NAME --setlistfm-key KEY`"))
+}
+
+// ---------------------------------------------------------------- abbreviations
+
+/// Resolve an abbreviation, going online if asked; prints where it came from.
+fn resolve_abbr(store: &Store, band: &str, online_ok: bool) -> Result<(String, &'static str)> {
+    use taper_core::bands::{self, AbbrSource};
+    if let Some((a, src)) = bands::resolve_offline(store, band) {
+        return Ok((a, if src == AbbrSource::Yours { "your list" } else { "built-in list" }));
+    }
+    if online_ok {
+        match online::lookup_lma_band(band) {
+            Ok(Some(b)) => {
+                if let Some(a) = b.abbreviation {
+                    return Ok((a, "Live Music Archive"));
+                }
+            }
+            Ok(None) => eprintln!("note: {band} has no Live Music Archive collection"),
+            Err(e) => eprintln!("warning: Live Music Archive lookup failed: {e:#}"),
+        }
+    }
+    Ok((bands::initials(band), "initials (not an established abbreviation)"))
+}
+
+fn abbr_cmd(band: &str, online_ok: bool, set: Option<String>) -> Result<bool> {
+    let mut store = Store::load()?;
+    if let Some(a) = set {
+        let a = naming::sanitize(&a).to_lowercase();
+        if a.is_empty() {
+            bail!("the abbreviation needs letters or digits");
+        }
+        store.abbreviations.insert(band.to_string(), a.clone());
+        store.save()?;
+        println!("{band}: {a} (saved to your list)");
+        return Ok(true);
+    }
+    let (a, src) = resolve_abbr(&store, band, online_ok)?;
+    println!("{band}: {a} ({src})");
+    Ok(true)
+}
+
+// ---------------------------------------------------------------- info files
+
+#[derive(Args)]
+struct InfoArgs {
+    /// Show folder
+    folder: PathBuf,
+    #[arg(short = 'p', long)]
+    profile: Option<String>,
+    #[arg(long)]
+    artist: Option<String>,
+    /// Show date, e.g. 1977-05-08 (default: from tags or file names)
+    #[arg(long)]
+    date: Option<String>,
+    #[arg(long)]
+    venue: Option<String>,
+    /// City, e.g. "Ithaca, NY"
+    #[arg(long)]
+    city: Option<String>,
+    #[arg(long)]
+    source: Option<String>,
+    #[arg(long)]
+    lineage: Option<String>,
+    #[arg(long)]
+    taper: Option<String>,
+    #[arg(long)]
+    transfer: Option<String>,
+    /// A notes line (repeatable)
+    #[arg(long = "note")]
+    notes: Vec<String>,
+    /// Don't look up the setlist on setlist.fm
+    #[arg(long)]
+    no_setlist: bool,
+    /// Use setlist song titles even when the files already have titles
+    #[arg(long)]
+    setlist_titles: bool,
+    /// Also write titles, venue and so on into the files' tags
+    #[arg(long)]
+    write_tags: bool,
+    /// Include the folder's .ffp/.md5/.st5 checksum files
+    #[arg(long)]
+    checksums: bool,
+    /// Output file (default: FOLDER/<folder name>.txt)
+    #[arg(short = 'o', long)]
+    output: Option<PathBuf>,
+    /// Print instead of writing a file
+    #[arg(long)]
+    stdout: bool,
+    /// Replace an existing info file
+    #[arg(long)]
+    force: bool,
+}
+
+fn infofile_cmd(a: InfoArgs) -> Result<bool> {
+    let store = Store::load()?;
+    let profile = store.pick(a.profile.as_deref())?;
+    let files = audio_inputs(std::slice::from_ref(&a.folder))?;
+    let mut info = infofile::gather(&files)?;
+    // Command-line values win over the files, which win over the profile.
+    let over = |slot: &mut Option<String>, v: &Option<String>| {
+        if v.is_some() {
+            slot.clone_from(v);
+        }
+    };
+    over(&mut info.artist, &a.artist);
+    over(&mut info.venue, &a.venue);
+    over(&mut info.city, &a.city);
+    over(&mut info.source, &a.source);
+    over(&mut info.lineage, &a.lineage);
+    over(&mut info.taper, &a.taper);
+    over(&mut info.transfer, &a.transfer);
+    if let Some(d) = &a.date {
+        info.date = Some(ShowDate::parse(d).ok_or_else(|| anyhow!("can't read the date {d:?}"))?);
+    }
+    info.notes.extend(a.notes.iter().cloned());
+    if let Some(p) = profile {
+        info.apply_profile(p);
+    }
+    if !a.no_setlist {
+        match (&info.artist, info.date, setlist_key(&store, a.profile.as_deref())) {
+            (Some(artist), Some(date), Ok(key)) => match online::fetch_setlist(&key, artist, date) {
+                Ok(v) => match v.into_iter().next() {
+                    Some(s) => {
+                        let n = s.song_count();
+                        if info.apply_setlist(s, a.setlist_titles) {
+                            eprintln!("setlist.fm: {n} songs matched to the tracks");
+                        } else {
+                            eprintln!("setlist.fm: {n} songs for {} tracks; listed separately", info.tracks.len());
+                        }
+                    }
+                    None => eprintln!("setlist.fm: no setlist for {artist} on {date}"),
+                },
+                Err(e) => eprintln!("warning: setlist lookup failed: {e:#}"),
+            },
+            (None, _, _) | (_, None, _) => eprintln!("note: no artist or date known, so no setlist lookup"),
+            (_, _, Err(e)) => eprintln!("note: {e:#}"),
+        }
+    }
+    if a.checksums {
+        let mut found: Vec<PathBuf> = std::fs::read_dir(&a.folder)?
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| taper_core::util::has_ext(p, &["ffp", "md5", "st5"]))
+            .collect();
+        natural_sort_paths(&mut found);
+        for p in found {
+            let text = std::fs::read_to_string(&p).with_context(|| format!("reading {}", p.display()))?;
+            info.checksums.push((p.file_name().unwrap_or_default().to_string_lossy().into_owned(), text));
+        }
+    }
+    let text = info.render();
+    if a.write_tags {
+        for t in &info.tracks {
+            if !tags::supported(&t.path) {
+                continue;
+            }
+            let mut set = TagSet {
+                title: t.title.clone(),
+                artist: info.artist.clone(),
+                album: match (&info.date, &info.venue) {
+                    (Some(d), Some(v)) => Some(format!("{d} {v}")),
+                    (Some(d), None) => Some(d.long()),
+                    _ => None,
+                },
+                date: info.date.map(|d| d.long()),
+                track: Some(t.track),
+                disc: t.disc,
+                ..Default::default()
+            };
+            for (k, v) in [
+                ("VENUE", &info.venue),
+                ("LOCATION", &info.city),
+                ("SOURCE", &info.source),
+                ("LINEAGE", &info.lineage),
+                ("TAPER", &info.taper),
+            ] {
+                if let Some(v) = v {
+                    set.extra.push((k.into(), v.clone()));
+                }
+            }
+            if let Err(e) = tags::write(&t.path, &set, WriteMode::Merge) {
+                eprintln!("warning: tags not written to {}: {e:#}", t.path.display());
+            }
+        }
+    }
+    if a.stdout {
+        print!("{text}");
+        return Ok(true);
+    }
+    let out = a.output.unwrap_or_else(|| infofile::default_path(&a.folder));
+    if out.exists() && !a.force {
+        bail!("{} already exists (use --force to replace it)", out.display());
+    }
+    std::fs::write(&out, text).with_context(|| format!("writing {}", out.display()))?;
+    println!("Wrote {}", out.display());
+    Ok(true)
+}
+
+// ---------------------------------------------------------------- naming
+
+#[derive(Args)]
+struct NameArgs {
+    /// Show folder
+    folder: PathBuf,
+    /// Band name (default: from tags)
+    #[arg(long)]
+    artist: Option<String>,
+    /// Abbreviation to use (default: looked up from the band name)
+    #[arg(long)]
+    abbr: Option<String>,
+    /// Show date (default: from tags or file names)
+    #[arg(long)]
+    date: Option<String>,
+    /// Folder name parts after the date, comma separated (default: from the profile)
+    #[arg(long, value_delimiter = ',')]
+    folder_tags: Option<Vec<String>>,
+    #[arg(short = 'p', long)]
+    profile: Option<String>,
+    /// Write tracks as gd77-05-08d1t01 instead of gd1977-05-08d1t01
+    #[arg(long)]
+    two_digit_year: bool,
+    /// Number tracks t01, t02... with no disc
+    #[arg(long)]
+    no_disc: bool,
+    /// Ask the Live Music Archive for the abbreviation when needed
+    #[arg(long)]
+    online: bool,
+    /// Also rename the folder
+    #[arg(long)]
+    rename_folder: bool,
+    /// Show the new names without renaming
+    #[arg(short = 'n', long)]
+    dry_run: bool,
+}
+
+fn name_cmd(a: NameArgs) -> Result<bool> {
+    let store = Store::load()?;
+    let profile = store.pick(a.profile.as_deref())?;
+    let files = audio_inputs(std::slice::from_ref(&a.folder))?;
+    let info = infofile::gather(&files)?;
+    let artist = a.artist.clone().or(info.artist.clone());
+    let abbr = match (&a.abbr, &artist) {
+        (Some(x), _) => x.clone(),
+        (None, Some(band)) => {
+            let (x, src) = resolve_abbr(&store, band, a.online)?;
+            eprintln!("abbreviation: {x} ({src})");
+            x
+        }
+        (None, None) => bail!("no band name in the tags; give --artist or --abbr"),
+    };
+    let date = match &a.date {
+        Some(d) => Some(ShowDate::parse(d).ok_or_else(|| anyhow!("can't read the date {d:?}"))?),
+        None => info.date,
+    }
+    .ok_or_else(|| anyhow!("no date in the tags or file names; give --date"))?;
+    let show = ShowName {
+        abbr,
+        date: Some(date),
+        tags: a.folder_tags.clone().unwrap_or_else(|| profile.map(|p| p.folder_tags.clone()).unwrap_or_default()),
+        year_style: if a.two_digit_year { YearStyle::Two } else { YearStyle::Four },
+    };
+    let mut plan = Vec::new();
+    for t in &info.tracks {
+        let disc = if a.no_disc { None } else { Some(t.disc.unwrap_or(1)) };
+        let mut dest = t.path.with_file_name(show.track(disc, t.track));
+        if let Some(ext) = t.path.extension() {
+            dest.set_extension(ext.to_string_lossy().to_lowercase());
+        }
+        plan.push((t.path.clone(), dest));
+    }
+    let mut seen = std::collections::HashSet::new();
+    for (_, d) in &plan {
+        if !seen.insert(d.clone()) {
+            bail!("two files would be named {} (check the disc and track numbers)", d.display());
+        }
+        if d.exists() && !plan.iter().any(|(s, _)| s == d) {
+            bail!("{} already exists", d.display());
+        }
+    }
+    for (s, d) in &plan {
+        println!("{} -> {}", s.display(), d.file_name().unwrap_or_default().to_string_lossy());
+    }
+    let folder_name = show.folder();
+    let issues = naming::check_identifier(&folder_name);
+    if !issues.is_empty() {
+        eprintln!("warning: folder name {folder_name}: {}", issues.join("; "));
+    }
+    let new_folder = a.folder.canonicalize()?.with_file_name(&folder_name);
+    if a.rename_folder {
+        println!("{} -> {}", a.folder.display(), folder_name);
+    } else {
+        println!("Suggested folder name: {folder_name}");
+    }
+    if a.dry_run {
+        return Ok(true);
+    }
+    ops::rename_apply(&plan)?;
+    if a.rename_folder && new_folder != a.folder.canonicalize()? {
+        if new_folder.exists() {
+            bail!("{} already exists", new_folder.display());
+        }
+        std::fs::rename(&a.folder, &new_folder).with_context(|| format!("renaming {}", a.folder.display()))?;
+    }
+    Ok(true)
 }
