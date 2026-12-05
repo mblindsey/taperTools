@@ -353,6 +353,48 @@ impl SplitNames {
     }
 }
 
+/// What the whole show adds to each split track's tags.
+#[derive(Clone, Debug, Default)]
+pub struct ShowTags {
+    /// Album (the show), e.g. "2023-07-14 Red Rocks".
+    pub album: Option<String>,
+    /// The band; also each track's artist when it has no performer of its own.
+    pub artist: Option<String>,
+    /// Show date as text ("2023-07-14").
+    pub date: Option<String>,
+}
+
+/// Tag the files `split` wrote: each gets its title, performer (or the
+/// show's artist), the album, album artist and date, and its track number
+/// and the total. Tags already there (copied from the source) are kept
+/// unless these replace them. Files whose format has no tags are skipped.
+/// Returns a line per file that couldn't be tagged.
+pub fn tag_split(written: &[PathBuf], names: &SplitNames, show: &ShowTags) -> Vec<String> {
+    let total = written.len() as u32;
+    let mut problems = Vec::new();
+    for (i, path) in written.iter().enumerate() {
+        if !crate::tags::supported(path) {
+            continue;
+        }
+        let title = names.titles.get(i).cloned().flatten();
+        let artist = names.performers.get(i).cloned().flatten().or_else(|| show.artist.clone());
+        let t = crate::tags::TagSet {
+            title,
+            artist,
+            album_artist: show.artist.clone(),
+            album: show.album.clone(),
+            date: show.date.clone(),
+            track: Some(names.first + i as u32),
+            track_total: Some(names.first - 1 + total),
+            ..Default::default()
+        };
+        if let Err(e) = crate::tags::write(path, &t, crate::tags::WriteMode::Merge) {
+            problems.push(format!("{}: {e}", path.display()));
+        }
+    }
+    problems
+}
+
 /// Split `input` at byte offsets `points` (ascending). Returns the files written.
 pub fn split(input: &Path, points: &[u64], names: &SplitNames, spec: &OutputSpec) -> Result<Vec<PathBuf>> {
     let mut r = audio::open(input)?;

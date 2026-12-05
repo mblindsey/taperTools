@@ -46,6 +46,84 @@ struct Loaded {
     clips: ClipJob,
 }
 
+/// A change to the split names from a split's menu.
+enum NameOp {
+    Insert,
+    Remove,
+    Set(String),
+}
+
+/// A setlist found for the split names.
+struct Found {
+    /// Each song as a name, in order (segues marked).
+    songs: Vec<(String, bool)>,
+    /// Where it came from, for the attribution line.
+    note: String,
+    /// The show's artist and date as the site has them.
+    artist: String,
+    date: String,
+}
+
+/// Names tapers give tracks that aren't songs, offered in each split's menu.
+const EXTRA_NAMES: [&str; 7] = ["Intro", "Crowd", "Banter", "Tuning", "Story", "Encore Break", "Outro"];
+
+/// The setlist's song names, with " >" after songs that segue on if asked.
+fn song_names(setlist: &[(String, bool)], segues: bool) -> Vec<String> {
+    setlist.iter().map(|(n, seg)| if *seg && segues { format!("{n} >") } else { n.clone() }).collect()
+}
+
+/// Put `songs` on the splits from `from` on, in order. Splits past the
+/// last song keep their names. Returns how many songs found a split.
+fn fill_titles(marks: &mut [Mark], from: usize, songs: &[String]) -> usize {
+    let mut placed = 0;
+    for (m, song) in marks.iter_mut().skip(from).zip(songs) {
+        m.title = song.clone();
+        placed += 1;
+    }
+    placed
+}
+
+/// Make room for a name at split `at`: its name and every later one move
+/// down a split. Returns the last name if it had nowhere to go.
+fn insert_title(marks: &mut [Mark], at: usize) -> Option<String> {
+    if at >= marks.len() {
+        return None;
+    }
+    let last = std::mem::take(&mut marks.last_mut()?.title);
+    for i in (at + 1..marks.len()).rev() {
+        marks[i].title = std::mem::take(&mut marks[i - 1].title);
+    }
+    (!last.trim().is_empty()).then_some(last)
+}
+
+/// Take split `at`'s name out: every later name moves up a split, and the
+/// last split is left without one.
+fn remove_title(marks: &mut [Mark], at: usize) {
+    for i in at..marks.len().saturating_sub(1) {
+        marks[i].title = std::mem::take(&mut marks[i + 1].title);
+    }
+    if let Some(m) = marks.get_mut(at.max(marks.len().saturating_sub(1))) {
+        m.title.clear();
+    }
+}
+
+/// Setlist songs that no split is named after.
+fn unplaced(songs: &[String], marks: &[Mark]) -> Vec<String> {
+    let key = |s: &str| s.trim().trim_end_matches('>').trim().to_lowercase();
+    let mut used: Vec<String> = marks.iter().map(|m| key(&m.title)).collect();
+    let mut out = Vec::new();
+    for s in songs {
+        // A song played twice needs two splits.
+        match used.iter().position(|u| *u == key(s)) {
+            Some(i) => {
+                used.swap_remove(i);
+            }
+            None => out.push(s.clone()),
+        }
+    }
+    out
+}
+
 /// Samples for a close-up view, read in the background.
 struct Detail {
     start: u64,
@@ -94,6 +172,22 @@ pub(crate) struct EditorState {
     show_splits: bool,
     /// The file the mixer's tracks were last made for.
     tracks_for: Option<PathBuf>,
+    /// Show date, for the tags and the setlist lookup.
+    show_date: String,
+    /// A setlist link to read instead of looking the show up.
+    setlist_url: String,
+    /// The setlist being looked up.
+    setlist_rx: Option<Receiver<Result<Found, String>>>,
+    /// The setlist as found: each song and whether it segues on.
+    setlist: Vec<(String, bool)>,
+    /// Song names from the setlist, in order (with " >" on segues if asked).
+    songs: Vec<String>,
+    /// Where the setlist came from, or what went wrong.
+    setlist_note: String,
+    /// The split the setlist fills from (0-based).
+    fill_from: usize,
+    /// Add " >" to songs that go straight into the next one.
+    segues: bool,
     /// Stereo recentering: on/off, and its settings (amount in percent).
     pub(crate) recenter_on: bool,
     rc_amount: f64,
@@ -135,6 +229,14 @@ impl Default for EditorState {
             show_mixer: true,
             show_splits: true,
             tracks_for: None,
+            show_date: String::new(),
+            setlist_url: String::new(),
+            setlist_rx: None,
+            setlist: Vec::new(),
+            songs: Vec::new(),
+            setlist_note: String::new(),
+            fill_from: 0,
+            segues: false,
             recenter_on: false,
             rc_amount: 100.0,
             rc_response: Recenter::default().response,
@@ -319,6 +421,7 @@ impl EditorState {
                 self.meter.reset();
                 self.fit(self.last_width);
                 self.message = String::new();
+                self.prefill_show(path);
                 // A cue sheet next to the file: load its split points.
                 let cue_path = path.with_extension("cue");
                 if cue_path.is_file() {
@@ -329,6 +432,91 @@ impl EditorState {
                 self.file = None;
                 self.message = format!("Can't open {}: {e}", path.display());
             }
+        }
+    }
+
+    /// Fill in the band, album and date from the file's tags, or the date
+    /// from a taper-style file or folder name, where they're still empty.
+    fn prefill_show(&mut self, path: &Path) {
+        let tags = taper_core::tags::read(path).unwrap_or_default();
+        let fill = |field: &mut String, v: Option<String>| {
+            if field.trim().is_empty() {
+                if let Some(v) = v.filter(|v| !v.trim().is_empty()) {
+                    *field = v.trim().to_string();
+                }
+            }
+        };
+        fill(&mut self.album_performer, tags.album_artist.clone().or(tags.artist.clone()));
+        fill(&mut self.album_title, tags.album.clone());
+        let named = [path.file_stem(), path.parent().and_then(|p| p.file_name())]
+            .into_iter()
+            .flatten()
+            .find_map(|n| taper_core::naming::parse(&n.to_string_lossy()).and_then(|(s, _)| s.date));
+        let date = tags.date.as_deref().and_then(taper_core::naming::ShowDate::parse).or(named).map(|d| d.long());
+        fill(&mut self.show_date, date);
+    }
+
+    /// Look the setlist up in the background (a link if one is given,
+    /// otherwise by band and date).
+    fn start_setlist(&mut self, keys: taper_core::setlists::Keys, ctx: &egui::Context) {
+        let url = self.setlist_url.trim().to_string();
+        let artist = self.album_performer.trim().to_string();
+        let date = taper_core::naming::ShowDate::parse(self.show_date.trim());
+        if url.is_empty() && (artist.is_empty() || date.is_none()) {
+            self.setlist_note = "Give the band and the date (or paste the show's setlist link) first.".into();
+            return;
+        }
+        let (tx, rx) = channel();
+        self.setlist_rx = Some(rx);
+        self.setlist_note = "Looking up the setlist…".into();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let opts = taper_core::setlists::Options { keys, ..Default::default() };
+            let res = if url.is_empty() {
+                match taper_core::setlists::lookup(&opts, &artist, date.unwrap()) {
+                    Ok((Some(s), _)) => Ok(s),
+                    Ok((None, report)) => Err(format!("No setlist found. {}", report.lines.join("; "))),
+                    Err(e) => Err(e.to_string()),
+                }
+            } else {
+                taper_core::setlists::from_url(&opts, &url).map(|(s, _)| s).map_err(|e| e.to_string())
+            };
+            let found = res.map(|s| Found {
+                songs: s.sets.iter().flat_map(|set| set.songs.iter().map(|g| (g.name.clone(), g.segue))).collect(),
+                note: format!(
+                    "Setlist from {}{}",
+                    if s.source.is_empty() { s.url.clone() } else { format!("{}: {}", s.source, s.url) },
+                    if s.guessed { " (read from the page as best it could: check it)" } else { "" }
+                ),
+                artist: s.artist.clone(),
+                date: s.date.long(),
+            });
+            let _ = tx.send(found);
+            ctx.request_repaint();
+        });
+    }
+
+    fn poll_setlist(&mut self) {
+        let Some(rx) = &self.setlist_rx else { return };
+        match rx.try_recv() {
+            Ok(Ok(f)) => {
+                self.setlist = f.songs;
+                self.songs = song_names(&self.setlist, self.segues);
+                self.setlist_note = format!("{} songs. {}", self.songs.len(), f.note);
+                if self.album_performer.trim().is_empty() {
+                    self.album_performer = f.artist;
+                }
+                if self.show_date.trim().is_empty() {
+                    self.show_date = f.date;
+                }
+                self.setlist_rx = None;
+            }
+            Ok(Err(e)) => {
+                self.setlist_note = e;
+                self.setlist_rx = None;
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => self.setlist_rx = None,
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
         }
     }
 
@@ -521,9 +709,12 @@ impl App {
         }
         let options = self.process_options().ok();
         let busy = self.busy();
+        let profile = self.selected_profile.as_deref().and_then(|n| self.store.get(n));
+        let keys = taper_core::setlists::Keys::from_profile(profile);
         let ed = &mut self.editor;
         let mix = &mut self.process;
         ed.poll_detail();
+        ed.poll_setlist();
 
         // ---- file row
         ui.horizontal(|ui| {
@@ -625,7 +816,8 @@ impl App {
             let (space, m, del, left, right, home, end, plus, minus, shift, next_clip) = ctx.input(|i| {
                 (
                     i.key_pressed(egui::Key::Space),
-                    i.key_pressed(egui::Key::M),
+                    // S (as in most audio editors) or M adds a split.
+                    (i.key_pressed(egui::Key::S) || i.key_pressed(egui::Key::M)) && !i.modifiers.command,
                     i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace),
                     i.key_pressed(egui::Key::ArrowLeft),
                     i.key_pressed(egui::Key::ArrowRight),
@@ -823,7 +1015,7 @@ impl App {
 
         // ---- split tools
         ui.horizontal_wrapped(|ui| {
-            if ui.button("Add split (M)").help("editor.add_split").clicked() {
+            if ui.button("Add split (S)").help("editor.add_split").clicked() {
                 let at = ed.position();
                 ed.add_mark(at);
             }
@@ -896,6 +1088,8 @@ impl App {
 
         // ---- the mixer dock (bottom) and the split list (right)
         let mut split_now = false;
+        let mut setlist_now = false;
+        let mut name_op: Option<(usize, NameOp)> = None;
         let mut jump = None;
         let mut delete = None;
         let mut open_fx = None;
@@ -978,6 +1172,81 @@ impl App {
                             .help("editor.use_convert_format");
                     });
                     ui.horizontal_wrapped(|ui| {
+                        ui.label("Date").help("editor.show_date");
+                        ui.add(egui::TextEdit::singleline(&mut ed.show_date).hint_text("yyyy-mm-dd").desired_width(90.0))
+                            .help("editor.show_date");
+                        ui.add(
+                            egui::TextEdit::singleline(&mut ed.setlist_url)
+                                .hint_text("setlist link (optional)")
+                                .desired_width(170.0),
+                        )
+                        .help("editor.setlist_url");
+                        let looking = ed.setlist_rx.is_some();
+                        if ui.add_enabled(!looking, egui::Button::new("Get setlist")).help("editor.get_setlist").clicked() {
+                            setlist_now = true;
+                        }
+                        if looking {
+                            ui.spinner();
+                        }
+                        if ui.checkbox(&mut ed.segues, "mark segues >").help("editor.segues").changed() {
+                            ed.songs = song_names(&ed.setlist, ed.segues);
+                        }
+                    });
+                    if !ed.setlist_note.is_empty() {
+                        ui.add(egui::Label::new(egui::RichText::new(&ed.setlist_note).weak().small()).wrap());
+                    }
+                    if !ed.songs.is_empty() {
+                        ui.horizontal_wrapped(|ui| {
+                            let n = ed.marks.len();
+                            ed.fill_from = ed.fill_from.min(n.saturating_sub(1));
+                            if ui.button("Fill names").help("editor.fill_names").clicked() {
+                                ed.checkpoint();
+                                let songs = ed.songs.clone();
+                                let placed = fill_titles(&mut ed.marks, ed.fill_from, &songs);
+                                ed.message = format!(
+                                    "Named {placed} split{} from the setlist{}",
+                                    if placed == 1 { "" } else { "s" },
+                                    if placed < songs.len() { "; some songs are left over (see below)" } else { "" }
+                                );
+                            }
+                            ui.label("from split").help("editor.fill_names");
+                            egui::ComboBox::from_id_salt("fill-from")
+                                .selected_text(format!("{:02}", ed.fill_from + 1))
+                                .width(48.0)
+                                .show_ui(ui, |ui| {
+                                    for i in 0..n {
+                                        let label = match ed.marks[i].title.trim() {
+                                            "" => format!("{:02}", i + 1),
+                                            t => format!("{:02} {t}", i + 1),
+                                        };
+                                        ui.selectable_value(&mut ed.fill_from, i, label);
+                                    }
+                                })
+                                .response
+                                .help("editor.fill_names");
+                        });
+                        let left = unplaced(&ed.songs, &ed.marks);
+                        if !left.is_empty() {
+                            // Kept to about two rows so the track list keeps its room.
+                            egui::ScrollArea::vertical().id_salt("unplaced-songs").max_height(54.0).show(ui, |ui| {
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.weak(format!("Not on a split yet ({}):", left.len())).help("editor.unplaced");
+                                    for song in left {
+                                        let r = ui.small_button(&song).help("editor.unplaced");
+                                        if r.clicked() {
+                                            if let Some(i) = ed.selected {
+                                                ed.checkpoint();
+                                                ed.marks[i].title = song.clone();
+                                            } else {
+                                                ed.message = "Select a split (its number in the list) first".into();
+                                            }
+                                        }
+                                    }
+                                });
+                            });
+                        }
+                    }
+                    ui.horizontal_wrapped(|ui| {
                         let n = ed.marks.len();
                         if ui
                             .add_enabled(!busy && n > 1, egui::Button::new(format!("Split into {n} tracks")))
@@ -989,7 +1258,7 @@ impl App {
                         if n > 99 {
                             ui.colored_label(Color32::from_rgb(220, 90, 70), "A CD holds at most 99 tracks.");
                         }
-                        ui.weak("Double-click the waveform or press M while playing to add a split; drag a split to move it.");
+                        ui.weak("Double-click the waveform or press S while playing to add a split; drag a split to move it.");
                     });
                     egui::ScrollArea::vertical().id_salt("editor-tracks").auto_shrink(false).show(ui, |ui| {
                         egui::Grid::new("editor-track-grid").striped(true).num_columns(6).show(ui, |ui| {
@@ -1001,6 +1270,7 @@ impl App {
                             ui.label("");
                             ui.end_row();
                             let starts: Vec<u64> = ed.marks.iter().map(|m| m.frame).collect();
+                            let songs = &ed.songs;
                             for (i, m) in ed.marks.iter_mut().enumerate() {
                                 let end = starts.get(i + 1).copied().unwrap_or(total);
                                 let sel = ed.selected == Some(i);
@@ -1017,7 +1287,43 @@ impl App {
                                 } else {
                                     ui.monospace(clock(len, rate));
                                 }
-                                ui.add_sized([150.0, 18.0], egui::TextEdit::singleline(&mut m.title));
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 2.0;
+                                    ui.add_sized([150.0, 18.0], egui::TextEdit::singleline(&mut m.title).hint_text("name"))
+                                        .help("editor.split_name");
+                                    ui.menu_button("…", |ui| {
+                                        if ui.button("Insert a name here (the rest move down)").help("editor.name_shift").clicked() {
+                                            name_op = Some((i, NameOp::Insert));
+                                            ui.close();
+                                        }
+                                        if ui.button("Remove this name (the rest move up)").help("editor.name_shift").clicked() {
+                                            name_op = Some((i, NameOp::Remove));
+                                            ui.close();
+                                        }
+                                        ui.separator();
+                                        for name in EXTRA_NAMES {
+                                            if ui.button(name).clicked() {
+                                                name_op = Some((i, NameOp::Set(name.to_string())));
+                                                ui.close();
+                                            }
+                                        }
+                                        if !songs.is_empty() {
+                                            ui.separator();
+                                            ui.menu_button("Setlist song", |ui| {
+                                                egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+                                                    for song in songs.iter() {
+                                                        if ui.button(song).clicked() {
+                                                            name_op = Some((i, NameOp::Set(song.clone())));
+                                                            ui.close();
+                                                        }
+                                                    }
+                                                });
+                                            });
+                                        }
+                                    })
+                                    .response
+                                    .help("editor.name_menu");
+                                });
                                 ui.add_sized([90.0, 18.0], egui::TextEdit::singleline(&mut m.performer));
                                 if i > 0 && ui.small_button("Remove").on_hover_text("Remove this split").clicked() {
                                     delete = Some(i);
@@ -1236,6 +1542,21 @@ impl App {
                 ed.clamp_view(width);
             }
         }
+        if setlist_now {
+            ed.start_setlist(keys.clone(), ctx);
+        }
+        if let Some((i, op)) = name_op {
+            ed.checkpoint();
+            match op {
+                NameOp::Insert => {
+                    if let Some(lost) = insert_title(&mut ed.marks, i) {
+                        ed.message = format!("\"{lost}\" fell off the last split: add a split for it");
+                    }
+                }
+                NameOp::Remove => remove_title(&mut ed.marks, i),
+                NameOp::Set(name) => ed.marks[i].title = name,
+            }
+        }
         if let Some(i) = delete {
             ed.selected = Some(i);
             ed.delete_selected();
@@ -1259,11 +1580,17 @@ impl App {
             performers: ed.marks.iter().map(|m| opt(&m.performer).or_else(|| opt(&ed.album_performer))).collect(),
             first: 1,
         };
+        let show =
+            ops::ShowTags { album: opt(&ed.album_title), artist: opt(&ed.album_performer), date: opt(&ed.show_date) };
         let spec = if ed.use_convert_format { self.spec() } else { (self.spec_like_input())(&path) };
         self.start(ctx, "Split", move |r| match ops::split(&path, &points, &names, &spec) {
             Ok(written) => {
                 for w in &written {
                     r.line(format!("OK      {}", w.display()));
+                }
+                // The names go into each track's tags as well as its file name.
+                for p in ops::tag_split(&written, &names, &show) {
+                    r.line(format!("NO TAGS {p}"));
                 }
                 r.line(format!("{} tracks written", written.len()));
                 true
@@ -1663,5 +1990,71 @@ mod tests {
         assert_eq!(ed.snap_frame(600.0, 44100), 588);
         ed.snap = false;
         assert_eq!(ed.snap_frame(600.0, 44100), 600);
+    }
+
+    fn named(titles: &[&str]) -> Vec<Mark> {
+        titles
+            .iter()
+            .enumerate()
+            .map(|(i, t)| Mark { frame: i as u64, title: t.to_string(), performer: String::new() })
+            .collect()
+    }
+
+    fn titles(marks: &[Mark]) -> Vec<&str> {
+        marks.iter().map(|m| m.title.as_str()).collect()
+    }
+
+    fn strings(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn setlist_fills_from_the_chosen_split() {
+        // The taper split off the stage banter first, so songs start at split 2.
+        let mut marks = named(&["Banter", "", "", "", "old"]);
+        let placed = fill_titles(&mut marks, 1, &strings(&["Bertha", "Sugaree", "Jack Straw"]));
+        assert_eq!(placed, 3);
+        assert_eq!(titles(&marks), ["Banter", "Bertha", "Sugaree", "Jack Straw", "old"]);
+        // More songs than splits: the extra ones are left over.
+        let mut marks = named(&["", ""]);
+        assert_eq!(fill_titles(&mut marks, 0, &strings(&["A", "B", "C"])), 2);
+        assert_eq!(titles(&marks), ["A", "B"]);
+    }
+
+    #[test]
+    fn inserting_a_name_shifts_the_rest_down() {
+        // A story mid-show that isn't on the setlist.
+        let mut marks = named(&["A", "B", "C", ""]);
+        assert_eq!(insert_title(&mut marks, 1), None);
+        assert_eq!(titles(&marks), ["A", "", "B", "C"]);
+        // The last name falls off the end and is handed back.
+        assert_eq!(insert_title(&mut marks, 0), Some("C".to_string()));
+        assert_eq!(titles(&marks), ["", "A", "", "B"]);
+        assert_eq!(insert_title(&mut marks, 9), None);
+    }
+
+    #[test]
+    fn removing_a_name_shifts_the_rest_up() {
+        let mut marks = named(&["A", "B", "C", "D"]);
+        remove_title(&mut marks, 1);
+        assert_eq!(titles(&marks), ["A", "C", "D", ""]);
+        remove_title(&mut marks, 3);
+        assert_eq!(titles(&marks), ["A", "C", "D", ""]);
+        remove_title(&mut marks, 9);
+        assert_eq!(titles(&marks), ["A", "C", "D", ""]);
+    }
+
+    #[test]
+    fn unplaced_lists_songs_no_split_has() {
+        let songs = strings(&["Bertha", "Playing in the Band >", "Drums", "Playing in the Band"]);
+        let marks = named(&["Intro", "bertha", "Playing in the Band", "Story"]);
+        assert_eq!(unplaced(&songs, &marks), ["Drums", "Playing in the Band"]);
+    }
+
+    #[test]
+    fn segue_marks_follow_the_checkbox() {
+        let setlist = vec![("Scarlet Begonias".to_string(), true), ("Fire on the Mountain".to_string(), false)];
+        assert_eq!(song_names(&setlist, true), ["Scarlet Begonias >", "Fire on the Mountain"]);
+        assert_eq!(song_names(&setlist, false), ["Scarlet Begonias", "Fire on the Mountain"]);
     }
 }
