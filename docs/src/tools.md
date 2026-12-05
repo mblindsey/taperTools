@@ -1,5 +1,23 @@
 # Tools {#tools-tab}
 
+The Tools tab is for quick one-off jobs that aren't part of a show's path
+from recorder to rendered tracks: for example making MP3s from FLACs you
+made earlier, checking a download's checksums or fixing SBEs on a set of
+tracks. Each job works on the [Files](files.md) tab's list (the ticked
+files, or all of them). Open a section by clicking its name:
+
+- [Convert](convert.md)
+- [Checksums and checks](verify.md): test files, check for a lossy source,
+  make and check checksum files
+- [Fix sector boundary errors](fix-sbes.md)
+- [Edit tags](tags.md) of files you already have
+- [Info file for a finished folder](info-file.md)
+- **ReplayGain, de-emphasis, resample, rename** (below)
+- **Torrent** (below)
+
+Some of these overlap with what [Render](render.md) does for a show; here
+they work on files that already exist.
+
 ## ReplayGain {#replaygain}
 
 Live shows and studio albums are mastered at very different levels.
@@ -36,7 +54,7 @@ Change the [sample rate](glossary.md#sample-rate) and
 FLAC can't store it, so resample to 24 bits before making FLACs.
 
 For more control (and fades, EQ and loudness at the same time), use the
-[Process](process.md#output) tab.
+[Render](render.md#sample-rate) tab, as part of rendering a show.
 
 ## Batch rename {#batch-rename}
 

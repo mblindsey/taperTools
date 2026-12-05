@@ -36,50 +36,34 @@ doc = "getting-started.md#the-log"
 # ------------------------------------------------------------------ tabs
 
 [tab.files]
-tip = "The list of recordings to work on. Every other tab acts on the files ticked here, or on all of them when none are ticked."
+tip = "Step 1. Add the recording: one WAV for the whole show, the parts a recorder split at the 2 GB limit, or a polywav. Then choose how the files make up the recording and open it in the Editor."
 doc = "files.md#files-tab"
 
 [tab.editor]
-tip = "See the waveform of one recording, listen to it, and mark where each song starts to split it into tracks."
+tip = "Step 2. Listen to the recording, fix the sound (fades, track mixer, EQ, plugins, level) and mark where each song starts. Nothing is written here: Render makes the new files."
 doc = "editor.md#editor-tab"
 
-[tab.convert]
-tip = "Make copies of your files in another format, for example WAV to FLAC for trading, or FLAC to MP3 for your phone."
-doc = "convert.md#convert-tab"
-
-[tab.verify]
-tip = "Check that files are undamaged, find files that were made from MP3s, and make or check checksum files (.ffp, .md5)."
-doc = "verify.md#verify-tab"
-
-[tab.fix]
-tip = "Fix sector boundary errors (SBEs) so a set of tracks burns to audio CD without tiny gaps or clicks between songs."
-doc = "fix-sbes.md#fix-sbes-tab"
-
-[tab.tags]
-tip = "Write artist, date, venue and other details into the files themselves, so players and trackers show them."
-doc = "tags.md#tags-tab"
-
-[tab.info]
-tip = "Build the text file that goes with a show: who, where, when, recording gear, set list and track times."
-doc = "info-file.md#info-file-tab"
-
-[tab.process]
-tip = "Change the sound: fades, balancing channels, EQ, plugins, loudness, bit depth and sample rate. Writes new copies; your originals are never changed."
-doc = "process.md#process-tab"
-
 [tab.polywav]
-tip = "Pull individual channels out of a multitrack recorder's WAV file (a \"polywav\"), for example just the two mics from an 8-channel file."
+tip = "Pull individual channels out of a multitrack recorder's WAV file (a \"polywav\"): edit some of them in the Editor, or export each channel as its own file."
 doc = "polywav.md#polywav-tab"
 
 [tab.tools]
-tip = "ReplayGain, de-emphasis, resampling, batch renaming and making torrents."
+tip = "One-off jobs on files you already have: convert (say FLAC to MP3), make or check checksums, fix SBEs, edit tags, make an info file, ReplayGain, resample, rename and torrents."
 doc = "tools.md#tools-tab"
 
+[tab.render]
+tip = "Step 3. Choose the finished files' format, bit depth, sample rate and dither, and what goes with them (tags, checksums, info file), then render the tracks. Your originals are never changed."
+doc = "render.md#render-tab"
+
+[tab.show]
+tip = "The show's details, your taper profile and the setlist. Used for the track tags and the info file when you render."
+doc = "show-info.md#show-tab"
+
 [tab.profiles]
-tip = "Save your name, gear and credits once, and they fill in every info file you make."
+tip = "Save your name, gear and credits once as a profile, and they fill in every show. Keep as many profiles as you like, for example one per recording rig."
 doc = "profiles.md#profiles-tab"
 
-# ------------------------------------------------------------------ Files tab
+# ------------------------------------------------------------------ Files tab (step 1)
 
 [files.add_files]
 tip = "Choose audio files to add to the list. You can also drag files or folders anywhere onto the window."
@@ -113,15 +97,35 @@ doc = "files.md#the-columns"
 tip = "Things worth knowing before you share the files: sector boundary errors (SBEs), very short tracks, unusual WAV headers, extra data chunks or a cut-off file."
 doc = "files.md#problems"
 
-# ------------------------------------------------------------------ Editor tab
+[files.recording]
+tip = "How the files on the list make up one recording, for the Editor and Render."
+doc = "files.md#the-recording"
 
-[editor.file]
-tip = "Which recording to show. Pick from the files in the Files tab."
-doc = "editor.md#opening-a-recording"
+[files.arrange]
+tip = "Automatic: parts a recorder split at the 2 GB limit are joined end to end, and other files sit side by side as tracks. One track: every file end to end, in list order. Separate tracks: each file on its own track, played together. You can change it later in the Editor by dragging files."
+doc = "files.md#two-gb-parts"
+
+[files.open_in_editor]
+tip = "Open this recording in the Editor, to listen, fix the sound and mark the songs."
+doc = "files.md#the-recording"
+
+# ------------------------------------------------------------------ Editor tab (step 2)
 
 [editor.open]
-tip = "Open a recording that isn't in the Files tab."
+tip = "Open files that aren't in the Files tab. Parts a recorder split at the 2 GB limit are joined into one track."
 doc = "editor.md#opening-a-recording"
+
+[editor.recording]
+tip = "The files that make up the recording. Each row is a track; its files play end to end. Drag a file onto another track to join it on the end, or onto \"new track\" to give it its own. Right-click a file for more."
+doc = "editor.md#opening-a-recording"
+
+[editor.channels]
+tip = "Use every channel of the recording again, after editing just some of a polywav's."
+doc = "editor.md#opening-a-recording"
+
+[editor.processing]
+tip = "Show or hide the processing panel: fades, the track mixer, EQ, plugins and level. Nothing is written until you render."
+doc = "process.md#process-tab"
 
 [editor.start]
 tip = "Jump back to the beginning (Home key)."
@@ -148,8 +152,7 @@ tip = "Fit the whole recording in the window."
 doc = "editor.md#zooming"
 
 [editor.audition]
-tip = """Hear the recording through the Process tab's settings (channels, track mixer, FX plugins, stereo width,
-EQ and gain) while you play. Fades and loudness normalization are not heard here."""
+tip = "Hear the processing (track mixer, plugins, stereo width, EQ and gain) while you play. Fades and loudness normalization are not heard here, but Render applies them."
 doc = "editor.md#hear-process-settings"
 
 # Level meters and clip finding (used once the meters work is merged).
@@ -179,8 +182,8 @@ doc = "editor.md#finding-clips"
 
 [editor.recenter]
 tip = """Pull a lopsided stereo image back to the middle, automatically. It follows the recording and keeps adjusting,
-so it also fixes a lean that drifts. Separate from the mixer's pan. Heard as you play here, and applied when you
-process files on the Process tab. Turn it off to hear the recording as it was."""
+so it also fixes a lean that drifts. Separate from the mixer's pan. Heard as you play, and applied when you
+render. Turn it off to hear the recording as it was."""
 doc = "editor.md#recenter"
 
 [editor.recenter_amount]
@@ -208,14 +211,14 @@ polarity-flipped (wired backwards), which recentering can't fix: press Ø (polar
 doc = "editor.md#recenter-gauge"
 
 [editor.show_splits]
-tip = "Show or hide the split list: the CD tracks this file will be cut into, with their titles."
+tip = "Show or hide the split list: the tracks Render will write, with their titles."
 doc = "editor.md#layout"
 
 # The mixer dock, track lanes and FX chains.
 
 [mixer.show]
-tip = """Show or hide the mixer: a strip for each track and one for the master. It's the Process tab's track mixer,
-so what you set here is used when you process or split files."""
+tip = """Show or hide the mixer: a strip for each track and one for the master. What you set here is heard as you play and used
+when you render."""
 doc = "editor.md#mixer-dock"
 
 [mixer.track_name]
@@ -237,7 +240,7 @@ are CLIP lights; click either to reset them."""
 doc = "editor.md#mixer-dock"
 
 [mixer.master_gain]
-tip = "The level of the whole mix (the Process tab's extra gain). Double-click the fader for 0 dB."
+tip = "The level of the whole mix (the Level section's extra gain). Double-click the fader for 0 dB."
 doc = "editor.md#mixer-dock"
 
 [mixer.fx]
@@ -308,29 +311,13 @@ doc = "editor.md#cue-sheets"
 tip = "Save the splits and titles as a cue sheet (.cue), to use later or in other programs."
 doc = "editor.md#cue-sheets"
 
-[editor.album]
-tip = "Show title and performer, written into the cue sheet and the track tags."
-doc = "editor.md#track-names"
-
-[editor.file_names]
-tip = "How the track files are named: %n track number, %t title, %p performer."
-doc = "editor.md#track-names"
-
-[editor.show_date]
-tip = "The show's date, written into each track's tags and used to look up the setlist. Filled in from the file's tags or a taper-style name such as gd1977-05-08 when it can be."
-doc = "editor.md#setlist"
-
-[editor.setlist_url]
-tip = "Optional: paste the show's page on setlist.fm, phish.net, jerrybase.com, a band's own site or another setlist page to read the songs from it instead of searching by band and date."
-doc = "editor.md#setlist"
-
 [editor.get_setlist]
-tip = "Look up the show's setlist (by the Album performer and the Date, or from the link) so the songs can name the splits."
+tip = "Look up the show's setlist (by the artist and date on the Show info tab, or from its setlist link) so the songs can name the splits."
 doc = "editor.md#setlist"
 
-[editor.segues]
-tip = "Add \" >\" after songs that run straight into the next one, as many tapers do (Scarlet Begonias >)."
-doc = "editor.md#setlist"
+[editor.show]
+tip = "The artist, date and venue from the Show info tab, used to look up the setlist. Fill them in or correct them there."
+doc = "show-info.md#show-details"
 
 [editor.fill_names]
 tip = "Name the splits after the setlist songs, in order, starting at the split you choose. Start after any Intro or Banter track you split off first. Undo takes it back."
@@ -341,7 +328,7 @@ tip = "Setlist songs that no split is named after yet. Select a split (its numbe
 doc = "editor.md#setlist"
 
 [editor.split_name]
-tip = "This track's name. It becomes the title in the track's tags and, with %t, part of its file name."
+tip = "This track's name. It becomes the title in the track's tags and, with %t, part of its file name when you render."
 doc = "editor.md#track-names"
 
 [editor.name_shift]
@@ -352,15 +339,11 @@ doc = "editor.md#shifting-names"
 tip = "Insert or remove a name here and shift the rest, or pick a name: Intro, Crowd, Banter, Tuning, Story, a setlist song and more."
 doc = "editor.md#shifting-names"
 
-[editor.use_convert_format]
-tip = "Write the tracks in the Convert tab's format and output folder. Otherwise they go next to the recording, in the same format."
-doc = "editor.md#splitting"
-
 [editor.split]
-tip = "Write one file per track, with each track's name, number, the band, show and date in its tags. The original recording is not changed."
+tip = "Go to the Render tab to write one file per track. The original recording is not changed."
 doc = "editor.md#splitting"
 
-# ------------------------------------------------------------------ Convert tab
+# ------------------------------------------------------------------ Tools: Convert
 
 [convert.format]
 tip = """The kind of file to make. FLAC is the standard for trading: lossless (sounds identical to the original)
@@ -403,10 +386,10 @@ tip = "Where the new files go. By default each new file is written next to the f
 doc = "convert.md#output-folder"
 
 [convert.run]
-tip = "Convert the lossless files that are ticked in the Files tab (or all of them). Tags and album art are copied, except into WAV and AIFF."
+tip = "Convert the lossless files that are ticked in the Files tab (or all of them). Tags and album art are copied, except into WAV and AIFF. No processing is applied: use Render for that."
 doc = "convert.md#convert-tab"
 
-# ------------------------------------------------------------------ Verify tab
+# ------------------------------------------------------------------ Tools: Checksums and checks
 
 [verify.test]
 tip = """Decode every file from start to finish to make sure it isn't damaged. FLAC, WavPack and APE files
@@ -431,7 +414,7 @@ doc = "verify.md#checksum-files"
 tip = "Pick .ffp, .md5, .st5 or .sfv files and check every file they list. Run this on a download before you share it on."
 doc = "verify.md#verify-checksum-files"
 
-# ------------------------------------------------------------------ Fix SBEs tab
+# ------------------------------------------------------------------ Tools: Fix SBEs
 
 [fix.shift]
 tip = """Which way to move each track break to the nearest CD sector boundary. Backward is what shntool does by
@@ -450,7 +433,7 @@ doc = "fix-sbes.md#checking"
 tip = "Write fixed copies of every file to the output folder. Files that didn't need fixing are reported as unchanged."
 doc = "fix-sbes.md#fixing"
 
-# ------------------------------------------------------------------ Tags tab
+# ------------------------------------------------------------------ Tools: Edit tags
 
 [tags.load]
 tip = "Fill in the boxes from the tags already in the first file, to copy or correct them."
@@ -514,43 +497,19 @@ doc = "tags.md#replace-all-tags"
 tip = "Write the filled-in tags to the ticked files (or all of them)."
 doc = "tags.md#tags-tab"
 
-# ------------------------------------------------------------------ Info file tab
+# ------------------------------------------------------------------ Tools: Info file for a finished folder
 
 [info.folder]
-tip = "The folder holding one show's files. The info file is saved in it, named after the folder."
+tip = "A folder of finished tracks. The info file is saved in it, named after the folder. (Render makes the info file for you when it writes new tracks.)"
 doc = "info-file.md#making-an-info-file"
 
 [info.profile]
-tip = "Fill in your name, gear, lineage and setlist.fm key from a saved taper profile (see the Profiles tab)."
+tip = "Fill in your name, gear, lineage and setlist.fm key from a saved taper profile (set them up on the Show info tab)."
 doc = "info-file.md#profile"
 
-[info.artist]
-tip = "The band or performer. Also used to look up the set list."
-doc = "info-file.md#show-details"
-
-[info.date]
-tip = "The show date, best as YYYY-MM-DD. Also used to look up the set list."
-doc = "info-file.md#show-details"
-
-[info.venue]
-tip = "Where the show was."
-doc = "info-file.md#show-details"
-
-[info.city]
-tip = "The city and state or country."
-doc = "info-file.md#show-details"
-
-[info.notes]
-tip = "Anything else to say about the recording, such as problems, patches or thanks."
-doc = "info-file.md#show-details"
-
 [info.setlist]
-tip = "Get the setlist and show notes online and match the songs to the tracks. Band and fan sites (phish.net, elgoose.net, allthings.umphreys.com and others) are tried first, then setlist.fm. Setlists found are saved on this computer."
+tip = "Get the setlist and show notes online and match the songs to the tracks, using the artist, date and setlist link on the Show info tab. Band and fan sites are tried first, then setlist.fm."
 doc = "info-file.md#set-list"
-
-[info.setlist_url]
-tip = "A link to the show's page on any setlist site. TaperTools reads it instead of searching. Pages from sites it doesn't know are a best guess, so check the preview."
-doc = "info-file.md#setlist-link"
 
 [info.checksums]
 tip = "Paste the contents of the folder's .ffp, .md5 and .st5 files at the end of the info file."
@@ -561,7 +520,7 @@ tip = "Also write the song titles, track numbers and show details into the audio
 doc = "info-file.md#writing-tags"
 
 [info.generate]
-tip = "Build the info file from the folder's files, the details above, your profile and the set list. Nothing is saved yet."
+tip = "Build the info file from the folder's files, the Show info tab's details, your profile and the set list. Nothing is saved yet."
 doc = "info-file.md#making-an-info-file"
 
 [info.save]
@@ -572,18 +531,18 @@ doc = "info-file.md#saving"
 tip = "The info file. Edit anything you like before saving."
 doc = "info-file.md#saving"
 
-# ------------------------------------------------------------------ Process tab
+# ------------------------------------------------------------------ Editor: processing panel
 
 [process.fades]
-tip = "Fade the first track in and the last track out, to soften a hard start or the crowd noise at the end."
+tip = "Fade the start of the show in and the end out, to soften a hard start or the crowd noise at the end."
 doc = "process.md#fades"
 
 [process.fade_in]
-tip = "Fade the start of the first file in, over this many seconds."
+tip = "Fade the start of the recording in, over this many seconds."
 doc = "process.md#fades"
 
 [process.fade_out]
-tip = "Fade the end of the last file out, over this many seconds."
+tip = "Fade the end of the recording out, over this many seconds."
 doc = "process.md#fades"
 
 [process.curve]
@@ -596,19 +555,11 @@ doc = "process.md#track-mixer"
 
 [process.mixer]
 tip = """Give each channel its own EQ, gain, pan, polarity, mute and solo, then mix them back to stereo.
-Useful for matrixing an audience recording with a soundboard feed. The source files are not changed."""
+Useful for matrixing an audience recording with a soundboard feed. Which channels are used is set in the Editor's Recording row."""
 doc = "process.md#track-mixer"
-
-[process.combine]
-tip = "Read the selected files side by side as one recording, for example separate left and right mic files, and write one output."
-doc = "process.md#combining-files"
 
 [process.mono]
 tip = "Mix everything down to a single channel."
-doc = "process.md#track-mixer"
-
-[process.make_tracks]
-tip = "Make one mixer row per channel."
 doc = "process.md#track-mixer"
 
 [process.mute]
@@ -639,11 +590,6 @@ doc = "process.md#eq"
 [process.width]
 tip = "Make the stereo image narrower or wider. 0 is mono, 1 is as recorded, above 1 is wider."
 doc = "process.md#stereo-width"
-
-[process.recenter]
-tip = """Pull a lopsided stereo image back to the middle, automatically. Turn it on and set it up on the Editor tab,
-where you can hear it."""
-doc = "editor.md#recenter"
 
 [process.eq]
 tip = """EQ (equalization) turns ranges of frequencies up or down: cut low rumble, tame a harsh top end or bring out
@@ -700,7 +646,7 @@ tip = "Turn this plugin on or off. Off (bypassed), it stays in the chain but isn
 doc = "process.md#plugin-chain"
 
 [process.plugin_window]
-tip = "Show the plugin's own controls in a window of their own, as it looks in other recording programs. Changes made there are heard as you play and used when you process."
+tip = "Show the plugin's own controls in a window of their own, as it looks in other recording programs. Changes made there are heard as you play, used when you render and saved in the project."
 doc = "process.md#plugin-settings"
 
 [process.plugin_order]
@@ -716,12 +662,12 @@ tip = "Set how loud the result is, and make sure it never clips (goes over the m
 doc = "process.md#level"
 
 [process.normalize]
-tip = """Raise or lower the whole set to a target. Loudness (LUFS) matches how loud it sounds, best for listening.
+tip = """Raise or lower the whole show to a target. Loudness (LUFS) matches how loud it sounds, best for listening.
 Sample peak or true peak sets the loudest moment to a level."""
 doc = "process.md#normalize"
 
 [process.per_track]
-tip = "Normalize each file separately. Off keeps the level differences between songs, as they were on the night."
+tip = "Normalize each track separately. Off keeps one gain for the whole show, so the level differences between songs stay as they were on the night."
 doc = "process.md#normalize-each-file"
 
 [process.ceiling]
@@ -733,44 +679,84 @@ doc = "process.md#true-peak-ceiling"
 tip = "Turn everything up or down by this many decibels, after normalizing."
 doc = "process.md#extra-gain"
 
-[process.output]
-tip = "The bit depth, sample rate and channels of the files that are written."
-doc = "process.md#output"
-
-[process.bits]
-tip = """Bits per sample. 16 is CD quality, 24 is what most recorders use, 32f is floating point.
-\"same\" keeps each file's own."""
-doc = "process.md#bit-depth"
-
-[process.dither]
-tip = """A tiny amount of noise added when reducing bit depth (24 to 16) so quiet passages fade smoothly instead of
-getting grainy. tpdf is the safe default; shaped pushes the noise to where ears are less sensitive."""
-doc = "process.md#dither"
-
-[process.rate]
-tip = "Samples per second. 44100 Hz is CD, 48000 Hz is video and most recorders. \"same\" keeps each file's own."
-doc = "process.md#sample-rate"
-
-[process.channels]
-tip = "Which channels to keep, by number, for example 7,8 for one pair out of a multitrack file. Leave as \"all\" to keep every channel."
-doc = "process.md#channels"
-
-[process.use_convert_format]
-tip = "Write in the Convert tab's format and output folder. Otherwise each file is written next to the original, in its own format."
-doc = "process.md#output"
-
 [process.measure]
-tip = "Measure loudness (LUFS), sample peak and true peak of each file and of the whole set, without changing anything."
+tip = "Measure the loudness (LUFS), sample peak and true peak of the whole recording, without changing anything."
 doc = "process.md#measuring-levels"
 
-[process.run]
-tip = "Write processed copies, with \"-processed\" added to the names. Your original files are not changed."
-doc = "process.md#process-tab"
+# ------------------------------------------------------------------ Render tab
 
-# ------------------------------------------------------------------ Polywav tab
+[render.summary]
+tip = "What Render will write: the files that make up the recording, how many tracks your splits make, and what processing is on."
+doc = "render.md#render-summary"
+
+[render.format]
+tip = """The kind of file to make. FLAC is the standard for trading: lossless (sounds identical to the original)
+and about half the size of WAV. MP3, Ogg and Opus are much smaller but lossy, for listening copies only."""
+doc = "render.md#format"
+
+[render.bits]
+tip = """Bits per sample. 16 is CD quality, 24 is what most recorders use, 32f is floating point.
+\"same\" keeps the recording's own."""
+doc = "render.md#bit-depth"
+
+[render.rate]
+tip = "Samples per second. 44100 Hz is CD, 48000 Hz is video and most recorders. \"same\" keeps the recording's own."
+doc = "render.md#sample-rate"
+
+[render.dither]
+tip = """A tiny amount of noise added when reducing bit depth (24 to 16) so quiet passages fade smoothly instead of
+getting grainy. tpdf is the safe default; shaped pushes the noise to where ears are less sensitive."""
+doc = "render.md#dither"
+
+[render.output]
+tip = "Where the tracks go, how they're named, and what is written with them."
+doc = "render.md#output-folder"
+
+[render.out_dir]
+tip = "The folder for the finished tracks. By default a new folder named after the show, next to the recording."
+doc = "render.md#output-folder"
+
+[render.file_names]
+tip = "How the track files are named: %n track number, %t title, %p performer."
+doc = "render.md#file-names"
+
+[render.tags]
+tip = "Write the song titles, track numbers and the Show info tab's details (and album art) into each track's tags."
+doc = "render.md#tags"
+
+[render.ffp]
+tip = """Also write an .ffp file: a FLAC fingerprint that lets anyone check the audio is unchanged, even if the tags
+are edited. Only for FLAC."""
+doc = "render.md#checksums"
+
+[render.md5]
+tip = "Also write an .md5 file: a checksum of each whole file, so others can check their download is complete and undamaged."
+doc = "render.md#checksums"
+
+[render.info]
+tip = "Also write the info file (the text file that goes with the show) from the Show info tab, with the track times and checksums."
+doc = "render.md#info-file"
+
+[render.cue]
+tip = "Also write a cue sheet listing the tracks, for burning a gapless CD."
+doc = "render.md#cue-sheet"
+
+[render.save_project]
+tip = "Also save the project into the folder, so you can open it later, fix a mistake and render again."
+doc = "render.md#save-project"
+
+[render.overwrite]
+tip = "Replace track files already in the output folder. When off, Render stops rather than write over them. Your recording's own files are never replaced."
+doc = "render.md#replace-files"
+
+[render.run]
+tip = "Write the tracks, with every change from the Editor, Render and Show info tabs. Your original files are not changed."
+doc = "render.md#rendering"
+
+# ------------------------------------------------------------------ Files tab: polywav
 
 [polywav.file]
-tip = "The multitrack WAV to look at. Only WAV files with more than two channels from the Files tab are listed."
+tip = "The multitrack WAV to look at. Only WAV files with more than two channels from the list above are shown."
 doc = "polywav.md#choosing-a-file"
 
 [polywav.read]
@@ -798,14 +784,46 @@ tip = "Write the ticked channels together in one file, for example two mics as a
 doc = "polywav.md#exporting"
 
 [polywav.export]
-tip = "Write the ticked channels, in the Convert tab's format and folder."
+tip = "Write each ticked channel as its own file (an ISO track), as FLAC or WAV, into the ISO folder. The polywav itself is not changed."
 doc = "polywav.md#exporting"
 
-[polywav.use_in_process]
-tip = "Put the ticked channel numbers in the Process tab's Channels box and go there, to process just those."
+[polywav.out_dir]
+tip = "Where the ISO track files go. By default they go next to the polywav."
+doc = "polywav.md#exporting"
+
+[polywav.use_in_editor]
+tip = "Open the ticked channels in the Editor, to process them and split them into tracks. Parts of the same recording split at 2 GB are joined."
 doc = "polywav.md#processing-channels"
 
-# ------------------------------------------------------------------ Tools tab
+# ------------------------------------------------------------------ Tools tab: section headings and other tools
+
+[tools.convert]
+tip = "Make copies of finished files in another format, for example FLAC to MP3 for your phone."
+doc = "convert.md#convert-tab"
+
+[tools.verify]
+tip = "Check that files are undamaged, find files made from MP3s, and make or check checksum files (.ffp, .md5)."
+doc = "verify.md#verify-tab"
+
+[tools.fix]
+tip = "Fix sector boundary errors (SBEs) in tracks you already have, so they burn to audio CD without tiny gaps or clicks."
+doc = "fix-sbes.md#fix-sbes-tab"
+
+[tools.tags]
+tip = "Write artist, date, venue and other details into files you already have."
+doc = "tags.md#tags-tab"
+
+[tools.info]
+tip = "Make an info file for a folder of finished tracks. (Render makes one with new tracks.)"
+doc = "info-file.md#info-file-tab"
+
+[tools.misc]
+tip = "ReplayGain, de-emphasis, resampling and batch renaming."
+doc = "tools.md#tools-tab"
+
+[tools.torrent_section]
+tip = "Make a .torrent file for a show folder."
+doc = "tools.md#torrents"
 
 [tools.replaygain]
 tip = """Measure how loud each track and each folder (album) is, and store it in the tags so players can play
@@ -850,7 +868,7 @@ doc = "tools.md#torrents"
 tip = "Pick a show folder and make a .torrent file for it, saved next to the folder."
 doc = "tools.md#torrents"
 
-# ------------------------------------------------------------------ Profiles tab
+# ------------------------------------------------------------------ Show info: taper profiles
 
 [profiles.pick]
 tip = "Edit this saved profile."
@@ -911,3 +929,100 @@ doc = "profiles.md#profiles-tab"
 [profiles.delete]
 tip = "Delete this profile."
 doc = "profiles.md#profiles-tab"
+
+
+# ------------------------------------------------------------------ Show info tab
+
+[show.profile]
+tip = "The taper profile to use: its source, lineage, taper and notes fill in the boxes you leave empty."
+doc = "show-info.md#profile"
+
+[show.details]
+tip = "The show's details. They go into each track's tags and the info file when you render."
+doc = "show-info.md#show-details"
+
+[show.artist]
+tip = "The band or performer. Also used to look up the setlist."
+doc = "show-info.md#show-details"
+
+[show.date]
+tip = "The show date, best as YYYY-MM-DD (1977-05-08). Also used to look up the setlist. Filled in from the file's tags or a taper-style name such as gd1977-05-08 when it can be."
+doc = "show-info.md#show-details"
+
+[show.venue]
+tip = "Where the show was."
+doc = "show-info.md#show-details"
+
+[show.city]
+tip = "The city and state or country, for example \"Ithaca, NY\"."
+doc = "show-info.md#show-details"
+
+[show.album]
+tip = "The album title in the tags. Left empty, it is the date and venue, for example \"1977-05-08 Barton Hall\"."
+doc = "show-info.md#show-details"
+
+[show.genre]
+tip = "Optional, for example Rock or Jazz."
+doc = "show-info.md#show-details"
+
+[show.source]
+tip = "The recording chain: microphones, preamp and recorder. Empty uses your profile's (shown in grey)."
+doc = "show-info.md#show-details"
+
+[show.lineage]
+tip = "How the recording got from the recorder to these files. Empty uses your profile's (shown in grey)."
+doc = "show-info.md#show-details"
+
+[show.taper]
+tip = "Who recorded the show. Empty uses your profile's (shown in grey)."
+doc = "show-info.md#show-details"
+
+[show.transfer]
+tip = "Who did the transfer, if not the taper. Empty uses your profile's (shown in grey)."
+doc = "show-info.md#show-details"
+
+[show.notes]
+tip = "Anything else to say about the recording, such as problems, patches or thanks. The setlist lookup adds the show notes it finds here."
+doc = "show-info.md#show-details"
+
+[show.cover]
+tip = "A picture (JPEG, PNG or GIF) to embed in each track as album art."
+doc = "show-info.md#album-art"
+
+[show.setlist]
+tip = "The songs, one per line. Looked up online when the show is there, or type or paste them yourself. They name the splits in the Editor and go into the info file."
+doc = "show-info.md#setlist"
+
+[show.lookup]
+tip = "Get the setlist and show notes online by artist and date (or from the link). Band and fan sites are tried first, then setlist.fm. Only empty boxes are filled in."
+doc = "show-info.md#setlist"
+
+[show.setlist_url]
+tip = "Optional: paste the show's page on setlist.fm, phish.net, jerrybase.com, a band's own site or another setlist page to read the songs from it instead of searching."
+doc = "show-info.md#setlist-link"
+
+[show.segues]
+tip = "Add \" >\" after songs that run straight into the next one, as many tapers do (Scarlet Begonias >)."
+doc = "show-info.md#setlist"
+
+[show.songs]
+tip = "The setlist, one song per line. Edit it freely; end a line with > for a segue."
+doc = "show-info.md#setlist"
+
+[show.preview]
+tip = "The info file Render will write, from these details, your profile, the splits and the setlist. Read-only: change the boxes above."
+doc = "show-info.md#preview"
+
+# ------------------------------------------------------------------ Projects
+
+[project.open]
+tip = "Open a saved project (.ttproj): the recording, splits, processing, show details and render settings, just as you left them."
+doc = "projects.md#saving-and-opening"
+
+[project.save]
+tip = "Save everything about this show (recording, splits, processing, show details, render settings) to the project file, to come back to or re-render later."
+doc = "projects.md#saving-and-opening"
+
+[project.save_as]
+tip = "Save the project to a new file."
+doc = "projects.md#saving-and-opening"

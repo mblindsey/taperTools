@@ -1,0 +1,243 @@
+//! How a recording's files fit together: files played one after another on
+//! one track (a recorder that started a new file at the 2 GB or 4 GB limit),
+//! and tracks played side by side (separate mics or recorders).
+//!
+//! A *layout* is a list of tracks; each track is a list of files joined end
+//! to end. The joins are exact: every sample of every part, in order,
+//! nothing added or dropped.
+
+use std::path::{Path, PathBuf};
+
+use crate::audio::{self, PcmRead};
+use crate::error::{Error, Result};
+use crate::format::PcmFormat;
+
+/// Tracks side by side, each one or more files end to end.
+pub type Layout = Vec<Vec<PathBuf>>;
+
+/// Files read one after another as one stream. All must have the same format.
+pub struct ConcatReader {
+    parts: Vec<Box<dyn PcmRead>>,
+    fmt: PcmFormat,
+    total: u64,
+    /// The part being read, and bytes read from it so far.
+    cur: usize,
+    got: u64,
+    /// Zero bytes still owed to finish a frame a short part left unfinished.
+    owed: usize,
+}
+
+impl ConcatReader {
+    /// Join already opened readers (with `names` for error messages).
+    pub fn new(parts: Vec<Box<dyn PcmRead>>, names: &[PathBuf]) -> Result<ConcatReader> {
+        let fmt = parts.first().map(|p| p.format()).ok_or_else(|| Error::msg("no files to join"))?;
+        for (i, p) in parts.iter().enumerate().skip(1) {
+            if p.format() != fmt {
+                let name = names.get(i).map(|n| n.display().to_string()).unwrap_or_else(|| format!("part {}", i + 1));
+                let first = names.first().map(|n| n.display().to_string()).unwrap_or_else(|| "the first part".into());
+                return Err(Error::msg(format!(
+                    "{name} is {} but {first} is {}; files joined end to end must have the same format",
+                    p.format(),
+                    fmt
+                )));
+            }
+        }
+        let align = fmt.block_align() as u64;
+        // Each part is counted in whole frames, as it is read.
+        let total = parts.iter().map(|p| p.data_len().div_ceil(align) * align).sum();
+        Ok(ConcatReader { parts, fmt, total, cur: 0, got: 0, owed: 0 })
+    }
+}
+
+impl PcmRead for ConcatReader {
+    fn format(&self) -> PcmFormat {
+        self.fmt
+    }
+
+    fn data_len(&self) -> u64 {
+        self.total
+    }
+
+    fn read(&mut self, buf: &mut [u8]) -> Result<usize> {
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        loop {
+            if self.owed > 0 {
+                let n = self.owed.min(buf.len());
+                buf[..n].fill(0);
+                self.owed -= n;
+                return Ok(n);
+            }
+            let Some(part) = self.parts.get_mut(self.cur) else { return Ok(0) };
+            let n = part.read(buf)?;
+            if n > 0 {
+                self.got += n as u64;
+                return Ok(n);
+            }
+            // This part is done. A cut-off last frame is filled with silence
+            // so the next part's samples stay on their own channels.
+            let align = self.fmt.block_align() as u64;
+            self.owed = ((align - self.got % align) % align) as usize;
+            self.cur += 1;
+            self.got = 0;
+        }
+    }
+}
+
+/// Open `paths` as one stream, end to end, keeping only `channels`
+/// (0-based) of each when given.
+pub fn open_parts(paths: &[PathBuf], channels: Option<&[usize]>) -> Result<Box<dyn PcmRead>> {
+    let mut parts = Vec::new();
+    for p in paths {
+        parts.push(crate::polywav::open_channels(p, channels)?);
+    }
+    if parts.len() == 1 {
+        return Ok(parts.pop().unwrap());
+    }
+    Ok(Box::new(ConcatReader::new(parts, paths)?))
+}
+
+/// Total frames of each track of a layout (files end to end).
+pub fn track_frames(layout: &[Vec<PathBuf>]) -> Result<Vec<u64>> {
+    layout
+        .iter()
+        .map(|t| {
+            let mut frames = 0;
+            for p in t {
+                let r = audio::open(p)?;
+                let align = r.format().block_align() as u64;
+                frames += r.data_len().div_ceil(align);
+            }
+            Ok(frames)
+        })
+        .collect()
+}
+
+/// Where each file starts on its track, in frames, after the first.
+pub fn part_starts(track: &[PathBuf]) -> Result<Vec<u64>> {
+    let mut at = 0;
+    let mut out = Vec::new();
+    for (i, p) in track.iter().enumerate() {
+        let r = audio::open(p)?;
+        let align = r.format().block_align() as u64;
+        if i > 0 {
+            out.push(at);
+        }
+        at += r.data_len().div_ceil(align);
+    }
+    Ok(out)
+}
+
+/// Recorders on FAT32 cards stop a file just under 2 GiB (some at 4 GiB,
+/// the most a plain WAV can hold) and carry on in a new one. A file at least
+/// this close to either limit was most likely cut off there.
+const NEAR_LIMIT: u64 = 64 << 20;
+
+/// Whether a file this big (bytes on disk) stopped at a file size limit.
+pub fn stopped_at_limit(size: u64) -> bool {
+    [2u64 << 30, 4u64 << 30].iter().any(|&limit| size <= limit && size + NEAR_LIMIT >= limit)
+}
+
+/// Group files (in the order given) into recordings: a file that stopped
+/// at the 2 GB or 4 GB limit is joined with the file after it when that one
+/// is in the same folder and has the same format. Everything else stands
+/// alone. Files that can't be read stand alone too.
+pub fn group_parts(files: &[PathBuf]) -> Layout {
+    let mut out: Layout = Vec::new();
+    let mut prev: Option<(PathBuf, PcmFormat, bool)> = None;
+    for f in files {
+        let fmt = audio::open(f).ok().map(|r| r.format());
+        let full = std::fs::metadata(f).map(|m| stopped_at_limit(m.len())).unwrap_or(false);
+        let joins = match (&prev, fmt) {
+            (Some((pp, pf, pfull)), Some(fmt)) => *pfull && *pf == fmt && pp.parent() == f.parent(),
+            _ => false,
+        };
+        match out.last_mut() {
+            Some(last) if joins => last.push(f.clone()),
+            _ => out.push(vec![f.clone()]),
+        }
+        prev = fmt.map(|fmt| (f.clone(), fmt, full));
+    }
+    out
+}
+
+/// Short text for a track of a layout: its file names joined with " + ".
+pub fn describe_track(track: &[PathBuf]) -> String {
+    track.iter().map(|p| file_name(p)).collect::<Vec<_>>().join(" + ")
+}
+
+fn file_name(p: &Path) -> String {
+    p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.display().to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Mem {
+        fmt: PcmFormat,
+        data: Vec<u8>,
+        pos: usize,
+    }
+
+    impl PcmRead for Mem {
+        fn format(&self) -> PcmFormat {
+            self.fmt
+        }
+        fn data_len(&self) -> u64 {
+            self.data.len() as u64
+        }
+        fn read(&mut self, buf: &mut [u8]) -> Result<usize> {
+            // Small reads, to cross part boundaries mid-buffer.
+            let n = buf.len().min(self.data.len() - self.pos).min(5);
+            buf[..n].copy_from_slice(&self.data[self.pos..self.pos + n]);
+            self.pos += n;
+            Ok(n)
+        }
+    }
+
+    fn fmt() -> PcmFormat {
+        PcmFormat { sample_rate: 48000, channels: 2, bits_per_sample: 16, float: false }
+    }
+
+    fn mem(data: Vec<u8>) -> Box<dyn PcmRead> {
+        Box::new(Mem { fmt: fmt(), data, pos: 0 })
+    }
+
+    #[test]
+    fn parts_join_byte_for_byte() {
+        let a: Vec<u8> = (0..40u8).collect();
+        let b: Vec<u8> = (40..100u8).collect();
+        let mut r = ConcatReader::new(vec![mem(a), mem(b)], &[]).unwrap();
+        assert_eq!(r.data_len(), 100);
+        let mut out = vec![0u8; 256];
+        let n = audio::read_full(&mut r, &mut out).unwrap();
+        assert_eq!(n, 100);
+        assert_eq!(out[..100], (0..100u8).collect::<Vec<_>>()[..]);
+    }
+
+    #[test]
+    fn a_cut_off_frame_is_filled_with_silence() {
+        // 6 bytes = one frame and half of the next (2 ch x 16 bit = 4 bytes a frame).
+        let mut r = ConcatReader::new(vec![mem(vec![1; 6]), mem(vec![2; 4])], &[]).unwrap();
+        assert_eq!(r.data_len(), 12);
+        let mut out = vec![9u8; 32];
+        let n = audio::read_full(&mut r, &mut out).unwrap();
+        assert_eq!(&out[..n], &[1, 1, 1, 1, 1, 1, 0, 0, 2, 2, 2, 2]);
+    }
+
+    #[test]
+    fn formats_must_match() {
+        let other = Box::new(Mem { fmt: PcmFormat { bits_per_sample: 24, ..fmt() }, data: vec![], pos: 0 });
+        assert!(ConcatReader::new(vec![mem(vec![]), other], &[]).is_err());
+    }
+
+    #[test]
+    fn file_size_limits() {
+        assert!(stopped_at_limit((2u64 << 30) - 1000));
+        assert!(stopped_at_limit((4u64 << 30) - (40 << 20)));
+        assert!(!stopped_at_limit(1 << 30));
+        assert!(!stopped_at_limit((2u64 << 30) + 1));
+    }
+}

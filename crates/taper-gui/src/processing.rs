@@ -1,13 +1,15 @@
-//! The Process tab (fades, EQ, normalization, dither) and the Polywav tab
-//! (ISO tracks from multitrack recorder files).
+//! The Editor's processing (fades, the mixer's tracks, EQ, plugins,
+//! stereo width and level) and the Files tab's polywav panel (picking a
+//! multitrack recorder file's channels, and ISO tracks from it).
+//!
+//! Processing never changes a file: Render applies it to new files.
 
 use super::*;
-use taper_core::dsp::Dither;
 use taper_core::effects::{self, EqBand, EqKind, FadeCurve, Mixer, Normalize, ProcessOptions, Track};
 use taper_core::plugins::{self as plug, Plugin, PluginInfo, PluginSlot};
 use taper_core::polywav;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum NormKind {
     Off,
     Lufs,
@@ -16,31 +18,25 @@ pub(crate) enum NormKind {
 }
 
 pub(crate) struct ProcessState {
-    fade_in_on: bool,
-    fade_in: f64,
-    fade_out_on: bool,
-    fade_out: f64,
-    curve: FadeCurve,
-    eq: Vec<EqBand>,
-    norm: NormKind,
-    lufs: f64,
-    peak: f64,
-    per_track: bool,
-    ceiling_on: bool,
-    ceiling: f64,
+    pub(crate) fade_in_on: bool,
+    pub(crate) fade_in: f64,
+    pub(crate) fade_out_on: bool,
+    pub(crate) fade_out: f64,
+    pub(crate) curve: FadeCurve,
+    pub(crate) eq: Vec<EqBand>,
+    pub(crate) norm: NormKind,
+    pub(crate) lufs: f64,
+    pub(crate) peak: f64,
+    pub(crate) per_track: bool,
+    pub(crate) ceiling_on: bool,
+    pub(crate) ceiling: f64,
     pub(crate) gain: f64,
-    bits: String,
-    rate: String,
-    dither: Dither,
-    channels: String,
-    use_convert_format: bool,
     pub(crate) mixer_on: bool,
-    pub(crate) combine: bool,
     pub(crate) mono: bool,
     pub(crate) tracks: Vec<Track>,
     pub(crate) labels: Vec<String>,
-    width_on: bool,
-    width: f64,
+    pub(crate) width_on: bool,
+    pub(crate) width: f64,
     pub plugins: Vec<PluginSlot>,
     /// A live instance per slot, for parameter names and value text.
     live: Vec<Option<Box<dyn Plugin>>>,
@@ -74,13 +70,7 @@ impl Default for ProcessState {
             ceiling_on: true,
             ceiling: -1.0,
             gain: 0.0,
-            bits: "same".into(),
-            rate: String::new(),
-            dither: Dither::Tpdf,
-            channels: String::new(),
-            use_convert_format: false,
             mixer_on: false,
-            combine: false,
             mono: false,
             tracks: Vec::new(),
             labels: Vec::new(),
@@ -100,6 +90,20 @@ impl Default for ProcessState {
     }
 }
 
+impl ProcessState {
+    /// Forget live plugin instances and windows (the chains were replaced).
+    pub(crate) fn reset_live(&mut self) {
+        self.live.clear();
+        self.track_live.clear();
+        for w in self.windows.drain(..) {
+            if let Some(ui) = w.ui.upgrade() {
+                ui.close();
+            }
+        }
+        self.fx_open = None;
+    }
+}
+
 /// Whose plugin chain the FX window shows.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum FxTarget {
@@ -108,9 +112,15 @@ pub(crate) enum FxTarget {
     Track(usize),
 }
 
-/// Make tracks for every channel of `sources`, where each channel sits.
-pub(crate) fn make_tracks(p: &mut ProcessState, sources: &[PathBuf]) {
-    match effects::track_labels(sources) {
+/// Make tracks for every channel of a recording (its tracks' channels one
+/// after another, only the picked ones), where each channel sits.
+pub(crate) fn make_tracks(p: &mut ProcessState, rec: &crate::editor::Recording) {
+    let firsts: Vec<PathBuf> = rec.layout.iter().filter_map(|t| t.first().cloned()).collect();
+    let labels = effects::track_labels(&firsts).map(|all| match &rec.channels {
+        Some(sel) => sel.iter().map(|&c| all.get(c).cloned().unwrap_or_else(|| format!("ch {}", c + 1))).collect(),
+        None => all,
+    });
+    match labels {
         Ok(labels) => {
             let n = labels.len();
             p.tracks = (0..n).map(|c| Track { pan: Some(Mixer::default_pan(c, n)), ..Track::new(c) }).collect();
@@ -138,8 +148,19 @@ pub(crate) struct PolyState {
     pub channels: Vec<PolyChannel>,
     /// One file with all checked channels (true) or one mono file per channel.
     pub together: bool,
+    /// ISO tracks as FLAC (true) or WAV.
+    pub iso_flac: bool,
+    /// Where ISO tracks go; `None` is next to the file.
+    pub iso_dir: Option<PathBuf>,
     candidates: Vec<PathBuf>,
     seen: Vec<PathBuf>,
+}
+
+impl PolyState {
+    /// ISO tracks as FLAC by default.
+    pub fn with_flac() -> PolyState {
+        PolyState { iso_flac: true, ..Default::default() }
+    }
 }
 
 fn db(v: f64) -> String {
@@ -153,29 +174,19 @@ fn db(v: f64) -> String {
 impl App {
     pub(crate) fn process_options(&self) -> Result<ProcessOptions, String> {
         let p = &self.process;
-        let channels = match p.channels.trim() {
-            "" => None,
-            c => Some(polywav::parse_channel_list(c)?),
-        };
-        let sample = match p.bits.as_str() {
-            "same" => None,
-            b => Some(b.parse::<ops::SampleFormat>()?),
-        };
-        let rate = match p.rate.trim() {
-            "" => None,
-            r => Some(r.parse::<u32>().map_err(|_| format!("bad sample rate {r:?}"))?),
-        };
         if p.mixer_on && p.tracks.is_empty() {
-            return Err("press \"Make tracks\" to set up the mixer".into());
+            return Err("the mixer has no tracks yet: open the recording in the Editor".into());
         }
+        // Channels, sample rate, bit depth and dither are the recording's and
+        // Render's business; these are the processing settings alone.
         Ok(ProcessOptions {
-            channels,
-            mixer: (p.mixer_on || p.combine)
+            channels: None,
+            mixer: (p.mixer_on || p.mono)
                 .then(|| Mixer { tracks: if p.mixer_on { p.tracks.clone() } else { Vec::new() }, mono: p.mono }),
             recenter: self.editor.recenter_settings(),
             width: p.width_on.then_some(p.width),
-            rate,
-            sample,
+            rate: None,
+            sample: None,
             fade_in: if p.fade_in_on { p.fade_in } else { 0.0 },
             fade_out: if p.fade_out_on { p.fade_out } else { 0.0 },
             fade_curve: p.curve,
@@ -190,39 +201,33 @@ impl App {
             per_track: p.per_track,
             true_peak_ceiling: p.ceiling_on.then_some(p.ceiling),
             gain_db: p.gain,
-            dither: p.dither,
+            dither: Default::default(),
         })
     }
 
-    pub(crate) fn process_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        help::heading(ui, "Process", "tab.process");
-        ui.label(
-            "The selected files (or all) are one set, in list order: the fade in goes on the first file and the \
-             fade out on the last. Normalization uses one gain for the whole set unless \"each file\" is on.",
-        );
-        let files = self.lossless_targets();
+    /// The Editor's processing panel: everything that shapes the sound
+    /// before Render writes it. Nothing here changes a file.
+    pub(crate) fn processing_panel(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let busy = self.busy();
         let mut scan = false;
         let mut open_fx = None;
-        egui::ScrollArea::vertical().id_salt("process").show(ui, |ui| {
+        let mut measure = false;
+        egui::ScrollArea::vertical().id_salt("processing").auto_shrink(false).show(ui, |ui| {
             let p = &mut self.process;
-            ui.add_space(4.0);
             help::section(ui, "Fades", "process.fades");
-            ui.horizontal(|ui| {
-                ui.checkbox(&mut p.fade_in_on, "Fade in first track over").help("process.fade_in");
+            ui.horizontal_wrapped(|ui| {
+                ui.checkbox(&mut p.fade_in_on, "Fade in over").help("process.fade_in");
                 ui.add_enabled(
                     p.fade_in_on,
                     egui::DragValue::new(&mut p.fade_in).range(0.0..=120.0).speed(0.1).suffix(" s"),
                 )
                 .help("process.fade_in");
-                ui.add_space(12.0);
-                ui.checkbox(&mut p.fade_out_on, "Fade out last track over").help("process.fade_out");
+                ui.checkbox(&mut p.fade_out_on, "Fade out over").help("process.fade_out");
                 ui.add_enabled(
                     p.fade_out_on,
                     egui::DragValue::new(&mut p.fade_out).range(0.0..=120.0).speed(0.1).suffix(" s"),
                 )
                 .help("process.fade_out");
-                ui.add_space(12.0);
                 egui::ComboBox::from_label("curve")
                     .selected_text(p.curve.name())
                     .show_ui(ui, |ui| {
@@ -233,31 +238,15 @@ impl App {
                     .response
                     .help("process.curve");
             });
+            ui.weak("At the very start and end of the show (heard when you render, not while playing).");
 
             ui.separator();
             help::section(ui, "Tracks", "process.tracks");
-            ui.horizontal(|ui| {
-                ui.checkbox(&mut p.mixer_on, "Split channels into tracks").help("process.mixer");
-                ui.checkbox(&mut p.combine, "Combine the files into one").help("process.combine");
+            ui.horizontal_wrapped(|ui| {
+                ui.checkbox(&mut p.mixer_on, "Mix the tracks (gain, pan, mute, solo)").help("process.mixer");
                 ui.checkbox(&mut p.mono, "mono output").help("process.mono");
             });
             if p.mixer_on {
-                let sources: Vec<PathBuf> =
-                    if p.combine { files.clone() } else { files.iter().take(1).cloned().collect() };
-                ui.horizontal(|ui| {
-                    if ui
-                        .add_enabled(!sources.is_empty(), egui::Button::new("Make tracks"))
-                        .help("process.make_tracks")
-                        .clicked()
-                    {
-                        make_tracks(p, &sources);
-                    }
-                    ui.label(if p.combine {
-                        "from the channels of all selected files"
-                    } else {
-                        "from the first file's channels; the same settings apply to every file in the set"
-                    });
-                });
                 egui::Grid::new("tracks").striped(true).show(ui, |ui| {
                     for (i, t) in p.tracks.iter_mut().enumerate() {
                         let label = p.labels.get(i).cloned().unwrap_or_else(|| format!("ch {}", t.channel + 1));
@@ -268,11 +257,7 @@ impl App {
                         ui.add(egui::DragValue::new(&mut t.gain_db).range(-60.0..=24.0).speed(0.1).suffix(" dB"))
                             .help("process.gain");
                         let mut pan = t.pan.unwrap_or(0.0);
-                        let text = match pan {
-                            x if x.abs() < 0.005 => "C".to_string(),
-                            x if x < 0.0 => format!("L{:.0}", -x * 100.0),
-                            x => format!("R{:.0}", x * 100.0),
-                        };
+                        let text = crate::mixer::pan_text(pan);
                         if ui
                             .add(egui::Slider::new(&mut pan, -1.0..=1.0).show_value(false).text(text))
                             .help("process.pan")
@@ -288,6 +273,8 @@ impl App {
                         {
                             open_fx = Some(FxTarget::Track(i));
                         }
+                        ui.end_row();
+                        ui.label("");
                         ui.collapsing(format!("EQ ({})", t.eq.len()), |ui| {
                             eq_editor(ui, &format!("t{i}"), &mut t.eq);
                             if !t.eq.is_empty() {
@@ -304,12 +291,8 @@ impl App {
                 ui.checkbox(&mut p.width_on, "Stereo width").help("process.width");
                 ui.add_enabled(p.width_on, egui::Slider::new(&mut p.width, 0.0..=3.0).fixed_decimals(2))
                     .help("process.width");
-                ui.label("0 = mono, 1 = as recorded, above 1 = wider");
             });
-            ui.horizontal(|ui| {
-                ui.checkbox(&mut self.editor.recenter_on, "Recenter stereo").help("process.recenter");
-                ui.weak("set up on the Editor tab, where you can hear it");
-            });
+            ui.weak("0 = mono, 1 = as recorded, above 1 = wider. Recentering is in the row above the waveform.");
 
             ui.separator();
             help::section(ui, "EQ (all channels)", "process.eq");
@@ -339,13 +322,13 @@ impl App {
                 p.scanned,
                 busy,
             );
-            ui.label(
-                "The master chain runs after the EQ, on every file. Each track can have its own chain too (its FX button). On a Mac, each plugin opens in its own window; the sliders work everywhere.",
+            ui.weak(
+                "The master chain runs after the EQ. Each track can have its own chain too (its FX button). On a Mac, each plugin opens in its own window; the sliders work everywhere.",
             );
 
             ui.separator();
             help::section(ui, "Level", "process.level");
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label("Normalize to").help("process.normalize");
                 ui.radio_value(&mut p.norm, NormKind::Off, "off").help("process.normalize");
                 ui.radio_value(&mut p.norm, NormKind::Lufs, "loudness").help("process.normalize");
@@ -362,59 +345,23 @@ impl App {
                     }
                     NormKind::Off => {}
                 }
-                ui.checkbox(&mut p.per_track, "each file on its own").help("process.per_track");
             });
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.checkbox(&mut p.per_track, "each track on its own").help("process.per_track");
                 ui.checkbox(&mut p.ceiling_on, "True-peak ceiling").help("process.ceiling");
                 ui.add_enabled(
                     p.ceiling_on,
                     egui::DragValue::new(&mut p.ceiling).range(-20.0..=0.0).speed(0.1).suffix(" dBTP"),
                 )
                 .help("process.ceiling");
-                ui.add_space(12.0);
                 ui.label("Extra gain").help("process.extra_gain");
                 ui.add(egui::DragValue::new(&mut p.gain).range(-40.0..=40.0).speed(0.1).suffix(" dB"))
                     .help("process.extra_gain");
             });
-            ui.label("Common targets: -14 LUFS streaming, -16 LUFS portable/podcast, -23 LUFS broadcast (EBU R128).");
-
-            ui.separator();
-            help::section(ui, "Output", "process.output");
-            ui.horizontal(|ui| {
-                ui.label("Bit depth").help("process.bits");
-                egui::ComboBox::from_id_salt("pbits")
-                    .selected_text(p.bits.clone())
-                    .show_ui(ui, |ui| {
-                        for b in ["same", "16", "24", "32", "32f"] {
-                            ui.selectable_value(&mut p.bits, b.to_string(), b);
-                        }
-                    })
-                    .response
-                    .help("process.bits");
-                ui.label("Dither").help("process.dither");
-                egui::ComboBox::from_id_salt("dither")
-                    .selected_text(p.dither.name())
-                    .show_ui(ui, |ui| {
-                        for d in Dither::ALL {
-                            ui.selectable_value(&mut p.dither, d, d.name());
-                        }
-                    })
-                    .response
-                    .help("process.dither");
-                ui.label("Sample rate").help("process.rate");
-                rate_combo(ui, "process-rate", &mut p.rate, true).help("process.rate");
-                ui.label("Channels").help("process.channels");
-                ui.add(egui::TextEdit::singleline(&mut p.channels).hint_text("all, or e.g. 7,8").desired_width(110.0))
-                    .help("process.channels");
-            });
-            ui.checkbox(
-                &mut p.use_convert_format,
-                "Write in the Convert tab's format and folder (otherwise each file's own format)",
-            )
-            .help("process.use_convert_format");
-            ui.label(
-                "Dither applies when going to 16 or 24 bits. \"shaped\" pushes the noise above 15 kHz (44.1/48 kHz).",
-            );
+            ui.weak("Common targets: -14 LUFS streaming, -16 LUFS portable/podcast, -23 LUFS broadcast (EBU R128). Normalizing is worked out when you render.");
+            if ui.add_enabled(!busy, egui::Button::new("Measure levels")).help("process.measure").clicked() {
+                measure = true;
+            }
         });
 
         if let Some(t) = open_fx {
@@ -423,120 +370,67 @@ impl App {
         if scan {
             self.scan_plugins(ctx);
         }
-        ui.separator();
-        let opts = self.process_options();
-        if let Err(e) = &opts {
-            ui.colored_label(egui::Color32::LIGHT_RED, e);
+        if measure {
+            self.measure_levels(ctx);
         }
-        ui.horizontal(|ui| {
-            let ready = !busy && !files.is_empty() && opts.is_ok();
-            if ui.add_enabled(ready, egui::Button::new("Measure levels")).help("process.measure").clicked() {
-                let files = files.clone();
-                let ch = opts.as_ref().ok().and_then(|o| o.channels.clone());
-                self.start(ctx, "Levels", move |r| match effects::measure(&files, ch.as_deref()) {
-                    Ok(m) => {
-                        r.line(format!("{:>8} {:>8} {:>8}  file", "LUFS", "peak", "TP"));
-                        for (f, l, p, t) in &m.files {
-                            r.line(format!(
-                                "{:>8} {:>8} {:>8}  {}",
-                                l.map_or("-".into(), db),
-                                db(*p),
-                                db(*t),
-                                f.display()
-                            ));
-                        }
-                        r.line(format!(
-                            "{:>8} {:>8} {:>8}  (all)",
-                            m.album_lufs.map_or("-".into(), db),
-                            db(m.album_peak),
-                            db(m.album_true_peak)
-                        ));
-                        true
-                    }
-                    Err(e) => {
-                        r.line(format!("FAILED  {e}"));
-                        false
-                    }
-                });
+    }
+
+    /// Measure the recording's files: loudness, sample peak, true peak.
+    fn measure_levels(&mut self, ctx: &egui::Context) {
+        let rec = self.editor.recording().clone();
+        let files: Vec<PathBuf> = rec.layout.iter().flatten().cloned().collect();
+        if files.is_empty() {
+            return;
+        }
+        // Picked channels count across the recording's tracks; with one track
+        // they are each file's own.
+        let ch = if rec.layout.len() == 1 { rec.channels.clone() } else { None };
+        self.start(ctx, "Levels", move |r| match effects::measure(&files, ch.as_deref()) {
+            Ok(m) => {
+                r.line(format!("{:>8} {:>8} {:>8}  file", "LUFS", "peak", "TP"));
+                for (f, l, p, t) in &m.files {
+                    r.line(format!("{:>8} {:>8} {:>8}  {}", l.map_or("-".into(), db), db(*p), db(*t), f.display()));
+                }
+                r.line(format!(
+                    "{:>8} {:>8} {:>8}  (all)",
+                    m.album_lufs.map_or("-".into(), db),
+                    db(m.album_peak),
+                    db(m.album_true_peak)
+                ));
+                true
             }
-            let noop = opts.as_ref().map_or(true, |o| o.is_noop());
-            if ui.add_enabled(ready && !noop, egui::Button::new("Process")).help("process.run").clicked() {
-                let opts = opts.clone().unwrap();
-                let files = files.clone();
-                let convert_spec = self.spec();
-                let like_input = self.spec_like_input();
-                let use_convert = self.process.use_convert_format;
-                let combine = self.process.combine;
-                self.start(ctx, "Process", move |r| {
-                    let total = if combine { 1 } else { files.len() }
-                        * if opts.normalize.is_some() || opts.true_peak_ceiling.is_some() { 2 } else { 1 };
-                    let mut step = 0;
-                    let items: Vec<Vec<PathBuf>> =
-                        if combine { vec![files.clone()] } else { files.iter().map(|f| vec![f.clone()]).collect() };
-                    let suffix = if combine { "-mix" } else { "-processed" };
-                    let res = effects::process_items(
-                        &items,
-                        &opts,
-                        |f| Ok(if use_convert { convert_spec.clone() } else { like_input(f) }),
-                        |f, spec| spec.path_for(f, suffix),
-                        |msg| {
-                            if r.cancelled() {
-                                return Err(taper_core::Error::msg("stopped"));
-                            }
-                            r.progress(step, total);
-                            step += 1;
-                            r.line(msg.to_string());
-                            Ok(())
-                        },
-                    );
-                    match res {
-                        Ok(results) => {
-                            for x in results {
-                                let mut notes = vec![format!("gain {:+.2} dB", x.gain_db)];
-                                if let Some(l) = x.lufs_after() {
-                                    notes.push(format!("{l:.1} LUFS"));
-                                }
-                                if let Some(t) = x.true_peak_after() {
-                                    notes.push(format!("{} dBTP", db(t)));
-                                }
-                                if x.faded_in {
-                                    notes.push("faded in".into());
-                                }
-                                if x.faded_out {
-                                    notes.push("faded out".into());
-                                }
-                                let ext = x.output.extension().and_then(|e| e.to_str()).unwrap_or("");
-                                if !matches!(ext, "wav" | "aif" | "aiff") {
-                                    let _ = tags::copy(&x.input, &x.output);
-                                }
-                                r.line(format!(
-                                    "OK      {} -> {}  {}",
-                                    x.input.display(),
-                                    x.output.display(),
-                                    notes.join(", ")
-                                ));
-                            }
-                            r.progress(total, total);
-                            true
-                        }
-                        Err(e) => {
-                            r.line(format!("FAILED  {e}"));
-                            false
-                        }
-                    }
-                });
+            Err(e) => {
+                r.line(format!("FAILED  {e}"));
+                false
             }
-            ui.label(format!("{} file(s); outputs get \"-processed\" added to the name", files.len()));
         });
     }
 
-    pub(crate) fn polywav_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        help::heading(ui, "Polywav ISO tracks", "tab.polywav");
-        ui.label(
-            "Multitrack recorders (Sound Devices, Zoom, Tascam…) write one WAV holding every input. Pick the \
-             channels you want and export them as ISO files, or use them in the Process tab's Channels box.",
-        );
-        let busy = self.busy();
+    /// Bring every open plugin window's settings into its slot, so a saved
+    /// project has them.
+    pub(crate) fn capture_plugin_states(&mut self) {
+        let p = &mut self.process;
+        for w in &p.windows {
+            let slot = if w.place == "master" {
+                p.plugins.get_mut(w.index)
+            } else {
+                p.tracks
+                    .iter_mut()
+                    .find(|t| format!("track {}", t.channel) == w.place)
+                    .and_then(|t| t.plugins.get_mut(w.index))
+            };
+            if let (Some(slot), Some(ui)) = (slot, w.ui.upgrade()) {
+                if let Ok(st) = ui.save_state() {
+                    slot.state = Some(st);
+                    slot.params.clear();
+                }
+            }
+        }
+    }
+
+    /// Files with more than two channels in the Files list (polywavs from
+    /// multitrack recorders).
+    pub(crate) fn polywav_files(&mut self) -> Vec<PathBuf> {
         // Opening files every frame would be slow: refresh the list when the file list changes.
         let key: Vec<PathBuf> = self.files.iter().map(|f| f.path.clone()).collect();
         if key != self.poly.seen {
@@ -554,7 +448,19 @@ impl App {
                 self.poly.channels.clear();
             }
         }
-        let wavs = self.poly.candidates.clone();
+        self.poly.candidates.clone()
+    }
+
+    /// The Files tab's panel for polywav files: pick the channels to edit,
+    /// or write them out as ISO tracks.
+    pub(crate) fn polywav_panel(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        help::section(ui, "Polywav channels", "tab.polywav");
+        ui.label(
+            "Multitrack recorders (Sound Devices, Zoom, Tascam…) write one WAV holding every input. Pick the \
+             channels you want to work on in the Editor, or write them out as separate ISO files.",
+        );
+        let busy = self.busy();
+        let wavs = self.polywav_files();
         ui.horizontal(|ui| {
             let label = self.poly.file.as_ref().map_or("choose a file".to_string(), |f| f.display().to_string());
             egui::ComboBox::from_label("file")
@@ -570,9 +476,6 @@ impl App {
                 })
                 .response
                 .help("polywav.file");
-            if wavs.is_empty() {
-                ui.label("(add WAV files with more than two channels in the Files tab)");
-            }
         });
         let Some(file) = self.poly.file.clone() else { return };
         if self.poly.channels.is_empty() {
@@ -647,7 +550,28 @@ impl App {
                 .help("polywav.together");
         });
         ui.horizontal(|ui| {
-            let list = chosen.iter().map(|c| (c + 1).to_string()).collect::<Vec<_>>().join(",");
+            if ui
+                .add_enabled(!chosen.is_empty(), egui::Button::new("Edit these channels in the Editor"))
+                .help("polywav.use_in_editor")
+                .clicked()
+            {
+                // The file with any parts it was split into, from the Files list.
+                let layout =
+                    taper_core::layout::group_parts(&self.files.iter().map(|f| f.path.clone()).collect::<Vec<_>>());
+                let track = layout.into_iter().find(|t| t.contains(&file)).unwrap_or_else(|| vec![file.clone()]);
+                self.editor
+                    .set_recording(crate::editor::Recording { layout: vec![track], channels: Some(chosen.clone()) });
+                self.tab = Tab::Editor;
+            }
+            ui.weak("Polywav parts split at the 2 GB limit come along too.");
+        });
+        ui.horizontal(|ui| {
+            ui.label("ISO tracks as").help("polywav.export");
+            ui.radio_value(&mut self.poly.iso_flac, true, "FLAC").help("polywav.export");
+            ui.radio_value(&mut self.poly.iso_flac, false, "WAV").help("polywav.export");
+        });
+        pick_dir_button(ui, "ISO folder:", "polywav.out_dir", &mut self.poly.iso_dir);
+        ui.horizontal(|ui| {
             if ui
                 .add_enabled(!busy && !chosen.is_empty(), egui::Button::new("Export ISO tracks"))
                 .help("polywav.export")
@@ -655,7 +579,11 @@ impl App {
             {
                 let groups: Vec<Vec<usize>> =
                     if self.poly.together { vec![chosen.clone()] } else { chosen.iter().map(|&c| vec![c]).collect() };
-                let spec = self.spec();
+                let spec = OutputSpec {
+                    format: if self.poly.iso_flac { OutputFormat::Flac } else { OutputFormat::Wav },
+                    dir: self.poly.iso_dir.clone(),
+                    ..Default::default()
+                };
                 let f = file.clone();
                 self.start(ctx, "Export ISO tracks", move |r| match polywav::split(&f, &groups, &spec) {
                     Ok(made) => {
@@ -670,17 +598,7 @@ impl App {
                     }
                 });
             }
-            if ui
-                .add_enabled(!chosen.is_empty(), egui::Button::new("Use in Process tab"))
-                .help("polywav.use_in_process")
-                .clicked()
-            {
-                self.process.channels = list.clone();
-                self.tab = Tab::Process;
-            }
-            ui.label(
-                "Exports use the Convert tab's format and folder; 32-bit float stays float in WAV, AIFF and WavPack.",
-            );
+            ui.weak("32-bit float audio needs WAV (FLAC holds up to 24 bits).");
         });
     }
 }
@@ -1025,8 +943,8 @@ impl App {
                 });
                 ui.separator();
                 ui.weak(
-                    "You hear the plugins as the Editor plays (with \"Hear Process tab settings\" on), and \
-                     they're applied when you process or split files. Adding a plugin may cause a short gap \
+                    "You hear the plugins as the Editor plays (with \"Hear the processing\" on), and \
+                     they're applied when you render. Adding a plugin may cause a short gap \
                      in the sound; changing settings or switching plugins on and off doesn't.",
                 );
                 if on_now != on {

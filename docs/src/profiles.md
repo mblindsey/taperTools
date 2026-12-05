@@ -1,10 +1,12 @@
 # Taper profiles {#profiles-tab}
 
 A profile stores the details that stay the same from show to show, so you
-type them once. The [Info file](info-file.md#profile) tab uses them. Make one
-profile per rig if you have more than one setup.
+type them once. Choose one on the [Show info](show-info.md#profile) tab,
+and Render puts its details in the tags and info file. Make one profile per
+rig if you have more than one setup.
 
-Click a profile's name to edit it, or **New** to start one. **Save** stores
+Profiles are edited under **Edit profiles** on the Show info tab. Click a
+profile's name to edit it, or **New** to start one. **Save profile** stores
 it on this computer (nothing is uploaded). **Make default** picks the profile
 used when you don't choose one, and **Delete** removes it.
 

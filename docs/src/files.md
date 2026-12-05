@@ -1,7 +1,8 @@
 # Files {#files-tab}
 
-The Files tab is the list of recordings TaperTools works on. Every other tab
-uses the files from this list.
+The Files tab is where every show starts: the list of files that came off
+your recorder. From here you open the recording in the
+[Editor](editor.md). The [Tools](tools.md) tab works on this list too.
 
 ## Adding files {#adding-files}
 
@@ -17,16 +18,16 @@ TaperTools app icon.
 ## Choosing which files to work on {#choosing-files}
 
 Tick the box next to a file to work on only the ticked files. **With nothing
-ticked, every tab works on the whole list.**
+ticked, the whole list is used**, both for opening the recording and for
+the Tools jobs.
 
 **Remove selected** takes the ticked files off the list, and **Clear**
 empties it. Neither deletes anything from your disk.
 
 ## File order {#file-order}
 
-The order of the list matters for jobs that treat the files as one show:
-fades (the first and last file), fixing SBEs, combining files and track
-numbering. Folders are added in the order your file browser shows them.
+The order of the list matters: files joined end to end into one recording
+play in list order, and so do fixing SBEs and track numbering in Tools. Folders are added in the order your file browser shows them.
 **Sort by name** sorts the way people count, so `track2` comes before
 `track10`.
 
@@ -51,3 +52,47 @@ The **Problems** column warns about things traders care about:
   unusually, or holds extra data, which some older programs don't expect.
   Usually harmless. `taper strip` (on the command line) tidies it up.
 - **truncated**: the file is cut off. Copy it again from the source.
+
+## The recording {#the-recording}
+
+The bottom of the tab turns the files into one **recording** for the Editor.
+Press **Open in the Editor** (or **Open these N files in the Editor**) when
+the list is ready. Most shows come off the recorder in one of three ways:
+
+- **One WAV for the whole show.** Nothing to choose: open it.
+- **Several WAVs, because the recorder hit the 2 GB limit.** Memory cards
+  formatted FAT32 can't hold a file over 4 GB, and WAV files can't pass
+  4 GB either, so recorders stop a file just short of 2 GB (some at 4 GB)
+  and carry straight on in a new one. The files are one recording, cut at an
+  arbitrary point, often mid-song.
+- **A polywav**: one file holding every input of a multitrack recorder. See
+  [Polywav files](polywav.md).
+
+### Files split at the 2 GB limit {#two-gb-parts}
+
+TaperTools spots these: a file that stopped just under 2 GB or 4 GB is
+followed by the next file in the list with the same format, in the same
+folder. The tab says which files look like one recording.
+
+When there are several files, choose how they go together:
+
+- **Join only the files the recorder split at the size limit** (the
+  usual choice): those parts are joined end to end; any other file gets its
+  own track.
+- **Put all the files on one track, end to end, in list order**: for parts
+  TaperTools didn't recognise, or sets recorded as separate files that you
+  want as one show.
+- **Give each file its own track**: the files play side by side, at the
+  same time, like separate mics. Use it when a recorder wrote each input to
+  its own file (`L.wav` and `R.wav`) or to mix an audience recording with a
+  soundboard recording. They should start at the same moment.
+
+Joined files play as one continuous recording: every sample of every part,
+in order, with nothing added or lost at the join, so there's no click or
+gap. A split can fall anywhere, including mid-song across a join. Files
+joined end to end must have the same sample rate, bit depth and number of
+channels; files side by side must share a sample rate.
+
+You can change your mind in the Editor: drag a file onto another track to
+join it on the end, or onto **new track** to play it alongside (see
+[The recording](editor.md#opening-a-recording)).

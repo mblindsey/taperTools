@@ -3184,7 +3184,10 @@ dependencies = [
  "egui_extras",
  "rfd",
  "rtrb",
+ "serde",
+ "serde_json",
  "taper-core",
+ "tempfile",
  "toml",
 ]
 

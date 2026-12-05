@@ -1,5 +1,39 @@
 # Changes
 
+## Unreleased
+
+### Changed: the app follows the taping workflow
+The tabs are now **1 Files → 2 Editor → 3 Render**, plus **Show info** and
+**Tools**.
+- **Files**: add the recording (one WAV, the parts a recorder split at the
+  2 GB limit, or a polywav) and choose how the files make up the recording:
+  2 GB parts joined automatically, everything on one track end to end, or
+  each file on its own track. The polywav tools moved here.
+- **Editor**: fades, the track mixer, EQ, plugins and level moved here from
+  the old Process tab, in a panel beside the waveform. Files split at 2 GB
+  play as one seamless recording (joins are marked with dashed lines). Drag
+  a file onto another track to join it on the end, or onto "new track" to
+  separate it. Nothing is written here any more.
+- **Render** (was Process): pick the format (usually FLAC), bit depth,
+  sample rate and dither, and tick tags, .ffp, .md5, info file and cue
+  sheet, then **Render to output files**. One pass joins the parts, applies
+  the processing, cuts the tracks at the splits and writes them, sample for
+  sample. Your original files are never changed.
+- **Show info** (was Info file and Profiles): artist, date, venue and the
+  rest, your taper profile (keep as many as you like) and the setlist. The
+  lookup fills in what it finds online and leaves the rest for you. Render
+  writes the tags and the info file from here.
+- **Tools**: Convert, checksums and checks, Fix SBEs, Edit tags, an info
+  file for a finished folder, ReplayGain, resample, rename and torrents, for
+  one-off jobs on files you already have (say MP3s from your FLACs).
+
+### New
+- **Projects**: **Save project** keeps the recording, splits, processing
+  (plugin settings included), show details and render settings in a
+  .ttproj file, and Render saves one with the tracks. Open it later to fix
+  a split, the EQ or a misspelled tag and render again. Projects follow
+  their files when the show folder is moved.
+
 ## 0.1.4
 
 ### New

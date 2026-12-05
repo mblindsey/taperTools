@@ -1,33 +1,54 @@
 # Getting started {#getting-started}
 
-TaperTools works the same way on every tab:
+TaperTools follows the path a show takes from your recorder to a finished
+set of tracks. The main tabs are numbered in that order:
 
-1. **Add your files** on the [Files](files.md) tab. Drag files or whole
-   folders onto the window, or use **Add files…** / **Add folder…**.
-2. **Pick what to work on.** Tick files in the list to work on just those.
-   With nothing ticked, every tab works on *all* the files in the list.
-3. **Go to a tab**, choose your settings and press its button (for example
-   **Convert 12 files**).
-4. **Watch the log** at the bottom of the window for the result.
+1. **[Files](files.md)**: add what came off the recorder. Usually that's one
+   WAV for the whole show, several WAVs because the recorder started a new
+   file at the 2 GB limit, or a multitrack **polywav**. Drag files or whole
+   folders onto the window, or use **Add files…** / **Add folder…**, then
+   press **Open in the Editor**.
+2. **[Editor](editor.md)**: make it sound right and cut it into tracks. Add
+   fades, balance the mics, EQ, plugins and normalization, listen as you
+   go, and add a split at the start of each song.
+3. **[Render](render.md)**: write the finished tracks, usually as FLAC, with
+   the bit depth and sample rate you want, their tags, checksums and the
+   info file.
 
-TaperTools never changes your original recordings unless a button says so
-(Tags, Rename and ReplayGain write to the files themselves; everything else
-makes new copies).
+Alongside those:
+
+- **[Show info](show-info.md)** holds the show's details (artist, date,
+  venue, source, lineage...), your saved taper profiles and the setlist.
+  Render writes them into the tags and the info file.
+- **[Tools](tools.md)** has quick one-off jobs that aren't part of a show's
+  path, such as making MP3s from FLACs you made earlier, checking a
+  download's checksums or fixing SBEs.
+
+**Nothing you do in the Editor changes a file.** Splits, joins, EQ,
+plugins, level and every other setting are only instructions until you
+render, and Render always writes *new* files. Your recordings stay exactly
+as they came off the recorder. (A few Tools jobs, such as Edit tags, Rename
+and ReplayGain, change files in place, and say so.)
+
+Save your work as a [project](projects.md) to come back to it, fix a
+mistake and render again.
 
 ## A typical show {#a-typical-show}
 
-Here is one common path from recorder to trade:
-
-1. Copy the WAV files off your recorder and drop the folder on the
-   **Files** tab.
-2. If you recorded one long file, open it on the **Editor** tab, add a split
-   at the start of each song and press **Split into tracks**.
-3. On **Process**, add a short fade in and fade out, and if you like,
-   normalize the loudness. Press **Process**.
-4. On **Convert**, choose **FLAC**, tick **.ffp** and **.md5**, and convert.
-5. Make a [taper profile](profiles.md) once, then build the
-   [info file](info-file.md) with the set list from the band's fan site or setlist.fm.
-6. On **Tools**, make a torrent of the show folder.
+1. Copy the files off your recorder and drop the folder on **Files**. Two
+   files the recorder split at 2 GB are recognised and joined back into one
+   recording. Press **Open in the Editor**.
+2. On **Show info**, pick your [taper profile](profiles.md) (make one the
+   first time), check the artist and date, and press **Look up the
+   setlist**. Fix or type any songs it didn't find.
+3. In the **Editor**, add a short fade in and fade out, normalize the
+   loudness if you like, and add a split at the start of each song
+   (press **S** while it plays, or **Find gaps**). **Fill names** names the
+   splits from the setlist.
+4. On **Render**, choose **FLAC**, 16-bit / 44.1 kHz if it's for CD, tick
+   **.ffp**, **.md5** and **Info file**, and press **Render to output
+   files**.
+5. On **Tools**, make a torrent of the new folder.
 
 ## The log {#the-log}
 

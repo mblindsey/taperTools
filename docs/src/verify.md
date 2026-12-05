@@ -1,7 +1,9 @@
-# Verify {#verify-tab}
+# Checksums and checks {#verify-tab}
 
-The Verify tab checks files before you share them, or after you download
-them.
+**Checksums and checks**, on the [Tools](tools.md) tab, checks files before
+you share them, or after you download them. [Render](render.md#checksums)
+makes .ffp and .md5 files with a show's tracks; this is for checking them,
+or making them for files you already have.
 
 ## Test files {#test-files}
 

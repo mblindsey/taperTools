@@ -1,4 +1,4 @@
-# Polywav ISO tracks {#polywav-tab}
+# Polywav files {#polywav-tab}
 
 Multitrack recorders (Sound Devices, Zoom F-series, Tascam and others) can
 record every input into a single WAV file, called a **polywav**. An 8-input
@@ -12,8 +12,9 @@ track).
 
 ## Choosing a file {#choosing-a-file}
 
-The drop-down lists the WAV files on the [Files](files.md) tab that have more
-than two channels. Add your recorder's files there first.
+When the [Files](files.md) list holds a WAV with more than two channels, a
+**Polywav channels** panel appears at the bottom of the Files tab. Its
+drop-down lists those files.
 
 ## Channels and levels {#channels-and-levels}
 
@@ -36,13 +37,15 @@ Tick the channels you want (**All** and **None** help), then choose:
 - **one file with these channels**: the ticked channels are written together,
   for example two microphone channels as one stereo file.
 
-**Export ISO tracks** writes them using the [Convert](convert.md) tab's
-format and output folder. 32-bit float recordings stay float in WAV, AIFF and
-WavPack.
+**ISO tracks as** FLAC or WAV, and **ISO folder** (next to the file unless
+you choose one), set how **Export ISO tracks** writes them. 32-bit float
+recordings need WAV: FLAC holds up to 24 bits.
 
-## Processing channels {#processing-channels}
+## Editing channels {#processing-channels}
 
-**Use in Process tab** puts the ticked channel numbers in the
-[Process](process.md#channels) tab's Channels box and takes you there, so you
-can fade, EQ and normalize just those channels, or mix them with the
-[track mixer](process.md#track-mixer).
+**Edit these channels in the Editor** opens the polywav in the
+[Editor](editor.md) with only the ticked channels, each in its own lane.
+Mix them with the [track mixer](process.md#track-mixer), process them and
+[render](render.md) the show from them. If the recorder split the polywav at
+the 2 GB limit, its other parts come along, joined end to end. Nothing is
+written until you render, and the polywav itself is never changed.

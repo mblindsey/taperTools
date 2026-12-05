@@ -277,6 +277,63 @@ pub fn scan(path: &Path, mut progress: impl FnMut(u64) -> bool) -> Result<Option
     Ok(Some(ClipReport { format: fmt, frames, level, channels, events, truncated }))
 }
 
+/// Scan a whole recording laid out as [`crate::layout`] describes (each
+/// track's files end to end, tracks side by side), keeping only `channels`
+/// of it (numbered across all tracks) when given. Clip positions are frames
+/// of the joined recording.
+pub fn scan_layout(
+    layout: &[Vec<std::path::PathBuf>],
+    channels: Option<&[usize]>,
+    mut progress: impl FnMut(u64) -> bool,
+) -> Result<Option<ClipReport>> {
+    let mut src = crate::effects::Source::open_layout(layout)?;
+    let in_ch = src.fmt.channels.max(1) as usize;
+    if let Some(sel) = channels {
+        if sel.is_empty() || sel.iter().any(|&c| c >= in_ch) {
+            return Err(crate::Error::msg("the picked channels aren't all in this recording"));
+        }
+    }
+    // Full scale for the lowest bit depth: the strictest of the tracks.
+    let mut level = 1.0f32;
+    for t in layout.iter().filter(|t| !t.is_empty()) {
+        level = level.min(full_scale(&audio::open(&t[0])?.format()));
+    }
+    let fmt = PcmFormat { channels: channels.map_or(src.fmt.channels, |s| s.len() as u16), ..src.fmt };
+    let ch = fmt.channels.max(1) as usize;
+    let mut det = ClipDetector::with_level(ch, level);
+    let mut tp = TruePeakMeter::new(fmt);
+    let (mut chunk, mut picked) = (Vec::new(), Vec::new());
+    let mut frames = 0u64;
+    loop {
+        src.next(&mut chunk)?;
+        if chunk.is_empty() {
+            break;
+        }
+        let data = match channels {
+            Some(sel) => {
+                picked.clear();
+                for f in chunk.chunks_exact(in_ch) {
+                    picked.extend(sel.iter().map(|&c| f[c]));
+                }
+                &picked[..]
+            }
+            None => &chunk[..],
+        };
+        det.process(data);
+        tp.process(data);
+        frames += (data.len() / ch) as u64;
+        if !progress(frames) {
+            return Ok(None);
+        }
+    }
+    let (mut chans, events, truncated) = det.finish();
+    for (c, rep) in chans.iter_mut().enumerate() {
+        rep.true_peak = tp.channel_peaks()[c].max(rep.peak);
+        rep.overs = tp.overs()[c];
+    }
+    Ok(Some(ClipReport { format: fmt, frames, level, channels: chans, events, truncated }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

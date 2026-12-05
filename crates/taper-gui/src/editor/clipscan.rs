@@ -1,7 +1,7 @@
-//! Scanning the open file for clipping in the background, so the editor can
+//! Scanning the open recording for clipping in the background, so the editor can
 //! mark clips on the waveform and step through them.
 
-use std::path::PathBuf;
+use super::Recording;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -22,7 +22,7 @@ impl Drop for ClipJob {
 }
 
 impl ClipJob {
-    pub fn start(path: PathBuf, ctx: eframe::egui::Context) -> ClipJob {
+    pub fn start(rec: Recording, ctx: eframe::egui::Context) -> ClipJob {
         let job = ClipJob {
             done: Arc::new(AtomicU64::new(0)),
             result: Arc::new(Mutex::new(None)),
@@ -31,7 +31,7 @@ impl ClipJob {
         let (done, result, cancel) = (job.done.clone(), job.result.clone(), job.cancel.clone());
         std::thread::spawn(move || {
             let mut last_paint = std::time::Instant::now();
-            let res = clip::scan(&path, |frames| {
+            let res = clip::scan_layout(&rec.layout, rec.channels.as_deref(), |frames| {
                 done.store(frames, Ordering::Relaxed);
                 if last_paint.elapsed().as_millis() > 250 {
                     ctx.request_repaint();

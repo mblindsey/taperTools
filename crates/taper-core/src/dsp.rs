@@ -217,7 +217,7 @@ impl Deemphasis {
 // ---------------------------------------------------------------- quantizing
 
 /// How to dither when reducing to fewer integer bits.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Dither {
     /// Plain rounding (truncation distortion on quiet passages).
     None,

@@ -1,0 +1,91 @@
+# Show info {#show-tab}
+
+Show info holds what the show *was* and who recorded it: the artist, date,
+venue and city, the recording's source and lineage, the setlist, and your
+saved taper profiles. Nothing is written from this tab: [Render](render.md)
+puts these details into the tracks' tags and the info file.
+
+Fill in what you know and leave the rest empty; empty fields are left out.
+When you open a recording, empty fields are filled from its tags, and the
+date from a taper-style name such as `gd1977-05-08`, where they can be.
+
+## Taper profile {#profile}
+
+A [taper profile](profiles.md) holds the details that stay the same from
+show to show: your name, your gear (source), your transfer steps (lineage)
+and your setlist.fm key. Choose one in **Use profile**: it fills **Source**,
+**Lineage**, **Taper** and **Transfer by** when you leave them empty (the
+boxes show its values in grey), and adds its notes to the info file. Choose
+"(none)" to leave it out.
+
+Keep as many profiles as you like, one per rig say. **Edit profiles** opens
+them here: see [Taper profiles](profiles.md).
+
+## The show {#show-details}
+
+- **Artist** and **Date** (`YYYY-MM-DD`) are needed to look up the setlist.
+- **Venue** and **City** go at the top of the info file and into the tags.
+- **Album title** is the tags' album. Left empty, it's the date and venue
+  (`2024-05-04 The Hall`).
+- **Genre** goes into the tags.
+- **Source**, **Lineage**, **Taper** and **Transfer by**: see
+  [Source and lineage](glossary.md#source-and-lineage). Your profile fills
+  them when empty.
+- **Notes**: anything else, such as "small cut in track 7" or thanks to
+  whoever helped. One note per line in the info file; the tags' comment.
+
+## Album art {#album-art}
+
+A picture (JPEG, PNG or GIF) for every track's tags. Players show it as the
+cover. **Remove** takes it off.
+
+## Setlist {#setlist}
+
+**Look up the setlist** fetches the songs and show notes for the artist and
+date. It asks the band's own fan site first, when it knows one, because
+those are often more accurate and have notes worth keeping, then
+[setlist.fm](https://www.setlist.fm):
+
+| Site | Covers | Needs |
+|---|---|---|
+| [phish.net](https://phish.net) | Phish and side projects | your free [phish.net key](profiles.md#phishnet-key) |
+| [El Goose](https://elgoose.net) | Goose | nothing |
+| [All Things Umphrey's](https://allthings.umphreys.com) | Umphrey's McGee | nothing |
+| [KGLW.net](https://kglw.net) | King Gizzard & The Lizard Wizard | nothing |
+| [Neighbortunes](https://neighbortunes.net) | Neighbor | nothing |
+| [Stoopidheads](https://stoopidheads.com) | Slightly Stoopid | nothing |
+| [setlist.fm](https://www.setlist.fm) | everyone | your free [setlist.fm key](profiles.md#setlistfm-key) |
+
+What it finds fills the **songs** box, one song per line, and any empty
+Venue, City and Notes (with the show's notes and song notes: guests, teases,
+covers). The info file ends with a line naming the site and the show's
+page, as the sites ask. Every setlist found is **saved on this computer**
+and used again next time without asking the site.
+
+**Not every show is online**, and what is found isn't always right. The
+songs box is yours to edit: fix a song, add one, or type the whole setlist
+yourself, one song per line. End a line with ` >` when the song runs
+straight into the next. **mark segues >** adds those marks to a setlist
+that's looked up.
+
+The Editor's split list names your tracks from these songs (its
+[Fill names](editor.md#setlist) button).
+
+### Setlist link {#setlist-link}
+
+Paste a link to the show's page in the box beside the button to use that
+setlist instead of searching. A link to one of the sites above is read
+through its API. A link to any other site (jerrybase.com, cure-concerts.de,
+livefootsteps.org, a band's own site...) is read by a general reader that
+looks for "Set 1" / "Encore" headings or a numbered list, the date and a
+"Notes" section. Every site lays its pages out differently, so check what it
+found. It honors the site's robots.txt, and if the page no longer loads it
+tries the copy in the Internet Archive's
+[Wayback Machine](https://web.archive.org).
+
+## Info file preview {#preview}
+
+The box at the bottom shows the info file as Render would write it now:
+these details, your profile, the track list from the Editor's splits (with
+times) and the notes. The checksum files are added when Render makes them.
+To change it, change the details above or the track names in the Editor.

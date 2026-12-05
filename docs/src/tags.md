@@ -1,8 +1,11 @@
-# Tags {#tags-tab}
+# Edit tags {#tags-tab}
 
 Tags are details stored inside an audio file: artist, title, date and so on.
-Music players, phones and the Live Music Archive show them. The Tags tab
-writes the same details to every file you're working on.
+Music players, phones and the Live Music Archive show them.
+[Render](render.md#tags) tags the tracks it writes from
+[Show info](show-info.md). **Edit tags**, on the [Tools](tools.md) tab, is for
+files you already have: it writes the same details to every file you're
+working on, changing the files themselves.
 
 Fill in the boxes you want to set and press **Write tags to N files**.
 **Empty boxes leave the files' existing tags alone**, unless
@@ -26,9 +29,10 @@ on, so you can copy its tags to the others or correct a mistake.
 - **Genre**: optional.
 - **Comment**: anything else.
 
-Song titles are per track, so they aren't set here. The
-[Info file](info-file.md#writing-tags) tab can write titles from the set
-list, and the [Editor](editor.md#track-names) sets them when splitting.
+Song titles are per track, so they aren't set here. Render writes them from
+the [Editor](editor.md#track-names)'s split names, and
+[Info file for a finished folder](info-file.md#writing-tags) can write
+titles from the set list.
 
 ## Taper fields {#taper-fields}
 

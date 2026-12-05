@@ -38,7 +38,7 @@ use crate::resample::Resampler;
 // ---------------------------------------------------------------- fades
 
 /// Fade shape.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum FadeCurve {
     /// Straight line in amplitude.
     Linear,
@@ -101,7 +101,7 @@ impl std::str::FromStr for FadeCurve {
 // ---------------------------------------------------------------- EQ
 
 /// What an EQ band does.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum EqKind {
     /// Boost or cut everything below `freq`.
     LowShelf,
@@ -145,7 +145,7 @@ impl EqKind {
 }
 
 /// One EQ band (RBJ "Audio EQ Cookbook" biquads).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct EqBand {
     /// What the band does.
     pub kind: EqKind,
@@ -339,7 +339,7 @@ impl std::str::FromStr for Normalize {
 /// One input channel as a track with its own EQ, effect plugins, gain,
 /// polarity, pan, mute and solo. Nothing changes in the source file: tracks
 /// are mixed into the output.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Track {
     /// Input channel, 0-based. When several files are combined, their
     /// channels are numbered one after another (file 1 L, file 1 R, file 2...).
@@ -790,10 +790,10 @@ impl ProcessResult {
 
 /// One or more files read side by side as one multichannel source (shorter
 /// ones are padded with silence).
-struct Source {
+pub(crate) struct Source {
     readers: Vec<(Box<dyn PcmRead>, PcmFormat, bool)>,
-    fmt: PcmFormat,
-    frames: u64,
+    pub(crate) fmt: PcmFormat,
+    pub(crate) frames: u64,
     raw: Vec<u8>,
     floats: Vec<f32>,
 }
@@ -804,18 +804,35 @@ impl Source {
     fn open(paths: &[PathBuf], opts: &ProcessOptions) -> Result<Source> {
         let mut readers = Vec::new();
         for p in paths {
-            let r = crate::polywav::open_channels(p, opts.channels.as_deref())?;
-            let f = r.format();
-            readers.push((r, f, false));
+            readers.push(crate::polywav::open_channels(p, opts.channels.as_deref())?);
         }
+        let names: Vec<String> = paths.iter().map(|p| p.display().to_string()).collect();
+        Source::from_readers(readers, &names)
+    }
+
+    /// Tracks side by side, each track's files end to end (see [`crate::layout`]).
+    pub(crate) fn open_layout(layout: &[Vec<PathBuf>]) -> Result<Source> {
+        let mut readers = Vec::new();
+        for track in layout {
+            readers.push(crate::layout::open_parts(track, None)?);
+        }
+        let names: Vec<String> = layout.iter().map(|t| crate::layout::describe_track(t)).collect();
+        Source::from_readers(readers, &names)
+    }
+
+    fn from_readers(readers: Vec<Box<dyn PcmRead>>, names: &[String]) -> Result<Source> {
+        let readers: Vec<(Box<dyn PcmRead>, PcmFormat, bool)> = readers
+            .into_iter()
+            .map(|r| {
+                let f = r.format();
+                (r, f, false)
+            })
+            .collect();
         let first = readers.first().map(|r| r.1).ok_or_else(|| Error::msg("no input"))?;
         if let Some((i, _)) = readers.iter().enumerate().find(|(_, r)| r.1.sample_rate != first.sample_rate) {
             return Err(Error::msg(format!(
                 "{} is {} Hz but {} is {} Hz; resample one first",
-                paths[i].display(),
-                readers[i].1.sample_rate,
-                paths[0].display(),
-                first.sample_rate
+                names[i], readers[i].1.sample_rate, names[0], first.sample_rate
             )));
         }
         let channels: u32 = readers.iter().map(|r| r.1.channels as u32).sum();
@@ -833,7 +850,7 @@ impl Source {
     }
 
     /// Next chunk of interleaved floats; empty at the end.
-    fn next(&mut self, out: &mut Vec<f32>) -> Result<()> {
+    pub(crate) fn next(&mut self, out: &mut Vec<f32>) -> Result<()> {
         out.clear();
         if self.readers.len() == 1 {
             let (r, f, done) = &mut self.readers[0];
@@ -891,7 +908,7 @@ pub(crate) struct Stage {
     channels: usize,
     rate: u32,
     /// Output frames in total, and how many have passed.
-    total: u64,
+    pub(crate) total: u64,
     done: u64,
     fade_in: u64,
     fade_out: u64,
@@ -983,7 +1000,7 @@ impl Stage {
         })
     }
 
-    fn out_format(&self, src: PcmFormat, opts: &ProcessOptions) -> PcmFormat {
+    pub(crate) fn out_format(&self, src: PcmFormat, opts: &ProcessOptions) -> PcmFormat {
         PcmFormat {
             sample_rate: self.rate,
             channels: self.channels as u16,
@@ -1009,7 +1026,7 @@ impl Stage {
         self.effects(out, false)
     }
 
-    fn finish(&mut self, out: &mut Vec<f32>) -> Result<()> {
+    pub(crate) fn finish(&mut self, out: &mut Vec<f32>) -> Result<()> {
         out.clear();
         // What the track plugins' latency held back.
         let mut tail = Vec::new();
@@ -1156,7 +1173,7 @@ fn analyze(item: &[PathBuf], opts: &ProcessOptions, first: bool, last: bool) -> 
 }
 
 /// Pick gain in dB for audio with this loudness and peaks.
-fn pick_gain(opts: &ProcessOptions, lufs: Option<f64>, sample_peak: f64, true_peak: f64) -> f64 {
+pub(crate) fn pick_gain(opts: &ProcessOptions, lufs: Option<f64>, sample_peak: f64, true_peak: f64) -> f64 {
     let mut g = match opts.normalize {
         Some(Normalize::Lufs(t)) => lufs.map_or(0.0, |l| t - l),
         Some(Normalize::Peak(t)) if sample_peak > 0.0 => t - dsp::to_db(sample_peak),
