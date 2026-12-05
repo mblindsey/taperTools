@@ -5,6 +5,22 @@
 //!
 //! VST2 isn't supported: Steinberg no longer licenses its SDK. VST3 has been
 //! MIT licensed since version 3.8; CLAP is MIT licensed.
+//!
+//! # How plugins are kept from crashing TaperTools
+//!
+//! A plugin is someone else's compiled code running inside our process, and
+//! any bug in it can crash us. Three things limit the damage:
+//!
+//! - **Scanning happens in helper processes.** [`scan`] starts a copy of
+//!   the program (with [`SCAN_ARG`]) for each plugin bundle, four at a time.
+//!   A plugin that crashes or hangs while being listed only takes its helper
+//!   down and is reported as skipped. The helper prints its result and ends
+//!   with [`exit_now`], skipping plugins' own clean-up code, which some
+//!   (Native Instruments' Qt-based ones, for example) crash in.
+//! - **Plugins are created on the main thread.** Many macOS plugins assume
+//!   this and crash otherwise; see [`set_main_thread_runner`].
+//! - **Modules are never unloaded** once opened, since many plugins misbehave
+//!   when their code is unmapped while the program runs.
 
 use std::path::{Path, PathBuf};
 
@@ -15,12 +31,16 @@ pub mod vst3;
 /// Plugin standard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Format {
+    /// Steinberg VST3 (`.vst3` bundles).
     Vst3,
+    /// CLAP (`.clap`), not hosted yet.
     Clap,
+    /// Apple Audio Units (macOS), not hosted yet.
     AudioUnit,
 }
 
 impl Format {
+    /// Display name ("VST3", "CLAP", "AU").
     pub fn name(self) -> &'static str {
         match self {
             Format::Vst3 => "VST3",
@@ -39,13 +59,17 @@ impl std::fmt::Display for Format {
 /// One effect plugin found on disk.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PluginInfo {
+    /// Which plugin standard.
     pub format: Format,
     /// Bundle or library path (for Audio Units, the component path).
     pub path: PathBuf,
     /// Class ID (VST3, as hex), plugin ID (CLAP) or type/subtype/maker (AU).
     pub id: String,
+    /// The plugin's name as it reports it.
     pub name: String,
+    /// The company or author.
     pub vendor: String,
+    /// The plugin's own categories (VST3 sub-categories like `Fx|EQ`).
     pub category: String,
 }
 
@@ -62,24 +86,33 @@ impl std::fmt::Display for PluginInfo {
 /// A plugin parameter.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ParamInfo {
+    /// The plugin's ID for the parameter (stable across versions; saved in settings).
     pub id: u32,
+    /// Parameter name.
     pub name: String,
+    /// Unit label ("dB", "Hz", "%"), possibly empty.
     pub unit: String,
     /// Default, normalized 0..1.
     pub default: f64,
     /// Number of steps for stepped (switch/list) parameters; 0 = continuous.
     pub steps: i32,
+    /// A meter or other output the host can't set.
     pub read_only: bool,
+    /// Not meant to be shown to users.
     pub hidden: bool,
+    /// The plugin's own bypass switch.
     pub bypass: bool,
 }
 
 /// A loaded plugin instance.
 pub trait Plugin: Send {
+    /// Which plugin this is.
     fn info(&self) -> &PluginInfo;
+    /// All parameters the plugin exposes.
     fn params(&self) -> Vec<ParamInfo>;
     /// Normalized value (0..1).
     fn param(&self, id: u32) -> f64;
+    /// Set a parameter (normalized 0..1); takes effect from the next block.
     fn set_param(&mut self, id: u32, normalized: f64);
     /// How the plugin shows a value, e.g. "-6.0 dB".
     fn param_text(&self, id: u32, normalized: f64) -> String;
@@ -90,9 +123,11 @@ pub trait Plugin: Send {
     fn process(&mut self, input: &[Vec<f32>], output: &mut [Vec<f32>], frames: usize) -> Result<()>;
     /// Delay the plugin adds, in frames (valid after `activate`).
     fn latency(&self) -> u32;
+    /// Stop processing; `activate` may be called again afterwards.
     fn deactivate(&mut self);
     /// The plugin's complete settings, as an opaque blob.
     fn save_state(&mut self) -> Result<Vec<u8>>;
+    /// Restore settings saved by `save_state` (from the same plugin).
     fn load_state(&mut self, state: &[u8]) -> Result<()>;
 }
 
@@ -453,6 +488,7 @@ pub fn on_main_thread<R: Send + 'static>(f: impl FnOnce() -> R + Send + 'static)
 /// A plugin in the processing chain with its settings.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PluginSlot {
+    /// Which plugin.
     pub plugin: PluginInfo,
     /// Saved state from `save_state` (applied first).
     #[serde(default, with = "state_b64", skip_serializing_if = "Option::is_none")]
@@ -460,15 +496,19 @@ pub struct PluginSlot {
     /// Parameter values to set (normalized), applied after the state.
     #[serde(default)]
     pub params: Vec<(u32, f64)>,
+    /// Skip this plugin (it isn't even loaded).
     #[serde(default)]
     pub bypass: bool,
 }
 
+// Plugin state is binary; settings files are text, so it is stored as
+// base64. A small codec here avoids another dependency.
 mod state_b64 {
     use serde::{Deserialize, Deserializer, Serializer};
 
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
+    /// Standard base64 with `=` padding.
     pub fn encode(b: &[u8]) -> String {
         let mut s = String::new();
         for c in b.chunks(3) {
@@ -484,6 +524,7 @@ mod state_b64 {
         s
     }
 
+    /// Decode base64 (padding and whitespace ignored); `None` on other characters.
     pub fn decode(s: &str) -> Option<Vec<u8>> {
         let mut out = Vec::new();
         let vals: Vec<u32> = s
@@ -519,6 +560,7 @@ mod state_b64 {
 pub use state_b64::{decode as base64_decode, encode as base64_encode};
 
 impl PluginSlot {
+    /// A slot for `plugin` with its default settings.
     pub fn new(plugin: PluginInfo) -> PluginSlot {
         PluginSlot { plugin, state: None, params: Vec::new(), bypass: false }
     }
@@ -550,6 +592,8 @@ pub struct Chain {
 }
 
 impl Chain {
+    /// Load and activate every slot that isn't bypassed, for audio at `rate`
+    /// with `channels` channels.
     pub fn new(slots: &[PluginSlot], rate: f64, channels: usize) -> Result<Chain> {
         let block = 2048;
         let slots: Vec<PluginSlot> = slots.iter().filter(|s| !s.bypass).cloned().collect();
@@ -575,10 +619,16 @@ impl Chain {
         })
     }
 
+    /// True when no plugin is active (everything bypassed).
     pub fn is_empty(&self) -> bool {
         self.plugins.is_empty()
     }
 
+    /// Run one block (at most `block` frames) through every plugin in turn,
+    /// appending the result to `out` minus any latency frames still to skip.
+    /// Plugins work on planar audio (one buffer per channel), so the block is
+    /// de-interleaved first; each plugin's output buffers become the next one's
+    /// input by swapping the two sets.
     fn run_block(&mut self, interleaved: &[f32], out: &mut Vec<f32>) -> Result<()> {
         let ch = self.channels;
         let frames = interleaved.len() / ch;

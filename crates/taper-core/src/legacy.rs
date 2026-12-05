@@ -255,8 +255,11 @@ pub fn open_tta(path: &Path) -> Result<MemoryReader> {
 /// The formats [`MemoryWriter`] can encode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MemoryCodec {
+    /// Shorten.
     Shn,
+    /// Monkey's Audio.
     Ape,
+    /// True Audio.
     Tta,
 }
 

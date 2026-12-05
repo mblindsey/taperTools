@@ -27,6 +27,7 @@ pub struct ChannelSelect {
 }
 
 impl ChannelSelect {
+    /// Keep only `channels` (0-based, in this order; repeats allowed) of `inner`.
     pub fn new(inner: Box<dyn PcmRead>, channels: Vec<usize>) -> Result<ChannelSelect> {
         let src = inner.format();
         if channels.is_empty() {
@@ -183,10 +184,14 @@ fn read_ixml(path: &Path) -> Result<Option<String>> {
 /// Per-channel peak and RMS level in dBFS.
 #[derive(Clone, Debug)]
 pub struct ChannelLevel {
+    /// Highest sample level, dBFS (negative infinity for silence).
     pub peak_db: f64,
+    /// Average (RMS) level, dBFS.
     pub rms_db: f64,
 }
 
+/// Peak and RMS level of every channel of a file, for spotting the live and
+/// dead tracks of a polywav at a glance. Decodes the whole file.
 pub fn channel_levels(path: &Path) -> Result<Vec<ChannelLevel>> {
     let mut r = audio::open(path)?;
     let fmt = r.format();

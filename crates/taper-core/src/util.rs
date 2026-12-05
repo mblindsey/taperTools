@@ -5,6 +5,7 @@ use std::path::{Component, Path, PathBuf};
 
 use crate::error::{Error, IoContext, Result};
 
+/// Lowercase hexadecimal, as checksum files write digests.
 pub fn hex(bytes: &[u8]) -> String {
     let mut s = String::with_capacity(bytes.len() * 2);
     for b in bytes {
@@ -52,6 +53,7 @@ pub fn natural_cmp(a: &str, b: &str) -> Ordering {
     }
 }
 
+/// Sort paths in natural order (`t2` before `t10`), case-insensitively.
 pub fn natural_sort_paths(v: &mut [PathBuf]) {
     v.sort_by(|a, b| natural_cmp(&a.to_string_lossy(), &b.to_string_lossy()));
 }
@@ -87,6 +89,7 @@ fn collect_dir(dir: &Path, exts: &[&str], recursive: bool, out: &mut Vec<PathBuf
     Ok(())
 }
 
+/// True when `p`'s extension is one of `exts` (case-insensitive, without dots).
 pub fn has_ext(p: &Path, exts: &[&str]) -> bool {
     p.extension().and_then(|e| e.to_str()).map(|e| exts.iter().any(|x| x.eq_ignore_ascii_case(e))).unwrap_or(false)
 }

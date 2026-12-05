@@ -459,6 +459,15 @@ impl IParameterChangesTrait for Changes {
 
 // ---------------------------------------------------------------- instance
 
+/// A loaded instance of a VST3 effect.
+///
+/// A VST3 plugin is two COM-style objects: the component (`IComponent` +
+/// `IAudioProcessor`, which processes audio) and the edit controller
+/// (`IEditController`, which owns parameters and their display). Simple
+/// plugins implement both in one object; most keep them separate and talk
+/// through `IConnectionPoint`. Parameter changes are sent to both: to the
+/// controller right away (so it reports the new value) and to the processor
+/// with the next audio block, as the VST3 rules require.
 pub struct Vst3Plugin {
     info: PluginInfo,
     component: ComPtr<IComponent>,
@@ -483,6 +492,8 @@ pub struct Vst3Plugin {
 unsafe impl Send for Vst3Plugin {}
 
 impl Vst3Plugin {
+    /// Create and initialize the plugin class `info` describes. Must run on the
+    /// main thread (see [`crate::plugins::load`], which ensures it).
     pub fn load(info: &PluginInfo) -> Result<Vst3Plugin> {
         let module = Module::open(&info.path)?;
         let cid = unhex(&info.id).ok_or_else(|| Error::msg("bad VST3 class ID"))?;

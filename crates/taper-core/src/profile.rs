@@ -2,6 +2,14 @@
 //! gear, so info files fill themselves in. Stored as TOML in the user's
 //! config folder (`TaperTools/profiles.toml`; override the folder with the
 //! `TAPERTOOLS_CONFIG_DIR` environment variable).
+//!
+//! Profiles save what stays the same from show to show (who the taper is,
+//! the recording and transfer chain, API keys) so the info file and names fill
+//! themselves in. They live in `profiles.toml` in the user's config folder
+//! (`~/.config/TaperTools` on Linux, `~/Library/Application Support/TaperTools`
+//! on macOS, `%APPDATA%\TaperTools` on Windows), or in the folder named by
+//! `TAPERTOOLS_CONFIG_DIR`. Because the file can hold API keys it is created
+//! readable by the user only.
 
 use std::path::PathBuf;
 
@@ -9,6 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, IoContext, Result};
 
+/// One saved profile.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Profile {
@@ -16,6 +25,7 @@ pub struct Profile {
     pub name: String,
     /// Shown as "Taper:" (a name or handle).
     pub taper: Option<String>,
+    /// Contact address, if the taper wants it in info files.
     pub email: Option<String>,
     /// Recording chain: "Schoeps CMC6/MK4 (ORTF, FOB) > Sound Devices MixPre-6".
     pub source: Option<String>,
@@ -31,20 +41,24 @@ pub struct Profile {
     pub setlistfm_key: Option<String>,
     /// archive.org S3 keys (https://archive.org/account/s3.php).
     pub archive_access_key: Option<String>,
+    /// The secret half of the archive.org S3 key pair.
     pub archive_secret_key: Option<String>,
 }
 
+/// Everything in `profiles.toml`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Store {
     /// Name of the profile used when none is given.
     pub default: Option<String>,
+    /// Saved profiles.
     #[serde(rename = "profile")]
     pub profiles: Vec<Profile>,
     /// Your own band abbreviations, which win over the built-in list.
     pub abbreviations: std::collections::BTreeMap<String, String>,
 }
 
+/// The folder TaperTools keeps its settings in.
 pub fn config_dir() -> Result<PathBuf> {
     if let Some(d) = std::env::var_os("TAPERTOOLS_CONFIG_DIR") {
         return Ok(PathBuf::from(d));
@@ -52,11 +66,13 @@ pub fn config_dir() -> Result<PathBuf> {
     dirs::config_dir().map(|d| d.join("TaperTools")).ok_or_else(|| Error::msg("could not find a config folder"))
 }
 
+/// Where `profiles.toml` lives.
 pub fn store_path() -> Result<PathBuf> {
     Ok(config_dir()?.join("profiles.toml"))
 }
 
 impl Store {
+    /// Read the saved settings; an empty store when there are none yet.
     pub fn load() -> Result<Store> {
         let path = store_path()?;
         match std::fs::read_to_string(&path) {
@@ -66,6 +82,8 @@ impl Store {
         }
     }
 
+    /// Save the settings (written to a temporary file first, then moved into
+    /// place, so a crash can't leave a half-written file).
     pub fn save(&self) -> Result<()> {
         let path = store_path()?;
         if let Some(dir) = path.parent() {
@@ -98,10 +116,12 @@ impl Store {
         })
     }
 
+    /// The profile called `name` (case-insensitive).
     pub fn get(&self, name: &str) -> Option<&Profile> {
         self.profiles.iter().find(|p| p.name.eq_ignore_ascii_case(name))
     }
 
+    /// The profile called `name`, for editing.
     pub fn get_mut(&mut self, name: &str) -> Option<&mut Profile> {
         self.profiles.iter_mut().find(|p| p.name.eq_ignore_ascii_case(name))
     }
@@ -118,6 +138,7 @@ impl Store {
         }
     }
 
+    /// Add `p`, or replace the profile with the same name.
     pub fn upsert(&mut self, p: Profile) {
         match self.get_mut(&p.name) {
             Some(existing) => *existing = p,
@@ -125,6 +146,7 @@ impl Store {
         }
     }
 
+    /// Delete the profile called `name`; false if there was none.
     pub fn remove(&mut self, name: &str) -> bool {
         let before = self.profiles.len();
         self.profiles.retain(|p| !p.name.eq_ignore_ascii_case(name));

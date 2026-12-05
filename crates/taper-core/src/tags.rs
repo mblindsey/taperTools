@@ -1,6 +1,17 @@
 //! Reading and writing metadata tags (via the `lofty` crate): Vorbis comments
 //! in FLAC/Ogg, ID3v2 in MP3/AIFF/WAV, MP4 atoms in M4A, APEv2 in APE and
 //! WavPack. Shorten and TTA files carry no tags TaperTools can edit.
+//!
+//! Each format has its own tag system, and the same field has different names
+//! in each (the title is `TITLE` in Vorbis comments, `TIT2` in ID3v2, `©nam` in
+//! MP4). [`TagSet`] is the common set TaperTools edits; [`read`] and [`write`]
+//! translate it to and from each format through lofty's generic `Tag`, plus a
+//! format's native tag for the free-form fields tapers use (`VENUE`, `SOURCE`,
+//! `TAPER`, ...) that the generic tag can't carry.
+//!
+//! Tags are written into the file in place; the audio itself is never
+//! touched, so `.ffp` and `.st5` checksums stay valid after tagging (a plain
+//! `.md5` of the whole file does not).
 
 use std::path::Path;
 
@@ -25,36 +36,56 @@ use crate::error::{Error, Result};
 /// The tag fields TaperTools edits. `None` means "leave as is" when merging.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TagSet {
+    /// Track title.
     pub title: Option<String>,
+    /// Performer of the track (the band).
     pub artist: Option<String>,
+    /// Performer of the whole show, when tracks differ (guests, splits).
     pub album_artist: Option<String>,
+    /// Album, for live recordings usually the date and venue.
     pub album: Option<String>,
     /// `YYYY`, `YYYY-MM` or `YYYY-MM-DD`.
     pub date: Option<String>,
+    /// Track number.
     pub track: Option<u32>,
+    /// Tracks in the set.
     pub track_total: Option<u32>,
+    /// Disc (or set) number.
     pub disc: Option<u32>,
+    /// Discs in the set.
     pub disc_total: Option<u32>,
+    /// Genre.
     pub genre: Option<String>,
+    /// Free-text comment.
     pub comment: Option<String>,
+    /// Marks a compilation (iTunes groups such tracks under one album).
     pub compilation: Option<bool>,
     /// ReplayGain, as stored: gains like "-6.48 dB", peaks like "0.988525".
     pub rg_track_gain: Option<String>,
+    /// ReplayGain track peak (linear, 1.0 = full scale).
     pub rg_track_peak: Option<String>,
+    /// ReplayGain album gain.
     pub rg_album_gain: Option<String>,
+    /// ReplayGain album peak.
     pub rg_album_peak: Option<String>,
     /// Venue, location and other free-form fields used by tapers.
     pub extra: Vec<(String, String)>,
+    /// Front cover image.
     pub cover: Option<Cover>,
 }
 
+/// Album art: an image and its type.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Cover {
+    /// `image/jpeg`, `image/png` or `image/gif`.
     pub mime: String,
+    /// The image file's bytes.
     pub data: Vec<u8>,
 }
 
 impl Cover {
+    /// Load an image file as album art, recognizing the type from its first
+    /// bytes (not the extension).
     pub fn from_file(path: &Path) -> Result<Cover> {
         let data = std::fs::read(path).map_err(|e| Error::Io { path: path.into(), source: e })?;
         let mime = if data.starts_with(&[0x89, b'P', b'N', b'G']) {
@@ -71,11 +102,13 @@ impl Cover {
 }
 
 impl TagSet {
+    /// True when no field is set.
     pub fn is_empty(&self) -> bool {
         *self == TagSet::default()
     }
 }
 
+/// A lofty error naming the file.
 fn lofty_err(path: &Path, e: impl std::fmt::Display) -> Error {
     Error::format(path, format!("tags: {e}"))
 }
@@ -92,6 +125,8 @@ pub fn supported(path: &Path) -> bool {
     ) || crate::util::has_ext(path, &["mp3", "m4a", "mp4", "ogg", "opus"])
 }
 
+/// Read the tags of the file at `path`: the format's main tag, plus
+/// free-form fields from its native tag.
 pub fn read(path: &Path) -> Result<TagSet> {
     let file = lofty::read_from_path(path).map_err(|e| lofty_err(path, e))?;
     let empty = Tag::new(file.primary_tag_type());
@@ -137,11 +172,14 @@ pub fn read(path: &Path) -> Result<TagSet> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WriteMode {
     /// Keep existing values for fields that are `None`.
+    /// Fields set in the new tags replace the file's; the others are kept.
     Merge,
     /// Remove fields that are `None` (xACT's "write empty tags").
+    /// The file ends up with exactly the new tags; fields not set are removed.
     Replace,
 }
 
+/// Put the well-known fields of `t` into lofty's generic `tag`.
 fn apply(tag: &mut Tag, t: &TagSet, mode: WriteMode) {
     macro_rules! text {
         ($val:expr, $set:expr, $key:expr) => {
@@ -283,13 +321,17 @@ enum Native {
     Mp4(Ilst),
 }
 
+// Free-form MP4 atoms live under iTunes' reverse-DNS namespace.
 const MP4_MEAN: &str = "com.apple.iTunes";
+// The APEv2 item name players read front covers from.
 const APE_COVER_KEY: &str = "Cover Art (Front)";
 
+/// The MP4 free-form atom for a field named `key`.
 fn mp4_ident(key: &str) -> AtomIdent<'static> {
     AtomIdent::Freeform { mean: MP4_MEAN.into(), name: key.to_string().into() }
 }
 
+/// Vorbis comment fields with no well-known meaning (VENUE, SOURCE, ...).
 fn vorbis_extras(t: &VorbisComments) -> Vec<(String, String)> {
     t.items()
         .filter(|(k, _)| ItemKey::from_key(TagType::VorbisComments, k).is_none())
@@ -297,6 +339,7 @@ fn vorbis_extras(t: &VorbisComments) -> Vec<(String, String)> {
         .collect()
 }
 
+/// Set (or with `None`, remove) one Vorbis comment field.
 fn vorbis_set(t: &mut VorbisComments, key: &str, value: Option<&str>) {
     match value {
         Some(v) => t.insert(key.to_string(), v.to_string()),
@@ -446,6 +489,7 @@ impl Native {
     }
 }
 
+/// `c` as a front-cover picture.
 fn cover_picture(c: &Cover) -> Picture {
     Picture::unchecked(c.data.clone()).pic_type(PictureType::CoverFront).mime_type(MimeType::from_str(&c.mime)).build()
 }

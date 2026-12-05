@@ -217,7 +217,10 @@ pub enum Status {
     Ok,
     /// The file is there but its checksum differs: it is damaged or a different
     /// version.
-    Mismatch { actual: String },
+    Mismatch {
+        /// The checksum the file has now.
+        actual: String,
+    },
     /// The listed file doesn't exist.
     Missing,
     /// The file couldn't be checked (unreadable, not audio for `.st5`, an unsafe name).

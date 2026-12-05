@@ -219,6 +219,7 @@ impl WavpackReader {
         unsafe { WavpackGetBitsPerSample(self.wpc) as u32 }
     }
 
+    /// False for hybrid (lossy) files decoded without their `.wvc` correction file.
     pub fn is_lossless(&self) -> bool {
         unsafe { WavpackLossyBlocks(self.wpc) == 0 }
     }
@@ -314,10 +315,14 @@ pub fn test_file(path: &Path) -> Result<crate::flac::VerifyOutcome> {
 /// How hard the encoder works (`wavpack -f`, default, `-h`, `-hh`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum WavpackMode {
+    /// `-f`: fastest, largest.
     Fast,
+    /// Default.
     #[default]
     Normal,
+    /// `-h`: smaller, slower (TaperTools' default).
     High,
+    /// `-hh`: smallest, slowest to encode and decode.
     VeryHigh,
 }
 

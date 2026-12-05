@@ -53,6 +53,7 @@ fn fft(re: &mut [f64], im: &mut [f64]) {
     }
 }
 
+/// What the spectrum suggests about the recording's lineage.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Verdict {
     /// Content reaches the anti-alias region: no sign of a lossy source.
@@ -65,13 +66,16 @@ pub enum Verdict {
     Inconclusive,
 }
 
+/// The result of [`analyze`].
 #[derive(Clone, Debug)]
 pub struct SpectrumReport {
+    /// The file's sample rate (Nyquist is half of it).
     pub sample_rate: u32,
     /// Highest frequency with content clearly above the noise floor, in Hz.
     pub cutoff_hz: f64,
     /// Level drop across the cutoff (1 kHz below vs. 0.3-1 kHz above), in dB.
     pub drop_db: f64,
+    /// The conclusion drawn from the cutoff and drop.
     pub verdict: Verdict,
     /// Average level per `BAND_HZ` band, in dB, from 0 Hz to Nyquist.
     pub bands_db: Vec<f64>,

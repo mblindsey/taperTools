@@ -39,12 +39,19 @@ pub trait PcmWrite: Send {
 /// Lossless audio formats TaperTools can read, as detected from a file's contents.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AudioKind {
+    /// RIFF WAVE (including RF64/BW64).
     Wav,
+    /// AIFF or uncompressed AIFF-C.
     Aiff,
+    /// FLAC.
     Flac,
+    /// WavPack.
     WavPack,
+    /// Monkey's Audio.
     Ape,
+    /// Shorten.
     Shn,
+    /// True Audio.
     Tta,
 }
 

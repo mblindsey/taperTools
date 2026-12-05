@@ -34,6 +34,13 @@ fn bessel_i0(x: f64) -> f64 {
     sum
 }
 
+/// A streaming sample-rate converter for interleaved `f32` audio.
+///
+/// The ratio out/in is reduced to `up/down`. Conceptually the input is
+/// upsampled by `up` (zeros inserted), lowpass filtered below the lower
+/// Nyquist frequency, and every `down`-th sample kept; the polyphase table
+/// stores the filter split into `up` phases so only the products that are
+/// needed are ever computed.
 pub struct Resampler {
     channels: usize,
     /// Interpolation factor (output rate / gcd).
@@ -75,6 +82,8 @@ impl Resampler {
         Ok(())
     }
 
+    /// Set up conversion from `from_rate` to `to_rate` for `channels`
+    /// interleaved channels. Check unusual rates with [`Resampler::check`] first.
     pub fn new(from_rate: u32, to_rate: u32, channels: usize) -> Resampler {
         let g = gcd(from_rate as u64, to_rate as u64).max(1);
         let up = to_rate as u64 / g;

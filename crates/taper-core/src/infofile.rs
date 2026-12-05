@@ -10,32 +10,49 @@ use crate::naming::ShowDate;
 use crate::online::Setlist;
 use crate::profile::Profile;
 
+/// One track of the show, as listed in the info file.
 #[derive(Clone, Debug, Default)]
 pub struct TrackInfo {
+    /// The audio file.
     pub path: PathBuf,
+    /// Disc (set) number, from the file name or tags.
     pub disc: Option<u32>,
+    /// Track number.
     pub track: u32,
+    /// Song title.
     pub title: Option<String>,
     /// Song continues into the next track.
     pub segue: bool,
     /// Set the song belongs to (from a setlist).
     pub set: Option<String>,
+    /// Length in seconds.
     pub seconds: f64,
 }
 
+/// Everything an info file says about a show.
 #[derive(Clone, Debug, Default)]
 pub struct ShowInfo {
+    /// The band.
     pub artist: Option<String>,
+    /// Show date.
     pub date: Option<ShowDate>,
+    /// Venue name.
     pub venue: Option<String>,
+    /// "City, ST" or "City, Country".
     pub city: Option<String>,
+    /// Recording chain (microphones > preamp > recorder).
     pub source: Option<String>,
+    /// Transfer chain from the recorder to these files.
     pub lineage: Option<String>,
+    /// Who recorded it.
     pub taper: Option<String>,
+    /// Who transferred it, when different.
     pub transfer: Option<String>,
     /// Audio format line, e.g. "FLAC, 24-bit / 48 kHz, 2 channels".
     pub format: Option<String>,
+    /// Free-form note lines.
     pub notes: Vec<String>,
+    /// The tracks, in order.
     pub tracks: Vec<TrackInfo>,
     /// Setlist shown separately when it could not be matched to the tracks.
     pub setlist: Option<Setlist>,
@@ -45,6 +62,7 @@ pub struct ShowInfo {
     pub checksums: Vec<(String, String)>,
 }
 
+/// The first value that is set.
 fn first<T: Clone>(items: impl IntoIterator<Item = Option<T>>) -> Option<T> {
     items.into_iter().flatten().next()
 }
@@ -164,6 +182,9 @@ impl ShowInfo {
         }
     }
 
+    /// The info file text, in the layout etree and the Live Music Archive are
+    /// used to: header lines, then sets with numbered tracks and times (`>`
+    /// marks a segue), notes, and the checksum files at the end.
     pub fn render(&self) -> String {
         let mut out = String::new();
         let mut line = |s: &str| {

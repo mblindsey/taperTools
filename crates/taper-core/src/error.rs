@@ -30,7 +30,12 @@ pub enum Error {
     /// The file is in a known format but is damaged or uses a variant TaperTools
     /// can't handle; `msg` says what is wrong.
     #[error("{path}: {msg}")]
-    Format { path: PathBuf, msg: String },
+    Format {
+        /// The file.
+        path: PathBuf,
+        /// What is wrong with it.
+        msg: String,
+    },
     /// Anything else (bad options, a plugin refusing to load, a network error).
     #[error("{0}")]
     Msg(String),
