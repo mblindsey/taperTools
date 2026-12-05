@@ -91,9 +91,34 @@ const CONFIG_VERY_HIGH_FLAG: c_int = 0x1000;
 const CONFIG_EXTRA_MODE: c_int = 0x2000000;
 const CONFIG_MD5_CHECKSUM: c_int = 0x8000000;
 
+/// The path as the C library opens it.
+///
+/// On macOS and Linux a file name is just bytes, and old trades often have
+/// Latin-1 names that aren't valid UTF-8: pass the bytes through as they
+/// are. On Windows the library converts UTF-8 to the system's UTF-16 itself
+/// (OPEN_FILE_UTF8), but opens files without the long-path prefix, so a path
+/// over 260 characters (deep folders of long show names) is first turned
+/// into the `\\?\` form, which has no length limit.
 fn c_path(path: &Path) -> Result<CString> {
-    let s = path.to_str().ok_or_else(|| Error::format(path, "file name is not valid UTF-8"))?;
-    CString::new(s).map_err(|_| Error::format(path, "file name contains a NUL byte"))
+    let nul = || Error::format(path, "file name contains a NUL byte");
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        CString::new(path.as_os_str().as_bytes()).map_err(|_| nul())
+    }
+    #[cfg(not(unix))]
+    {
+        let long;
+        let path = if path.as_os_str().len() > 240 {
+            // canonicalize gives the \\?\C:\... form on Windows.
+            long = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+            long.as_path()
+        } else {
+            path
+        };
+        let s = path.to_str().ok_or_else(|| Error::format(path, "file name is not valid Unicode"))?;
+        CString::new(s).map_err(|_| nul())
+    }
 }
 
 fn error_message(wpc: *mut WavpackContext) -> String {

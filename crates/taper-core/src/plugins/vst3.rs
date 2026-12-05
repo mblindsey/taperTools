@@ -84,10 +84,36 @@ fn binary_path(bundle: &Path) -> Result<PathBuf> {
     } else {
         vec![bundle.join("Contents").join(format!("{arch}-linux")).join(format!("{stem}.so"))]
     };
-    candidates
-        .into_iter()
-        .find(|p| p.is_file())
-        .ok_or_else(|| Error::msg(format!("{} has no binary for this computer ({arch})", bundle.display())))
+    if let Some(p) = candidates.iter().find(|p| p.is_file()) {
+        return Ok(p.clone());
+    }
+    // The binary is normally named after the bundle, but a bundle folder
+    // renamed by the user (or an installer) no longer matches: then take
+    // the one binary in the folder for this computer, if there is exactly one.
+    for dir in candidates.iter().filter_map(|c| c.parent()) {
+        let Ok(rd) = std::fs::read_dir(dir) else { continue };
+        let want = if cfg!(target_os = "macos") {
+            None
+        } else if cfg!(windows) {
+            Some("vst3")
+        } else {
+            Some("so")
+        };
+        let files: Vec<PathBuf> = rd
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| {
+                p.is_file()
+                    && match want {
+                        None => true,
+                        Some(x) => p.extension().is_some_and(|e| e.eq_ignore_ascii_case(x)),
+                    }
+            })
+            .collect();
+        if let [only] = files.as_slice() {
+            return Ok(only.clone());
+        }
+    }
+    Err(Error::msg(format!("{} has no binary for this computer ({arch})", bundle.display())))
 }
 
 #[cfg(target_os = "macos")]
