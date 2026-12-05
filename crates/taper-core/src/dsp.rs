@@ -210,16 +210,18 @@ impl Deemphasis {
 
 // ---------------------------------------------------------------- quantizing
 
-/// Converts float samples back to integer PCM in WAV layout, with TPDF
-/// dither (±1 LSB) for 8- to 24-bit output. Clips at full scale.
+/// Converts float samples back to PCM in WAV layout: integers with TPDF
+/// dither (±1 LSB) for 8- to 24-bit output, clipped at full scale; float
+/// output is written as is.
 pub struct Quantizer {
     bits: u16,
+    float: bool,
     rng: u64,
 }
 
 impl Quantizer {
-    pub fn new(bits: u16) -> Quantizer {
-        Quantizer { bits, rng: 0x9E37_79B9_7F4A_7C15 }
+    pub fn new(fmt: PcmFormat) -> Quantizer {
+        Quantizer { bits: fmt.bits_per_sample, float: fmt.float, rng: 0x9E37_79B9_7F4A_7C15 }
     }
 
     #[inline]
@@ -232,6 +234,15 @@ impl Quantizer {
     }
 
     pub fn quantize(&mut self, samples: &[f32], out: &mut Vec<u8>) {
+        if self.float {
+            for &s in samples {
+                match self.bits {
+                    32 => out.extend_from_slice(&s.to_le_bytes()),
+                    _ => out.extend_from_slice(&(s as f64).to_le_bytes()),
+                }
+            }
+            return;
+        }
         let scale = (1u64 << (self.bits - 1)) as f64;
         let (lo, hi) = (-scale, scale - 1.0);
         let dither = self.bits < 32;
@@ -264,7 +275,8 @@ mod tests {
     }
 
     fn measure(rate: u32, ch: usize, s: &[f32]) -> f64 {
-        let mut m = LoudnessMeter::new(PcmFormat { sample_rate: rate, channels: ch as u16, bits_per_sample: 16 });
+        let mut m =
+            LoudnessMeter::new(PcmFormat { sample_rate: rate, channels: ch as u16, bits_per_sample: 16, float: false });
         m.process(s);
         integrated([&m.finish()]).unwrap()
     }
@@ -292,7 +304,7 @@ mod tests {
     fn deemphasis_matches_the_curve() {
         // The 50/15 µs curve is about -0.4 dB at 1 kHz, -4.5 dB at 5 kHz and
         // -9.0 dB at 16 kHz.
-        let fmt = PcmFormat { sample_rate: 44100, channels: 1, bits_per_sample: 16 };
+        let fmt = PcmFormat { sample_rate: 44100, channels: 1, bits_per_sample: 16, float: false };
         for (f, want) in [(1000.0, -0.37), (5000.0, -4.53), (16000.0, -9.04)] {
             let mut s = sine(44100, 1, f, 1.0, 0.5);
             Deemphasis::new(fmt).process(&mut s);
@@ -306,7 +318,7 @@ mod tests {
     fn quantizer_roundtrips_within_one_lsb() {
         let input: Vec<f32> = (-100..100).map(|i| i as f32 / 32768.0).collect();
         let mut out = Vec::new();
-        Quantizer::new(16).quantize(&input, &mut out);
+        Quantizer::new(PcmFormat::CD).quantize(&input, &mut out);
         for (i, c) in out.chunks_exact(2).enumerate() {
             let v = i16::from_le_bytes([c[0], c[1]]) as i32;
             assert!((v - (i as i32 - 100)).abs() <= 1);

@@ -121,6 +121,15 @@ pub fn create(
     total_bytes_hint: Option<u64>,
     opts: &WriteOptions,
 ) -> Result<Box<dyn PcmWrite>> {
+    if format.float && !out.holds_float() {
+        return Err(Error::format(
+            path,
+            format!(
+                "{} can't store floating-point audio; use WAV, AIFF or WavPack, or `taper resample -b 24` first",
+                out.extension().to_uppercase()
+            ),
+        ));
+    }
     Ok(match out {
         OutputFormat::Wav => Box::new(wav::WavWriter::create(path, format)?),
         OutputFormat::Aiff => Box::new(aiff::AiffWriter::create(path, format)?),
@@ -262,6 +271,7 @@ fn tta_header(path: &Path) -> Result<(PcmFormat, u64)> {
         channels: u16::from_le_bytes([h[6], h[7]]),
         bits_per_sample: u16::from_le_bytes([h[8], h[9]]),
         sample_rate: u32::from_le_bytes([h[10], h[11], h[12], h[13]]),
+        float: false,
     };
     format.validate().map_err(|m| Error::format(path, m))?;
     let samples = u32::from_le_bytes([h[14], h[15], h[16], h[17]]) as u64;

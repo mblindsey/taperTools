@@ -25,7 +25,7 @@ fn tone(fmt: PcmFormat, secs: f64) -> Vec<u8> {
 fn lossy_outputs_have_the_right_length() {
     let dir = tempfile::tempdir().unwrap();
     for (rate, ch, bits) in [(44100, 2, 16), (96000, 1, 24), (48000, 2, 24)] {
-        let fmt = PcmFormat { sample_rate: rate, channels: ch, bits_per_sample: bits };
+        let fmt = PcmFormat { sample_rate: rate, channels: ch, bits_per_sample: bits, float: false };
         let src = dir.path().join(format!("t{rate}.wav"));
         let mut w: Box<dyn PcmWrite> = Box::new(WavWriter::create(&src, fmt).unwrap());
         // Odd-sized writes exercise partial-sample buffering.
@@ -46,7 +46,7 @@ fn lossy_outputs_have_the_right_length() {
 #[test]
 fn lossy_formats_reject_what_they_cannot_hold() {
     let dir = tempfile::tempdir().unwrap();
-    let fmt = PcmFormat { sample_rate: 48000, channels: 6, bits_per_sample: 16 };
+    let fmt = PcmFormat { sample_rate: 48000, channels: 6, bits_per_sample: 16, float: false };
     let src = dir.path().join("surround.wav");
     let mut w: Box<dyn PcmWrite> = Box::new(WavWriter::create(&src, fmt).unwrap());
     w.write(&vec![0u8; 12 * 4800]).unwrap();

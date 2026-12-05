@@ -151,10 +151,18 @@ impl Resampler {
     }
 }
 
-/// Convert PCM bytes in WAV layout to interleaved `f32` in [-1, 1).
+/// Convert PCM bytes in WAV layout to interleaved `f32` in [-1, 1)
+/// (float input is passed through and may exceed that range).
 /// `data.len()` must be a whole number of samples.
-pub fn pcm_to_f32(bits: u16, data: &[u8], out: &mut Vec<f32>) {
-    match bits {
+pub fn pcm_to_f32(fmt: &crate::format::PcmFormat, data: &[u8], out: &mut Vec<f32>) {
+    if fmt.float {
+        match fmt.bits_per_sample {
+            32 => out.extend(data.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))),
+            _ => out.extend(data.chunks_exact(8).map(|c| f64::from_le_bytes(c.try_into().unwrap()) as f32)),
+        }
+        return;
+    }
+    match fmt.bits_per_sample {
         8 => out.extend(data.iter().map(|&b| (b as f32 - 128.0) / 128.0)),
         16 => out.extend(data.chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]]) as f32 / 32768.0)),
         24 => out.extend(

@@ -11,10 +11,22 @@ pub struct PcmFormat {
     pub sample_rate: u32,
     pub channels: u16,
     pub bits_per_sample: u16,
+    /// IEEE floating-point samples (32- or 64-bit) instead of integers.
+    pub float: bool,
 }
 
 impl PcmFormat {
-    pub const CD: PcmFormat = PcmFormat { sample_rate: 44100, channels: 2, bits_per_sample: 16 };
+    pub const CD: PcmFormat = PcmFormat { sample_rate: 44100, channels: 2, bits_per_sample: 16, float: false };
+
+    /// An integer PCM format.
+    pub const fn int(sample_rate: u32, channels: u16, bits_per_sample: u16) -> PcmFormat {
+        PcmFormat { sample_rate, channels, bits_per_sample, float: false }
+    }
+
+    /// A floating-point format (32-bit unless `bits` is 64).
+    pub const fn float(sample_rate: u32, channels: u16, bits: u16) -> PcmFormat {
+        PcmFormat { sample_rate, channels, bits_per_sample: bits, float: true }
+    }
 
     pub fn bytes_per_sample(&self) -> u32 {
         (self.bits_per_sample as u32).div_ceil(8)
@@ -33,7 +45,11 @@ impl PcmFormat {
         if self.channels == 0 || self.channels > 8 {
             return Err(format!("unsupported channel count {}", self.channels));
         }
-        if !matches!(self.bits_per_sample, 8 | 16 | 24 | 32) {
+        if self.float {
+            if !matches!(self.bits_per_sample, 32 | 64) {
+                return Err(format!("unsupported floating-point sample size {}", self.bits_per_sample));
+            }
+        } else if !matches!(self.bits_per_sample, 8 | 16 | 24 | 32) {
             return Err(format!("unsupported bit depth {}", self.bits_per_sample));
         }
         if self.sample_rate == 0 {
@@ -45,7 +61,8 @@ impl PcmFormat {
 
 impl fmt::Display for PcmFormat {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} Hz, {}-bit, {} ch", self.sample_rate, self.bits_per_sample, self.channels)
+        let kind = if self.float { " float" } else { "" };
+        write!(f, "{} Hz, {}-bit{kind}, {} ch", self.sample_rate, self.bits_per_sample, self.channels)
     }
 }
 
@@ -79,6 +96,20 @@ impl OutputFormat {
             OutputFormat::Ogg => "ogg",
             OutputFormat::Opus => "opus",
         }
+    }
+
+    /// Whether the format can store floating-point samples (lossy formats
+    /// encode from them).
+    pub fn holds_float(&self) -> bool {
+        matches!(
+            self,
+            OutputFormat::Wav
+                | OutputFormat::Aiff
+                | OutputFormat::WavPack
+                | OutputFormat::Mp3
+                | OutputFormat::Ogg
+                | OutputFormat::Opus
+        )
     }
 
     pub fn is_lossy(&self) -> bool {

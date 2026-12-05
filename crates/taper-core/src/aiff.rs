@@ -91,10 +91,12 @@ pub fn parse_layout(path: &Path) -> Result<AiffLayout> {
                 let bits = be16(&b[6..8]);
                 let rate = ext80_to_f64(b[8..18].try_into().unwrap());
                 let mut little = false;
+                let mut float = false;
                 if aifc && b.len() >= 22 {
                     match &b[18..22] {
                         b"NONE" | b"twos" => {}
                         b"sowt" => little = true,
+                        b"fl32" | b"FL32" | b"fl64" | b"FL64" => float = true,
                         other => {
                             return Err(Error::format(
                                 path,
@@ -105,7 +107,8 @@ pub fn parse_layout(path: &Path) -> Result<AiffLayout> {
                 }
                 // Container size rounds up to whole bytes.
                 let container_bits = (bits as u32).div_ceil(8) as u16 * 8;
-                let pf = PcmFormat { sample_rate: rate.round() as u32, channels, bits_per_sample: container_bits };
+                let pf =
+                    PcmFormat { sample_rate: rate.round() as u32, channels, bits_per_sample: container_bits, float };
                 pf.validate().map_err(|m| Error::format(path, m))?;
                 comm = Some((pf, little));
             }
@@ -213,21 +216,43 @@ pub struct AiffWriter {
 }
 
 fn aiff_header(format: PcmFormat, data_len: u64) -> Result<Vec<u8>> {
-    if data_len + 54 > u32::MAX as u64 {
+    // Floating point needs AIFF-C ('fl32'/'fl64'), which adds an FVER chunk
+    // and a compression type and name to COMM.
+    let aifc = format.float;
+    // Pascal-string name "IEEE 32-bit float": 1 + 17 bytes, already even.
+    let comm_len: u64 = if aifc { 18 + 4 + 18 } else { 18 };
+    let fver_len: u64 = if aifc { 8 + 4 } else { 0 };
+    let header_len = 12 + fver_len + 8 + comm_len + 16;
+    if data_len + header_len > u32::MAX as u64 {
         return Err(Error::msg("output is larger than 4 GB, which an AIFF file cannot hold"));
     }
     let frames = data_len / format.block_align() as u64;
-    let mut h = Vec::with_capacity(54);
-    let form_size = 4 + (8 + 18) + (8 + 8 + data_len + (data_len & 1));
+    let mut h = Vec::with_capacity(header_len as usize);
+    let form_size = header_len - 8 + data_len + (data_len & 1);
     h.extend_from_slice(b"FORM");
     h.extend_from_slice(&(form_size as u32).to_be_bytes());
-    h.extend_from_slice(b"AIFF");
+    h.extend_from_slice(if aifc { b"AIFC" } else { b"AIFF" });
+    if aifc {
+        h.extend_from_slice(b"FVER");
+        h.extend_from_slice(&4u32.to_be_bytes());
+        h.extend_from_slice(&0xA280_5140u32.to_be_bytes()); // AIFF-C version 1
+    }
     h.extend_from_slice(b"COMM");
-    h.extend_from_slice(&18u32.to_be_bytes());
+    h.extend_from_slice(&(comm_len as u32).to_be_bytes());
     h.extend_from_slice(&format.channels.to_be_bytes());
     h.extend_from_slice(&(frames as u32).to_be_bytes());
     h.extend_from_slice(&format.bits_per_sample.to_be_bytes());
     h.extend_from_slice(&u32_to_ext80(format.sample_rate));
+    if aifc {
+        let (id, name): (&[u8; 4], &[u8]) = if format.bits_per_sample == 64 {
+            (b"fl64", b"IEEE 64-bit float")
+        } else {
+            (b"fl32", b"IEEE 32-bit float")
+        };
+        h.extend_from_slice(id);
+        h.push(name.len() as u8);
+        h.extend_from_slice(name);
+    }
     h.extend_from_slice(b"SSND");
     h.extend_from_slice(&((8 + data_len) as u32).to_be_bytes());
     h.extend_from_slice(&0u32.to_be_bytes());

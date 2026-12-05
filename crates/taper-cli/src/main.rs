@@ -140,9 +140,9 @@ enum Cmd {
         /// New sample rate in Hz
         #[arg(short = 'r', long)]
         rate: Option<u32>,
-        /// New bit depth: 8, 16, 24 or 32
-        #[arg(short = 'b', long, value_parser = ["8", "16", "24", "32"])]
-        bits: Option<String>,
+        /// New sample format: 8, 16, 24 or 32 (integer bits), or 32f (32-bit float)
+        #[arg(short = 'b', long)]
+        bits: Option<ops::SampleFormat>,
         #[arg(long, default_value = "-resampled", allow_hyphen_values = true)]
         suffix: String,
         #[command(flatten)]
@@ -602,7 +602,6 @@ fn run(cmd: Cmd) -> Result<bool> {
             if rate.is_none() && bits.is_none() {
                 bail!("give --rate and/or --bits");
             }
-            let bits = bits.map(|b| b.parse::<u16>().expect("validated"));
             each_file(&files, |f| {
                 let spec = spec_like_input(&out, f)?;
                 let dest = spec.path_for(f, &suffix);
@@ -723,7 +722,10 @@ fn convert(a: ConvertArgs, forced: Option<OutputFormat>) -> Result<bool> {
             ops::convert(f, &dest, &spec)?;
             // WAV and AIFF stay canonical (no tag chunks) for trading.
             if !a.no_tags && !matches!(spec.format, OutputFormat::Wav | OutputFormat::Aiff) {
-                tags::copy(f, &dest).with_context(|| format!("copying tags to {}", dest.display()))?;
+                // The audio is fine either way; a tag problem is only a warning.
+                if let Err(e) = tags::copy(f, &dest) {
+                    eprintln!("warning: tags not copied to {}: {e}", dest.display());
+                }
             }
             if a.delete_source {
                 std::fs::remove_file(f).with_context(|| format!("could not delete {}", f.display()))?;

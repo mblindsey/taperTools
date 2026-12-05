@@ -9,6 +9,7 @@ use crate::format::PcmFormat;
 
 const WAVE_FORMAT_PCM: u16 = 1;
 const WAVE_FORMAT_EXTENSIBLE: u16 = 0xFFFE;
+const WAVE_FORMAT_IEEE_FLOAT: u16 = 3;
 
 /// What we learned from walking a WAV file's chunks.
 #[derive(Clone, Debug)]
@@ -129,23 +130,27 @@ pub fn parse_layout(path: &Path) -> Result<WavLayout> {
                 let block_align = u16le(&b[12..14]);
                 let mut bits = u16le(&b[14..16]);
                 let extensible = tag == WAVE_FORMAT_EXTENSIBLE;
+                let mut float = false;
                 if extensible {
                     if b.len() < 40 {
                         return Err(Error::format(path, "WAVE_FORMAT_EXTENSIBLE fmt chunk too short"));
                     }
                     let valid_bits = u16le(&b[18..20]);
                     let sub = u16le(&b[24..26]);
-                    if sub != WAVE_FORMAT_PCM {
-                        return Err(Error::format(path, "only integer PCM WAV files are supported"));
+                    if sub != WAVE_FORMAT_PCM && sub != WAVE_FORMAT_IEEE_FLOAT {
+                        return Err(Error::format(path, "only PCM and floating-point WAV files are supported"));
                     }
+                    float = sub == WAVE_FORMAT_IEEE_FLOAT;
                     if valid_bits != 0 && valid_bits != bits {
                         // Container bits drive the byte layout; keep those.
                         bits = bits.max(valid_bits);
                     }
+                } else if tag == WAVE_FORMAT_IEEE_FLOAT {
+                    float = true;
                 } else if tag != WAVE_FORMAT_PCM {
                     return Err(Error::format(path, format!("unsupported WAV encoding (format tag {tag:#x})")));
                 }
-                let pf = PcmFormat { sample_rate, channels, bits_per_sample: bits };
+                let pf = PcmFormat { sample_rate, channels, bits_per_sample: bits, float };
                 pf.validate().map_err(|m| Error::format(path, m))?;
                 if block_align as u32 != pf.block_align() {
                     return Err(Error::format(path, "fmt chunk block align does not match channels and bit depth"));
@@ -258,7 +263,8 @@ pub fn canonical_header(format: PcmFormat, data_len: u64) -> Result<[u8; 44]> {
     h[8..12].copy_from_slice(b"WAVE");
     h[12..16].copy_from_slice(b"fmt ");
     h[16..20].copy_from_slice(&16u32.to_le_bytes());
-    h[20..22].copy_from_slice(&WAVE_FORMAT_PCM.to_le_bytes());
+    let tag = if format.float { WAVE_FORMAT_IEEE_FLOAT } else { WAVE_FORMAT_PCM };
+    h[20..22].copy_from_slice(&tag.to_le_bytes());
     h[22..24].copy_from_slice(&format.channels.to_le_bytes());
     h[24..28].copy_from_slice(&format.sample_rate.to_le_bytes());
     h[28..32].copy_from_slice(&(format.bytes_per_sec() as u32).to_le_bytes());

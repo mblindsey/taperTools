@@ -68,7 +68,7 @@ pub fn read_streaminfo(path: &Path) -> Result<StreamInfo> {
     let total_samples = packed & 0xF_FFFF_FFFF;
     let mut md5 = [0u8; 16];
     md5.copy_from_slice(&si[18..34]);
-    let format = PcmFormat { sample_rate, channels, bits_per_sample: bits.div_ceil(8) * 8 };
+    let format = PcmFormat { sample_rate, channels, bits_per_sample: bits.div_ceil(8) * 8, float: false };
     Ok(StreamInfo { format, stored_bits: bits, total_samples, md5, min_blocksize, max_blocksize, marker_offset })
 }
 

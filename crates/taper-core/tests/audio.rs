@@ -43,7 +43,7 @@ fn spec(dir: &Path, format: OutputFormat) -> OutputSpec {
 fn convert_roundtrips_all_formats_and_depths() {
     let dir = tempfile::tempdir().unwrap();
     for (rate, ch, bits) in [(44100, 2, 16), (96000, 2, 24), (48000, 1, 8), (48000, 6, 24), (44100, 2, 32)] {
-        let fmt = PcmFormat { sample_rate: rate, channels: ch, bits_per_sample: bits };
+        let fmt = PcmFormat { sample_rate: rate, channels: ch, bits_per_sample: bits, float: false };
         let data = pcm(fmt.block_align() as usize * 12345, rate + ch as u32);
         let src = dir.path().join(format!("src-{rate}-{ch}-{bits}.wav"));
         write_wav(&src, fmt, &data);
@@ -210,7 +210,7 @@ fn sbe_fix_in_place() {
 #[test]
 fn trim_and_pad() {
     let dir = tempfile::tempdir().unwrap();
-    let fmt = PcmFormat { sample_rate: 48000, channels: 2, bits_per_sample: 24 };
+    let fmt = PcmFormat { sample_rate: 48000, channels: 2, bits_per_sample: 24, float: false };
     let mut d = vec![0u8; 600];
     d.extend(pcm(6000, 5).iter().map(|b| b | 1));
     d.extend(vec![0u8; 1200]);

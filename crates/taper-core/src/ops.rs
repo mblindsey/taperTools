@@ -169,6 +169,7 @@ pub fn format_info(path: &Path, i: &AudioInfo) -> String {
     s.push_str(&format!("Length:                    {}\n", format_length(i.data_len, f)));
     s.push_str(&format!("Channels:                  {}\n", f.channels));
     s.push_str(&format!("Bits/sample:               {}\n", f.bits_per_sample));
+    s.push_str(&format!("Sample format:             {}\n", if f.float { "IEEE float" } else { "integer PCM" }));
     if let Some(fl) = &i.flac {
         if fl.stored_bits != f.bits_per_sample {
             s.push_str(&format!("Stored bits/sample:        {}\n", fl.stored_bits));
@@ -736,7 +737,7 @@ fn read_floats(r: &mut dyn audio::PcmRead, mut f: impl FnMut(&[f32]) -> Result<(
         let whole = n / align * align;
         if whole > 0 {
             floats.clear();
-            crate::resample::pcm_to_f32(fmt.bits_per_sample, &buf[..whole], &mut floats);
+            crate::resample::pcm_to_f32(&fmt, &buf[..whole], &mut floats);
             f(&floats)?;
         }
         if n < buf.len() {
@@ -745,13 +746,41 @@ fn read_floats(r: &mut dyn audio::PcmRead, mut f: impl FnMut(&[f32]) -> Result<(
     }
 }
 
-/// Change sample rate and/or bit depth (with TPDF dither when reducing it).
-pub fn resample(input: &Path, dest: &Path, rate: Option<u32>, bits: Option<u16>, spec: &OutputSpec) -> Result<()> {
+/// Sample format for `resample`: integer bits, or 32/64-bit float.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SampleFormat {
+    pub bits: u16,
+    pub float: bool,
+}
+
+impl std::str::FromStr for SampleFormat {
+    type Err = String;
+    /// `8`, `16`, `24`, `32` (integer) or `32f` / `float` / `64f`.
+    fn from_str(s: &str) -> std::result::Result<Self, String> {
+        match s.to_ascii_lowercase().as_str() {
+            "8" | "16" | "24" | "32" => Ok(SampleFormat { bits: s.parse().unwrap(), float: false }),
+            "32f" | "f32" | "float" => Ok(SampleFormat { bits: 32, float: true }),
+            "64f" | "f64" | "double" => Ok(SampleFormat { bits: 64, float: true }),
+            _ => Err(format!("bad sample format {s:?} (use 8, 16, 24, 32 or 32f)")),
+        }
+    }
+}
+
+/// Change sample rate and/or sample format (with TPDF dither when going to
+/// fewer integer bits).
+pub fn resample(
+    input: &Path,
+    dest: &Path,
+    rate: Option<u32>,
+    sample: Option<SampleFormat>,
+    spec: &OutputSpec,
+) -> Result<()> {
     let mut r = audio::open(input)?;
     let src = r.format();
     let out = PcmFormat {
         sample_rate: rate.unwrap_or(src.sample_rate),
-        bits_per_sample: bits.unwrap_or(src.bits_per_sample),
+        bits_per_sample: sample.map_or(src.bits_per_sample, |s| s.bits),
+        float: sample.map_or(src.float, |s| s.float),
         ..src
     };
     out.validate().map_err(|m| Error::format(input, m))?;
@@ -762,7 +791,7 @@ pub fn resample(input: &Path, dest: &Path, rate: Option<u32>, bits: Option<u16>,
     let mut rs = (out.sample_rate != src.sample_rate)
         .then(|| crate::resample::Resampler::new(src.sample_rate, out.sample_rate, src.channels as usize));
     let out_frames = rs.as_ref().map_or(frames, |rs| rs.output_len(frames));
-    let mut q = crate::dsp::Quantizer::new(out.bits_per_sample);
+    let mut q = crate::dsp::Quantizer::new(out);
     write_audio(dest, spec, out, Some(out_frames * out.block_align() as u64), |w| {
         let mut tmp = Vec::new();
         let mut bytes = Vec::new();
@@ -795,7 +824,7 @@ pub fn deemphasize(input: &Path, dest: &Path, spec: &OutputSpec) -> Result<()> {
     let fmt = r.format();
     let len = r.data_len();
     let mut de = crate::dsp::Deemphasis::new(fmt);
-    let mut q = crate::dsp::Quantizer::new(fmt.bits_per_sample);
+    let mut q = crate::dsp::Quantizer::new(fmt);
     write_audio(dest, spec, fmt, Some(len), |w| {
         let mut work = Vec::new();
         let mut bytes = Vec::new();

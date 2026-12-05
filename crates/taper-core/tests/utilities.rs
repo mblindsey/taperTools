@@ -28,10 +28,10 @@ fn sine_wav(path: &Path, fmt: PcmFormat, secs: f64, amp: f64) {
 fn resample_changes_rate_and_depth_with_exact_length() {
     let dir = tempfile::tempdir().unwrap();
     let src = dir.path().join("hi.wav");
-    sine_wav(&src, PcmFormat { sample_rate: 96000, channels: 2, bits_per_sample: 24 }, 2.0, 0.5);
+    sine_wav(&src, PcmFormat { sample_rate: 96000, channels: 2, bits_per_sample: 24, float: false }, 2.0, 0.5);
     let dest = dir.path().join("cd.flac");
     let spec = OutputSpec { format: OutputFormat::Flac, ..Default::default() };
-    ops::resample(&src, &dest, Some(44100), Some(16), &spec).unwrap();
+    ops::resample(&src, &dest, Some(44100), Some("16".parse().unwrap()), &spec).unwrap();
     let info = audio::info(&dest).unwrap();
     assert_eq!(info.format, PcmFormat::CD);
     assert_eq!(info.data_len, 88200 * 4);

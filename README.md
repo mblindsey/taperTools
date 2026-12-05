@@ -57,6 +57,13 @@ other commits are under the Actions tab, in each run's artifacts.
 | Batch rename | `taper rename FILES -p "gd77-05-08d1t%n"` | Tokens from tags or position; `-n` previews |
 | MP3-source check | `taper lossy-check FILES` | Finds the brick-wall lowpass that lossy encoders leave behind |
 
+**32-bit float audio** (common from field recorders such as the Zoom F-series
+and Sound Devices MixPre in 32-bit float mode) is kept exactly in WAV, AIFF-C
+and WavPack, and can be encoded to MP3, Ogg Vorbis or Opus. FLAC, APE, SHN and
+TTA can't store float, so convert with `taper resample -b 24` first (it
+dithers). `taper resample -b 32f` goes the other way. 64-bit float WAV is read
+and written too.
+
 Folders given as inputs are expanded to the audio files inside them, in the
 same order Finder and Explorer show them. Run `taper COMMAND --help` for every option.
 

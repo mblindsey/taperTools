@@ -117,7 +117,7 @@ pub fn analyze(path: &Path) -> Result<SpectrumReport> {
             break;
         }
         floats.clear();
-        crate::resample::pcm_to_f32(fmt.bits_per_sample, &raw, &mut floats);
+        crate::resample::pcm_to_f32(&fmt, &raw, &mut floats);
         let mut energy = 0.0;
         for (i, frame) in floats.chunks_exact(ch).enumerate() {
             let m = frame.iter().map(|&v| v as f64).sum::<f64>() / ch as f64;

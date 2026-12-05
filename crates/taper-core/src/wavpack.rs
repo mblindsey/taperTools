@@ -143,9 +143,9 @@ impl WavpackReader {
             md5: None,
         };
         unsafe {
-            if WavpackGetMode(wpc) & MODE_FLOAT != 0 {
-                return Err(Error::format(path, "32-bit float WavPack files are not supported yet"));
-            }
+            // Float samples come back as their raw 32-bit IEEE bits, already
+            // in WAV float layout.
+            let float = WavpackGetMode(wpc) & MODE_FLOAT != 0;
             if WavpackGetQualifyMode(wpc) & QMODE_DSD_AUDIO != 0 {
                 return Err(Error::format(path, "DSD WavPack files cannot be decoded to PCM yet"));
             }
@@ -154,6 +154,7 @@ impl WavpackReader {
                 sample_rate: WavpackGetSampleRate(wpc),
                 channels: WavpackGetNumChannels(wpc) as u16,
                 bits_per_sample: bytes * 8,
+                float,
             };
             let n = WavpackGetNumSamples64(wpc);
             if n < 0 {
@@ -319,6 +320,9 @@ unsafe impl Send for WavpackWriter {}
 impl WavpackWriter {
     pub fn create(path: &Path, format: PcmFormat, opts: &WavpackOptions) -> Result<Self> {
         format.validate().map_err(|m| Error::format(path, m))?;
+        if format.float && format.bits_per_sample != 32 {
+            return Err(Error::format(path, "WavPack holds 32-bit float, not 64-bit"));
+        }
         let file = File::create(path).at(path)?;
         let mut state =
             Box::new(OutState { file: BufWriter::with_capacity(1 << 16, file), first_block: None, error: None });
@@ -333,6 +337,8 @@ impl WavpackWriter {
             bytes_per_sample: format.bytes_per_sample() as c_int,
             num_channels: format.channels as c_int,
             sample_rate: format.sample_rate as i32,
+            // Float audio normalised to +/-1.0, as WAV float files are.
+            float_norm_exp: if format.float { 127 } else { 0 },
             channel_mask: match format.channels {
                 1 => 0x4,
                 2 => 0x3,

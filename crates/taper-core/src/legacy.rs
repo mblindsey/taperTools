@@ -87,6 +87,7 @@ fn format_from_wav_header(h: &[u8]) -> Option<PcmFormat> {
                 channels: u16::from_le_bytes([b[2], b[3]]),
                 sample_rate: u32::from_le_bytes([b[4], b[5], b[6], b[7]]),
                 bits_per_sample: u16::from_le_bytes([b[14], b[15]]),
+                float: false,
             });
         }
         p += 8 + size + (size & 1);
@@ -109,7 +110,7 @@ pub fn open_shn(path: &Path) -> Result<MemoryReader> {
     let format = match format_from_wav_header(&d.verbatim) {
         Some(f) if f.channels == channels && f.bits_per_sample == bits => f,
         // No (or a non-WAV) stored header: Shorten itself stores no sample rate.
-        _ => PcmFormat { sample_rate: 44100, channels, bits_per_sample: bits },
+        _ => PcmFormat { sample_rate: 44100, channels, bits_per_sample: bits, float: false },
     };
     format.validate().map_err(|m| Error::format(path, m))?;
     let n = d.channels.iter().map(Vec::len).min().unwrap_or(0);
@@ -145,7 +146,12 @@ impl ApeReader {
         if i.is_floating_point {
             return Err(Error::format(path, "floating-point Monkey's Audio files are not supported"));
         }
-        let format = PcmFormat { sample_rate: i.sample_rate, channels: i.channels, bits_per_sample: i.bits_per_sample };
+        let format = PcmFormat {
+            sample_rate: i.sample_rate,
+            channels: i.channels,
+            bits_per_sample: i.bits_per_sample,
+            float: false,
+        };
         format.validate().map_err(|m| Error::format(path, m))?;
         let total = i.total_samples * format.block_align() as u64;
         Ok(ApeReader { dec, format, total, frame: 0, out: Vec::new(), pos: 0, path: path.to_path_buf() })
@@ -188,7 +194,12 @@ impl PcmRead for ApeReader {
 pub fn open_tta(path: &Path) -> Result<MemoryReader> {
     let bytes = read_file(path)?;
     let (h, samples) = oxideav_tta::decode(&bytes).map_err(|e| Error::format(path, format!("TTA: {e}")))?;
-    let format = PcmFormat { sample_rate: h.sample_rate, channels: h.channels, bits_per_sample: h.bits_per_sample };
+    let format = PcmFormat {
+        sample_rate: h.sample_rate,
+        channels: h.channels,
+        bits_per_sample: h.bits_per_sample,
+        float: false,
+    };
     format.validate().map_err(|m| Error::format(path, m))?;
     let mut data = Vec::new();
     samples_to_bytes(&samples, format.bytes_per_sample() as usize, &mut data);

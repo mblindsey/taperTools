@@ -95,7 +95,7 @@ mod tests {
     fn lengths() {
         let cd = PcmFormat::CD;
         assert_eq!(format_length(176400 * 62 + 2352 * 3, cd), "1:02.03");
-        let hi = PcmFormat { sample_rate: 96000, channels: 2, bits_per_sample: 24 };
+        let hi = PcmFormat { sample_rate: 96000, channels: 2, bits_per_sample: 24, float: false };
         assert_eq!(format_length(hi.bytes_per_sec() * 61 + hi.bytes_per_sec() / 2, hi), "1:01.500");
     }
 

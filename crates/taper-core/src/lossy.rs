@@ -60,7 +60,7 @@ impl Default for LossyOptions {
 
 /// Collects whole frames from arbitrary byte chunks and converts them to f32.
 struct SampleBuf {
-    bits: u16,
+    fmt: PcmFormat,
     block_align: usize,
     pending: Vec<u8>,
     floats: Vec<f32>,
@@ -68,12 +68,7 @@ struct SampleBuf {
 
 impl SampleBuf {
     fn new(fmt: PcmFormat) -> SampleBuf {
-        SampleBuf {
-            bits: fmt.bits_per_sample,
-            block_align: fmt.block_align() as usize,
-            pending: Vec::new(),
-            floats: Vec::new(),
-        }
+        SampleBuf { fmt, block_align: fmt.block_align() as usize, pending: Vec::new(), floats: Vec::new() }
     }
 
     /// Converts `data` (plus any leftover partial frame) into `self.floats`.
@@ -82,12 +77,12 @@ impl SampleBuf {
         let bps = self.block_align;
         if self.pending.is_empty() {
             let whole = data.len() / bps * bps;
-            pcm_to_f32(self.bits, &data[..whole], &mut self.floats);
+            pcm_to_f32(&self.fmt, &data[..whole], &mut self.floats);
             self.pending.extend_from_slice(&data[whole..]);
         } else {
             self.pending.extend_from_slice(data);
             let whole = self.pending.len() / bps * bps;
-            pcm_to_f32(self.bits, &self.pending[..whole], &mut self.floats);
+            pcm_to_f32(&self.fmt, &self.pending[..whole], &mut self.floats);
             self.pending.drain(..whole);
         }
     }
