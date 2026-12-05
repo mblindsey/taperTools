@@ -654,7 +654,7 @@ tip = "Plugins run in order from the top. Move this one up or down, or remove it
 doc = "process.md#plugin-chain"
 
 [process.plugin_settings]
-tip = "The plugin's controls, as sliders. Its own window isn't shown yet."
+tip = "The plugin's controls, as sliders, for plugins without a window of their own."
 doc = "process.md#plugin-settings"
 
 [process.level]

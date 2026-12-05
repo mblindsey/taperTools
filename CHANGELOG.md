@@ -28,6 +28,13 @@ The tabs are now **1 Files → 2 Editor → 3 Render**, plus **Show info** and
   one-off jobs on files you already have (say MP3s from your FLACs).
 
 ### New
+- **Plugins' own windows on Windows and Linux**, as on a Mac: each VST3
+  plugin opens in a window of its own showing its real interface, which can
+  go anywhere on the screen, and is attached to the instance that plays so
+  its meters follow the sound. On Windows the window stays above
+  TaperTools'; on Linux it's an X11 window (through XWayland under
+  Wayland), with the run loop Linux plugins need for their drawing and
+  timers.
 - **Projects**: **Save project** keeps the recording, splits, processing
   (plugin settings included), show details and render settings in a
   .ttproj file, and Render saves one with the tracks. Open it later to fix

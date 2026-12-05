@@ -564,6 +564,11 @@ impl eframe::App for App {
             Tab::Tools => self.tools_tab(ui, &ctx),
         });
         self.sync_plugin_windows();
+        if cfg!(target_os = "linux") && !self.process.windows.is_empty() {
+            // Linux plugins draw and animate (meters) from timers TaperTools
+            // runs for them each frame (see taper_core's plugin windows).
+            ctx.request_repaint_after(std::time::Duration::from_millis(15));
+        }
         self.fx_window(&ctx);
         help::end_frame(&ctx, self.tab.help_key());
     }
