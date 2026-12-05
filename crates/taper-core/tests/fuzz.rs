@@ -231,6 +231,57 @@ e4:name4:show12:piece lengthi16384e6:pieces20:aaaaaaaaaaaaaaaaaaaaee";
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// Option strings typed by users (command line, settings files): every
+/// parser must give a value or an error, never a crash.
+#[test]
+fn damaged_option_strings() {
+    use taper_core::effects::{parse_pan, EqBand, FadeCurve, Normalize, Track};
+    let samples = [
+        "peak:1.5k:-2:1.4",
+        "low-shelf:100:+3",
+        "hp:40",
+        "lufs:-16",
+        "tp:-1",
+        "2,pan=L30,gain=-3,eq=peak:1k:-2,mute,solo,invert,name=Vocal",
+        "R75",
+        "1:02.37",
+        "1:02.375",
+        "123456",
+        "V0",
+        "320",
+        "24",
+        "32f",
+        "1,2,5-8",
+        "tpdf",
+        "sine",
+    ];
+    let fmt = taper_core::PcmFormat::CD;
+    let hires = taper_core::PcmFormat::int(96000, 2, 24);
+    let mut rng = Rng(0x6f70_7473);
+    let mut failures = Vec::new();
+    for case in 0..cases() * 4 {
+        let base = samples[rng.below(samples.len())];
+        let s = String::from_utf8_lossy(&damage(base.as_bytes(), &mut rng)).into_owned();
+        if let Err(e) = guarded(format!("option case {case} ({s:?})"), move || {
+            let _ = s.parse::<EqBand>();
+            let _ = s.parse::<Normalize>();
+            let _ = s.parse::<Track>();
+            let _ = s.parse::<FadeCurve>();
+            let _ = parse_pan(&s);
+            let _ = taper_core::timefmt::parse_split_point(&s, fmt);
+            let _ = taper_core::timefmt::parse_split_point(&s, hires);
+            let _ = taper_core::timefmt::parse_cue_time(&s);
+            let _ = s.parse::<taper_core::lossy::Mp3Mode>();
+            let _ = s.parse::<taper_core::ops::SampleFormat>();
+            let _ = s.parse::<taper_core::dsp::Dither>();
+            let _ = taper_core::polywav::parse_channel_list(&s);
+        }) {
+            failures.push(e);
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
 /// Deeply nested bencode must not overflow the stack.
 #[test]
 fn deeply_nested_torrent() {
