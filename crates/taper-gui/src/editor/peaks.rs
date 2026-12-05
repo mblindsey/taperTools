@@ -82,6 +82,30 @@ impl Peaks {
         }
     }
 
+    /// Runs of finest-level buckets where every channel stays below `level`
+    /// (linear, 0-1), at least `min_buckets` long: (first bucket, end bucket).
+    pub fn quiet_runs(&self, level: f32, min_buckets: usize) -> Vec<(usize, usize)> {
+        let ch = self.channels;
+        let data = &self.levels[0].data;
+        let n = data.len() / ch;
+        let mut out = Vec::new();
+        let mut start = None;
+        for b in 0..=n {
+            let quiet = b < n && data[b * ch..(b + 1) * ch].iter().all(|&(lo, hi)| lo.abs().max(hi.abs()) < level);
+            match (quiet, start) {
+                (true, None) => start = Some(b),
+                (false, Some(s)) => {
+                    if b - s >= min_buckets {
+                        out.push((s, b));
+                    }
+                    start = None;
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
     /// Min and max of channel `c` over frames [start, end), from the
     /// coarsest level that still has detail at this span.
     pub fn range(&self, c: usize, start: f64, end: f64) -> Option<(f32, f32)> {
@@ -211,6 +235,40 @@ fn scan(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `TT_BENCH=file cargo test --release -p taper-gui bench_scan -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn bench_scan() {
+        let path = std::path::PathBuf::from(std::env::var("TT_BENCH").unwrap());
+        let src = SeekSource::open(&path).unwrap();
+        let (ch, frames) = (src.format.channels as usize, src.frames);
+        let peaks = Mutex::new(Peaks::new(ch, frames));
+        let t = std::time::Instant::now();
+        let ctx = eframe::egui::Context::default();
+        scan(&path, &peaks, &AtomicU64::new(0), &AtomicBool::new(false), &ctx).unwrap();
+        let p = peaks.lock().unwrap();
+        let pairs: usize = p.levels.iter().map(|l| l.data.len()).sum();
+        println!(
+            "{:.1} min of audio scanned in {:.2?}; {} levels, {:.1} MB of peaks",
+            frames as f64 / src.format.sample_rate as f64 / 60.0,
+            t.elapsed(),
+            p.levels.len(),
+            pairs as f64 * 8.0 / 1e6
+        );
+    }
+
+    #[test]
+    fn finds_quiet_runs() {
+        let mut p = Peaks::new(2, 256 * 100);
+        for i in 0..100 {
+            let v = if (20..40).contains(&i) || (60..62).contains(&i) { 0.001 } else { 0.5 };
+            p.push(&[(-v, v), (-v * 0.5, v * 0.5)]);
+        }
+        assert_eq!(p.quiet_runs(0.01, 5), vec![(20, 40)]);
+        assert_eq!(p.quiet_runs(0.01, 2), vec![(20, 40), (60, 62)]);
+        assert!(p.quiet_runs(0.0001, 1).is_empty());
+    }
 
     #[test]
     fn levels_roll_up() {

@@ -78,8 +78,32 @@ the beginning of the file.
 - Select a split (click it, or its number in the track list) and press
   **Delete split** (Delete key) to remove it.
 
+- **Hear split** (P key) plays from three seconds before the selected
+  split, so you can check it lands in the right place.
+
 Good places to split are just before the first note of a song, or in the
 middle of the applause or tuning between songs.
+
+## Undo {#undo}
+
+**Undo** (Cmd+Z on a Mac, Ctrl+Z elsewhere) takes back the last change to
+the splits: adding, deleting, moving, nudging or importing them, or a
+**Find gaps** run. **Redo** (Shift+Cmd+Z / Shift+Ctrl+Z) puts it back.
+Typing in the title boxes has its own undo while the box is selected.
+
+## Finding gaps {#finding-gaps}
+
+**Find gaps** adds a split in the middle of every quiet stretch between
+songs. A stretch counts as a gap when it stays quieter than the level you
+set (in dBFS; 0 is the loudest possible, -40 is quiet) for at least the time
+you set.
+
+- No gaps found? Raise the level (try -35 or -30) or shorten the time.
+- Splits landing inside quiet songs? Lower the level or lengthen the time.
+
+This works best on soundboard and studio recordings. Audience recordings
+rarely go quiet between songs, because the crowd keeps going, so expect to
+place those splits by hand. Undo takes back a whole Find gaps run.
 
 ## Snap to CD frames {#snap-to-cd-frames}
 
@@ -119,6 +143,9 @@ performer for all tracks.
 `gd1977-05-08d1t01`, see [Batch rename](tools.md#batch-rename).
 
 ## Splitting {#splitting}
+
+A track length shown in red is shorter than 4 seconds, the shortest track an
+audio CD allows. A CD also holds at most 99 tracks.
 
 **Split into N tracks** writes one file per track. Your original recording
 is not changed. The tracks go next to the recording, in the same format,

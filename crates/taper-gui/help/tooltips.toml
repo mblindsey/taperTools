@@ -183,6 +183,35 @@ doc = "editor.md#splits"
 tip = "Remove the selected split, joining its track to the one before (Delete key)."
 doc = "editor.md#splits"
 
+[editor.hear_split]
+tip = "Play from three seconds before the selected split, to check it lands in the right place (P key)."
+doc = "editor.md#splits"
+
+[editor.undo]
+tip = "Take back the last change to the splits: adding, deleting, moving or importing them (Cmd+Z on a Mac, Ctrl+Z elsewhere)."
+doc = "editor.md#undo"
+
+[editor.redo]
+tip = "Put back a change you undid (Shift+Cmd+Z on a Mac, Shift+Ctrl+Z elsewhere)."
+doc = "editor.md#undo"
+
+[editor.find_gaps]
+tip = """Add a split in the middle of every quiet stretch between songs. Works best on soundboard and
+studio recordings; audience tapes rarely go quiet between songs. Undo takes the splits back."""
+doc = "editor.md#finding-gaps"
+
+[editor.gap_level]
+tip = "How quiet a gap must be. Raise it (towards 0) if no gaps are found; lower it if splits land inside songs."
+doc = "editor.md#finding-gaps"
+
+[editor.gap_length]
+tip = "How long a quiet stretch must last to count as a gap between songs."
+doc = "editor.md#finding-gaps"
+
+[editor.short_track]
+tip = "This track is shorter than 4 seconds, the shortest track an audio CD allows."
+doc = "editor.md#splitting"
+
 [editor.snap]
 tip = """Keep splits on CD frame boundaries (every 1/75 of a second), so the tracks burn to CD without
 sector boundary errors. Leave on for CD-quality (44.1 kHz) recordings."""
