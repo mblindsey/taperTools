@@ -13,6 +13,13 @@
 - Setlists found are **saved on this computer** and reused, so they outlive
   the sites. `taper setlist --sources` lists the sites, `--source` picks one,
   `--refresh` asks again.
+- **Hear FX live** in the Editor: track and master plugins now run during
+  playback (in real-time mode), so you hear a plugin as you add it and as
+  you change its settings. Plugins stay loaded while you play, so moving a
+  slider, switching a plugin or a whole chain on and off, or reordering
+  takes effect within a fraction of a second without reloading. The
+  playhead and meters allow for plugin latency, and the track meters now
+  show each track after its plugins.
 - **Recenter stereo** in the Editor tab: automatically pulls a lopsided
   stereo image back to the middle and keeps following it, with an on/off
   switch, amount, response time, optional four-band mode and mono bass, and

@@ -116,6 +116,9 @@ pub trait Plugin: Send {
     fn set_param(&mut self, id: u32, normalized: f64);
     /// How the plugin shows a value, e.g. "-6.0 dB".
     fn param_text(&self, id: u32, normalized: f64) -> String;
+    /// Process for live playback (real-time mode) rather than offline. Call
+    /// before `activate`. Offline is the default.
+    fn set_realtime(&mut self, _on: bool) {}
     /// Prepare to process `channels` channels at `rate`. Call before `process`.
     fn activate(&mut self, rate: f64, channels: usize, max_block: usize) -> Result<()>;
     /// Process one block of planar audio, `input[c].len()` frames per channel
@@ -578,10 +581,143 @@ impl PluginSlot {
     }
 }
 
+/// Block size live plugins are set up for.
+const BLOCK: usize = 2048;
+/// Spare plugins a pool keeps loaded (switched off or recently removed).
+const POOL_SPARES: usize = 32;
+
+/// What a live plugin was loaded as, so it can be found again.
+struct LiveKey {
+    plugin: PluginInfo,
+    state: Option<Vec<u8>>,
+    rate: f64,
+    channels: usize,
+    /// Parameter values last sent to it.
+    params: Vec<(u32, f64)>,
+    /// Which chain it was in and where, so a rebuild gives each place its
+    /// own instance back (with its own reverb tail and the like).
+    place: (String, usize),
+}
+
+impl LiveKey {
+    fn fits(&self, slot: &PluginSlot, rate: f64, channels: usize) -> bool {
+        self.plugin == slot.plugin && self.state == slot.state && self.rate == rate && self.channels == channels
+    }
+}
+
+/// Plugins kept loaded and running for live playback, so that changing
+/// settings doesn't reload them: the playback chain is rebuilt on every
+/// change, and each rebuild takes its plugins back from here, already
+/// active, with only the parameters that changed sent to them. Plugins that
+/// aren't used by the new chain wait here (a few dozen at most), so
+/// switching one back on is instant too.
+#[derive(Default)]
+pub struct PluginPool {
+    items: Vec<(LiveKey, Box<dyn Plugin>)>,
+}
+
+impl PluginPool {
+    /// A running plugin for `slot`: one from the pool, or a new one loaded
+    /// and activated in real-time mode.
+    fn take(
+        &mut self,
+        slot: &PluginSlot,
+        rate: f64,
+        channels: usize,
+        place: (String, usize),
+    ) -> Result<(LiveKey, Box<dyn Plugin>)> {
+        let fits = |k: &LiveKey| k.fits(slot, rate, channels);
+        let found = self
+            .items
+            .iter()
+            .position(|(k, _)| fits(k) && k.place == place)
+            .or_else(|| self.items.iter().position(|(k, _)| fits(k)));
+        if let Some(i) = found {
+            let (mut key, mut p) = self.items.remove(i);
+            for &(id, v) in &slot.params {
+                if key.params.iter().find(|(i, _)| *i == id).map(|(_, old)| *old) != Some(v) {
+                    p.set_param(id, v);
+                }
+            }
+            key.params = slot.params.clone();
+            key.place = place;
+            return Ok((key, p));
+        }
+        let s = slot.clone();
+        let p = on_main_thread(move || -> Result<Box<dyn Plugin>> {
+            let mut p = s.instantiate()?;
+            p.set_realtime(true);
+            p.activate(rate, channels, BLOCK).map_err(|e| Error::msg(format!("{}: {e}", s.plugin.name)))?;
+            Ok(p)
+        })?;
+        let key = LiveKey {
+            plugin: slot.plugin.clone(),
+            state: slot.state.clone(),
+            rate,
+            channels,
+            params: slot.params.clone(),
+            place,
+        };
+        Ok((key, p))
+    }
+
+    fn put(&mut self, key: LiveKey, p: Box<dyn Plugin>) {
+        self.items.push((key, p));
+    }
+
+    /// Unload the spares beyond what the pool keeps.
+    fn trim(&mut self) {
+        if self.items.len() > POOL_SPARES {
+            let extra: Vec<Box<dyn Plugin>> =
+                self.items.drain(..self.items.len() - POOL_SPARES).map(|(_, p)| p).collect();
+            unload(extra);
+        }
+    }
+
+    /// How many plugins are loaded and waiting.
+    pub fn len(&self) -> usize {
+        self.items.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
+}
+
+impl Drop for PluginPool {
+    fn drop(&mut self) {
+        unload(self.items.drain(..).map(|(_, p)| p).collect());
+    }
+}
+
+/// Deactivate and free plugins on the main thread.
+fn unload(plugins: Vec<Box<dyn Plugin>>) {
+    if plugins.is_empty() {
+        return;
+    }
+    on_main_thread(move || {
+        for mut p in plugins {
+            p.deactivate();
+            drop(p);
+        }
+    });
+}
+
+/// A switched-off plugin in a live chain: it stays loaded, and its place
+/// in the chain delays the audio by its latency, so switching it never
+/// shifts the timing.
+struct Skip {
+    off: bool,
+    delay: Vec<std::collections::VecDeque<f32>>,
+}
+
 /// Runs interleaved audio through a list of plugins, compensating latency:
 /// output is the same length as input, aligned with it.
 pub struct Chain {
     plugins: Vec<Box<dyn Plugin>>,
+    /// For a live chain: where each plugin came from (to give it back to
+    /// the pool) and whether it is switched off.
+    live: Vec<(LiveKey, Skip)>,
     channels: usize,
     block: usize,
     /// Frames still to drop from the start (total latency).
@@ -610,6 +746,7 @@ impl Chain {
         })?;
         Ok(Chain {
             plugins,
+            live: Vec::new(),
             channels,
             block,
             skip: latency,
@@ -617,6 +754,65 @@ impl Chain {
             planar_in: vec![vec![0.0; block]; channels],
             planar_out: vec![vec![0.0; block]; channels],
         })
+    }
+
+    /// A chain for live playback, with its plugins taken from (and later
+    /// given back to) `pool`. Every slot is loaded, bypassed or not, and
+    /// with `on` false all of them are switched off, so switching never
+    /// reloads anything. The output is not shifted back by the latency: it
+    /// comes out `latency()` frames late, steadily, for the player to allow
+    /// for.
+    /// `place` names the chain (say, the master or a track), so a rebuilt
+    /// chain gets its own plugins back.
+    pub fn live(
+        slots: &[PluginSlot],
+        on: bool,
+        rate: f64,
+        channels: usize,
+        place: &str,
+        pool: &mut PluginPool,
+    ) -> Result<Chain> {
+        let mut plugins = Vec::new();
+        let mut live = Vec::new();
+        let mut latency = 0u64;
+        for (i, s) in slots.iter().enumerate() {
+            let (key, p) = match pool.take(s, rate, channels, (place.to_string(), i)) {
+                Ok(x) => x,
+                Err(e) => {
+                    // Give back what was taken before reporting it.
+                    for (p, (k, _)) in plugins.into_iter().zip(live) {
+                        pool.put(k, p);
+                    }
+                    return Err(e);
+                }
+            };
+            let lat = p.latency() as usize;
+            latency += lat as u64;
+            let skip = Skip {
+                off: !on || s.bypass,
+                delay: if lat > 0 { vec![std::iter::repeat(0.0).take(lat).collect(); channels] } else { Vec::new() },
+            };
+            plugins.push(p);
+            live.push((key, skip));
+        }
+        pool.trim();
+        Ok(Chain {
+            plugins,
+            live,
+            channels,
+            block: BLOCK,
+            skip: 0,
+            latency,
+            planar_in: vec![vec![0.0; BLOCK]; channels],
+            planar_out: vec![vec![0.0; BLOCK]; channels],
+        })
+    }
+
+    /// Give a live chain's plugins back to the pool, still running.
+    pub fn release(&mut self, pool: &mut PluginPool) {
+        for (p, (k, _)) in self.plugins.drain(..).zip(self.live.drain(..)) {
+            pool.put(k, p);
+        }
     }
 
     /// Frames the chain's plugins hold back in total.
@@ -650,7 +846,19 @@ impl Chain {
                 buf[i] = v;
             }
         }
-        for p in &mut self.plugins {
+        for (i, p) in self.plugins.iter_mut().enumerate() {
+            if let Some((_, skip)) = self.live.get_mut(i).filter(|(_, s)| s.off) {
+                // Switched off: only its latency, as a delay.
+                if !skip.delay.is_empty() {
+                    for (buf, d) in self.planar_in.iter_mut().zip(&mut skip.delay) {
+                        for v in &mut buf[..frames] {
+                            d.push_back(*v);
+                            *v = d.pop_front().unwrap_or(0.0);
+                        }
+                    }
+                }
+                continue;
+            }
             for buf in &mut self.planar_out {
                 buf[..frames].fill(0.0);
             }
@@ -709,6 +917,118 @@ impl Drop for Chain {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A stand-in plugin: delays by `lat` frames and scales by its one
+    /// parameter (0..1).
+    struct Fake {
+        info: PluginInfo,
+        lat: usize,
+        gain: f64,
+        hist: Vec<std::collections::VecDeque<f32>>,
+    }
+
+    impl Plugin for Fake {
+        fn info(&self) -> &PluginInfo {
+            &self.info
+        }
+        fn params(&self) -> Vec<ParamInfo> {
+            Vec::new()
+        }
+        fn param(&self, _: u32) -> f64 {
+            self.gain
+        }
+        fn set_param(&mut self, _: u32, v: f64) {
+            self.gain = v;
+        }
+        fn param_text(&self, _: u32, v: f64) -> String {
+            v.to_string()
+        }
+        fn activate(&mut self, _: f64, channels: usize, _: usize) -> Result<()> {
+            self.hist = vec![std::iter::repeat(0.0).take(self.lat).collect(); channels];
+            Ok(())
+        }
+        fn process(&mut self, input: &[Vec<f32>], output: &mut [Vec<f32>], frames: usize) -> Result<()> {
+            for ((i, o), h) in input.iter().zip(output.iter_mut()).zip(&mut self.hist) {
+                for f in 0..frames {
+                    h.push_back(i[f] * self.gain as f32);
+                    o[f] = h.pop_front().unwrap();
+                }
+            }
+            Ok(())
+        }
+        fn latency(&self) -> u32 {
+            self.lat as u32
+        }
+        fn deactivate(&mut self) {}
+        fn save_state(&mut self) -> Result<Vec<u8>> {
+            Ok(Vec::new())
+        }
+        fn load_state(&mut self, _: &[u8]) -> Result<()> {
+            Ok(())
+        }
+    }
+
+    fn fake_slot(name: &str) -> PluginSlot {
+        PluginSlot::new(PluginInfo {
+            format: Format::Vst3,
+            path: name.into(),
+            id: name.into(),
+            name: name.into(),
+            vendor: String::new(),
+            category: String::new(),
+        })
+    }
+
+    /// A pool already holding a running fake for `slot`.
+    fn pool_with(slot: &PluginSlot, lat: usize, gain: f64) -> PluginPool {
+        let mut f = Fake { info: slot.plugin.clone(), lat, gain, hist: Vec::new() };
+        f.activate(48_000.0, 1, BLOCK).unwrap();
+        let mut pool = PluginPool::default();
+        let key = LiveKey {
+            plugin: slot.plugin.clone(),
+            state: None,
+            rate: 48_000.0,
+            channels: 1,
+            params: vec![(0, gain)],
+            place: ("master".into(), 0),
+        };
+        pool.put(key, Box::new(f));
+        pool
+    }
+
+    #[test]
+    fn live_chain_keeps_its_latency_when_switched_off() {
+        let mut slot = fake_slot("delay");
+        slot.params = vec![(0, 0.5)];
+        let mut pool = pool_with(&slot, 3, 0.5);
+        let input: Vec<f32> = (1..=10).map(|v| v as f32).collect();
+        let mut chain = Chain::live(std::slice::from_ref(&slot), true, 48_000.0, 1, "master", &mut pool).unwrap();
+        assert!(pool.is_empty());
+        assert_eq!(chain.latency(), 3);
+        let mut buf = input.clone();
+        chain.process(&mut buf).unwrap();
+        // Not shifted back: three frames late, and at half level.
+        assert_eq!(buf, vec![0.0, 0.0, 0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5]);
+        chain.release(&mut pool);
+        assert_eq!(pool.len(), 1);
+
+        // Switched off: the same instance, now just a three-frame delay.
+        let mut chain = Chain::live(std::slice::from_ref(&slot), false, 48_000.0, 1, "master", &mut pool).unwrap();
+        let mut buf = input.clone();
+        chain.process(&mut buf).unwrap();
+        assert_eq!(buf, vec![0.0, 0.0, 0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0]);
+        chain.release(&mut pool);
+
+        // A changed setting reaches the running instance.
+        slot.params = vec![(0, 1.0)];
+        let mut chain = Chain::live(std::slice::from_ref(&slot), true, 48_000.0, 1, "master", &mut pool).unwrap();
+        let mut buf = vec![1.0; 6];
+        chain.process(&mut buf).unwrap();
+        // Its own history (the end of the last run, at full level) comes out first.
+        assert_eq!(&buf[3..], &[1.0, 1.0, 1.0]);
+        chain.release(&mut pool);
+        assert_eq!(pool.len(), 1);
+    }
 
     #[test]
     fn base64_roundtrip() {

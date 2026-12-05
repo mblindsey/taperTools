@@ -476,6 +476,8 @@ pub struct Vst3Plugin {
     separate_controller: bool,
     _host: ComWrapper<HostApp>,
     pending: Vec<(u32, f64)>,
+    /// Process in real-time mode (live playback) instead of offline.
+    realtime: bool,
     active: bool,
     in_ch: usize,
     out_ch: usize,
@@ -552,6 +554,7 @@ impl Vst3Plugin {
                 separate_controller: separate,
                 _host: host,
                 pending: Vec::new(),
+                realtime: false,
                 active: false,
                 in_ch: 0,
                 out_ch: 0,
@@ -585,7 +588,21 @@ fn arrangement(ch: usize) -> u64 {
     }
 }
 
+impl Vst3Plugin {
+    fn mode(&self) -> i32 {
+        if self.realtime {
+            ProcessModes_::kRealtime as i32
+        } else {
+            ProcessModes_::kOffline as i32
+        }
+    }
+}
+
 impl Plugin for Vst3Plugin {
+    fn set_realtime(&mut self, on: bool) {
+        self.realtime = on;
+    }
+
     fn info(&self) -> &PluginInfo {
         &self.info
     }
@@ -686,7 +703,7 @@ impl Plugin for Vst3Plugin {
                 return Err(fail("can't process 32-bit float audio"));
             }
             let mut setup = ProcessSetup {
-                processMode: ProcessModes_::kOffline as i32,
+                processMode: self.mode(),
                 symbolicSampleSize: SymbolicSampleSizes_::kSample32 as i32,
                 maxSamplesPerBlock: max_block as i32,
                 sampleRate: rate,
@@ -759,7 +776,7 @@ impl Plugin for Vst3Plugin {
         // kPlaying | kTempoValid | kTimeSigValid | kContTimeValid
         ctx.state = 2 | (1 << 10) | (1 << 13) | (1 << 17);
         let mut data = ProcessData {
-            processMode: ProcessModes_::kOffline as i32,
+            processMode: self.mode(),
             symbolicSampleSize: SymbolicSampleSizes_::kSample32 as i32,
             numSamples: frames as i32,
             numInputs: if self.in_ch > 0 { 1 } else { 0 },
