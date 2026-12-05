@@ -102,3 +102,56 @@ fn rename_uses_tags_swaps_safely_and_refuses_collisions() {
     let plan = ops::rename_plan(&files[..1], "a:b?%i").unwrap();
     assert_eq!(plan[0].1.file_name().unwrap(), "a_b_01.wav");
 }
+
+fn noise_wav(path: &Path, secs: f64, lowpass_poles: usize, lowpass_hz: f64) {
+    let fmt = PcmFormat::CD;
+    let n = (44100.0 * secs) as usize;
+    let mut x: u32 = 12345;
+    let a = (-2.0 * std::f64::consts::PI * lowpass_hz / 44100.0).exp();
+    let mut state = vec![0f64; lowpass_poles];
+    let mut data = Vec::new();
+    for _ in 0..n {
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        let mut v = (x as f64 / u32::MAX as f64 - 0.5) * 0.5;
+        for s in &mut state {
+            *s = (1.0 - a) * v + a * *s;
+            v = *s;
+        }
+        let q = ((v * 32767.0 * if lowpass_poles > 0 { 3.0 } else { 1.0 }) as i32).clamp(-32768, 32767) as i16;
+        data.extend_from_slice(&q.to_le_bytes());
+        data.extend_from_slice(&q.to_le_bytes());
+    }
+    let mut w: Box<dyn PcmWrite> = Box::new(WavWriter::create(path, fmt).unwrap());
+    w.write(&data).unwrap();
+    w.finish().unwrap();
+}
+
+#[test]
+fn spectrum_spots_a_lossy_shelf() {
+    use taper_core::spectrum::{analyze, Verdict};
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let full = d.join("full.wav");
+    noise_wav(&full, 6.0, 0, 0.0);
+    let r = analyze(&full).unwrap();
+    assert_eq!(r.verdict, Verdict::FullBandwidth, "{r:?}");
+
+    // Through 32 kHz and back: a brick wall just under 16 kHz, like a 128k MP3.
+    let spec = OutputSpec::default();
+    let low = d.join("low.wav");
+    ops::resample(&full, &low, Some(32000), None, &spec).unwrap();
+    let shelf = d.join("shelf.wav");
+    ops::resample(&low, &shelf, Some(44100), None, &spec).unwrap();
+    let r = analyze(&shelf).unwrap();
+    assert_eq!(r.verdict, Verdict::BrickWall, "cutoff {} drop {}", r.cutoff_hz, r.drop_db);
+    assert!((15000.0..16500.0).contains(&r.cutoff_hz), "{}", r.cutoff_hz);
+    assert!(r.likely_source().unwrap().contains("128"));
+
+    // A gentle analog-style rolloff is not a lossy shelf.
+    let tape = d.join("tape.wav");
+    noise_wav(&tape, 6.0, 4, 6000.0);
+    let r = analyze(&tape).unwrap();
+    assert_eq!(r.verdict, Verdict::GradualRolloff, "cutoff {} drop {}", r.cutoff_hz, r.drop_db);
+}

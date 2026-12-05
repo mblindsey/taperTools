@@ -16,6 +16,7 @@ pub mod legacy;
 pub mod lossy;
 pub mod ops;
 pub mod resample;
+pub mod spectrum;
 pub mod tags;
 pub mod timefmt;
 pub mod torrent;

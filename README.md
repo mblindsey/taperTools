@@ -7,10 +7,11 @@ TaperTools brings together the features of
 [xACT](http://xact.scottcbrown.org/),
 [Trader's Little Helper](https://tlh.easytree.org/) and
 [CD Wave](http://www.milosoftware.com/en/index.php?body=cdwave.php). It is a new
-program: none of their code or binaries are included. FLAC support comes from
-the reference libFLAC, built into the binary, so there is nothing else to install.
+program: none of their code or binaries are included. Every codec is built
+into the binary (libFLAC, WavPack, LAME, libvorbis, libopus and pure-Rust
+Monkey's Audio, Shorten and TTA), so there is nothing else to install.
 
-This is phase 1: the `taper` command-line tool. A desktop GUI and a waveform
+This is the `taper` command-line tool (phases 1 and 2). A desktop GUI and a waveform
 editor come next (see [Roadmap](#roadmap)).
 
 ## Download
@@ -34,8 +35,9 @@ other commits are under the Actions tab, in each run's artifacts.
 | Show details | `taper info FILES` | Includes the FLAC MD5 (ffp) |
 | Encode to FLAC | `taper encode FILES [-l 0-8] [--ffp] [--md5]` | Verifies while encoding; `--ffp`/`--md5` write checksum files per folder |
 | Decode to WAV | `taper decode FILES` | |
-| Convert WAV / AIFF / FLAC | `taper convert -f aiff FILES` | |
-| Test files | `taper test FILES` | Full FLAC decode with CRC and MD5 check (`flac -t`) |
+| Convert between formats | `taper convert -f FORMAT FILES` | Reads WAV, AIFF, FLAC, WavPack, APE, SHN, TTA; writes those plus MP3, Ogg Vorbis and Opus. Tags and album art are copied (not into WAV/AIFF) |
+| Listening copies | `taper convert -f mp3 --mp3 V0 FILES` | MP3 V0-V9 or CBR (gapless LAME tag), `--vorbis-quality`, `--opus-kbps` |
+| Test files | `taper test FILES` | Full decode with MD5 check (FLAC, WavPack, APE) |
 | Checksum files | `taper checksum create -t md5\|ffp\|st5\|sfv FILES` | `.st5` matches `shntool hash -m` |
 | Verify checksum files | `taper checksum verify FILES` | |
 | Fix sector boundary errors | `taper fix FILES -d OUTDIR` | Output is byte-identical to `shntool fix` (`--forward` = `-f`, `--nearest` = `-u`, `--no-pad` = `-n`) |
@@ -48,12 +50,18 @@ other commits are under the Actions tab, in each run's artifacts.
 | Pad | `taper pad FILES [--begin]` | |
 | Strip headers | `taper strip FILES` | Canonical 44-byte WAV header, extra chunks removed |
 | Torrents | `taper torrent create FOLDER -t URL [--private]`, `taper torrent info`, `taper torrent verify` | |
+| Tags | `taper tags show\|set\|copy\|remove FILES` | FLAC, WavPack, APE, MP3, M4A, Ogg, Opus, WAV, AIFF. Album art (`--cover`), taper fields (`--venue`, `--source`, `--lineage`, `--taper`, `--field KEY=VALUE`), `--number`, `--titles FILE`, `--from-cue` |
+| ReplayGain | `taper replaygain FILES [-n]` | ReplayGain 2.0 (EBU R128 loudness); album gain per folder |
+| Resample | `taper resample FILES -r 44100 -b 16` | High-quality sinc resampler, TPDF dither |
+| De-emphasis | `taper deemph FILES` | For CDs and DATs recorded with 50/15 µs pre-emphasis |
+| Batch rename | `taper rename FILES -p "gd77-05-08d1t%n"` | Tokens from tags or position; `-n` previews |
+| MP3-source check | `taper lossy-check FILES` | Finds the brick-wall lowpass that lossy encoders leave behind |
 
 Folders given as inputs are expanded to the audio files inside them, in the
 same order Finder and Explorer show them. Run `taper COMMAND --help` for every option.
 
 Common output options: `-d DIR` (output folder, default: next to the input),
-`-f wav|aiff|flac`, `-l LEVEL` (FLAC 0-8, default 8), `--force` (replace existing files),
+`-f wav|aiff|flac|wv|ape|shn|tta|mp3|ogg|opus`, `-l LEVEL` (FLAC 0-8, default 8), `--force` (replace existing files),
 `-j N` (files processed at once for `encode`/`decode`/`convert`/`test`).
 
 ### Example: prepare a show for trading
@@ -68,8 +76,8 @@ taper torrent create flac16 -t https://tracker.example/announce --private
 
 ## Roadmap
 
-1. **Command-line core** (this release): WAV, AIFF and FLAC; checksums; all shntool functions; torrents.
-2. **More formats and tags**: SHN, APE, WavPack, TTA, ALAC; MP3, Opus, Vorbis; tag editing with album art; ReplayGain, de-emphasis, resampling, batch rename, MP3-source detection.
+1. **Command-line core** (done): WAV, AIFF and FLAC; checksums; all shntool functions; torrents.
+2. **More formats and tags** (done): SHN, APE, WavPack, TTA; MP3, Opus, Vorbis; tag editing with album art; ReplayGain, de-emphasis, resampling, batch rename, MP3-source detection. Still to come: SHN seek tables (.skt), ALAC.
 3. **Info files and naming**: etree-style info .txt generation, taper file naming, band abbreviation lookup, setlist lookup, saved taper profiles (name, email, gear).
 4. **Desktop GUI**: tabbed window with drag and drop and a job queue.
 5. **Waveform editor**: zoom, play, split markers, auto-split on silence, cue sheets, recording.
@@ -87,4 +95,5 @@ cargo test
 
 ## License
 
-GPL-3.0-or-later. See [LICENSE](LICENSE). libFLAC is BSD-licensed.
+GPL-3.0-or-later. See [LICENSE](LICENSE). Bundled libraries: libFLAC, libvorbis
+(aoTuV), libopus and libogg (BSD); WavPack (BSD); LAME (LGPL).

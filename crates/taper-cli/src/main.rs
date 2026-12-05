@@ -179,6 +179,14 @@ enum Cmd {
         #[arg(short = 'n', long)]
         dry_run: bool,
     },
+    /// Look for signs that lossless files were decoded from MP3 or other lossy audio
+    LossyCheck {
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        /// Files to analyse at the same time
+        #[arg(short = 'j', long, default_value_t = default_jobs())]
+        jobs: usize,
+    },
     /// Find or fix sector boundary errors (SBEs) in a set of CD-quality tracks
     Fix(FixArgs),
     /// Create, inspect and hash-check .torrent files
@@ -624,6 +632,42 @@ fn run(cmd: Cmd) -> Result<bool> {
                 ops::rename_apply(&plan)?;
             }
             Ok(true)
+        }
+        Cmd::LossyCheck { files, jobs } => {
+            use taper_core::spectrum::{analyze, Verdict};
+            let files = audio_inputs(&files)?;
+            let suspicious = AtomicUsize::new(0);
+            let ok = parallel(
+                &files,
+                jobs,
+                |f| {
+                    let r = analyze(f)?;
+                    let k = r.cutoff_hz / 1000.0;
+                    Ok(match r.verdict {
+                        Verdict::FullBandwidth => format!("OK      {}: full bandwidth (to {k:.1} kHz)", f.display()),
+                        Verdict::GradualRolloff => format!(
+                            "OK      {}: highs roll off gradually to {k:.1} kHz (analog lineage or source, not a lossy shelf)",
+                            f.display()
+                        ),
+                        Verdict::BrickWall => {
+                            suspicious.fetch_add(1, Ordering::Relaxed);
+                            format!(
+                                "LOSSY?  {}: brick-wall cutoff at {k:.1} kHz ({:.0} dB drop), typical of {}",
+                                f.display(),
+                                r.drop_db,
+                                r.likely_source().unwrap_or("lossy encoding")
+                            )
+                        }
+                        Verdict::Inconclusive => format!("?       {}: too short or quiet to judge", f.display()),
+                    })
+                },
+                |f| f.display().to_string(),
+            );
+            let n = suspicious.into_inner();
+            if n > 0 {
+                println!("\n{n} file(s) look like they were decoded from lossy audio.");
+            }
+            Ok(ok && n == 0)
         }
         Cmd::Fix(a) => fix_cmd(a),
         Cmd::Torrent(t) => torrent_cmd(t),
