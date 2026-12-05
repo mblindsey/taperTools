@@ -187,8 +187,8 @@ fn damaged_ape() {
     fuzz_format(OutputFormat::Ape, 0x4150_4507);
 }
 
-/// Text formats: cue sheets, checksum lists, torrents, setlist.fm JSON and
-/// file names. Same idea, on the parsers that take text or bytes directly.
+/// Text formats: cue sheets, checksum lists, torrents, setlist JSON, web
+/// pages and file names. Same idea, on the parsers that take text or bytes directly.
 #[test]
 fn damaged_text_inputs() {
     let cue = "PERFORMER \"Band\"\nTITLE \"Show\"\nFILE \"a.wav\" WAVE\n  TRACK 01 AUDIO\n    TITLE \"One\"\n    INDEX 01 00:00:00\n  TRACK 02 AUDIO\n    INDEX 00 01:02:03\n    INDEX 01 01:04:00\n";
@@ -198,6 +198,8 @@ fn damaged_text_inputs() {
 d6:lengthi20e4:pathl3:sub5:b.wavee\
 e4:name4:show12:piece lengthi16384e6:pieces20:aaaaaaaaaaaaaaaaaaaaee";
     let json = r#"{"setlist":[{"eventDate":"01-02-2003","artist":{"name":"Band"},"venue":{"name":"Hall","city":{"name":"Town","state":"ST","country":{"name":"USA"}}},"sets":{"set":[{"song":[{"name":"One"},{"name":"Two"}]},{"encore":1,"song":[{"name":"Three"}]}]}}]}"#;
+    let songfish = r#"{"error":false,"data":[{"show_id":1,"showdate":"2023-12-31","artist":"Goose","songname":"Arcadia","setnumber":"e2","position":"1","transition":" > ","isoriginal":0,"original_artist":"X","footnote":"<i>with</i> &amp; guest","shownotes":"<p>Notes</p>","city":"NYC","state":"NY","country":"USA","permalink":"x.html"}]}"#;
+    let page = "<html><title>Show 11/22/97</title><nav><ul><li>Home</li></ul></nav><h2>Set I:</h2><p>A &gt; B, C -&gt; D</p><h2>Encore</h2><ol><li>01. E 5:32</li><li>F*</li></ol><h3>Notes</h3><p>&#x2192; &bogus; &#99999999;</p><!-- x --></html>";
     let name = "gd1977-05-08.sbd.miller.12345.d1t01.flac";
     let mut rng = Rng(0x7465_7874);
     let mut failures = Vec::new();
@@ -207,6 +209,8 @@ e4:name4:show12:piece lengthi16384e6:pieces20:aaaaaaaaaaaaaaaaaaaaee";
         let m = damage(md5.as_bytes(), &mut rng);
         let t = damage(torrent, &mut rng);
         let j = damage(json.as_bytes(), &mut rng);
+        let sf = damage(songfish.as_bytes(), &mut rng);
+        let pg = damage(page.as_bytes(), &mut rng);
         let n = damage(name.as_bytes(), &mut rng);
         if let Err(e) = guarded(format!("text case {case}"), move || {
             use taper_core::checksum::{parse, ChecksumKind};
@@ -219,6 +223,14 @@ e4:name4:show12:piece lengthi16384e6:pieces20:aaaaaaaaaaaaaaaaaaaaee";
             }
             let _ = taper_core::torrent::decode(&t);
             let _ = taper_core::online::parse_setlists(&String::from_utf8_lossy(&j));
+            use taper_core::setlists::{date_in_text, fetch, generic, songfish, source};
+            let _ = songfish::parse(&String::from_utf8_lossy(&sf), source("elgoose").unwrap());
+            let pg = String::from_utf8_lossy(&pg);
+            let _ = generic::parse(&pg, "https://example.org/show");
+            let _ = generic::html_to_text(&pg);
+            let _ = date_in_text(&pg);
+            let _ = fetch::robots_allows(&pg, "/x");
+            let _ = fetch::parse_wayback(&pg);
             let n = String::from_utf8_lossy(&n);
             let _ = taper_core::naming::parse(&n);
             let _ = taper_core::naming::check_identifier(&n);

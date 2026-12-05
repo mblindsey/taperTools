@@ -39,6 +39,8 @@ pub struct Profile {
     pub folder_tags: Vec<String>,
     /// Your own setlist.fm API key (free from https://api.setlist.fm).
     pub setlistfm_key: Option<String>,
+    /// Your own phish.net API key (free from https://api.phish.net/keys).
+    pub phishnet_key: Option<String>,
     /// archive.org S3 keys (https://archive.org/account/s3.php).
     pub archive_access_key: Option<String>,
     /// The secret half of the archive.org S3 key pair.

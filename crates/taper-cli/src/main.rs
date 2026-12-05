@@ -17,6 +17,7 @@ use taper_core::naming::{self, ShowDate, ShowName, YearStyle};
 use taper_core::online;
 use taper_core::ops::{self, BreakShift, CmpResult, FixOptions, OutputSpec, SplitNames};
 use taper_core::profile::{Profile, Store};
+use taper_core::setlists::{self, Keys, Options as SetlistOptions};
 use taper_core::tags::{self, TagSet, WriteMode};
 use taper_core::timefmt::{format_length, parse_split_point};
 use taper_core::util::{expand_inputs, natural_sort_paths};
@@ -232,11 +233,31 @@ enum Cmd {
         #[arg(long)]
         set: Option<String>,
     },
-    /// Fetch a show's setlist from setlist.fm (needs your free API key in a profile)
+    /// Fetch a show's setlist from a band or fan site, or setlist.fm
+    ///
+    /// Sites for the artist are tried first (phish.net, elgoose.net,
+    /// allthings.umphreys.com, ...), then setlist.fm. Setlists found are
+    /// saved on this computer and used again. `--url` reads a show page
+    /// instead, from any site.
     Setlist {
-        artist: String,
+        /// The band
+        #[arg(required_unless_present_any = ["url", "sources"])]
+        artist: Option<String>,
         /// Show date, e.g. 1977-05-08
-        date: String,
+        #[arg(required_unless_present_any = ["url", "sources"])]
+        date: Option<String>,
+        /// Read a show page instead (any site; unknown sites are a best guess)
+        #[arg(long, conflicts_with_all = ["artist", "date"])]
+        url: Option<String>,
+        /// Ask only this site (see --sources)
+        #[arg(long)]
+        source: Option<String>,
+        /// Ask the site again even if a copy is saved on this computer
+        #[arg(long)]
+        refresh: bool,
+        /// List the setlist sites TaperTools knows
+        #[arg(long)]
+        sources: bool,
         #[arg(short = 'p', long)]
         profile: Option<String>,
     },
@@ -884,37 +905,8 @@ fn run(cmd: Cmd) -> Result<bool> {
         }
         Cmd::Profile(c) => profile_cmd(c),
         Cmd::Abbr { band, online, set } => abbr_cmd(&band, online, set),
-        Cmd::Setlist { artist, date, profile } => {
-            let date = ShowDate::parse(&date).ok_or_else(|| anyhow!("can't read the date {date:?}"))?;
-            let store = Store::load()?;
-            let key = setlist_key(&store, profile.as_deref())?;
-            let found = online::fetch_setlist(&key, &artist, date)?;
-            let Some(s) = found.first() else {
-                println!("No setlist found on setlist.fm for {artist} on {date}.");
-                return Ok(false);
-            };
-            println!("{} - {}", s.artist, s.date);
-            for v in [&s.venue, &s.city, &s.tour].into_iter().flatten() {
-                println!("{v}");
-            }
-            for set in &s.sets {
-                println!("\n{}:", set.name);
-                for so in &set.songs {
-                    let mut l = so.name.clone();
-                    if let Some(c) = &so.cover_of {
-                        l += &format!(" ({c} cover)");
-                    }
-                    if let Some(g) = &so.guest {
-                        l += &format!(" (with {g})");
-                    }
-                    if so.segue {
-                        l += " >";
-                    }
-                    println!("  {l}");
-                }
-            }
-            println!("\nSource: {}", s.url);
-            Ok(true)
+        Cmd::Setlist { artist, date, url, source, refresh, sources, profile } => {
+            setlist_cmd(artist, date, url, source, refresh, sources, profile.as_deref())
         }
         Cmd::Infofile(a) => infofile_cmd(a),
         Cmd::Name(a) => name_cmd(a),
@@ -1941,6 +1933,9 @@ struct ProfileSetArgs {
     /// Your setlist.fm API key (free at https://api.setlist.fm)
     #[arg(long)]
     setlistfm_key: Option<String>,
+    /// Your phish.net API key (free at https://api.phish.net/keys)
+    #[arg(long)]
+    phishnet_key: Option<String>,
     /// Your archive.org S3 access key
     #[arg(long)]
     archive_access_key: Option<String>,
@@ -1968,6 +1963,7 @@ fn describe_profile(p: &Profile, is_default: bool) -> String {
     line("Folder tags:", &(!p.folder_tags.is_empty()).then(|| p.folder_tags.join(".")));
     let hidden = |k: &Option<String>| k.as_ref().map(|_| "(set)".to_string());
     line("setlist.fm:", &hidden(&p.setlistfm_key));
+    line("phish.net:", &hidden(&p.phishnet_key));
     line("archive.org:", &hidden(&p.archive_access_key));
     s
 }
@@ -2003,6 +1999,7 @@ fn profile_cmd(c: ProfileCmd) -> Result<bool> {
             set(&mut p.transfer, a.transfer);
             set(&mut p.notes, a.notes);
             set(&mut p.setlistfm_key, a.setlistfm_key);
+            set(&mut p.phishnet_key, a.phishnet_key);
             set(&mut p.archive_access_key, a.archive_access_key);
             set(&mut p.archive_secret_key, a.archive_secret_key);
             if let Some(t) = a.folder_tags {
@@ -2028,14 +2025,94 @@ fn profile_cmd(c: ProfileCmd) -> Result<bool> {
     Ok(true)
 }
 
-fn setlist_key(store: &Store, profile: Option<&str>) -> Result<String> {
-    if let Ok(k) = std::env::var("SETLISTFM_API_KEY") {
-        return Ok(k);
+fn setlist_options(
+    store: &Store,
+    profile: Option<&str>,
+    only: Option<String>,
+    refresh: bool,
+) -> Result<SetlistOptions> {
+    Ok(SetlistOptions { keys: Keys::from_profile(store.pick(profile)?), only, refresh, no_cache: false })
+}
+
+fn print_setlist(s: &setlists::Setlist) {
+    if s.guessed {
+        println!("(Read from a page TaperTools doesn't know: check it against the page.)\n");
     }
-    store
-        .pick(profile)?
-        .and_then(|p| p.setlistfm_key.clone())
-        .ok_or_else(|| anyhow!("no setlist.fm API key: get a free one at https://api.setlist.fm and save it with `taper profile set NAME --setlistfm-key KEY`"))
+    let artist = if s.artist.is_empty() { "Unknown artist" } else { &s.artist };
+    println!("{artist} - {}", s.date);
+    for v in [&s.venue, &s.city, &s.tour].into_iter().flatten() {
+        println!("{v}");
+    }
+    for set in &s.sets {
+        println!("\n{}:", set.name);
+        for so in &set.songs {
+            let mut l = so.name.clone();
+            if let Some(c) = &so.cover_of {
+                l += &format!(" ({c} cover)");
+            }
+            if let Some(g) = &so.guest {
+                l += &format!(" (with {g})");
+            }
+            if so.segue {
+                l += " >";
+            }
+            println!("  {l}");
+        }
+    }
+    let notes = infofile::setlist_notes(s);
+    if !notes.is_empty() {
+        println!("\nNotes:");
+        for n in notes {
+            println!("  {n}");
+        }
+    }
+    println!("\nSource: {} ({})", s.source, s.url);
+}
+
+fn setlist_cmd(
+    artist: Option<String>,
+    date: Option<String>,
+    url: Option<String>,
+    source: Option<String>,
+    refresh: bool,
+    list: bool,
+    profile: Option<&str>,
+) -> Result<bool> {
+    if list {
+        for s in setlists::sources() {
+            let covers = if s.artists.is_empty() { "any artist".to_string() } else { s.artists[0].to_string() };
+            let key = s.key.map_or(String::new(), |k| format!("  (your free API key: {})", k.signup_url()));
+            println!("{}", format!("{:<14}{:<22}{:<34}{key}", s.id, s.name, covers).trim_end());
+        }
+        println!("\nAny other site's show page can be read with --url (a best guess to check).");
+        return Ok(true);
+    }
+    let store = Store::load()?;
+    let opts = setlist_options(&store, profile, source, refresh)?;
+    if let Some(url) = url {
+        let (s, report) = setlists::from_url(&opts, &url)?;
+        for l in report.lines {
+            eprintln!("{l}");
+        }
+        print_setlist(&s);
+        return Ok(true);
+    }
+    let (artist, date) = (artist.unwrap_or_default(), date.unwrap_or_default());
+    let date = ShowDate::parse(&date).ok_or_else(|| anyhow!("can't read the date {date:?}"))?;
+    let (found, report) = setlists::lookup(&opts, &artist, date)?;
+    for l in report.lines {
+        eprintln!("{l}");
+    }
+    match found {
+        Some(s) => {
+            print_setlist(&s);
+            Ok(true)
+        }
+        None => {
+            println!("No setlist found for {artist} on {date}.");
+            Ok(false)
+        }
+    }
 }
 
 // ---------------------------------------------------------------- abbreviations
@@ -2106,9 +2183,15 @@ struct InfoArgs {
     /// A notes line (repeatable)
     #[arg(long = "note")]
     notes: Vec<String>,
-    /// Don't look up the setlist on setlist.fm
+    /// Don't look up the setlist online
     #[arg(long)]
     no_setlist: bool,
+    /// Take the setlist from this show page (any site) instead of looking it up
+    #[arg(long, conflicts_with = "no_setlist")]
+    setlist_url: Option<String>,
+    /// Look the setlist up on this site only (see `taper setlist --sources`)
+    #[arg(long)]
+    setlist_source: Option<String>,
     /// Use setlist song titles even when the files already have titles
     #[arg(long)]
     setlist_titles: bool,
@@ -2155,23 +2238,33 @@ fn infofile_cmd(a: InfoArgs) -> Result<bool> {
         info.apply_profile(p);
     }
     if !a.no_setlist {
-        match (&info.artist, info.date, setlist_key(&store, a.profile.as_deref())) {
-            (Some(artist), Some(date), Ok(key)) => match online::fetch_setlist(&key, artist, date) {
-                Ok(v) => match v.into_iter().next() {
-                    Some(s) => {
-                        let n = s.song_count();
-                        if info.apply_setlist(s, a.setlist_titles) {
-                            eprintln!("setlist.fm: {n} songs matched to the tracks");
-                        } else {
-                            eprintln!("setlist.fm: {n} songs for {} tracks; listed separately", info.tracks.len());
-                        }
+        let opts = setlist_options(&store, a.profile.as_deref(), a.setlist_source.clone(), false)?;
+        let found = match (&a.setlist_url, &info.artist, info.date) {
+            (Some(url), _, _) => setlists::from_url(&opts, url).map(|(s, r)| (Some(s), r)),
+            (None, Some(artist), Some(date)) => setlists::lookup(&opts, artist, date),
+            _ => {
+                eprintln!("note: no artist or date known, so no setlist lookup");
+                Ok((None, Default::default()))
+            }
+        };
+        match found {
+            Ok((s, report)) => {
+                for l in report.lines {
+                    eprintln!("setlist: {l}");
+                }
+                if let Some(s) = s {
+                    let (n, site, guessed) = (s.song_count(), s.source.clone(), s.guessed);
+                    if guessed {
+                        eprintln!("setlist: read from a page TaperTools doesn't know; check it in the info file");
                     }
-                    None => eprintln!("setlist.fm: no setlist for {artist} on {date}"),
-                },
-                Err(e) => eprintln!("warning: setlist lookup failed: {e:#}"),
-            },
-            (None, _, _) | (_, None, _) => eprintln!("note: no artist or date known, so no setlist lookup"),
-            (_, _, Err(e)) => eprintln!("note: {e:#}"),
+                    if info.apply_setlist(s, a.setlist_titles) {
+                        eprintln!("{site}: {n} songs matched to the tracks");
+                    } else {
+                        eprintln!("{site}: {n} songs for {} tracks; listed separately", info.tracks.len());
+                    }
+                }
+            }
+            Err(e) => eprintln!("warning: setlist lookup failed: {e:#}"),
         }
     }
     if a.checksums {

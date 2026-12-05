@@ -7,15 +7,18 @@
 //! none built in). Requests time out after 20 seconds, carry a TaperTools user
 //! agent and send nothing about the user beyond the search itself.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
 use crate::naming::ShowDate;
 
+/// The product name in TaperTools' user agent (what `robots.txt` rules name).
+pub(crate) const USER_AGENT_PRODUCT: &str = "TaperTools";
+
 const USER_AGENT: &str =
     concat!("TaperTools/", env!("CARGO_PKG_VERSION"), " (+https://github.com/mblindsey/taperTools)");
 
-fn agent() -> ureq::Agent {
+pub(crate) fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(Some(std::time::Duration::from_secs(20)))
         .user_agent(USER_AGENT)
@@ -23,11 +26,11 @@ fn agent() -> ureq::Agent {
         .into()
 }
 
-fn net_err(what: &str, e: impl std::fmt::Display) -> Error {
+pub(crate) fn net_err(what: &str, e: impl std::fmt::Display) -> Error {
     Error::msg(format!("{what}: {e}"))
 }
 
-fn percent_encode(s: &str) -> String {
+pub(crate) fn percent_encode(s: &str) -> String {
     let mut out = String::new();
     for b in s.bytes() {
         match b {
@@ -40,12 +43,18 @@ fn percent_encode(s: &str) -> String {
 
 // ---------------------------------------------------------------- setlist.fm
 
-/// A show's setlist, from setlist.fm.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// A show's setlist, from setlist.fm or another [setlist
+/// source](crate::setlists).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Setlist {
-    /// The artist as setlist.fm names it.
+    /// The site it came from, as its users know it ("setlist.fm",
+    /// "phish.net"); named in the info file as attribution.
+    #[serde(default)]
+    pub source: String,
+    /// The artist as the site names it.
     pub artist: String,
     /// Show date.
+    #[serde(with = "date_text")]
     pub date: ShowDate,
     /// Venue name.
     pub venue: Option<String>,
@@ -57,12 +66,31 @@ pub struct Setlist {
     pub sets: Vec<Set>,
     /// Notes about the show.
     pub info: Option<String>,
-    /// The setlist's page, which setlist.fm requires as attribution.
+    /// The setlist's page, which the sites ask for as attribution.
     pub url: String,
+    /// Read from an arbitrary web page by the generic reader: worth checking
+    /// before use.
+    #[serde(default)]
+    pub guessed: bool,
+}
+
+/// Dates are kept as `1977-05-08` text in saved setlists.
+mod date_text {
+    use crate::naming::ShowDate;
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(d: &ShowDate, s: S) -> std::result::Result<S::Ok, S::Error> {
+        s.serialize_str(&d.long())
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<ShowDate, D::Error> {
+        let s = String::deserialize(d)?;
+        ShowDate::parse(&s).ok_or_else(|| serde::de::Error::custom(format!("bad date {s:?}")))
+    }
 }
 
 /// One set of a show (a set, or an encore).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Set {
     /// "Set 1", "Set 2", "Encore", or the set's own name.
     pub name: String,
@@ -71,7 +99,7 @@ pub struct Set {
 }
 
 /// One song in a set.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Song {
     /// Song title.
     pub name: String,
@@ -226,6 +254,7 @@ pub fn parse_setlists(json: &str) -> Result<Vec<Setlist>> {
             }
         }
         out.push(Setlist {
+            source: "setlist.fm".into(),
             artist: s.artist.name,
             date,
             venue: s.venue.and_then(|v| v.name),
@@ -234,6 +263,7 @@ pub fn parse_setlists(json: &str) -> Result<Vec<Setlist>> {
             sets,
             info: s.info,
             url: s.url,
+            guessed: false,
         });
     }
     Ok(out)
@@ -269,6 +299,43 @@ pub fn fetch_setlist(api_key: &str, artist: &str, date: ShowDate) -> Result<Vec<
     // The search is fuzzy on the artist; prefer exact name matches.
     v.sort_by_key(|s| !s.artist.eq_ignore_ascii_case(artist));
     Ok(v)
+}
+
+/// The setlist.fm id at the end of a setlist page's address
+/// (`.../barton-hall-cornell-university-ithaca-ny-6bd6ca72.html` gives
+/// `6bd6ca72`).
+pub fn setlistfm_id(url: &str) -> Option<String> {
+    let path = url.split(['?', '#']).next()?;
+    if !path.contains("setlist.fm/setlist/") {
+        return None;
+    }
+    let last = path.rsplit('/').next()?.strip_suffix(".html")?;
+    let id = last.rsplit('-').next()?;
+    (!id.is_empty() && id.len() <= 16 && id.chars().all(|c| c.is_ascii_alphanumeric())).then(|| id.to_string())
+}
+
+/// Fetch one setlist.fm setlist by its id (see [`setlistfm_id`]).
+pub fn fetch_setlist_by_id(api_key: &str, id: &str) -> Result<Vec<Setlist>> {
+    let url = format!("https://api.setlist.fm/rest/1.0/setlist/{}", percent_encode(id));
+    let mut resp = agent()
+        .get(&url)
+        .header("x-api-key", api_key)
+        .header("Accept", "application/json")
+        .config()
+        .http_status_as_error(false)
+        .build()
+        .call()
+        .map_err(|e| net_err("setlist.fm", e))?;
+    match resp.status().as_u16() {
+        200 => {}
+        404 => return Ok(Vec::new()),
+        401 | 403 => return Err(Error::msg("setlist.fm refused the API key (check it at https://api.setlist.fm)")),
+        429 => return Err(Error::msg("setlist.fm rate limit reached; try again in a moment")),
+        s => return Err(Error::msg(format!("setlist.fm answered HTTP {s}"))),
+    }
+    let text = resp.body_mut().read_to_string().map_err(|e| net_err("setlist.fm", e))?;
+    // A single setlist: wrap it so the search answer's parser reads it.
+    parse_setlists(&format!("{{\"setlist\":[{text}]}}"))
 }
 
 // ---------------------------------------------------------------- archive.org

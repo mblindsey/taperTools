@@ -152,6 +152,43 @@ fn join_split_cmp() {
 }
 
 #[test]
+fn split_tracks_get_their_titles_in_tags() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = pcm(SECTOR_BYTES as usize * 30, 1);
+    let src = dir.path().join("show.wav");
+    write_wav(&src, PcmFormat::CD, &a);
+    let third = SECTOR_BYTES * 10;
+    let names = SplitNames {
+        pattern: "%n %t".into(),
+        titles: vec![Some("Crowd".into()), Some("Tweezer".into()), None],
+        performers: vec![None, None, Some("Guest Band".into())],
+        first: 1,
+    };
+    for format in [OutputFormat::Flac, OutputFormat::Wav] {
+        let out = dir.path().join(format.extension());
+        let files = ops::split(&src, &[third, third * 2], &names, &spec(&out, format)).unwrap();
+        let show = ops::ShowTags {
+            album: Some("1997-11-22 Hampton".into()),
+            artist: Some("Phish".into()),
+            date: Some("1997-11-22".into()),
+        };
+        assert!(ops::tag_split(&files, &names, &show).is_empty());
+        let t: Vec<taper_core::tags::TagSet> = files.iter().map(|f| taper_core::tags::read(f).unwrap()).collect();
+        assert_eq!(t[0].title.as_deref(), Some("Crowd"), "{format:?}");
+        assert_eq!(t[1].title.as_deref(), Some("Tweezer"));
+        assert_eq!(t[2].title, None);
+        assert_eq!(t[1].track, Some(2));
+        assert_eq!(t[2].track_total, Some(3));
+        assert_eq!(t[0].artist.as_deref(), Some("Phish"));
+        assert_eq!(t[2].artist.as_deref(), Some("Guest Band"));
+        assert_eq!(t[1].album.as_deref(), Some("1997-11-22 Hampton"));
+        assert_eq!(t[1].date.as_deref(), Some("1997-11-22"));
+        // Tags don't change the audio.
+        assert_eq!(read_all(&files[0]), a[..third as usize]);
+    }
+}
+
+#[test]
 fn sbe_fix_moves_breaks_to_sector_boundaries() {
     let dir = tempfile::tempdir().unwrap();
     let lens = [SECTOR_BYTES * 400 + 1000, SECTOR_BYTES * 300 + 2000, SECTOR_BYTES * 200 + 600];
