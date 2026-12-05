@@ -126,8 +126,13 @@ pub fn parse_layout(path: &Path) -> Result<AiffLayout> {
                         }
                     }
                 }
-                // Container size rounds up to whole bytes.
-                let container_bits = (bits as u32).div_ceil(8) as u16 * 8;
+                // Container size rounds up to whole bytes (20-bit audio sits in
+                // 24-bit containers). A damaged header can claim any size, so
+                // anything over 64 bits is refused before the arithmetic.
+                if bits == 0 || bits > 64 {
+                    return Err(Error::format(path, format!("unsupported sample size {bits} bits")));
+                }
+                let container_bits = bits.div_ceil(8) * 8;
                 let pf =
                     PcmFormat { sample_rate: rate.round() as u32, channels, bits_per_sample: container_bits, float };
                 pf.validate().map_err(|m| Error::format(path, m))?;
