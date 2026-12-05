@@ -81,6 +81,11 @@ pub(crate) struct EditorState {
     detail_want: Option<(u64, u64)>,
     message: String,
     last_width: f32,
+    undo: Vec<Vec<Mark>>,
+    redo: Vec<Vec<Mark>>,
+    /// Silence finder: level (dBFS) and shortest gap (seconds).
+    gap_db: f64,
+    gap_secs: f64,
 }
 
 impl Default for EditorState {
@@ -107,6 +112,10 @@ impl Default for EditorState {
             detail_want: None,
             message: String::new(),
             last_width: 800.0,
+            undo: Vec::new(),
+            redo: Vec::new(),
+            gap_db: -40.0,
+            gap_secs: 2.0,
         }
     }
 }
@@ -206,12 +215,36 @@ impl EditorState {
         self.selected = sel.and_then(|f| self.marks.iter().position(|m| m.frame == f));
     }
 
+    /// Remember the splits before a change, for undo.
+    fn checkpoint(&mut self) {
+        self.undo.push(self.marks.clone());
+        if self.undo.len() > 200 {
+            self.undo.remove(0);
+        }
+        self.redo.clear();
+    }
+
+    fn undo(&mut self) {
+        if let Some(m) = self.undo.pop() {
+            self.redo.push(std::mem::replace(&mut self.marks, m));
+            self.selected = None;
+        }
+    }
+
+    fn redo(&mut self) {
+        if let Some(m) = self.redo.pop() {
+            self.undo.push(std::mem::replace(&mut self.marks, m));
+            self.selected = None;
+        }
+    }
+
     fn add_mark(&mut self, frame: u64) {
         let Some(f) = &self.file else { return };
         let frame = self.snap_frame(frame as f64, f.format.sample_rate);
         if frame == 0 || frame >= f.frames || self.marks.iter().any(|m| m.frame == frame) {
             return;
         }
+        self.checkpoint();
         self.marks.push(Mark::at(frame));
         self.selected = Some(self.marks.len() - 1);
         self.sort_marks();
@@ -220,6 +253,7 @@ impl EditorState {
     fn delete_selected(&mut self) {
         if let Some(i) = self.selected.take() {
             if i > 0 && i < self.marks.len() {
+                self.checkpoint();
                 // The track's title goes with it; the previous track runs on.
                 self.marks.remove(i);
             }
@@ -232,6 +266,8 @@ impl EditorState {
         self.detail_rx = None;
         self.detail_want = None;
         self.marks = vec![Mark::at(0)];
+        self.undo.clear();
+        self.redo.clear();
         self.selected = None;
         self.cursor = 0;
         match SeekSource::open(path) {
@@ -297,11 +333,46 @@ impl EditorState {
             m.frame = 0;
         }
         marks.dedup_by_key(|m| m.frame);
+        self.checkpoint();
         self.marks = marks;
         self.selected = None;
         self.album_title = sheet.title.unwrap_or_default();
         self.album_performer = sheet.performer.unwrap_or_default();
         self.message = format!("Loaded {} tracks from {}", self.marks.len(), cue_path.display());
+    }
+
+    /// Add a split in the middle of every quiet gap. Returns how many were added.
+    fn split_at_gaps(&mut self) -> usize {
+        let Some(f) = &self.file else { return 0 };
+        let rate = f.format.sample_rate;
+        let frames = f.frames;
+        let (runs, bucket) = {
+            let p = f.peaks.peaks.lock().unwrap();
+            let bucket = p.finest_bucket();
+            let min = ((self.gap_secs * rate as f64) / bucket as f64).ceil().max(1.0) as usize;
+            (p.quiet_runs(10f64.powf(self.gap_db / 20.0) as f32, min), bucket)
+        };
+        let near = rate as u64; // a second
+        let mut add = Vec::new();
+        for (a, b) in runs {
+            let (a, b) = (a as u64 * bucket, (b as u64 * bucket).min(frames));
+            // Quiet at the very start or end is not between tracks.
+            if a == 0 || b >= frames {
+                continue;
+            }
+            let mid = self.snap_frame(((a + b) / 2) as f64, rate);
+            if self.marks.iter().any(|m| m.frame.abs_diff(mid) < near) {
+                continue;
+            }
+            add.push(mid);
+        }
+        if !add.is_empty() {
+            self.checkpoint();
+            self.marks.extend(add.iter().map(|&f| Mark::at(f)));
+            self.selected = None;
+            self.sort_marks();
+        }
+        add.len()
     }
 
     fn cue_sheet(&self) -> Option<(CueSheet, String)> {
@@ -481,6 +552,19 @@ impl App {
 
         // ---- keys (not while typing in a text box)
         if !ctx.egui_wants_keyboard_input() {
+            let (undo, redo, hear) = ctx.input(|i| {
+                let z = i.modifiers.command && i.key_pressed(egui::Key::Z);
+                (z && !i.modifiers.shift, z && i.modifiers.shift, i.key_pressed(egui::Key::P))
+            });
+            if undo {
+                ed.undo();
+            }
+            if redo {
+                ed.redo();
+            }
+            if hear {
+                hear_split(ed, &popts, &key, ctx);
+            }
             let (space, m, del, left, right, home, end, plus, minus, shift, next_clip) = ctx.input(|i| {
                 (
                     i.key_pressed(egui::Key::Space),
@@ -514,6 +598,7 @@ impl App {
                 let d = if left { -step } else { step };
                 match ed.selected.filter(|&i| i > 0) {
                     Some(i) => {
+                        ed.checkpoint();
                         let lo = ed.marks[i - 1].frame as f64 + cd_frame(rate);
                         let hi = ed.marks.get(i + 1).map_or(total as f64, |n| n.frame as f64) - cd_frame(rate);
                         let f = (ed.marks[i].frame as f64 + d).clamp(lo, hi.max(lo));
@@ -636,6 +721,23 @@ impl App {
             if ui.add_enabled(can_delete, egui::Button::new("Delete split (Del)")).clicked() {
                 ed.delete_selected();
             }
+            if ui
+                .add_enabled(ed.selected.is_some(), egui::Button::new("Hear split (P)"))
+                .on_hover_text("Play from three seconds before the selected split")
+                .clicked()
+            {
+                hear_split(ed, &popts, &key, ctx);
+            }
+            if ui.add_enabled(!ed.undo.is_empty(), egui::Button::new("Undo")).on_hover_text("Cmd/Ctrl+Z").clicked() {
+                ed.undo();
+            }
+            if ui
+                .add_enabled(!ed.redo.is_empty(), egui::Button::new("Redo"))
+                .on_hover_text("Shift+Cmd/Ctrl+Z")
+                .clicked()
+            {
+                ed.redo();
+            }
             ui.checkbox(&mut ed.snap, "Snap to CD frames").on_hover_text(
                 "Put splits on 1/75 s boundaries, so the tracks burn to CD without sector boundary errors",
             );
@@ -668,6 +770,31 @@ impl App {
                 }
             }
             ui.label(&ed.message);
+        });
+
+        // ---- silence finder
+        ui.horizontal(|ui| {
+            let ready = ed.file.as_ref().is_some_and(|f| f.peaks.finished.load(Ordering::Relaxed));
+            if ui
+                .add_enabled(ready, egui::Button::new("Find gaps"))
+                .on_hover_text(
+                    "Add a split in the middle of every stretch quieter than the level below that lasts at least \
+                     this long. Works best on soundboard and studio recordings; audience tapes rarely go quiet \
+                     between songs.",
+                )
+                .clicked()
+            {
+                let n = ed.split_at_gaps();
+                ed.message = match n {
+                    0 => "No gaps found: try a higher level or a shorter gap".into(),
+                    1 => "Added 1 split".into(),
+                    n => format!("Added {n} splits (Undo takes them back)"),
+                };
+            }
+            ui.label("quieter than");
+            ui.add(egui::DragValue::new(&mut ed.gap_db).range(-90.0..=-6.0).speed(0.5).suffix(" dBFS"));
+            ui.label("for at least");
+            ui.add(egui::DragValue::new(&mut ed.gap_secs).range(0.2..=30.0).speed(0.05).suffix(" s"));
         });
 
         // ---- waveform
@@ -728,6 +855,7 @@ impl App {
             if let Some(p) = origin {
                 match near_mark(ed, p.x) {
                     Some(i) => {
+                        ed.checkpoint();
                         ed.dragging = Some(i);
                         ed.selected = Some(i);
                     }
@@ -824,6 +952,9 @@ impl App {
             {
                 split_now = true;
             }
+            if n > 99 {
+                ui.colored_label(Color32::from_rgb(220, 90, 70), "A CD holds at most 99 tracks.");
+            }
             ui.label("Double-click the waveform or press M while playing to add a split; drag a split to move it.");
         });
         let mut jump = None;
@@ -845,7 +976,15 @@ impl App {
                         jump = Some(i);
                     }
                     ui.monospace(clock(m.frame, rate));
-                    ui.monospace(clock(end - m.frame, rate));
+                    let len = end - m.frame;
+                    if len < 4 * rate as u64 {
+                        ui.label(
+                            egui::RichText::new(clock(len, rate)).monospace().color(Color32::from_rgb(220, 90, 70)),
+                        )
+                        .on_hover_text("Shorter than 4 seconds, the shortest track a CD allows");
+                    } else {
+                        ui.monospace(clock(len, rate));
+                    }
                     ui.add_sized([260.0, 18.0], egui::TextEdit::singleline(&mut m.title));
                     ui.add_sized([140.0, 18.0], egui::TextEdit::singleline(&mut m.performer));
                     if i > 0 && ui.small_button("Remove").on_hover_text("Remove this split").clicked() {
@@ -933,6 +1072,35 @@ fn toggle_play(ed: &mut EditorState, opts: &ProcessOptions, key: &str, ctx: &egu
         ed.cursor = from;
         p.play();
     }
+}
+
+/// Start playing from `frame`.
+fn play_from(ed: &mut EditorState, frame: u64, opts: &ProcessOptions, key: &str, ctx: &egui::Context) {
+    if ed.player.is_none() {
+        let Some(f) = &ed.file else { return };
+        match Player::new(&f.path, opts.clone(), ctx.clone()) {
+            Ok(p) => {
+                ed.options_key = key.to_string();
+                ed.player = Some(p);
+            }
+            Err(e) => {
+                ed.message = format!("Can't play: {e}");
+                return;
+            }
+        }
+    }
+    ed.cursor = frame;
+    let p = ed.player.as_ref().unwrap();
+    p.seek(frame);
+    p.play();
+}
+
+/// Play the lead-in to the selected split, to check where it falls.
+fn hear_split(ed: &mut EditorState, opts: &ProcessOptions, key: &str, ctx: &egui::Context) {
+    let Some(i) = ed.selected else { return };
+    let Some(rate) = ed.file.as_ref().map(|f| f.format.sample_rate) else { return };
+    let from = ed.marks[i].frame.saturating_sub(3 * rate as u64);
+    play_from(ed, from, opts, key, ctx);
 }
 
 /// Per channel levels and clip counts, for a hover.
