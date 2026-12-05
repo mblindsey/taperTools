@@ -1,0 +1,1074 @@
+//! The Editor tab: a CD Wave Editor-style view of one recording, with
+//! playback, split points (track markers), cue sheets and splitting.
+
+mod peaks;
+mod player;
+mod source;
+
+use std::sync::atomic::Ordering;
+use std::sync::mpsc::{channel, Receiver};
+
+use super::*;
+use eframe::egui::{Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, Vec2};
+use peaks::PeakJob;
+use player::Player;
+use source::SeekSource;
+use taper_core::cue::{self, CueSheet, CueTrack};
+use taper_core::effects::ProcessOptions;
+use taper_core::ops::SplitNames;
+use taper_core::PcmFormat;
+
+/// A track start. The first is always at frame 0.
+#[derive(Clone, Debug)]
+struct Mark {
+    frame: u64,
+    title: String,
+    performer: String,
+}
+
+impl Mark {
+    fn at(frame: u64) -> Mark {
+        Mark { frame, title: String::new(), performer: String::new() }
+    }
+}
+
+struct Loaded {
+    path: PathBuf,
+    format: PcmFormat,
+    frames: u64,
+    peaks: PeakJob,
+}
+
+/// Samples for a close-up view, read in the background.
+struct Detail {
+    start: u64,
+    channels: usize,
+    samples: Vec<f32>,
+}
+
+impl Detail {
+    fn frames(&self) -> u64 {
+        (self.samples.len() / self.channels.max(1)) as u64
+    }
+}
+
+pub(crate) struct EditorState {
+    file: Option<Loaded>,
+    /// First frame at the left edge, and frames per pixel.
+    view_start: f64,
+    fpp: f64,
+    cursor: u64,
+    marks: Vec<Mark>,
+    selected: Option<usize>,
+    dragging: Option<usize>,
+    snap: bool,
+    album_title: String,
+    album_performer: String,
+    pattern: String,
+    audition: bool,
+    use_convert_format: bool,
+    player: Option<Player>,
+    options_key: String,
+    detail: Option<Detail>,
+    detail_rx: Option<Receiver<Detail>>,
+    detail_want: Option<(u64, u64)>,
+    message: String,
+    last_width: f32,
+}
+
+impl Default for EditorState {
+    fn default() -> Self {
+        EditorState {
+            file: None,
+            view_start: 0.0,
+            fpp: 1000.0,
+            cursor: 0,
+            marks: vec![Mark::at(0)],
+            selected: None,
+            dragging: None,
+            snap: true,
+            album_title: String::new(),
+            album_performer: String::new(),
+            pattern: "%n %t".into(),
+            audition: true,
+            use_convert_format: false,
+            player: None,
+            options_key: String::new(),
+            detail: None,
+            detail_rx: None,
+            detail_want: None,
+            message: String::new(),
+            last_width: 800.0,
+        }
+    }
+}
+
+const MARK_COLOR: Color32 = Color32::from_rgb(240, 150, 40);
+const SELECTED_COLOR: Color32 = Color32::from_rgb(255, 220, 60);
+const PLAYHEAD_COLOR: Color32 = Color32::from_rgb(90, 220, 120);
+const WAVE_COLOR: Color32 = Color32::from_rgb(70, 150, 230);
+
+/// `h:mm:ss.cc` or `m:ss.cc`.
+fn clock(frame: u64, rate: u32) -> String {
+    let rate = rate.max(1) as u64;
+    let cs = frame * 100 / rate;
+    let (h, m, s, c) = (cs / 360_000, cs / 6000 % 60, cs / 100 % 60, cs % 100);
+    if h > 0 {
+        format!("{h}:{m:02}:{s:02}.{c:02}")
+    } else {
+        format!("{m}:{s:02}.{c:02}")
+    }
+}
+
+/// Frames of one CD frame (1/75 s), the unit of cue sheets.
+fn cd_frame(rate: u32) -> f64 {
+    rate as f64 / 75.0
+}
+
+fn to_cd_frames(frame: u64, rate: u32) -> u64 {
+    (frame as f64 / cd_frame(rate)).round() as u64
+}
+
+fn from_cd_frames(cd: u64, rate: u32) -> u64 {
+    (cd as f64 * cd_frame(rate)).round() as u64
+}
+
+/// The settings live playback uses, and a key that changes when they do.
+fn preview_options(o: &ProcessOptions) -> (ProcessOptions, String) {
+    let p = ProcessOptions {
+        channels: o.channels.clone(),
+        mixer: o.mixer.clone(),
+        width: o.width,
+        eq: o.eq.clone(),
+        gain_db: o.gain_db,
+        ..Default::default()
+    };
+    let key = format!("{:?}|{:?}|{:?}|{:?}|{}", p.channels, p.mixer, p.width, p.eq, p.gain_db);
+    (p, key)
+}
+
+impl EditorState {
+    fn snap_frame(&self, frame: f64, rate: u32) -> u64 {
+        let f = frame.max(0.0);
+        if self.snap {
+            let unit = cd_frame(rate);
+            ((f / unit).round() * unit).round() as u64
+        } else {
+            f.round() as u64
+        }
+    }
+
+    fn position(&self) -> u64 {
+        self.player.as_ref().filter(|p| p.is_playing()).map_or(self.cursor, |p| p.position())
+    }
+
+    fn fit(&mut self, width: f32) {
+        if let Some(f) = &self.file {
+            self.view_start = 0.0;
+            self.fpp = (f.frames as f64 / width.max(1.0) as f64).max(0.01);
+        }
+    }
+
+    fn clamp_view(&mut self, width: f32) {
+        let Some(f) = &self.file else { return };
+        let max_fpp = (f.frames as f64 / width.max(1.0) as f64).max(0.01);
+        self.fpp = self.fpp.clamp(0.01, max_fpp);
+        let span = self.fpp * width as f64;
+        self.view_start = self.view_start.clamp(0.0, (f.frames as f64 - span).max(0.0));
+    }
+
+    fn zoom(&mut self, factor: f64, anchor_x: f32, width: f32) {
+        let at = self.view_start + anchor_x as f64 * self.fpp;
+        self.fpp *= factor;
+        self.clamp_view(width);
+        self.view_start = at - anchor_x as f64 * self.fpp;
+        self.clamp_view(width);
+    }
+
+    fn seek(&mut self, frame: u64) {
+        self.cursor = frame;
+        if let Some(p) = &self.player {
+            p.seek(frame);
+        }
+    }
+
+    fn sort_marks(&mut self) {
+        let sel = self.selected.map(|i| self.marks[i].frame);
+        self.marks.sort_by_key(|m| m.frame);
+        self.selected = sel.and_then(|f| self.marks.iter().position(|m| m.frame == f));
+    }
+
+    fn add_mark(&mut self, frame: u64) {
+        let Some(f) = &self.file else { return };
+        let frame = self.snap_frame(frame as f64, f.format.sample_rate);
+        if frame == 0 || frame >= f.frames || self.marks.iter().any(|m| m.frame == frame) {
+            return;
+        }
+        self.marks.push(Mark::at(frame));
+        self.selected = Some(self.marks.len() - 1);
+        self.sort_marks();
+    }
+
+    fn delete_selected(&mut self) {
+        if let Some(i) = self.selected.take() {
+            if i > 0 && i < self.marks.len() {
+                // The track's title goes with it; the previous track runs on.
+                self.marks.remove(i);
+            }
+        }
+    }
+
+    fn load(&mut self, path: &Path, ctx: &egui::Context) {
+        self.player = None;
+        self.detail = None;
+        self.detail_rx = None;
+        self.detail_want = None;
+        self.marks = vec![Mark::at(0)];
+        self.selected = None;
+        self.cursor = 0;
+        match SeekSource::open(path) {
+            Ok(src) => {
+                let peaks = PeakJob::start(path.into(), src.format.channels as usize, src.frames, ctx.clone());
+                self.file = Some(Loaded { path: path.into(), format: src.format, frames: src.frames, peaks });
+                self.fit(self.last_width);
+                self.message = String::new();
+                // A cue sheet next to the file: load its split points.
+                let cue_path = path.with_extension("cue");
+                if cue_path.is_file() {
+                    self.import_cue(&cue_path);
+                }
+            }
+            Err(e) => {
+                self.file = None;
+                self.message = format!("Can't open {}: {e}", path.display());
+            }
+        }
+    }
+
+    fn import_cue(&mut self, cue_path: &Path) {
+        let Some(f) = &self.file else { return };
+        let sheet = match cue::read(cue_path) {
+            Ok(s) => s,
+            Err(e) => {
+                self.message = e.to_string();
+                return;
+            }
+        };
+        let stem = |s: &str| {
+            Path::new(s.rsplit(['/', '\\']).next().unwrap_or(s))
+                .file_stem()
+                .map(|x| x.to_string_lossy().to_lowercase())
+                .unwrap_or_default()
+        };
+        let ours = f.path.file_stem().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default();
+        // A multi-file sheet: only the tracks that start in this file.
+        let tracks: Vec<&CueTrack> = if sheet.files.len() > 1 {
+            sheet.tracks.iter().filter(|t| t.file.as_deref().map(stem).as_deref() == Some(ours.as_str())).collect()
+        } else {
+            sheet.tracks.iter().collect()
+        };
+        if tracks.is_empty() {
+            self.message = format!("{} has no tracks in this file", cue_path.display());
+            return;
+        }
+        let rate = f.format.sample_rate;
+        let frames = f.frames;
+        let mut marks: Vec<Mark> = tracks
+            .iter()
+            .map(|t| Mark {
+                frame: from_cd_frames(t.index1, rate),
+                title: t.title.clone().unwrap_or_default(),
+                performer: t.performer.clone().unwrap_or_default(),
+            })
+            .filter(|m| m.frame < frames)
+            .collect();
+        // Anything before the first track's INDEX 01 stays with it.
+        if let Some(m) = marks.first_mut() {
+            m.frame = 0;
+        }
+        marks.dedup_by_key(|m| m.frame);
+        self.marks = marks;
+        self.selected = None;
+        self.album_title = sheet.title.unwrap_or_default();
+        self.album_performer = sheet.performer.unwrap_or_default();
+        self.message = format!("Loaded {} tracks from {}", self.marks.len(), cue_path.display());
+    }
+
+    fn cue_sheet(&self) -> Option<(CueSheet, String)> {
+        let f = self.file.as_ref()?;
+        let rate = f.format.sample_rate;
+        let name = f.path.file_name()?.to_string_lossy().to_string();
+        let opt = |s: &str| (!s.trim().is_empty()).then(|| s.trim().to_string());
+        let sheet = CueSheet {
+            title: opt(&self.album_title),
+            performer: opt(&self.album_performer),
+            files: vec![name.clone()],
+            tracks: self
+                .marks
+                .iter()
+                .enumerate()
+                .map(|(i, m)| CueTrack {
+                    number: i as u32 + 1,
+                    title: opt(&m.title),
+                    performer: opt(&m.performer),
+                    index0: None,
+                    index1: to_cd_frames(m.frame, rate),
+                    file: Some(name.clone()),
+                })
+                .collect(),
+        };
+        Some((sheet, name))
+    }
+
+    /// Ask for samples around the view when zoomed in past the overview's detail.
+    fn want_detail(&mut self, width: f32) {
+        let Some(f) = &self.file else { return };
+        let bucket = f.peaks.peaks.lock().unwrap().finest_bucket() as f64;
+        if self.fpp >= bucket {
+            return;
+        }
+        let span = self.fpp * width as f64;
+        let start = self.view_start.max(0.0) as u64;
+        let end = ((self.view_start + span).ceil() as u64).min(f.frames);
+        if let Some(d) = &self.detail {
+            if d.start <= start && d.start + d.frames() >= end {
+                return;
+            }
+        }
+        // Read three views' worth, at most a million frames.
+        let len = ((span * 3.0) as u64).clamp(1, 1 << 20);
+        let from = (start + (end - start) / 2).saturating_sub(len / 2);
+        if self.detail_want == Some((from, len)) || self.detail_rx.is_some() {
+            return;
+        }
+        self.detail_want = Some((from, len));
+        let (tx, rx) = channel();
+        self.detail_rx = Some(rx);
+        let path = f.path.clone();
+        std::thread::spawn(move || {
+            if let Ok(mut src) = SeekSource::open(&path) {
+                let mut samples = Vec::new();
+                if src.seek(from).is_ok() && src.read(len as usize, &mut samples).is_ok() {
+                    let _ = tx.send(Detail { start: from, channels: src.format.channels as usize, samples });
+                }
+            }
+        });
+    }
+
+    fn poll_detail(&mut self) {
+        if let Some(rx) = &self.detail_rx {
+            match rx.try_recv() {
+                Ok(d) => {
+                    self.detail = Some(d);
+                    self.detail_rx = None;
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.detail_rx = None,
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            }
+        }
+    }
+}
+
+impl App {
+    pub(crate) fn editor_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let files = self.lossless_targets();
+        // Open the first file in the list when the tab is first shown.
+        if self.editor.file.is_none() && self.editor.message.is_empty() {
+            if let Some(p) = files.first() {
+                self.editor.load(p, ctx);
+            }
+        }
+        let options = self.process_options().ok();
+        let busy = self.busy();
+        let ed = &mut self.editor;
+        ed.poll_detail();
+
+        // ---- file row
+        ui.horizontal(|ui| {
+            let current = ed.file.as_ref().map(|f| f.path.clone());
+            let label = current
+                .as_ref()
+                .and_then(|p| p.file_name())
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_else(|| "(no file)".into());
+            let mut pick = None;
+            egui::ComboBox::from_id_salt("editor-file").selected_text(label).width(320.0).show_ui(ui, |ui| {
+                for p in &files {
+                    let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                    if ui.selectable_label(current.as_ref() == Some(p), name).clicked() {
+                        pick = Some(p.clone());
+                    }
+                }
+            });
+            if ui.button("Open…").clicked() {
+                pick = rfd::FileDialog::new().add_filter("Audio", AUDIO_EXTENSIONS).pick_file();
+            }
+            if let Some(p) = pick {
+                ed.load(&p, ctx);
+            }
+            if let Some(f) = &ed.file {
+                let fm = f.format;
+                ui.label(format!(
+                    "{} Hz, {}-bit{}, {} ch, {}",
+                    fm.sample_rate,
+                    fm.bits_per_sample,
+                    if fm.float { " float" } else { "" },
+                    fm.channels,
+                    clock(f.frames, fm.sample_rate)
+                ));
+                if !f.peaks.finished.load(Ordering::Relaxed) {
+                    let done = f.peaks.done.load(Ordering::Relaxed) as f32 / f.frames.max(1) as f32;
+                    ui.add(egui::ProgressBar::new(done).desired_width(120.0).text("reading"));
+                    ctx.request_repaint_after(std::time::Duration::from_millis(100));
+                }
+                if let Some(e) = f.peaks.error.lock().unwrap().as_ref() {
+                    ui.colored_label(Color32::LIGHT_RED, e);
+                }
+            }
+        });
+
+        let Some(rate) = ed.file.as_ref().map(|f| f.format.sample_rate) else {
+            ui.add_space(20.0);
+            ui.label(if ed.message.is_empty() {
+                "Add a recording on the Files tab, or press Open…, to edit it here."
+            } else {
+                &ed.message
+            });
+            return;
+        };
+        let total = ed.file.as_ref().map_or(0, |f| f.frames);
+
+        // ---- keep live playback in step with the Process tab
+        let (popts, key) = match (&options, ed.audition) {
+            (Some(o), true) => preview_options(o),
+            _ => preview_options(&ProcessOptions::default()),
+        };
+        if let Some(p) = &ed.player {
+            if key != ed.options_key {
+                p.set_options(popts.clone());
+                ed.options_key = key.clone();
+            }
+        }
+
+        // ---- keys (not while typing in a text box)
+        if !ctx.egui_wants_keyboard_input() {
+            let (space, m, del, left, right, home, end, plus, minus, shift) = ctx.input(|i| {
+                (
+                    i.key_pressed(egui::Key::Space),
+                    i.key_pressed(egui::Key::M),
+                    i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace),
+                    i.key_pressed(egui::Key::ArrowLeft),
+                    i.key_pressed(egui::Key::ArrowRight),
+                    i.key_pressed(egui::Key::Home),
+                    i.key_pressed(egui::Key::End),
+                    i.key_pressed(egui::Key::Plus) || i.key_pressed(egui::Key::Equals),
+                    i.key_pressed(egui::Key::Minus),
+                    i.modifiers.shift,
+                )
+            });
+            if space {
+                toggle_play(ed, &popts, &key, ctx);
+            }
+            if m {
+                let at = ed.position();
+                ed.add_mark(at);
+            }
+            if del {
+                ed.delete_selected();
+            }
+            let step = if shift { rate as f64 } else { cd_frame(rate) };
+            if left || right {
+                let d = if left { -step } else { step };
+                match ed.selected.filter(|&i| i > 0) {
+                    Some(i) => {
+                        let lo = ed.marks[i - 1].frame as f64 + cd_frame(rate);
+                        let hi = ed.marks.get(i + 1).map_or(total as f64, |n| n.frame as f64) - cd_frame(rate);
+                        let f = (ed.marks[i].frame as f64 + d).clamp(lo, hi.max(lo));
+                        ed.marks[i].frame = ed.snap_frame(f, rate);
+                    }
+                    None => {
+                        let f = (ed.position() as f64 + d).clamp(0.0, total as f64);
+                        ed.seek(f as u64);
+                    }
+                }
+            }
+            if home {
+                ed.seek(0);
+                ed.view_start = 0.0;
+            }
+            if end {
+                ed.seek(total);
+            }
+            let w = ed.last_width;
+            if plus {
+                ed.zoom(0.5, w / 2.0, w);
+            }
+            if minus {
+                ed.zoom(2.0, w / 2.0, w);
+            }
+        }
+
+        // ---- transport
+        ui.horizontal(|ui| {
+            let playing = ed.player.as_ref().is_some_and(|p| p.is_playing());
+            if ui.button("Start").on_hover_text("Go to start (Home)").clicked() {
+                ed.seek(0);
+                ed.view_start = 0.0;
+            }
+            if ui.button(if playing { "Pause" } else { "Play" }).on_hover_text("Space").clicked() {
+                toggle_play(ed, &popts, &key, ctx);
+            }
+            if ui.button("Stop").on_hover_text("Stop and go back to where playing started").clicked() {
+                if let Some(p) = &ed.player {
+                    p.pause();
+                    p.seek(ed.cursor);
+                }
+            }
+            ui.monospace(format!("{} / {}", clock(ed.position(), rate), clock(total, rate)));
+            ui.separator();
+            let w = ed.last_width;
+            if ui.button("Zoom in").on_hover_text("Zoom in (+, or scroll)").clicked() {
+                ed.zoom(0.5, w / 2.0, w);
+            }
+            if ui.button("Zoom out").on_hover_text("Zoom out (−)").clicked() {
+                ed.zoom(2.0, w / 2.0, w);
+            }
+            if ui.button("Fit").on_hover_text("Show the whole file").clicked() {
+                ed.fit(w);
+            }
+            ui.separator();
+            ui.checkbox(&mut ed.audition, "Hear Process tab settings").on_hover_text(
+                "Play through the Process tab's channels, track mixer (mute, solo, pan, gain, EQ), stereo width, \
+                 EQ and extra gain. Fades, normalization and plugins are not applied while playing.",
+            );
+            if let Some(p) = &ed.player {
+                ui.weak(&p.device);
+                if let Some(w) = p.warning() {
+                    ui.colored_label(Color32::from_rgb(220, 140, 60), w);
+                }
+            }
+        });
+
+        // ---- split tools
+        ui.horizontal(|ui| {
+            if ui.button("Add split (M)").on_hover_text("Start a new track at the playhead").clicked() {
+                let at = ed.position();
+                ed.add_mark(at);
+            }
+            let can_delete = ed.selected.is_some_and(|i| i > 0);
+            if ui.add_enabled(can_delete, egui::Button::new("Delete split (Del)")).clicked() {
+                ed.delete_selected();
+            }
+            ui.checkbox(&mut ed.snap, "Snap to CD frames").on_hover_text(
+                "Put splits on 1/75 s boundaries, so the tracks burn to CD without sector boundary errors",
+            );
+            ui.separator();
+            if ui.button("Import cue…").clicked() {
+                let dir = ed.file.as_ref().and_then(|f| f.path.parent().map(Path::to_path_buf));
+                let mut d = rfd::FileDialog::new().add_filter("Cue sheet", &["cue"]);
+                if let Some(dir) = dir {
+                    d = d.set_directory(dir);
+                }
+                if let Some(p) = d.pick_file() {
+                    ed.import_cue(&p);
+                }
+            }
+            if ui.button("Export cue…").clicked() {
+                if let (Some((sheet, name)), Some(f)) = (ed.cue_sheet(), ed.file.as_ref()) {
+                    let mut d = rfd::FileDialog::new().add_filter("Cue sheet", &["cue"]).set_file_name(format!(
+                        "{}.cue",
+                        Path::new(&name).file_stem().unwrap_or_default().to_string_lossy()
+                    ));
+                    if let Some(dir) = f.path.parent() {
+                        d = d.set_directory(dir);
+                    }
+                    if let Some(p) = d.save_file() {
+                        ed.message = match std::fs::write(&p, sheet.to_text(&name)) {
+                            Ok(()) => format!("Wrote {}", p.display()),
+                            Err(e) => format!("Can't write {}: {e}", p.display()),
+                        };
+                    }
+                }
+            }
+            ui.label(&ed.message);
+        });
+
+        // ---- waveform
+        let avail = ui.available_height();
+        let wave_h = (avail * 0.5).clamp(160.0, 600.0);
+        let overview_h = 36.0;
+        let (ov_rect, ov_resp) =
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), overview_h), Sense::click_and_drag());
+        let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), wave_h), Sense::click_and_drag());
+        let width = rect.width();
+        if (width - ed.last_width).abs() > 0.5 {
+            ed.last_width = width;
+            ed.clamp_view(width);
+        }
+        ed.clamp_view(width);
+
+        // Overview: click or drag to move the view.
+        if ov_resp.clicked() || ov_resp.dragged() {
+            if let Some(p) = ov_resp.interact_pointer_pos() {
+                let at = (p.x - ov_rect.left()) as f64 / ov_rect.width() as f64 * total as f64;
+                ed.view_start = at - ed.fpp * width as f64 / 2.0;
+                ed.clamp_view(width);
+            }
+        }
+
+        // Zoom (wheel, pinch, ctrl/cmd+wheel) and pan (horizontal scroll).
+        if resp.hovered() {
+            let (scroll, zoom, pointer) = ctx.input(|i| (i.smooth_scroll_delta, i.zoom_delta(), i.pointer.hover_pos()));
+            let ax = pointer.map_or(width / 2.0, |p| p.x - rect.left());
+            if zoom != 1.0 {
+                ed.zoom(1.0 / zoom as f64, ax, width);
+            }
+            if scroll.y != 0.0 {
+                ed.zoom((-(scroll.y as f64) / 200.0).exp(), ax, width);
+            }
+            if scroll.x != 0.0 {
+                ed.view_start -= scroll.x as f64 * ed.fpp;
+                ed.clamp_view(width);
+            }
+        }
+
+        let x_of = |ed: &EditorState, frame: f64| rect.left() + ((frame - ed.view_start) / ed.fpp) as f32;
+        let frame_at = |ed: &EditorState, x: f32| ed.view_start + (x - rect.left()) as f64 * ed.fpp;
+        let near_mark = |ed: &EditorState, x: f32| -> Option<usize> {
+            ed.marks
+                .iter()
+                .enumerate()
+                .skip(1)
+                .map(|(i, m)| (i, (x_of(ed, m.frame as f64) - x).abs()))
+                .filter(|&(_, d)| d <= 5.0)
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+                .map(|(i, _)| i)
+        };
+
+        if resp.drag_started() {
+            // Where the button went down, not where the drag was noticed.
+            let origin = ctx.input(|i| i.pointer.press_origin()).or(resp.interact_pointer_pos());
+            if let Some(p) = origin {
+                match near_mark(ed, p.x) {
+                    Some(i) => {
+                        ed.dragging = Some(i);
+                        ed.selected = Some(i);
+                    }
+                    None => {
+                        ed.selected = None;
+                        let f = frame_at(ed, p.x).clamp(0.0, total as f64) as u64;
+                        ed.seek(f);
+                    }
+                }
+            }
+        }
+        if resp.dragged() {
+            if let Some(p) = resp.interact_pointer_pos() {
+                let f = frame_at(ed, p.x);
+                match ed.dragging {
+                    Some(i) if i > 0 && i < ed.marks.len() => {
+                        let unit = cd_frame(rate);
+                        let lo = ed.marks[i - 1].frame as f64 + unit;
+                        let hi = ed.marks.get(i + 1).map_or(total as f64, |n| n.frame as f64) - unit;
+                        ed.marks[i].frame = ed.snap_frame(f.clamp(lo, hi.max(lo)), rate);
+                    }
+                    _ => {
+                        // Scrub: move the playhead (the seek happens on release).
+                        ed.cursor = f.clamp(0.0, total as f64) as u64;
+                    }
+                }
+            }
+        }
+        if resp.drag_stopped() && ed.dragging.take().is_none() {
+            let c = ed.cursor;
+            ed.seek(c);
+        }
+        if resp.clicked() {
+            if let Some(p) = resp.interact_pointer_pos() {
+                match near_mark(ed, p.x) {
+                    Some(i) => ed.selected = Some(i),
+                    None => {
+                        ed.selected = None;
+                        let f = frame_at(ed, p.x).clamp(0.0, total as f64) as u64;
+                        ed.seek(f);
+                    }
+                }
+            }
+        }
+        if resp.double_clicked() {
+            if let Some(p) = resp.interact_pointer_pos() {
+                let f = frame_at(ed, p.x).clamp(0.0, total as f64) as u64;
+                ed.add_mark(f);
+            }
+        }
+        if let Some(p) = resp.hover_pos() {
+            if near_mark(ed, p.x).is_some() || ed.dragging.is_some() {
+                ctx.set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+            }
+        }
+
+        // Follow the playhead while playing.
+        let pos = ed.position();
+        let playing = ed.player.as_ref().is_some_and(|p| p.is_playing());
+        if playing {
+            let span = ed.fpp * width as f64;
+            if (pos as f64) > ed.view_start + span || (pos as f64) < ed.view_start {
+                ed.view_start = pos as f64 - span * 0.05;
+                ed.clamp_view(width);
+            }
+            ctx.request_repaint();
+        }
+
+        ed.want_detail(width);
+        let painter = ui.painter_at(rect.union(ov_rect));
+        draw_overview(ed, &painter, ov_rect, total, pos);
+        draw_wave(ed, &painter, rect, rate, pos);
+
+        // ---- track list
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            ui.label("Album");
+            ui.add(egui::TextEdit::singleline(&mut ed.album_title).hint_text("title").desired_width(200.0));
+            ui.add(egui::TextEdit::singleline(&mut ed.album_performer).hint_text("performer").desired_width(160.0));
+            ui.separator();
+            ui.label("File names");
+            ui.add(egui::TextEdit::singleline(&mut ed.pattern).desired_width(110.0))
+                .on_hover_text("%n track number, %t title, %p performer");
+            ui.checkbox(&mut ed.use_convert_format, "Convert tab's format and folder")
+                .on_hover_text("Otherwise the tracks are written next to the file, in its own format");
+        });
+        let mut split_now = false;
+        ui.horizontal(|ui| {
+            let n = ed.marks.len();
+            if ui
+                .add_enabled(!busy && n > 1, egui::Button::new(format!("Split into {n} tracks")))
+                .on_hover_text("Write one file per track. The original file is not changed.")
+                .clicked()
+            {
+                split_now = true;
+            }
+            ui.label("Double-click the waveform or press M while playing to add a split; drag a split to move it.");
+        });
+        let mut jump = None;
+        let mut delete = None;
+        egui::ScrollArea::vertical().id_salt("editor-tracks").auto_shrink(false).show(ui, |ui| {
+            egui::Grid::new("editor-track-grid").striped(true).num_columns(6).show(ui, |ui| {
+                ui.strong("#");
+                ui.strong("Start");
+                ui.strong("Length");
+                ui.strong("Title");
+                ui.strong("Performer");
+                ui.label("");
+                ui.end_row();
+                let starts: Vec<u64> = ed.marks.iter().map(|m| m.frame).collect();
+                for (i, m) in ed.marks.iter_mut().enumerate() {
+                    let end = starts.get(i + 1).copied().unwrap_or(total);
+                    let sel = ed.selected == Some(i);
+                    if ui.selectable_label(sel, format!("{:02}", i + 1)).clicked() {
+                        jump = Some(i);
+                    }
+                    ui.monospace(clock(m.frame, rate));
+                    ui.monospace(clock(end - m.frame, rate));
+                    ui.add_sized([260.0, 18.0], egui::TextEdit::singleline(&mut m.title));
+                    ui.add_sized([140.0, 18.0], egui::TextEdit::singleline(&mut m.performer));
+                    if i > 0 && ui.small_button("Remove").on_hover_text("Remove this split").clicked() {
+                        delete = Some(i);
+                    }
+                    ui.end_row();
+                }
+            });
+        });
+        if let Some(i) = jump {
+            ed.selected = Some(i);
+            let f = ed.marks[i].frame;
+            ed.seek(f);
+            let span = ed.fpp * width as f64;
+            if (f as f64) < ed.view_start || (f as f64) > ed.view_start + span {
+                ed.view_start = f as f64 - span * 0.1;
+                ed.clamp_view(width);
+            }
+        }
+        if let Some(i) = delete {
+            ed.selected = Some(i);
+            ed.delete_selected();
+        }
+
+        if split_now {
+            self.split_tracks(ctx);
+        }
+    }
+
+    fn split_tracks(&mut self, ctx: &egui::Context) {
+        let ed = &self.editor;
+        let Some(f) = &ed.file else { return };
+        let path = f.path.clone();
+        let align = f.format.block_align() as u64;
+        let points: Vec<u64> = ed.marks.iter().skip(1).map(|m| m.frame * align).collect();
+        let opt = |s: &str| (!s.trim().is_empty()).then(|| s.trim().to_string());
+        let names = SplitNames {
+            pattern: ed.pattern.clone(),
+            titles: ed.marks.iter().map(|m| opt(&m.title)).collect(),
+            performers: ed.marks.iter().map(|m| opt(&m.performer).or_else(|| opt(&ed.album_performer))).collect(),
+            first: 1,
+        };
+        let spec = if ed.use_convert_format { self.spec() } else { (self.spec_like_input())(&path) };
+        self.start(ctx, "Split", move |r| match ops::split(&path, &points, &names, &spec) {
+            Ok(written) => {
+                for w in &written {
+                    r.line(format!("OK      {}", w.display()));
+                }
+                r.line(format!("{} tracks written", written.len()));
+                true
+            }
+            Err(e) => {
+                r.line(format!("FAILED  {e}"));
+                false
+            }
+        });
+    }
+}
+
+fn toggle_play(ed: &mut EditorState, opts: &ProcessOptions, key: &str, ctx: &egui::Context) {
+    if ed.player.is_none() {
+        let Some(f) = &ed.file else { return };
+        match Player::new(&f.path, opts.clone(), ctx.clone()) {
+            Ok(p) => {
+                ed.options_key = key.to_string();
+                ed.player = Some(p);
+            }
+            Err(e) => {
+                ed.message = format!("Can't play: {e}");
+                return;
+            }
+        }
+    }
+    let p = ed.player.as_ref().unwrap();
+    if p.is_playing() {
+        p.pause();
+        ed.cursor = p.position();
+    } else {
+        let total = ed.file.as_ref().map_or(0, |f| f.frames);
+        let from = if ed.cursor >= total { 0 } else { ed.cursor };
+        // Resuming where it paused carries on from the buffered audio.
+        if from != p.position() || from == 0 {
+            p.seek(from);
+        }
+        ed.cursor = from;
+        p.play();
+    }
+}
+
+fn draw_overview(ed: &EditorState, painter: &egui::Painter, rect: Rect, total: u64, pos: u64) {
+    let Some(f) = &ed.file else { return };
+    painter.rect_filled(rect, 2.0, Color32::from_gray(24));
+    let peaks = f.peaks.peaks.lock().unwrap();
+    let w = rect.width().max(1.0);
+    let per = total as f64 / w as f64;
+    let mid = rect.center().y;
+    let half = rect.height() / 2.0 - 2.0;
+    for x in 0..w as usize {
+        let a = x as f64 * per;
+        let mut lo = 0f32;
+        let mut hi = 0f32;
+        for c in 0..peaks.channels {
+            if let Some((l, h)) = peaks.range(c, a, a + per) {
+                lo = lo.min(l);
+                hi = hi.max(h);
+            }
+        }
+        let px = rect.left() + x as f32 + 0.5;
+        painter.line_segment(
+            [Pos2::new(px, mid - hi.clamp(-1.0, 1.0) * half), Pos2::new(px, mid - lo.clamp(-1.0, 1.0) * half)],
+            Stroke::new(1.0, Color32::from_rgb(60, 100, 150)),
+        );
+    }
+    drop(peaks);
+    let fx = |frame: f64| rect.left() + (frame / total.max(1) as f64 * w as f64) as f32;
+    for m in ed.marks.iter().skip(1) {
+        let x = fx(m.frame as f64);
+        painter.line_segment([Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())], Stroke::new(1.0, MARK_COLOR));
+    }
+    let v0 = fx(ed.view_start);
+    let v1 = fx(ed.view_start + ed.fpp * ed.last_width as f64).max(v0 + 2.0);
+    painter.rect_stroke(
+        Rect::from_min_max(Pos2::new(v0, rect.top()), Pos2::new(v1, rect.bottom())),
+        0.0,
+        Stroke::new(1.0, Color32::WHITE),
+        egui::StrokeKind::Inside,
+    );
+    let x = fx(pos as f64);
+    painter.line_segment([Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())], Stroke::new(1.0, PLAYHEAD_COLOR));
+}
+
+/// A tick spacing in seconds that gives labels roughly `min_px` apart.
+fn tick_step(secs_per_px: f64, min_px: f64) -> f64 {
+    let want = secs_per_px * min_px;
+    for s in [
+        0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 300.0,
+        600.0, 900.0, 1800.0,
+    ] {
+        if s >= want {
+            return s;
+        }
+    }
+    3600.0
+}
+
+fn draw_wave(ed: &EditorState, painter: &egui::Painter, rect: Rect, rate: u32, pos: u64) {
+    let Some(f) = &ed.file else { return };
+    painter.rect_filled(rect, 2.0, Color32::from_gray(16));
+    let ruler_h = 16.0;
+    let wave = Rect::from_min_max(Pos2::new(rect.left(), rect.top() + ruler_h), rect.max);
+
+    // Alternate the shade of every other track.
+    let x_of = |frame: f64| rect.left() + ((frame - ed.view_start) / ed.fpp) as f32;
+    for (i, m) in ed.marks.iter().enumerate() {
+        if i % 2 == 1 {
+            let end = ed.marks.get(i + 1).map_or(f.frames, |n| n.frame);
+            let a = x_of(m.frame as f64).max(wave.left());
+            let b = x_of(end as f64).min(wave.right());
+            if b > a {
+                painter.rect_filled(
+                    Rect::from_min_max(Pos2::new(a, wave.top()), Pos2::new(b, wave.bottom())),
+                    0.0,
+                    Color32::from_gray(26),
+                );
+            }
+        }
+    }
+
+    // Time ruler.
+    let secs_per_px = ed.fpp / rate as f64;
+    let step = tick_step(secs_per_px, 90.0);
+    let first = (ed.view_start / rate as f64 / step).floor() as i64;
+    let mut k = first;
+    loop {
+        let t = k as f64 * step;
+        let x = x_of(t * rate as f64);
+        if x > rect.right() {
+            break;
+        }
+        if x >= rect.left() {
+            painter.line_segment(
+                [Pos2::new(x, rect.top() + ruler_h - 5.0), Pos2::new(x, rect.top() + ruler_h)],
+                Stroke::new(1.0, Color32::GRAY),
+            );
+            painter.text(
+                Pos2::new(x + 2.0, rect.top() + 1.0),
+                Align2::LEFT_TOP,
+                if step < 0.01 { format!("{:.3}s", t) } else { clock((t * rate as f64).round() as u64, rate) },
+                FontId::monospace(10.0),
+                Color32::GRAY,
+            );
+        }
+        k += 1;
+    }
+
+    // Channels, one lane each.
+    let peaks = f.peaks.peaks.lock().unwrap();
+    let ch = peaks.channels.max(1);
+    let lane_h = wave.height() / ch as f32;
+    let detail = ed.detail.as_ref().filter(|_| ed.fpp < peaks.finest_bucket() as f64);
+    for c in 0..ch {
+        let top = wave.top() + c as f32 * lane_h;
+        let mid = top + lane_h / 2.0;
+        let half = lane_h / 2.0 - 1.0;
+        painter.line_segment(
+            [Pos2::new(wave.left(), mid), Pos2::new(wave.right(), mid)],
+            Stroke::new(1.0, Color32::from_gray(50)),
+        );
+        if c > 0 {
+            painter.line_segment(
+                [Pos2::new(wave.left(), top), Pos2::new(wave.right(), top)],
+                Stroke::new(1.0, Color32::from_gray(40)),
+            );
+        }
+        let y = |v: f32| mid - v.clamp(-1.0, 1.0) * half;
+        // Close up with samples: a line through them.
+        if let Some(d) = detail {
+            if ed.fpp < 2.0 {
+                let a = (ed.view_start.floor() as u64).max(d.start);
+                let b = ((ed.view_start + ed.fpp * wave.width() as f64).ceil() as u64 + 1).min(d.start + d.frames());
+                if b > a {
+                    let pts: Vec<Pos2> = (a..b)
+                        .map(|fr| Pos2::new(x_of(fr as f64), y(d.samples[(fr - d.start) as usize * d.channels + c])))
+                        .collect();
+                    painter.add(egui::Shape::line(pts.clone(), Stroke::new(1.0, WAVE_COLOR)));
+                    if ed.fpp < 0.15 {
+                        for p in pts {
+                            painter.circle_filled(p, 2.0, WAVE_COLOR);
+                        }
+                    }
+                    continue;
+                }
+            }
+        }
+        for x in 0..wave.width() as usize {
+            let a = ed.view_start + x as f64 * ed.fpp;
+            let b = a + ed.fpp;
+            let mm = match detail {
+                Some(d) if a >= d.start as f64 && b <= (d.start + d.frames()) as f64 => {
+                    let i0 = (a as u64 - d.start) as usize;
+                    let i1 = ((b.ceil() as u64 - d.start) as usize).max(i0 + 1).min(d.frames() as usize);
+                    let mut lo = f32::MAX;
+                    let mut hi = f32::MIN;
+                    for i in i0..i1 {
+                        let v = d.samples[i * d.channels + c];
+                        lo = lo.min(v);
+                        hi = hi.max(v);
+                    }
+                    (i1 > i0).then_some((lo, hi))
+                }
+                _ => peaks.range(c, a, b),
+            };
+            if let Some((lo, hi)) = mm {
+                let px = wave.left() + x as f32 + 0.5;
+                let (y0, y1) = (y(hi), y(lo));
+                painter
+                    .line_segment([Pos2::new(px, y0), Pos2::new(px, y1.max(y0 + 1.0))], Stroke::new(1.0, WAVE_COLOR));
+            }
+        }
+    }
+    drop(peaks);
+
+    // Split points.
+    for (i, m) in ed.marks.iter().enumerate().skip(1) {
+        let x = x_of(m.frame as f64);
+        if x < rect.left() - 20.0 || x > rect.right() + 20.0 {
+            continue;
+        }
+        let color = if ed.selected == Some(i) { SELECTED_COLOR } else { MARK_COLOR };
+        painter.line_segment([Pos2::new(x, wave.top()), Pos2::new(x, wave.bottom())], Stroke::new(1.5, color));
+        let label = format!("{:02}", i + 1);
+        let r = Rect::from_min_size(Pos2::new(x, wave.top()), Vec2::new(20.0, 13.0));
+        painter.rect_filled(r, 2.0, color);
+        painter.text(r.center(), Align2::CENTER_CENTER, label, FontId::monospace(10.0), Color32::BLACK);
+    }
+
+    // Playhead.
+    let x = x_of(pos as f64);
+    if x >= rect.left() && x <= rect.right() {
+        painter.line_segment([Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())], Stroke::new(1.5, PLAYHEAD_COLOR));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clock_formats() {
+        assert_eq!(clock(44100 * 61 + 22050, 44100), "1:01.50");
+        assert_eq!(clock(48000 * 3725, 48000), "1:02:05.00");
+    }
+
+    #[test]
+    fn cd_frame_conversion() {
+        assert_eq!(to_cd_frames(588 * 75, 44100), 75);
+        assert_eq!(from_cd_frames(75, 48000), 48000);
+        let mut ed = EditorState::default();
+        assert_eq!(ed.snap_frame(600.0, 44100), 588);
+        ed.snap = false;
+        assert_eq!(ed.snap_frame(600.0, 44100), 600);
+    }
+}

@@ -13,8 +13,8 @@ Monkey's Audio, Shorten and TTA), so there is nothing else to install.
 
 There are two programs: `taper`, the command-line tool, and `tapertools`, the
 desktop app (file list with drag and drop, and tabs for converting, verifying,
-fixing SBEs, tags, info files, tools and taper profiles). A desktop GUI and a waveform
-editor come next (see [Roadmap](#roadmap)).
+fixing SBEs, tags, info files, processing, polywav ISO tracks, tools and taper
+profiles, plus a waveform editor for splitting a recording into tracks).
 
 ## Download
 
@@ -136,6 +136,21 @@ taper process show.wav -t 1,eq=hp:120 -t 2 -w 1.2       # EQ the left channel on
 taper process --combine L.wav R.wav -t 1,pan=L80 -t 2,pan=R80 -o show.flac
 ```
 
+### Splitting a show into tracks (desktop app)
+
+The Editor tab shows one recording's waveform. Scroll to zoom, scroll sideways
+(or drag the overview strip) to move, click to place the playhead and press
+Space to play. While it plays, the Process tab's channel choice, track mixer
+(mute, solo, pan, gain, EQ), stereo width, EQ and extra gain are heard live, so
+settings can be auditioned before processing.
+
+Press M (or double-click) to start a new track, drag a split to move it, and
+Delete to remove it. Splits snap to CD frames (1/75 s) by default. A cue sheet
+next to the file is loaded automatically; **Import cue…** and **Export cue…**
+read and write single-file cue sheets. **Split into N tracks** writes one file
+per track, named from the titles (`%n %t` by default), in the file's own format
+or the Convert tab's.
+
 ### Example: prepare a show for trading
 
 ```sh
@@ -152,7 +167,7 @@ taper torrent create flac16 -t https://tracker.example/announce --private
 2. **More formats and tags** (done): SHN, APE, WavPack, TTA; MP3, Opus, Vorbis; tag editing with album art; ReplayGain, de-emphasis, resampling, batch rename, MP3-source detection; fades, EQ, LUFS/true-peak normalization, dither, polywav ISO tracks. Still to come: SHN seek tables (.skt), ALAC.
 3. **Info files and naming** (command line done): etree-style info .txt generation, taper file naming, band abbreviation lookup, setlist lookup, saved taper profiles (name, email, gear).
 4. **Desktop GUI** (first version done): tabbed window with drag and drop and a job queue; Process and Polywav tabs for fades, EQ, a track mixer (per-channel EQ, gain, pan, mute, solo), stereo width, combining files, normalization, dither and ISO tracks.
-5. **Waveform editor**: zoom, play, split markers, auto-split on silence, cue sheets, recording.
+5. **Waveform editor** (first version done): waveform with zoom, playback with live mixer/EQ, split markers, cue sheet import/export, splitting to tracks. Still to come: auto-split on silence, fade/trim editing, recording.
 6. **CD extraction and desktop integration**: secure ripping, MusicBrainz/GnuDB lookup, right-click menus.
 7. **Archive.org upload**: Live Music Archive and Taper's Section uploads with pre-upload checks.
 

@@ -115,7 +115,7 @@ fn db(v: f64) -> String {
 }
 
 impl App {
-    fn process_options(&self) -> Result<ProcessOptions, String> {
+    pub(crate) fn process_options(&self) -> Result<ProcessOptions, String> {
         let p = &self.process;
         let channels = match p.channels.trim() {
             "" => None,

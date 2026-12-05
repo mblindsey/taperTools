@@ -20,6 +20,7 @@ use taper_core::tags::{self, TagSet, WriteMode};
 use taper_core::util::{expand_inputs, natural_sort_paths};
 use taper_core::{infofile, online, OutputFormat};
 
+mod editor;
 mod process_tab;
 use process_tab::{PolyChannel, PolyState, ProcessState};
 
@@ -125,6 +126,7 @@ fn s<E: std::fmt::Display>(e: E) -> String {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tab {
     Files,
+    Editor,
     Convert,
     Verify,
     Fix,
@@ -207,6 +209,7 @@ struct App {
     tools: ToolState,
     process: ProcessState,
     poly: PolyState,
+    editor: editor::EditorState,
     store: Store,
     profile_edit: Profile,
     selected_profile: Option<String>,
@@ -220,6 +223,7 @@ impl App {
         let profile_edit = selected_profile.as_deref().and_then(|n| store.get(n)).cloned().unwrap_or_default();
         // Open on a given tab (handy for screenshots and docs).
         let tab = match std::env::var("TAPERTOOLS_TAB").unwrap_or_default().to_ascii_lowercase().as_str() {
+            "editor" => Tab::Editor,
             "process" => Tab::Process,
             "polywav" => Tab::Polywav,
             "convert" => Tab::Convert,
@@ -270,6 +274,7 @@ impl App {
             },
             process: ProcessState::default(),
             poly: PolyState::default(),
+            editor: editor::EditorState::default(),
             store,
             profile_edit,
             selected_profile,
@@ -404,6 +409,7 @@ impl eframe::App for App {
             ui.horizontal_wrapped(|ui| {
                 for (t, name) in [
                     (Tab::Files, "Files"),
+                    (Tab::Editor, "Editor"),
                     (Tab::Convert, "Convert"),
                     (Tab::Verify, "Verify"),
                     (Tab::Fix, "Fix SBEs"),
@@ -455,6 +461,7 @@ impl eframe::App for App {
 
         egui::CentralPanel::default().show(ui, |ui| match self.tab {
             Tab::Files => self.files_tab(ui),
+            Tab::Editor => self.editor_tab(ui, &ctx),
             Tab::Convert => self.convert_tab(ui, &ctx),
             Tab::Verify => self.verify_tab(ui, &ctx),
             Tab::Fix => self.fix_tab(ui, &ctx),

@@ -146,6 +146,35 @@ fn quote(s: &str) -> String {
     format!("\"{}\"", s.replace('"', "'"))
 }
 
+impl CueSheet {
+    /// The sheet as text, every track in one file `file_name`
+    /// (the layout CD Wave Editor and EAC write for a whole-show image).
+    pub fn to_text(&self, file_name: &str) -> String {
+        let mut s = String::new();
+        if let Some(p) = &self.performer {
+            s.push_str(&format!("PERFORMER {}\n", quote(p)));
+        }
+        if let Some(t) = &self.title {
+            s.push_str(&format!("TITLE {}\n", quote(t)));
+        }
+        s.push_str(&format!("FILE {} WAVE\n", quote(file_name)));
+        for (i, t) in self.tracks.iter().enumerate() {
+            s.push_str(&format!("  TRACK {:02} AUDIO\n", i + 1));
+            if let Some(v) = &t.title {
+                s.push_str(&format!("    TITLE {}\n", quote(v)));
+            }
+            if let Some(v) = &t.performer {
+                s.push_str(&format!("    PERFORMER {}\n", quote(v)));
+            }
+            if let Some(p) = t.index0.filter(|&p| p < t.index1) {
+                s.push_str(&format!("    INDEX 00 {}\n", cue_time(p * SECTOR_BYTES)));
+            }
+            s.push_str(&format!("    INDEX 01 {}\n", cue_time(t.index1 * SECTOR_BYTES)));
+        }
+        s
+    }
+}
+
 /// A single-file cue sheet for audio made by joining tracks of the given
 /// lengths (bytes of CD-quality PCM), like `shntool cue`.
 pub fn generate_joined(file_name: &str, track_lengths: &[u64], titles: &[Option<String>]) -> String {
@@ -201,6 +230,20 @@ FILE "show.wav" WAVE
         assert_eq!(c.tracks[1].title.as_deref(), Some("Second Song"));
         assert_eq!(c.tracks[1].index1, (3 * 60 + 12) * 75 + 37);
         assert_eq!(c.split_points(), vec![((3 * 60 + 12) * 75 + 37) * 2352]);
+    }
+
+    #[test]
+    fn writes_and_reads_back() {
+        let c = parse(SHEET).unwrap();
+        let text = c.to_text("show.flac");
+        assert!(text.contains("FILE \"show.flac\" WAVE"));
+        let d = parse(&text).unwrap();
+        assert_eq!(d.performer.as_deref(), Some("Band"));
+        assert_eq!(d.title.as_deref(), Some("Live 1977"));
+        assert_eq!(d.tracks.len(), 2);
+        assert_eq!(d.tracks[1].title.as_deref(), Some("Second Song"));
+        assert_eq!(d.tracks[1].index0, c.tracks[1].index0);
+        assert_eq!(d.tracks[1].index1, c.tracks[1].index1);
     }
 
     #[test]

@@ -275,3 +275,25 @@ fn integrity_tests_catch_damage() {
         assert!(!matches!(audio::test_file(&out), Ok(VerifyOutcome::Ok)), "{of} damage not detected");
     }
 }
+
+#[test]
+fn flac_seeks_to_any_frame() {
+    let dir = tempfile::tempdir().unwrap();
+    let fmt = PcmFormat::CD;
+    let frames = 44100 * 3;
+    let data = pcm(4 * frames, 7);
+    let src = dir.path().join("s.wav");
+    write_wav(&src, fmt, &data);
+    let flac = dir.path().join("s.flac");
+    ops::convert(&src, &flac, &spec(dir.path(), OutputFormat::Flac)).unwrap();
+    let mut r = taper_core::flac::FlacReader::open(&flac).unwrap();
+    // Forward, backward, and to an odd frame inside a block.
+    for at in [100_000usize, 5, 77_777, 0, frames - 3] {
+        r.seek_frame(at as u64).unwrap();
+        let mut buf = vec![0u8; 4 * 1000];
+        let n = audio::read_full(&mut r, &mut buf).unwrap();
+        let want = (4 * (frames - at)).min(buf.len());
+        assert_eq!(n, want, "at {at}");
+        assert_eq!(&buf[..n], &data[4 * at..4 * at + n], "at {at}");
+    }
+}

@@ -26,6 +26,9 @@ jobs:
         with:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
+      - name: Install ALSA headers (audio playback)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
       - name: Format
         if: runner.os == 'Linux'
         run: cargo fmt --all --check
@@ -123,6 +126,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: gui-${{ matrix.target }}-v1
+      - name: Install ALSA headers (audio playback)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
       - name: Build
         shell: bash
         env:

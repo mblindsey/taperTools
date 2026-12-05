@@ -277,6 +277,22 @@ impl FlacReader {
         &self.info
     }
 
+    /// Continue reading from sample frame `frame` (using the seek table
+    /// when the file has one), for playback from any point.
+    pub fn seek_frame(&mut self, frame: u64) -> Result<()> {
+        self.state.out.clear();
+        self.state.out_pos = 0;
+        let ok = unsafe { ffi::FLAC__stream_decoder_seek_absolute(self.dec, frame) } != 0;
+        let err = self.state.error.take();
+        if !ok || err.is_some() {
+            // After a failed seek the decoder must be flushed before reuse.
+            unsafe { ffi::FLAC__stream_decoder_flush(self.dec) };
+            return Err(Error::format(&self.path, err.unwrap_or_else(|| format!("can't seek to sample {frame}"))));
+        }
+        self.produced = frame * self.info.format.block_align() as u64;
+        Ok(())
+    }
+
     /// Finish decoding. Returns Ok(true) when MD5 checking was on and matched
     /// (or was off), Ok(false) on an MD5 mismatch.
     pub fn finish(mut self) -> Result<bool> {

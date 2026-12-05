@@ -688,7 +688,7 @@ impl Source {
 }
 
 /// One output's place in the set and the processing state for it.
-struct Stage {
+pub(crate) struct Stage {
     mixer: Option<MixState>,
     mixed: Vec<f32>,
     rs: Option<Resampler>,
@@ -706,7 +706,7 @@ struct Stage {
 }
 
 impl Stage {
-    fn new(src: PcmFormat, frames: u64, opts: &ProcessOptions, first: bool, last: bool) -> Result<Stage> {
+    pub(crate) fn new(src: PcmFormat, frames: u64, opts: &ProcessOptions, first: bool, last: bool) -> Result<Stage> {
         let mixer =
             opts.mixer.as_ref().map(|m| MixState::new(m, src.channels as usize, src.sample_rate)).transpose()?;
         let channels = mixer.as_ref().map_or(src.channels as usize, |m| m.out_ch);
@@ -759,7 +759,7 @@ impl Stage {
     }
 
     /// Run the chain (up to but not including gain) over a chunk of input.
-    fn run(&mut self, input: &[f32], out: &mut Vec<f32>) -> Result<()> {
+    pub(crate) fn run(&mut self, input: &[f32], out: &mut Vec<f32>) -> Result<()> {
         out.clear();
         let input = match &mut self.mixer {
             Some(m) => {
