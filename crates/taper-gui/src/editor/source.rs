@@ -47,7 +47,9 @@ impl SeekSource {
         }
         if kind == AudioKind::Wav {
             let l = wav::parse_layout(path).map_err(s)?;
-            let file = File::open(path).map_err(|e| e.to_string())?;
+            let mut file = File::open(path).map_err(|e| e.to_string())?;
+            // Start at the first sample, not the header.
+            file.seek(SeekFrom::Start(l.data_offset)).map_err(|e| e.to_string())?;
             let align = l.format.block_align() as u64;
             return Ok(SeekSource {
                 path: path.into(),
@@ -122,5 +124,41 @@ impl SeekSource {
         pcm_to_f32(&self.format, &self.raw[..whole], out);
         self.pos += (whole / align) as u64;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use taper_core::audio::PcmWrite;
+
+    #[test]
+    fn wav_reads_from_the_first_sample() {
+        let dir = std::env::temp_dir().join(format!("tt-src-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("a.wav");
+        let fmt = PcmFormat { sample_rate: 48000, channels: 2, bits_per_sample: 24, float: false };
+        let mut w: Box<dyn PcmWrite> = Box::new(wav::WavWriter::create(&path, fmt).unwrap());
+        // A quiet ramp: 1000 frames, left and right equal.
+        let mut data = Vec::new();
+        for i in 0..1000i32 {
+            let v = (i * 100).to_le_bytes();
+            data.extend_from_slice(&v[..3]);
+            data.extend_from_slice(&v[..3]);
+        }
+        w.write(&data).unwrap();
+        w.finish().unwrap();
+        let mut src = SeekSource::open(&path).unwrap();
+        let mut out = Vec::new();
+        src.read(1000, &mut out).unwrap();
+        assert_eq!(out.len(), 2000);
+        for (i, f) in out.chunks(2).enumerate() {
+            let want = (i as f32 * 100.0) / 8_388_608.0;
+            assert!((f[0] - want).abs() < 1e-7 && (f[1] - want).abs() < 1e-7, "frame {i}: {f:?}");
+        }
+        src.seek(500).unwrap();
+        src.read(1, &mut out).unwrap();
+        assert!((out[0] - 50_000.0 / 8_388_608.0).abs() < 1e-7);
+        std::fs::remove_dir_all(&dir).ok();
     }
 }
