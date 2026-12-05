@@ -164,11 +164,14 @@ taper process --combine L.wav R.wav -t 1,pan=L80 -t 2,pan=R80 -o show.flac
 
 ### Splitting a show into tracks (desktop app)
 
-The Editor tab shows one recording's waveform. Scroll to zoom, scroll sideways
-(or drag the overview strip) to move, click to place the playhead and press
-Space to play. While it plays, the Process tab's channel choice, track mixer
-(mute, solo, pan, gain, EQ), stereo width, EQ and extra gain are heard live, so
-settings can be auditioned before processing. **Recenter stereo** fixes a
+The Editor tab is laid out like a recording program: one waveform lane per
+track (channel) with mute, solo, polarity, pan, level and FX at its left end, a
+mixer dock along the bottom (a strip per track plus the master), and the split
+list on the right. Scroll to zoom, scroll sideways (or drag the overview strip)
+to move, click to place the playhead and press Space to play. While it plays,
+the mixer, every track's and the master's **FX chain** (VST3 plugins, switched
+on and off live), stereo width, EQ and extra gain are heard live, so settings
+can be auditioned before processing. The tracks are the Process tab's mixer. **Recenter stereo** fixes a
 recording that leans to one side, live while it plays, with a gauge showing
 the lean.
 
@@ -181,8 +184,9 @@ or the Convert tab's.
 
 ### Levels and clipping (desktop app)
 
-Under the transport buttons in the Editor tab, two peak meters (left and
-right) show what you hear, after the Process tab's gain and EQ. They jump up at
+On the Editor's master strip (or under the transport buttons when the mixer
+is hidden), two peak meters (left and right) show what you hear, after the
+mixer, EQ, FX and gain. They jump up at
 once and fall back slowly, like a recorder's meters; the number beside each is
 the loudest peak so far. **CLIP** lights when three samples in a row hit full
 scale (0 dBFS), or the sound goes over it, and stays lit until you click it.
@@ -208,7 +212,7 @@ taper torrent create flac16 -t https://tracker.example/announce --private
 2. **More formats and tags** (done): SHN, APE, WavPack, TTA; MP3, Opus, Vorbis; tag editing with album art; ReplayGain, de-emphasis, resampling, batch rename, MP3-source detection; fades, EQ, LUFS/true-peak normalization, dither, polywav ISO tracks. Still to come: SHN seek tables (.skt), ALAC.
 3. **Info files and naming** (command line done): etree-style info .txt generation, taper file naming, band abbreviation lookup, setlist lookup, saved taper profiles (name, email, gear).
 4. **Desktop GUI** (first version done): tabbed window with drag and drop and a job queue; Process and Polywav tabs for fades, EQ, a track mixer (per-channel EQ, gain, pan, mute, solo), stereo width, combining files, normalization, dither and ISO tracks.
-5. **Waveform editor** (first version done): waveform with zoom, playback with live mixer/EQ, split markers, cue sheet import/export, splitting to tracks. Still to come: auto-split on silence, fade/trim editing, recording.
+5. **Waveform editor** (first version done): track lanes and a mixer dock, waveform with zoom, playback with the live mixer, EQ, FX chains and stereo recentering, split markers, cue sheet import/export, splitting to tracks. Still to come: auto-split on silence, fade/trim editing, recording.
 6. **CD extraction and desktop integration**: secure ripping, MusicBrainz/GnuDB lookup, right-click menus.
 7. **Archive.org upload**: Live Music Archive and Taper's Section uploads with pre-upload checks.
 

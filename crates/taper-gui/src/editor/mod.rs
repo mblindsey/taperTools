@@ -910,7 +910,7 @@ impl App {
                     ui.horizontal(|ui| {
                         ui.strong("Mixer").help("mixer.show");
                         ui.weak(if mix.mixer_on {
-                            "the Process tab's mixer: what you set here is used when you process or split"
+                            "the Process tab's mixer: what you set here is used when you process files"
                         } else {
                             "touch a control to turn the mixer on (as recorded until then)"
                         });
@@ -1370,7 +1370,7 @@ fn lean_gauge(ui: &mut egui::Ui, status: Option<Status>) -> egui::Response {
         if status.is_some_and(|s| s.looks_flipped()) {
             ui.colored_label(
                 Color32::from_rgb(220, 140, 60),
-                "one side sounds flipped: try the Ø (polarity) button on that track in the Process tab's mixer",
+                "one side sounds flipped: press Ø (polarity) on that track's lane",
             );
         }
     })
