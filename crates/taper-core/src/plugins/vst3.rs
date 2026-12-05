@@ -1102,7 +1102,7 @@ impl Drop for Vst3Plugin {
     fn drop(&mut self) {
         // The window goes first, on the main thread where windows live.
         let ui = self.ui.clone();
-        super::on_main_thread(move || ui.close());
+        let _ = super::try_on_main_thread(move || ui.close());
         self.deactivate();
         unsafe {
             if let Some(c) = &self.controller {

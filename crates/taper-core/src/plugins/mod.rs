@@ -656,6 +656,16 @@ pub fn set_main_thread_runner(runner: impl Fn(Box<dyn FnOnce() + Send>) + Send +
 
 /// Run `f` on the main thread (see [`set_main_thread_runner`]) and wait for it.
 pub fn on_main_thread<R: Send + 'static>(f: impl FnOnce() -> R + Send + 'static) -> R {
+    match try_on_main_thread(f) {
+        Some(v) => v,
+        None => panic!("the program quit before the plugin task ran"),
+    }
+}
+
+/// Like [`on_main_thread`], but `None` when the main thread no longer runs
+/// tasks (the program is quitting) instead of a panic: for clean-up code,
+/// where a panic while another one unwinds would abort the program.
+pub(crate) fn try_on_main_thread<R: Send + 'static>(f: impl FnOnce() -> R + Send + 'static) -> Option<R> {
     match MAIN_RUNNER.get() {
         Some((main, runner)) if *main != std::thread::current().id() => {
             let (tx, rx) = std::sync::mpsc::sync_channel(1);
@@ -666,14 +676,31 @@ pub fn on_main_thread<R: Send + 'static>(f: impl FnOnce() -> R + Send + 'static)
                 let _ = tx.send(std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)));
             }));
             match rx.recv() {
-                Ok(Ok(v)) => v,
+                Ok(Ok(v)) => Some(v),
                 Ok(Err(panic)) => std::panic::resume_unwind(panic),
                 // The task was dropped without running: the program is quitting.
-                Err(_) => panic!("the program quit before the plugin task ran"),
+                Err(_) => None,
             }
         }
-        _ => f(),
+        _ => Some(f()),
     }
+}
+
+/// Deactivate and free plugins on the main thread. When the program is
+/// already quitting and the main thread runs no more tasks, they are left
+/// as they are (the process ends anyway): freeing them here, on another
+/// thread, is what crashes many plugins.
+fn free_plugins(plugins: Vec<Box<dyn Plugin>>) {
+    if plugins.is_empty() {
+        return;
+    }
+    let plugins = std::mem::ManuallyDrop::new(plugins);
+    let _ = try_on_main_thread(move || {
+        for mut p in std::mem::ManuallyDrop::into_inner(plugins) {
+            p.deactivate();
+            drop(p);
+        }
+    });
 }
 
 // ---------------------------------------------------------------- chain
@@ -860,7 +887,7 @@ impl PluginPool {
         if self.items.len() > POOL_SPARES {
             let extra: Vec<Box<dyn Plugin>> =
                 self.items.drain(..self.items.len() - POOL_SPARES).map(|(_, p)| p).collect();
-            unload(extra);
+            free_plugins(extra);
         }
     }
 
@@ -876,21 +903,8 @@ impl PluginPool {
 
 impl Drop for PluginPool {
     fn drop(&mut self) {
-        unload(self.items.drain(..).map(|(_, p)| p).collect());
+        free_plugins(self.items.drain(..).map(|(_, p)| p).collect());
     }
-}
-
-/// Deactivate and free plugins on the main thread.
-fn unload(plugins: Vec<Box<dyn Plugin>>) {
-    if plugins.is_empty() {
-        return;
-    }
-    on_main_thread(move || {
-        for mut p in plugins {
-            p.deactivate();
-            drop(p);
-        }
-    });
 }
 
 /// A switched-off plugin in a live chain: it stays loaded, and its place
@@ -1092,16 +1106,7 @@ impl Chain {
 
 impl Drop for Chain {
     fn drop(&mut self) {
-        let plugins = std::mem::take(&mut self.plugins);
-        if plugins.is_empty() {
-            return;
-        }
-        on_main_thread(move || {
-            for mut p in plugins {
-                p.deactivate();
-                drop(p);
-            }
-        });
+        free_plugins(std::mem::take(&mut self.plugins));
     }
 }
 
