@@ -4,12 +4,12 @@
 //! filter delay is compensated) and has exactly `ceil(frames * out / in)`
 //! frames.
 
-/// Taps per phase when not downsampling. 64 taps with a Kaiser window
-/// (beta 8.6) gives roughly 90 dB of stopband rejection.
-const BASE_TAPS: usize = 64;
-const KAISER_BETA: f64 = 8.6;
-/// Passband edge as a fraction of the lower Nyquist frequency.
-const ROLLOFF: f64 = 0.95;
+/// Taps per phase, counted at the lower of the two rates. With a Kaiser
+/// window (beta 8.96, about 90 dB of stopband rejection) 256 taps give a
+/// transition band about 2.2% of the lower rate wide (~1 kHz at 44.1 kHz).
+const BASE_TAPS: usize = 256;
+const KAISER_BETA: f64 = 8.96;
+const STOPBAND_DB: f64 = 90.0;
 
 fn gcd(mut a: u64, mut b: u64) -> u64 {
     while b != 0 {
@@ -60,8 +60,11 @@ impl Resampler {
         let ratio = (down as f64 / up as f64).max(1.0);
         let taps = ((BASE_TAPS as f64 * ratio).ceil() as usize).next_multiple_of(2);
         let half = (taps / 2) as i64;
+        // Transition width, as a fraction of the lower rate; the stopband
+        // starts right at the lower Nyquist frequency so nothing aliases.
+        let tw = (STOPBAND_DB - 7.95) / (14.36 * BASE_TAPS as f64);
         // Cutoff in cycles per input sample.
-        let fc = 0.5 * (up as f64 / down as f64).min(1.0) * ROLLOFF;
+        let fc = (up as f64 / down as f64).min(1.0) * (0.5 - tw / 2.0);
         let i0b = bessel_i0(KAISER_BETA);
         let mut table = vec![0f32; up as usize * taps];
         for phase in 0..up as usize {

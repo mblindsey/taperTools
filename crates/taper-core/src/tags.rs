@@ -38,6 +38,11 @@ pub struct TagSet {
     pub genre: Option<String>,
     pub comment: Option<String>,
     pub compilation: Option<bool>,
+    /// ReplayGain, as stored: gains like "-6.48 dB", peaks like "0.988525".
+    pub rg_track_gain: Option<String>,
+    pub rg_track_peak: Option<String>,
+    pub rg_album_gain: Option<String>,
+    pub rg_album_peak: Option<String>,
     /// Venue, location and other free-form fields used by tapers.
     pub extra: Vec<(String, String)>,
     pub cover: Option<Cover>,
@@ -105,6 +110,10 @@ pub fn read(path: &Path) -> Result<TagSet> {
         genre: tag.genre().map(|c| c.into_owned()),
         comment: tag.comment().map(|c| c.into_owned()),
         compilation: s(ItemKey::FlagCompilation).map(|v| v == "1" || v.eq_ignore_ascii_case("true")),
+        rg_track_gain: s(ItemKey::ReplayGainTrackGain),
+        rg_track_peak: s(ItemKey::ReplayGainTrackPeak),
+        rg_album_gain: s(ItemKey::ReplayGainAlbumGain),
+        rg_album_peak: s(ItemKey::ReplayGainAlbumPeak),
         extra: Vec::new(),
         cover: None,
     };
@@ -163,6 +172,20 @@ fn apply(tag: &mut Tag, t: &TagSet, mode: WriteMode) {
         },
         ItemKey::RecordingDate
     );
+    for (val, key) in [
+        (&t.rg_track_gain, ItemKey::ReplayGainTrackGain),
+        (&t.rg_track_peak, ItemKey::ReplayGainTrackPeak),
+        (&t.rg_album_gain, ItemKey::ReplayGainAlbumGain),
+        (&t.rg_album_peak, ItemKey::ReplayGainAlbumPeak),
+    ] {
+        text!(
+            val,
+            |v| {
+                tag.insert_text(key, v);
+            },
+            key
+        );
+    }
     macro_rules! num {
         ($val:expr, $set:ident, $remove:ident) => {
             match $val {
@@ -505,6 +528,13 @@ pub fn describe(t: &TagSet) -> String {
     line("Genre:", t.genre.clone());
     line("Comment:", t.comment.clone());
     line("Compilation:", t.compilation.map(|c| if c { "yes".into() } else { "no".into() }));
+    let rg = |g: &Option<String>, p: &Option<String>| match (g, p) {
+        (Some(g), Some(p)) => Some(format!("{g} (peak {p})")),
+        (Some(g), None) => Some(g.clone()),
+        _ => None,
+    };
+    line("Track gain:", rg(&t.rg_track_gain, &t.rg_track_peak));
+    line("Album gain:", rg(&t.rg_album_gain, &t.rg_album_peak));
     for (k, v) in &t.extra {
         line(&format!("{}:", k.to_lowercase()), Some(v.clone()));
     }
@@ -527,4 +557,15 @@ pub fn remove(path: &Path) -> Result<()> {
         tt.remove_from_path(path, WriteOptions::default()).map_err(|e| lofty_err(path, e))?;
     }
     Ok(())
+}
+
+/// ReplayGain values in the conventional text form.
+pub fn replaygain_tags(track_gain_db: f64, track_peak: f32, album: Option<(f64, f32)>) -> TagSet {
+    TagSet {
+        rg_track_gain: Some(format!("{track_gain_db:+.2} dB")),
+        rg_track_peak: Some(format!("{track_peak:.6}")),
+        rg_album_gain: album.map(|(g, _)| format!("{g:+.2} dB")),
+        rg_album_peak: album.map(|(_, p)| format!("{p:.6}")),
+        ..Default::default()
+    }
 }

@@ -722,3 +722,199 @@ pub fn pcm_md5(path: &Path) -> Result<[u8; 16]> {
     }
     Ok(h.finalize().into())
 }
+
+// ---------------------------------------------------------------- DSP
+
+/// Read `input` as interleaved floats in whole frames, `f` once per chunk.
+fn read_floats(r: &mut dyn audio::PcmRead, mut f: impl FnMut(&[f32]) -> Result<()>) -> Result<()> {
+    let fmt = r.format();
+    let align = fmt.block_align() as usize;
+    let mut buf = vec![0u8; align * 16384];
+    let mut floats = Vec::new();
+    loop {
+        let n = audio::read_full(r, &mut buf)?;
+        let whole = n / align * align;
+        if whole > 0 {
+            floats.clear();
+            crate::resample::pcm_to_f32(fmt.bits_per_sample, &buf[..whole], &mut floats);
+            f(&floats)?;
+        }
+        if n < buf.len() {
+            return Ok(());
+        }
+    }
+}
+
+/// Change sample rate and/or bit depth (with TPDF dither when reducing it).
+pub fn resample(input: &Path, dest: &Path, rate: Option<u32>, bits: Option<u16>, spec: &OutputSpec) -> Result<()> {
+    let mut r = audio::open(input)?;
+    let src = r.format();
+    let out = PcmFormat {
+        sample_rate: rate.unwrap_or(src.sample_rate),
+        bits_per_sample: bits.unwrap_or(src.bits_per_sample),
+        ..src
+    };
+    out.validate().map_err(|m| Error::format(input, m))?;
+    if !(8000..=768_000).contains(&out.sample_rate) {
+        return Err(Error::format(input, "sample rate must be between 8000 and 768000 Hz"));
+    }
+    let frames = r.data_len() / src.block_align() as u64;
+    let mut rs = (out.sample_rate != src.sample_rate)
+        .then(|| crate::resample::Resampler::new(src.sample_rate, out.sample_rate, src.channels as usize));
+    let out_frames = rs.as_ref().map_or(frames, |rs| rs.output_len(frames));
+    let mut q = crate::dsp::Quantizer::new(out.bits_per_sample);
+    write_audio(dest, spec, out, Some(out_frames * out.block_align() as u64), |w| {
+        let mut tmp = Vec::new();
+        let mut bytes = Vec::new();
+        read_floats(r.as_mut(), |chunk| {
+            bytes.clear();
+            match &mut rs {
+                Some(rs) => {
+                    tmp.clear();
+                    rs.process(chunk, &mut tmp);
+                    q.quantize(&tmp, &mut bytes);
+                }
+                None => q.quantize(chunk, &mut bytes),
+            }
+            w.write(&bytes)
+        })?;
+        if let Some(rs) = &mut rs {
+            tmp.clear();
+            rs.finish(&mut tmp);
+            bytes.clear();
+            q.quantize(&tmp, &mut bytes);
+            w.write(&bytes)?;
+        }
+        Ok(())
+    })
+}
+
+/// Undo CD/DAT pre-emphasis (50/15 µs).
+pub fn deemphasize(input: &Path, dest: &Path, spec: &OutputSpec) -> Result<()> {
+    let mut r = audio::open(input)?;
+    let fmt = r.format();
+    let len = r.data_len();
+    let mut de = crate::dsp::Deemphasis::new(fmt);
+    let mut q = crate::dsp::Quantizer::new(fmt.bits_per_sample);
+    write_audio(dest, spec, fmt, Some(len), |w| {
+        let mut work = Vec::new();
+        let mut bytes = Vec::new();
+        read_floats(r.as_mut(), |chunk| {
+            work.clear();
+            work.extend_from_slice(chunk);
+            de.process(&mut work);
+            bytes.clear();
+            q.quantize(&work, &mut bytes);
+            w.write(&bytes)
+        })
+    })
+}
+
+/// Measure a file's loudness and peak for ReplayGain.
+pub fn loudness(input: &Path) -> Result<crate::dsp::Loudness> {
+    let mut r = audio::open(input)?;
+    let mut m = crate::dsp::LoudnessMeter::new(r.format());
+    read_floats(r.as_mut(), |chunk| {
+        m.process(chunk);
+        Ok(())
+    })?;
+    Ok(m.finish())
+}
+
+// ---------------------------------------------------------------- rename
+
+/// Characters not allowed in file names on at least one of Windows, macOS
+/// and Linux.
+fn clean_name_part(s: &str) -> String {
+    let s: String = s
+        .chars()
+        .map(|c| match c {
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+            c if c.is_control() => '_',
+            c => c,
+        })
+        .collect();
+    s.trim().trim_end_matches('.').to_string()
+}
+
+/// New names for `files` (kept in their folders, extensions kept) from a
+/// pattern. Tokens: `%a` artist, `%b` album, `%t` title, `%n` track number
+/// (2 digits; position in the list when untagged), `%d` disc, `%y` date,
+/// `%i` position in the list (2 digits), `%f` the current name, `%%` a percent sign.
+pub fn rename_plan(files: &[PathBuf], pattern: &str) -> Result<Vec<(PathBuf, PathBuf)>> {
+    let mut plan = Vec::new();
+    for (i, f) in files.iter().enumerate() {
+        let t = if crate::tags::supported(f) { crate::tags::read(f)? } else { Default::default() };
+        let stem = f.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let mut name = String::new();
+        let mut chars = pattern.chars();
+        while let Some(c) = chars.next() {
+            if c != '%' {
+                name.push(c);
+                continue;
+            }
+            let need = |v: &Option<String>, what: &str| {
+                v.clone().ok_or_else(|| Error::format(f, format!("no {what} tag for the rename pattern")))
+            };
+            let part = match chars.next() {
+                Some('a') => need(&t.artist, "artist")?,
+                Some('b') => need(&t.album, "album")?,
+                Some('t') => need(&t.title, "title")?,
+                Some('y') => need(&t.date, "date")?,
+                Some('n') => format!("{:02}", t.track.unwrap_or(i as u32 + 1)),
+                Some('d') => t.disc.unwrap_or(1).to_string(),
+                Some('i') => format!("{:02}", i + 1),
+                Some('f') => stem.clone(),
+                Some('%') => "%".into(),
+                other => return Err(Error::msg(format!("unknown rename token %{}", other.unwrap_or(' ')))),
+            };
+            name.push_str(&clean_name_part(&part));
+        }
+        let name = clean_name_part(&name);
+        if name.is_empty() {
+            return Err(Error::format(f, "the rename pattern gives an empty name"));
+        }
+        let mut dest = f.with_file_name(name);
+        if let Some(ext) = f.extension() {
+            let mut s = dest.into_os_string();
+            s.push(".");
+            s.push(ext);
+            dest = PathBuf::from(s);
+        }
+        plan.push((f.clone(), dest));
+    }
+    let mut seen = std::collections::HashSet::new();
+    for (src, dest) in &plan {
+        let key = dest.to_string_lossy().to_lowercase();
+        if !seen.insert(key) {
+            return Err(Error::format(dest, "two files would get this name"));
+        }
+        // Moving onto a file outside the set would destroy it.
+        if dest != src && dest.exists() && !plan.iter().any(|(s, _)| same_path(s, dest)) {
+            return Err(Error::format(dest, "already exists"));
+        }
+    }
+    Ok(plan)
+}
+
+fn same_path(a: &Path, b: &Path) -> bool {
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(x), Ok(y)) => x == y,
+        _ => a == b,
+    }
+}
+
+/// Carry out a plan from `rename_plan`, safely even when names swap.
+pub fn rename_apply(plan: &[(PathBuf, PathBuf)]) -> Result<()> {
+    let moves: Vec<_> = plan.iter().filter(|(s, d)| s != d).collect();
+    let mut temps = Vec::new();
+    for (i, (src, _)) in moves.iter().enumerate() {
+        let tmp = src.with_file_name(format!(".taper-rename-{i}-{}", std::process::id()));
+        std::fs::rename(src, &tmp).map_err(|e| Error::Io { path: src.clone(), source: e })?;
+        temps.push(tmp);
+    }
+    for (tmp, (_, dest)) in temps.iter().zip(&moves) {
+        std::fs::rename(tmp, dest).map_err(|e| Error::Io { path: dest.clone(), source: e })?;
+    }
+    Ok(())
+}

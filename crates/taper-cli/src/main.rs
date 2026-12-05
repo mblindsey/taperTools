@@ -133,6 +133,52 @@ enum Cmd {
         #[command(flatten)]
         out: OutArgs,
     },
+    /// Change sample rate and/or bit depth (dithered), e.g. 24/96 to 16/44.1
+    Resample {
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        /// New sample rate in Hz
+        #[arg(short = 'r', long)]
+        rate: Option<u32>,
+        /// New bit depth: 8, 16, 24 or 32
+        #[arg(short = 'b', long, value_parser = ["8", "16", "24", "32"])]
+        bits: Option<String>,
+        #[arg(long, default_value = "-resampled", allow_hyphen_values = true)]
+        suffix: String,
+        #[command(flatten)]
+        out: OutArgs,
+    },
+    /// Remove 50/15 µs pre-emphasis (CDs flagged PRE, some DATs)
+    Deemph {
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        #[arg(long, default_value = "-deemph", allow_hyphen_values = true)]
+        suffix: String,
+        #[command(flatten)]
+        out: OutArgs,
+    },
+    /// Calculate ReplayGain 2.0 and write it to tags (album gain per folder)
+    Replaygain {
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        /// Only print the values; don't write tags
+        #[arg(short = 'n', long)]
+        dry_run: bool,
+        /// Track gain only
+        #[arg(long)]
+        no_album: bool,
+    },
+    /// Rename files from their tags or position, e.g. --pattern "gd77-05-08d1t%n"
+    Rename {
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        /// %a artist, %b album, %t title, %n track, %d disc, %y date, %i position, %f current name
+        #[arg(short = 'p', long)]
+        pattern: String,
+        /// Show the new names without renaming
+        #[arg(short = 'n', long)]
+        dry_run: bool,
+    },
     /// Find or fix sector boundary errors (SBEs) in a set of CD-quality tracks
     Fix(FixArgs),
     /// Create, inspect and hash-check .torrent files
@@ -543,6 +589,41 @@ fn run(cmd: Cmd) -> Result<bool> {
                 ops::convert(f, &dest, &spec)?;
                 Ok(format!("-> {}", dest.display()))
             })
+        }
+        Cmd::Resample { files, rate, bits, suffix, out } => {
+            if rate.is_none() && bits.is_none() {
+                bail!("give --rate and/or --bits");
+            }
+            let bits = bits.map(|b| b.parse::<u16>().expect("validated"));
+            each_file(&files, |f| {
+                let spec = spec_like_input(&out, f)?;
+                let dest = spec.path_for(f, &suffix);
+                ops::resample(f, &dest, rate, bits, &spec)?;
+                Ok(format!("-> {}", dest.display()))
+            })
+        }
+        Cmd::Deemph { files, suffix, out } => each_file(&files, |f| {
+            let spec = spec_like_input(&out, f)?;
+            let dest = spec.path_for(f, &suffix);
+            ops::deemphasize(f, &dest, &spec)?;
+            Ok(format!("-> {}", dest.display()))
+        }),
+        Cmd::Replaygain { files, dry_run, no_album } => replaygain_cmd(&files, dry_run, no_album),
+        Cmd::Rename { files, pattern, dry_run } => {
+            let mut exts = tags::TAG_EXTENSIONS.to_vec();
+            exts.extend(AUDIO_EXTENSIONS.iter().filter(|e| !exts.contains(e)).collect::<Vec<_>>());
+            let files = expand_inputs(&files, &exts, false)?;
+            if files.is_empty() {
+                bail!("no audio files found");
+            }
+            let plan = ops::rename_plan(&files, &pattern)?;
+            for (s, d) in &plan {
+                println!("{} -> {}", s.display(), d.file_name().unwrap_or_default().to_string_lossy());
+            }
+            if !dry_run {
+                ops::rename_apply(&plan)?;
+            }
+            Ok(true)
         }
         Cmd::Fix(a) => fix_cmd(a),
         Cmd::Torrent(t) => torrent_cmd(t),
@@ -1170,4 +1251,80 @@ fn tags_set(a: TagSetArgs) -> Result<bool> {
         tags::write(f, &t, mode)?;
         Ok("tags written".into())
     })
+}
+
+/// The output spec, writing the input's own format unless -f was given.
+fn spec_like_input(out: &OutArgs, f: &Path) -> Result<OutputSpec> {
+    let fmt = match audio::detect(f)? {
+        audio::AudioKind::Wav => OutputFormat::Wav,
+        audio::AudioKind::Aiff => OutputFormat::Aiff,
+        audio::AudioKind::Flac => OutputFormat::Flac,
+        audio::AudioKind::WavPack => OutputFormat::WavPack,
+        audio::AudioKind::Ape => OutputFormat::Ape,
+        audio::AudioKind::Shn => OutputFormat::Shn,
+        audio::AudioKind::Tta => OutputFormat::Tta,
+    };
+    Ok(out.spec(fmt))
+}
+
+// ---------------------------------------------------------------- replaygain
+
+fn replaygain_cmd(files: &[PathBuf], dry_run: bool, no_album: bool) -> Result<bool> {
+    use taper_core::dsp;
+    let files = audio_inputs(files)?;
+    // Album gain covers each folder's files together.
+    let mut folders: Vec<(PathBuf, Vec<PathBuf>)> = Vec::new();
+    for f in files {
+        let dir = f.parent().map(Path::to_path_buf).unwrap_or_default();
+        match folders.iter_mut().find(|(d, _)| *d == dir) {
+            Some((_, v)) => v.push(f),
+            None => folders.push((dir, vec![f])),
+        }
+    }
+    let mut ok = true;
+    for (_, group) in folders {
+        let scans: Vec<(PathBuf, Result<dsp::Loudness>)> =
+            group.iter().map(|f| (f.clone(), ops::loudness(f).map_err(Into::into))).collect();
+        let good: Vec<&dsp::Loudness> = scans.iter().filter_map(|(_, r)| r.as_ref().ok()).collect();
+        let album = if no_album {
+            None
+        } else {
+            dsp::integrated(good.iter().copied()).map(|l| {
+                let peak = good.iter().fold(0f32, |m, t| m.max(t.peak));
+                (l, dsp::replaygain_db(l), peak)
+            })
+        };
+        for (f, r) in &scans {
+            let res = (|| -> Result<String> {
+                let t = match r {
+                    Ok(t) => t,
+                    Err(e) => bail!("{e:#}"),
+                };
+                let Some(l) = dsp::integrated([t]) else {
+                    bail!("too short or silent to measure");
+                };
+                let gain = dsp::replaygain_db(l);
+                let mut msg = format!("{l:6.1} LUFS  track {gain:+6.2} dB  peak {:.6}", t.peak);
+                if let Some((al, ag, _)) = album {
+                    msg += &format!("  album {ag:+6.2} dB ({al:.1} LUFS)");
+                }
+                if !dry_run {
+                    if !tags::supported(f) {
+                        bail!("{msg}: this format has no tags to hold ReplayGain");
+                    }
+                    let set = tags::replaygain_tags(gain, t.peak, album.map(|(_, g, p)| (g, p)));
+                    tags::write(f, &set, WriteMode::Merge)?;
+                }
+                Ok(msg)
+            })();
+            match res {
+                Ok(m) => println!("{}: {m}", f.display()),
+                Err(e) => {
+                    ok = false;
+                    println!("FAILED  {}: {e:#}", f.display());
+                }
+            }
+        }
+    }
+    Ok(ok)
 }

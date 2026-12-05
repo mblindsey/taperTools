@@ -8,6 +8,7 @@ pub mod aiff;
 pub mod audio;
 pub mod checksum;
 pub mod cue;
+pub mod dsp;
 pub mod error;
 pub mod flac;
 pub mod format;
