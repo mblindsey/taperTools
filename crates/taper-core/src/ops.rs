@@ -798,6 +798,9 @@ pub fn resample_dithered(
     if !(8000..=768_000).contains(&out.sample_rate) {
         return Err(Error::format(input, "sample rate must be between 8000 and 768000 Hz"));
     }
+    if out.sample_rate != src.sample_rate {
+        crate::resample::Resampler::check(src.sample_rate, out.sample_rate).map_err(|m| Error::format(input, m))?;
+    }
     let frames = r.data_len() / src.block_align() as u64;
     let mut rs = (out.sample_rate != src.sample_rate)
         .then(|| crate::resample::Resampler::new(src.sample_rate, out.sample_rate, src.channels as usize));

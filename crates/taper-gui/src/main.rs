@@ -342,7 +342,21 @@ impl App {
         let r = Reporter { tx: tx.clone(), ctx: ctx.clone(), cancel: cancel.clone() };
         self.log.push(format!("--- {name}"));
         std::thread::spawn(move || {
-            let ok = f(r.clone());
+            // If the job panics (a bug, or a plugin misbehaving), report it
+            // and still finish: otherwise the app would wait for this job
+            // forever and refuse to start another.
+            let ok = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(r.clone()))) {
+                Ok(ok) => ok,
+                Err(panic) => {
+                    let why = panic
+                        .downcast_ref::<String>()
+                        .map(String::as_str)
+                        .or_else(|| panic.downcast_ref::<&str>().copied())
+                        .unwrap_or("unknown error");
+                    r.send(Msg::Line(format!("FAILED  internal error: {why}")));
+                    false
+                }
+            };
             r.send(Msg::Done { ok });
         });
         self.job = Some(Job { name: name.into(), rx, cancel, done: 0, total: 0 });

@@ -432,9 +432,17 @@ pub fn on_main_thread<R: Send + 'static>(f: impl FnOnce() -> R + Send + 'static)
         Some((main, runner)) if *main != std::thread::current().id() => {
             let (tx, rx) = std::sync::mpsc::sync_channel(1);
             runner(Box::new(move || {
-                let _ = tx.send(f());
+                // A panic in plugin code must not take down the main
+                // thread (the whole GUI): catch it here and re-raise it on
+                // the thread that asked, where the job reports it.
+                let _ = tx.send(std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)));
             }));
-            rx.recv().expect("the main thread ran the plugin task")
+            match rx.recv() {
+                Ok(Ok(v)) => v,
+                Ok(Err(panic)) => std::panic::resume_unwind(panic),
+                // The task was dropped without running: the program is quitting.
+                Err(_) => panic!("the program quit before the plugin task ran"),
+            }
         }
         _ => f(),
     }

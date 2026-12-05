@@ -720,6 +720,12 @@ impl Stage {
             }
         }
         let rate = opts.rate.unwrap_or(src.sample_rate);
+        if rate != src.sample_rate {
+            if !(8000..=768_000).contains(&rate) {
+                return Err(Error::msg(format!("sample rate {rate} Hz is out of range (8000 to 768000 Hz)")));
+            }
+            Resampler::check(src.sample_rate, rate).map_err(Error::msg)?;
+        }
         let rs = (rate != src.sample_rate).then(|| Resampler::new(src.sample_rate, rate, channels));
         let total = rs.as_ref().map_or(frames, |r| r.output_len(frames));
         for b in &opts.eq {
@@ -942,7 +948,11 @@ pub fn process_items(
         let f = &item[0];
         let spec = spec_for(f)?;
         let out_path = dest(f, &spec);
-        if item.contains(&out_path) {
+        // Compare real paths, so `./a.wav`, `A.WAV` on a case-insensitive
+        // disk or a link to the input are caught too.
+        let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        let out_real = real(&out_path);
+        if item.iter().any(|p| real(p) == out_real) {
             return Err(Error::msg(format!("{} would overwrite an input", out_path.display())));
         }
         let mut src = Source::open(item, opts)?;

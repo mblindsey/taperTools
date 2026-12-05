@@ -346,6 +346,9 @@ impl OpusWriter {
         tags.extend_from_slice(&0u32.to_le_bytes());
         ogg.write_packet(tags, serial, ogg::PacketWriteEndInfo::EndPage, 0).at(path)?;
 
+        if fmt.sample_rate != OPUS_RATE {
+            Resampler::check(fmt.sample_rate, OPUS_RATE).map_err(|m| Error::format(path, m))?;
+        }
         let resampler =
             (fmt.sample_rate != OPUS_RATE).then(|| Resampler::new(fmt.sample_rate, OPUS_RATE, fmt.channels as usize));
         Ok(OpusWriter {

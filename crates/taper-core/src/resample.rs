@@ -53,6 +53,28 @@ pub struct Resampler {
 }
 
 impl Resampler {
+    /// Check that converting between these rates is sensible before calling
+    /// [`Resampler::new`]. The filter table holds `up × taps` values, which
+    /// for two unrelated rates (say 44101 to 1536000, from a damaged header)
+    /// could need gigabytes: refuse rates outside 1 kHz to 1.536 MHz and
+    /// tables over 32 million values (128 MB).
+    pub fn check(from_rate: u32, to_rate: u32) -> std::result::Result<(), String> {
+        for r in [from_rate, to_rate] {
+            if !(1000..=1_536_000).contains(&r) {
+                return Err(format!("can't resample {r} Hz audio (1000 to 1536000 Hz supported)"));
+            }
+        }
+        let g = gcd(from_rate as u64, to_rate as u64).max(1);
+        let (up, down) = (to_rate as u64 / g, from_rate as u64 / g);
+        let taps = (BASE_TAPS as f64 * (down as f64 / up as f64).max(1.0)).ceil() as u64;
+        if up.saturating_mul(taps) > 32_000_000 {
+            return Err(format!(
+                "converting {from_rate} Hz to {to_rate} Hz isn't supported (the rates share no common factor)"
+            ));
+        }
+        Ok(())
+    }
+
     pub fn new(from_rate: u32, to_rate: u32, channels: usize) -> Resampler {
         let g = gcd(from_rate as u64, to_rate as u64).max(1);
         let up = to_rate as u64 / g;

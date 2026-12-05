@@ -101,7 +101,12 @@ pub fn write_replacing<T>(dest: &Path, f: impl FnOnce(&Path) -> Result<T>) -> Re
     let tmp = dest.with_file_name(tmp_name);
     match f(&tmp) {
         Ok(v) => {
-            std::fs::rename(&tmp, dest).at(dest)?;
+            // On Windows this fails when another program has `dest` open (a
+            // player, say); don't leave the hidden temporary file behind.
+            if let Err(e) = std::fs::rename(&tmp, dest) {
+                let _ = std::fs::remove_file(&tmp);
+                return Err(Error::Io { path: dest.to_path_buf(), source: e });
+            }
             Ok(v)
         }
         Err(e) => {

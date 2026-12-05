@@ -321,12 +321,21 @@ pub struct LmaBand {
 /// Find a band in the Live Music Archive. `None` means the band has no LMA
 /// collection, so its shows can't be uploaded there.
 pub fn lookup_lma_band(band: &str) -> Result<Option<LmaBand>> {
-    let q = format!("mediatype:collection AND collection:etree AND title:(\"{}\")", band.replace('"', ""));
+    // The band name goes inside a quoted phrase of archive.org's search
+    // language; quotes and backslashes are dropped so the name can't end the
+    // phrase early and change the query.
+    let phrase: String = band.chars().filter(|c| !matches!(c, '"' | '\\')).collect();
+    let q = format!("mediatype:collection AND collection:etree AND title:(\"{phrase}\")");
     let found = parse_collections(&ia_search(&q, "identifier,title", 10)?)?;
     let norm = |s: &str| s.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect::<String>();
     let Some((collection, title)) = found.iter().find(|(_, t)| norm(t) == norm(band)).or(found.first()).cloned() else {
         return Ok(None);
     };
+    // The identifier comes from archive.org's answer and goes unquoted into
+    // the next query: only accept identifier characters.
+    if collection.is_empty() || !collection.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')) {
+        return Err(Error::msg(format!("archive.org returned an odd collection identifier {collection:?}")));
+    }
     let items = ia_search(&format!("collection:{collection} AND mediatype:etree"), "identifier", 50)?;
     Ok(Some(LmaBand { collection, title, abbreviation: abbreviation_from_identifiers(&items)? }))
 }

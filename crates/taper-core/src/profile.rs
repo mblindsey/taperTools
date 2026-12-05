@@ -73,8 +73,22 @@ impl Store {
         }
         let text = toml::to_string_pretty(self).map_err(|e| Error::msg(e.to_string()))?;
         crate::util::write_replacing(&path, |tmp| {
-            std::fs::write(tmp, &text).at(tmp)?;
-            // The file can hold API keys: keep it private.
+            use std::io::Write;
+            // The file can hold API keys: on macOS and Linux it is created
+            // readable by this user only (mode 600) from the first byte. On
+            // Windows, files in the per-user config folder are private to
+            // the user already.
+            let mut opts = std::fs::OpenOptions::new();
+            opts.write(true).create(true).truncate(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                opts.mode(0o600);
+            }
+            let mut f = opts.open(tmp).at(tmp)?;
+            f.write_all(text.as_bytes()).at(tmp)?;
+            // A temp file left over from an earlier run keeps its old mode
+            // through `open`, so set it again.
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
