@@ -43,8 +43,8 @@ healthy live recording peaks somewhere around -6 to -12.
 ### CLIP lights {#clip-lights}
 
 **CLIP** lights when the sound hits the maximum: three or more samples in a
-row at full scale, or a [true peak](glossary.md#true-peak) above it. A
-single sample at full scale is usually harmless; three in a row means the
+row at full scale, or any sample that goes over it while playing (which the
+Process tab's extra gain or EQ can cause). A single sample at full scale is usually harmless; three in a row means the
 waveform was flattened, which sounds like a crackle or distortion (see
 [clipping](glossary.md#clipping)). The light stays on until you click it, so
 you won't miss a clip while looking away.
