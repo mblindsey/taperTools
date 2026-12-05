@@ -719,7 +719,11 @@ fn chain_ui(
             if ui.button("Add").help("process.plugin_add").clicked() {
                 if let Some(info) = available.get(*pick).cloned() {
                     match plug::load(&info) {
-                        Ok(inst) => {
+                        Ok(mut inst) => {
+                            // Show its own window straight away, as recording programs do.
+                            if inst.has_editor() {
+                                let _ = inst.open_editor();
+                            }
                             slots.push(PluginSlot::new(info));
                             live.resize_with(slots.len() - 1, || None);
                             live.push(Some(inst));
@@ -765,6 +769,9 @@ fn chain_ui(
         });
         if live.is_none() {
             *live = plug::load(&slot.plugin).ok().map(|mut l| {
+                if let Some(st) = &slot.state {
+                    let _ = l.load_state(st);
+                }
                 for &(id, v) in &slot.params {
                     l.set_param(id, v);
                 }
@@ -775,6 +782,11 @@ fn chain_ui(
             ui.colored_label(egui::Color32::LIGHT_RED, "couldn't load this plugin");
             continue;
         };
+        if inst.has_editor() && ui.button("Open plugin window").help("process.plugin_window").clicked() {
+            if let Err(e) = inst.open_editor() {
+                *error = e.to_string();
+            }
+        }
         let settings = egui::CollapsingHeader::new("Settings").id_salt(("plugset", id, i)).show(ui, |ui| {
             egui::Grid::new(("plugparams", id, i)).show(ui, |ui| {
                 for pi in inst.params().into_iter().filter(|p| !p.hidden && !p.read_only && !p.bypass) {
@@ -824,6 +836,32 @@ impl App {
     }
 
     /// The FX window: one track's plugin chain, or the master's.
+    /// Carry changes made in plugins' own windows into their slots: each
+    /// parameter as it changes (heard live), and the plugin's whole state
+    /// once its window is closed. Call every frame.
+    pub(crate) fn sync_plugin_windows(&mut self) {
+        let p = &mut self.process;
+        let pairs = std::iter::once((&mut p.plugins, &mut p.live))
+            .chain(p.tracks.iter_mut().zip(p.track_live.iter_mut()).map(|(t, l)| (&mut t.plugins, l)));
+        for (slots, live) in pairs {
+            for (slot, inst) in slots.iter_mut().zip(live.iter_mut()) {
+                let Some(inst) = inst else { continue };
+                let Some(open) = inst.poll_editor() else { continue };
+                for (id, v) in inst.take_edits() {
+                    slot.params.retain(|(i, _)| *i != id);
+                    slot.params.push((id, v));
+                }
+                if !open {
+                    // Settings that aren't parameters (curves, modes...) too.
+                    if let Ok(st) = inst.save_state() {
+                        slot.state = Some(st);
+                        slot.params.clear();
+                    }
+                }
+            }
+        }
+    }
+
     pub(crate) fn fx_window(&mut self, ctx: &egui::Context) {
         let Some(target) = self.process.fx_open else { return };
         let busy = self.busy();
@@ -844,15 +882,17 @@ impl App {
         p.track_live.resize_with(p.tracks.len(), Vec::new);
         let mut open = true;
         let mut scan = false;
-        egui::Window::new(title)
-            .id(egui::Id::unique("fx-window"))
-            .open(&mut open)
-            .default_size([540.0, 360.0])
-            .min_width(480.0)
-            .default_pos(ctx.content_rect().center_top() + egui::vec2(-270.0, 120.0))
-            .resizable(true)
-            .collapsible(false)
-            .show(ctx, |ui| {
+        // A window of its own, which can be moved anywhere (even outside
+        // TaperTools' window).
+        let builder = egui::ViewportBuilder::default()
+            .with_title(title)
+            .with_inner_size([560.0, 420.0])
+            .with_min_inner_size([480.0, 240.0]);
+        ctx.show_viewport_immediate(egui::ViewportId::from_hash_of("fx-window"), builder, |ui, _class| {
+            if ui.ctx().input(|i| i.viewport().close_requested()) {
+                open = false;
+            }
+            egui::CentralPanel::default().show(ui, |ui| {
                 let ProcessState { tracks, plugins, live, track_live, available, pick, plugin_error, scanned, .. } = p;
                 let (slots, live, on): (&mut Vec<PluginSlot>, _, bool) = match target {
                     FxTarget::Master => (plugins, live, p.master_fx_on),
@@ -905,6 +945,7 @@ impl App {
                     }
                 }
             });
+        });
         if !open {
             self.process.fx_open = None;
         }

@@ -544,6 +544,7 @@ impl eframe::App for App {
             Tab::Tools => self.tools_tab(ui, &ctx),
             Tab::Profiles => self.profiles_tab(ui),
         });
+        self.sync_plugin_windows();
         self.fx_window(&ctx);
         help::end_frame(&ctx, self.tab.help_key());
     }

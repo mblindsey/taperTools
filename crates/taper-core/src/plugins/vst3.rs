@@ -18,8 +18,8 @@ use vst3::Steinberg::Vst::{
 };
 use vst3::Steinberg::{
     kInvalidArgument, kResultFalse, kResultOk, kResultTrue, tresult, FUnknown, IBStream, IBStreamTrait,
-    IBStream_::IStreamSeekMode_, IPluginBaseTrait, IPluginFactory, IPluginFactory2Trait, IPluginFactoryTrait,
-    PClassInfo, TUID,
+    IBStream_::IStreamSeekMode_, IPlugFrame, IPlugFrameTrait, IPlugView, IPlugViewTrait, IPluginBaseTrait,
+    IPluginFactory, IPluginFactory2Trait, IPluginFactoryTrait, PClassInfo, ViewRect, TUID,
 };
 use vst3::{Class, ComPtr, ComWrapper, Interface};
 
@@ -498,7 +498,11 @@ impl IAttributeListTrait for AttrList {
 /// Receives edits a plugin makes on its own (`IComponentHandler`). There is
 /// no plugin window to make them in, so they are accepted and ignored; many
 /// plugins assume a handler is set and crash without one.
-struct EditHandler;
+#[derive(Default)]
+struct EditHandler {
+    /// Changes made in the plugin's own window, for the host to pick up.
+    edits: std::sync::Mutex<Vec<(u32, f64)>>,
+}
 
 impl Class for EditHandler {
     type Interfaces = (IComponentHandler,);
@@ -509,7 +513,11 @@ impl IComponentHandlerTrait for EditHandler {
         kResultOk
     }
 
-    unsafe fn performEdit(&self, _id: u32, _value: f64) -> tresult {
+    unsafe fn performEdit(&self, id: u32, value: f64) -> tresult {
+        if let Ok(mut e) = self.edits.lock() {
+            e.retain(|(i, _)| *i != id);
+            e.push((id, value));
+        }
         kResultOk
     }
 
@@ -684,6 +692,7 @@ pub struct Vst3Plugin {
     separate_controller: bool,
     _host: ComWrapper<HostApp>,
     _handler: ComWrapper<EditHandler>,
+    editor: Option<Editor>,
     pending: Vec<(u32, f64)>,
     /// Process in real-time mode (live playback) instead of offline.
     realtime: bool,
@@ -742,7 +751,7 @@ impl Vst3Plugin {
                     }
                 }
             }
-            let handler = ComWrapper::new(EditHandler);
+            let handler = ComWrapper::new(EditHandler::default());
             if let (Some(c), Some(h)) = (&controller, handler.as_com_ref::<IComponentHandler>()) {
                 c.setComponentHandler(h.as_ptr());
             }
@@ -767,6 +776,7 @@ impl Vst3Plugin {
                 separate_controller: separate,
                 _host: host,
                 _handler: handler,
+                editor: None,
                 pending: Vec::new(),
                 realtime: false,
                 active: false,
@@ -1047,6 +1057,36 @@ impl Plugin for Vst3Plugin {
         }
     }
 
+    fn has_editor(&self) -> bool {
+        cfg!(target_os = "macos") && self.controller.is_some()
+    }
+
+    fn open_editor(&mut self) -> Result<()> {
+        if let Some(e) = &self.editor {
+            e.show();
+            return Ok(());
+        }
+        let c = self.controller.as_ref().ok_or_else(|| Error::msg("this plugin has no window of its own"))?;
+        self.editor = Some(Editor::open(c, &self.info.name)?);
+        Ok(())
+    }
+
+    fn poll_editor(&mut self) -> Option<bool> {
+        let open = self.editor.as_ref()?.visible();
+        if !open {
+            self.editor = None;
+        }
+        Some(open)
+    }
+
+    fn close_editor(&mut self) {
+        self.editor = None;
+    }
+
+    fn take_edits(&mut self) -> Vec<(u32, f64)> {
+        self._handler.edits.lock().map(|mut e| std::mem::take(&mut *e)).unwrap_or_default()
+    }
+
     fn save_state(&mut self) -> Result<Vec<u8>> {
         // Our own wrapper: component state, then controller state.
         unsafe {
@@ -1099,6 +1139,7 @@ impl Plugin for Vst3Plugin {
 
 impl Drop for Vst3Plugin {
     fn drop(&mut self) {
+        self.editor = None;
         self.deactivate();
         unsafe {
             if let Some(c) = &self.controller {
@@ -1116,4 +1157,242 @@ impl Drop for Vst3Plugin {
             self.component.terminate();
         }
     }
+}
+
+// ---------------------------------------------------------------- plugin window
+
+/// The plugin's own interface (`IPlugView`), in a window of its own.
+struct Editor {
+    view: ComPtr<IPlugView>,
+    frame: ComWrapper<Frame>,
+    window: native::Window,
+}
+
+/// Lets the plugin resize its window (`IPlugFrame`).
+struct Frame {
+    window: Cell<native::Handle>,
+}
+
+impl Class for Frame {
+    type Interfaces = (IPlugFrame,);
+}
+
+impl IPlugFrameTrait for Frame {
+    unsafe fn resizeView(&self, view: *mut IPlugView, size: *mut ViewRect) -> tresult {
+        let (Some(view), false) = (vst3::ComRef::from_raw(view), size.is_null()) else { return kInvalidArgument };
+        let r = *size;
+        native::resize(self.window.get(), (r.right - r.left) as f64, (r.bottom - r.top) as f64);
+        view.onSize(size);
+        kResultTrue
+    }
+}
+
+impl Editor {
+    fn open(controller: &ComPtr<IEditController>, title: &str) -> Result<Editor> {
+        let fail = |w: &str| Error::msg(format!("{title}: {w}"));
+        unsafe {
+            let view = ComPtr::from_raw(controller.createView(c"editor".as_ptr()))
+                .ok_or_else(|| fail("this plugin has no window of its own"))?;
+            if view.isPlatformTypeSupported(native::PLATFORM.as_ptr()) != kResultTrue {
+                return Err(fail("its window can't be shown on this system yet"));
+            }
+            let mut r = ViewRect { left: 0, top: 0, right: 600, bottom: 400 };
+            view.getSize(&mut r);
+            let (w, h) = ((r.right - r.left).max(100) as f64, (r.bottom - r.top).max(60) as f64);
+            let window = native::Window::new(title, w, h, view.canResize() == kResultTrue)
+                .ok_or_else(|| fail("couldn't make a window for it"))?;
+            let frame = ComWrapper::new(Frame { window: Cell::new(window.handle()) });
+            if let Some(f) = frame.as_com_ref::<IPlugFrame>() {
+                view.setFrame(f.as_ptr());
+            }
+            if view.attached(window.content(), native::PLATFORM.as_ptr()) != kResultOk {
+                view.setFrame(std::ptr::null_mut());
+                return Err(fail("its window wouldn't open"));
+            }
+            window.show();
+            Ok(Editor { view, frame, window })
+        }
+    }
+
+    fn show(&self) {
+        self.window.show();
+    }
+
+    fn visible(&self) -> bool {
+        self.window.visible()
+    }
+}
+
+impl Drop for Editor {
+    fn drop(&mut self) {
+        unsafe {
+            self.view.removed();
+            self.view.setFrame(std::ptr::null_mut());
+        }
+        self.frame.window.set(native::NONE);
+        // The window closes when `self.window` drops, after the view.
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod native {
+    //! A plain Cocoa window, through the Objective-C runtime.
+    use std::ffi::{c_char, c_void, CStr, CString};
+
+    pub const PLATFORM: &CStr = c"NSView";
+    pub type Handle = *mut c_void;
+    pub const NONE: Handle = std::ptr::null_mut();
+
+    #[link(name = "objc")]
+    extern "C" {
+        fn objc_getClass(name: *const c_char) -> *mut c_void;
+        fn sel_registerName(name: *const c_char) -> *mut c_void;
+        fn objc_msgSend();
+    }
+
+    #[link(name = "AppKit", kind = "framework")]
+    extern "C" {}
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Rect {
+        x: f64,
+        y: f64,
+        w: f64,
+        h: f64,
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Size {
+        w: f64,
+        h: f64,
+    }
+
+    fn sel(name: &CStr) -> *mut c_void {
+        unsafe { sel_registerName(name.as_ptr()) }
+    }
+
+    /// `objc_msgSend` with the signature `F` (each call site states the
+    /// real one, as arm64 requires).
+    unsafe fn msg<F: Copy>() -> F {
+        let f = objc_msgSend as unsafe extern "C" fn();
+        std::mem::transmute_copy(&f)
+    }
+
+    unsafe fn send0(obj: *mut c_void, name: &CStr) -> *mut c_void {
+        msg::<unsafe extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void>()(obj, sel(name))
+    }
+
+    pub struct Window(Handle);
+
+    impl Window {
+        pub fn new(title: &str, w: f64, h: f64, resizable: bool) -> Option<Window> {
+            unsafe {
+                let class = objc_getClass(c"NSWindow".as_ptr());
+                if class.is_null() {
+                    return None;
+                }
+                let alloc = send0(class, c"alloc");
+                // Titled, closable, miniaturizable (+ resizable); buffered.
+                let style: u64 = 1 | 2 | 4 | if resizable { 8 } else { 0 };
+                let init = msg::<unsafe extern "C" fn(*mut c_void, *mut c_void, Rect, u64, u64, bool) -> *mut c_void>();
+                let win = init(
+                    alloc,
+                    sel(c"initWithContentRect:styleMask:backing:defer:"),
+                    Rect { x: 0.0, y: 0.0, w, h },
+                    style,
+                    2,
+                    false,
+                );
+                if win.is_null() {
+                    return None;
+                }
+                let set_bool = msg::<unsafe extern "C" fn(*mut c_void, *mut c_void, bool)>();
+                set_bool(win, sel(c"setReleasedWhenClosed:"), false);
+                let title = CString::new(title.replace('\0', "")).unwrap_or_default();
+                let ns_string = objc_getClass(c"NSString".as_ptr());
+                let from_utf8 = msg::<unsafe extern "C" fn(*mut c_void, *mut c_void, *const c_char) -> *mut c_void>();
+                let t = from_utf8(ns_string, sel(c"stringWithUTF8String:"), title.as_ptr());
+                let set_obj = msg::<unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void)>();
+                if !t.is_null() {
+                    set_obj(win, sel(c"setTitle:"), t);
+                }
+                // Floats above TaperTools' window, as plugin windows do in
+                // recording programs.
+                let set_level = msg::<unsafe extern "C" fn(*mut c_void, *mut c_void, i64)>();
+                set_level(win, sel(c"setLevel:"), 3);
+                send0(win, c"center");
+                Some(Window(win))
+            }
+        }
+
+        pub fn handle(&self) -> Handle {
+            self.0
+        }
+
+        pub fn content(&self) -> *mut c_void {
+            unsafe { send0(self.0, c"contentView") }
+        }
+
+        pub fn show(&self) {
+            unsafe {
+                let set_obj = msg::<unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void)>();
+                set_obj(self.0, sel(c"makeKeyAndOrderFront:"), std::ptr::null_mut());
+            }
+        }
+
+        pub fn visible(&self) -> bool {
+            unsafe { msg::<unsafe extern "C" fn(*mut c_void, *mut c_void) -> bool>()(self.0, sel(c"isVisible")) }
+        }
+    }
+
+    impl Drop for Window {
+        fn drop(&mut self) {
+            unsafe {
+                send0(self.0, c"close");
+                send0(self.0, c"release");
+            }
+        }
+    }
+
+    pub fn resize(win: Handle, w: f64, h: f64) {
+        if win.is_null() {
+            return;
+        }
+        unsafe {
+            let f = msg::<unsafe extern "C" fn(*mut c_void, *mut c_void, Size)>();
+            f(win, sel(c"setContentSize:"), Size { w, h });
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+mod native {
+    //! Plugin windows aren't shown on this system yet.
+    use std::ffi::{c_void, CStr};
+
+    pub const PLATFORM: &CStr = c"";
+    pub type Handle = *mut c_void;
+    pub const NONE: Handle = std::ptr::null_mut();
+
+    pub struct Window;
+
+    impl Window {
+        pub fn new(_title: &str, _w: f64, _h: f64, _resizable: bool) -> Option<Window> {
+            None
+        }
+        pub fn handle(&self) -> Handle {
+            NONE
+        }
+        pub fn content(&self) -> *mut c_void {
+            NONE
+        }
+        pub fn show(&self) {}
+        pub fn visible(&self) -> bool {
+            false
+        }
+    }
+
+    pub fn resize(_win: Handle, _w: f64, _h: f64) {}
 }

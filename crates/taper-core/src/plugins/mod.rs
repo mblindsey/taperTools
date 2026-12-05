@@ -132,6 +132,27 @@ pub trait Plugin: Send {
     fn save_state(&mut self) -> Result<Vec<u8>>;
     /// Restore settings saved by `save_state` (from the same plugin).
     fn load_state(&mut self, state: &[u8]) -> Result<()>;
+    /// Whether the plugin's own window can be shown on this system.
+    fn has_editor(&self) -> bool {
+        false
+    }
+    /// Show the plugin's own window (main thread only). Showing it again
+    /// brings it to the front.
+    fn open_editor(&mut self) -> Result<()> {
+        Err(Error::msg("this plugin has no window of its own here"))
+    }
+    /// Call each frame while a window may be showing: `Some(true)` while it
+    /// shows, `Some(false)` once, after the user has closed it (it is tidied
+    /// away), and `None` when there is no window.
+    fn poll_editor(&mut self) -> Option<bool> {
+        None
+    }
+    /// Close the plugin's window, if it is showing.
+    fn close_editor(&mut self) {}
+    /// Parameter changes made in the plugin's own window since the last call.
+    fn take_edits(&mut self) -> Vec<(u32, f64)> {
+        Vec::new()
+    }
 }
 
 /// Where plugins live on this system, plus `TAPERTOOLS_PLUGIN_PATH`

@@ -699,6 +699,10 @@ doc = "process.md#plugin-chain"
 tip = "Turn this plugin on or off. Off (bypassed), it stays in the chain but isn't used."
 doc = "process.md#plugin-chain"
 
+[process.plugin_window]
+tip = "Show the plugin's own controls in a window of their own, as it looks in other recording programs. Changes made there are heard as you play and used when you process."
+doc = "process.md#plugin-settings"
+
 [process.plugin_order]
 tip = "Plugins run in order from the top. Move this one up or down, or remove it."
 doc = "process.md#plugin-chain"
