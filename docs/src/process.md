@@ -178,7 +178,7 @@ here or in the Editor's mixer. See [FX chains](editor.md#fx-chains).
 
 ### Plugin settings {#plugin-settings}
 
-On a Mac, a plugin opens in **its own window** when you add it, looking
+A plugin opens in **its own window** when you add it, looking
 just as it does in other recording programs. **Open plugin window** shows it
 again after you close it. The window can go anywhere on the screen, and the
 plugin may open more windows of its own. What you change there is heard as
@@ -187,8 +187,11 @@ when you close its window, and when you save the [project](projects.md)).
 The FX chain window can be moved outside TaperTools' window too.
 
 **Settings** under a plugin shows its controls as plain sliders, with
-**reset** to go back to the default. On Windows and Linux, and for plugins
-without a window of their own, that is how they're set for now.
+**reset** to go back to the default, for plugins without a window of their
+own (or when you'd rather use sliders).
+
+On Linux, plugin windows are X11 windows; under Wayland they show through
+XWayland, as in other recording programs.
 
 ## Level {#level}
 

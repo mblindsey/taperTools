@@ -47,7 +47,7 @@ pub(crate) struct ProcessState {
     /// The FX chain window, when it's open.
     pub(crate) fx_open: Option<FxTarget>,
     /// Plugins' own windows that are showing.
-    windows: Vec<PluginWindow>,
+    pub(crate) windows: Vec<PluginWindow>,
     pub available: Vec<PluginInfo>,
     pub scanned: bool,
     pick: usize,
@@ -323,7 +323,7 @@ impl App {
                 busy,
             );
             ui.weak(
-                "The master chain runs after the EQ. Each track can have its own chain too (its FX button). On a Mac, each plugin opens in its own window; the sliders work everywhere.",
+                "The master chain runs after the EQ. Each track can have its own chain too (its FX button). Each plugin opens in its own window; the sliders work too.",
             );
 
             ui.separator();
