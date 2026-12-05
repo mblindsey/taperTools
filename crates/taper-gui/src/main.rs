@@ -24,6 +24,10 @@ mod process_tab;
 use process_tab::{PolyChannel, PolyState, ProcessState};
 
 fn main() -> eframe::Result {
+    // Started by the plugin scanner to look at one plugin in isolation.
+    if let Some(code) = taper_core::plugins::run_scan_child() {
+        std::process::exit(code);
+    }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1100.0, 760.0])

@@ -289,3 +289,45 @@ fn tracks_width_and_combine() {
     let (ok, out) = taper(&["process", "st.wav", "-t", "1,wobble"], d);
     assert!(!ok && out.contains("unknown track setting"), "{out}");
 }
+
+/// Build the VST3 test plugin and return its single-file bundle.
+fn gain_plugin() -> std::path::PathBuf {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let target = root.join("target/test-plugin");
+    let st = Command::new(env!("CARGO"))
+        .args(["build", "--quiet", "--manifest-path"])
+        .arg(root.join("crates/test-plugin/Cargo.toml"))
+        .arg("--target-dir")
+        .arg(&target)
+        .status()
+        .unwrap();
+    assert!(st.success());
+    let lib = if cfg!(windows) {
+        "tapertools_test_plugin.dll"
+    } else if cfg!(target_os = "macos") {
+        "libtapertools_test_plugin.dylib"
+    } else {
+        "libtapertools_test_plugin.so"
+    };
+    target.join("debug").join(lib)
+}
+
+#[test]
+fn plugin_scan_survives_broken_plugins() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let plugs = d.join("plugs");
+    std::fs::create_dir(&plugs).unwrap();
+    std::fs::copy(gain_plugin(), plugs.join("Gain.vst3")).unwrap();
+    std::fs::write(plugs.join("Broken.vst3"), b"not a plugin").unwrap();
+    let (ok, out) = taper(&["plugins", "list", "-p", plugs.to_str().unwrap()], d);
+    assert!(ok, "{out}");
+    assert!(out.contains("Gain"), "{out}");
+    assert!(out.contains("skipped") && out.contains("Broken.vst3"), "{out}");
+    write_cd_wav(&d.join("t.wav"), 2352 * 75, 6);
+    let gain = plugs.join("Gain.vst3");
+    let spec = format!("{}|Gain=0.5", gain.display());
+    let (ok, out) = taper(&["process", "t.wav", "--plugin", &spec], d);
+    assert!(ok, "{out}");
+    assert!(d.join("t-processed.wav").exists());
+}
