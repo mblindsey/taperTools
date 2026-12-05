@@ -50,6 +50,8 @@ pub(crate) struct ProcessState {
     track_live: Vec<Vec<Option<Box<dyn Plugin>>>>,
     /// The FX chain window, when it's open.
     pub(crate) fx_open: Option<FxTarget>,
+    /// Plugins' own windows that are showing.
+    windows: Vec<PluginWindow>,
     pub available: Vec<PluginInfo>,
     pub scanned: bool,
     pick: usize,
@@ -88,6 +90,7 @@ impl Default for ProcessState {
             live: Vec::new(),
             master_fx_on: true,
             track_live: Vec::new(),
+            windows: Vec::new(),
             fx_open: None,
             available: Vec::new(),
             scanned: false,
@@ -326,6 +329,8 @@ impl App {
             scan |= chain_ui(
                 ui,
                 "master",
+                "master",
+                &mut p.windows,
                 &mut p.plugins,
                 &mut p.live,
                 &p.available,
@@ -335,7 +340,7 @@ impl App {
                 busy,
             );
             ui.label(
-                "The master chain runs after the EQ, on every file. Each track can have its own chain too (its FX button). Plugins' own windows aren't shown yet: use the sliders.",
+                "The master chain runs after the EQ, on every file. Each track can have its own chain too (its FX button). On a Mac, each plugin opens in its own window; the sliders work everywhere.",
             );
 
             ui.separator();
@@ -687,6 +692,8 @@ impl App {
 fn chain_ui(
     ui: &mut egui::Ui,
     id: &str,
+    place: &str,
+    windows: &mut Vec<PluginWindow>,
     slots: &mut Vec<PluginSlot>,
     live: &mut Vec<Option<Box<dyn Plugin>>>,
     available: &[PluginInfo],
@@ -719,10 +726,10 @@ fn chain_ui(
             if ui.button("Add").help("process.plugin_add").clicked() {
                 if let Some(info) = available.get(*pick).cloned() {
                     match plug::load(&info) {
-                        Ok(mut inst) => {
+                        Ok(inst) => {
                             // Show its own window straight away, as recording programs do.
-                            if inst.has_editor() {
-                                let _ = inst.open_editor();
+                            if inst.ui().is_some() {
+                                let _ = open_window(place, slots.len(), &info, inst.as_ref(), windows);
                             }
                             slots.push(PluginSlot::new(info));
                             live.resize_with(slots.len() - 1, || None);
@@ -782,8 +789,8 @@ fn chain_ui(
             ui.colored_label(egui::Color32::LIGHT_RED, "couldn't load this plugin");
             continue;
         };
-        if inst.has_editor() && ui.button("Open plugin window").help("process.plugin_window").clicked() {
-            if let Err(e) = inst.open_editor() {
+        if inst.ui().is_some() && ui.button("Open plugin window").help("process.plugin_window").clicked() {
+            if let Err(e) = open_window(place, i, &slot.plugin, inst.as_ref(), windows) {
                 *error = e.to_string();
             }
         }
@@ -811,6 +818,18 @@ fn chain_ui(
         });
         settings.header_response.help("process.plugin_settings");
     }
+    if remove.is_some() || swap.is_some() {
+        // Positions change: close this chain's plugin windows.
+        windows.retain(|w| {
+            if w.place != place {
+                return true;
+            }
+            if let Some(u) = w.ui.upgrade() {
+                u.close();
+            }
+            false
+        });
+    }
     if let Some(i) = remove {
         slots.remove(i);
         live.remove(i);
@@ -820,6 +839,50 @@ fn chain_ui(
         live.swap(a, b);
     }
     scan
+}
+
+/// A plugin's own window that is showing, and which slot it belongs to.
+pub(crate) struct PluginWindow {
+    /// "master" or "track N", as the live chains name them.
+    place: String,
+    index: usize,
+    plugin: String,
+    /// On the instance that plays (its meters move), not the GUI's copy.
+    playing: bool,
+    ui: std::sync::Weak<dyn plug::PluginUi>,
+}
+
+/// Where a chain's plugins run in live playback.
+fn place_of(target: FxTarget, tracks: &[Track]) -> String {
+    match target {
+        FxTarget::Master => "master".into(),
+        FxTarget::Track(i) => tracks.get(i).map_or(String::new(), |t| format!("track {}", t.channel)),
+    }
+}
+
+/// Show slot `index`'s own window: on the instance playing in the Editor
+/// when there is one, so its meters and displays follow the sound,
+/// otherwise on the GUI's copy (moved over once playback has it).
+fn open_window(
+    place: &str,
+    index: usize,
+    plugin: &PluginInfo,
+    copy: &dyn Plugin,
+    windows: &mut Vec<PluginWindow>,
+) -> taper_core::error::Result<()> {
+    let live = plug::live_ui(place, index, plugin);
+    let playing = live.is_some();
+    let ui = live.or_else(|| copy.ui()).ok_or_else(|| taper_core::error::Error::msg("no window of its own"))?;
+    ui.open()?;
+    windows.retain(|w| !(w.place == place && w.index == index));
+    windows.push(PluginWindow {
+        place: place.to_string(),
+        index,
+        plugin: plugin.id.clone(),
+        playing,
+        ui: std::sync::Arc::downgrade(&ui),
+    });
+    Ok(())
 }
 
 impl App {
@@ -841,25 +904,48 @@ impl App {
     /// once its window is closed. Call every frame.
     pub(crate) fn sync_plugin_windows(&mut self) {
         let p = &mut self.process;
-        let pairs = std::iter::once((&mut p.plugins, &mut p.live))
-            .chain(p.tracks.iter_mut().zip(p.track_live.iter_mut()).map(|(t, l)| (&mut t.plugins, l)));
-        for (slots, live) in pairs {
-            for (slot, inst) in slots.iter_mut().zip(live.iter_mut()) {
-                let Some(inst) = inst else { continue };
-                let Some(open) = inst.poll_editor() else { continue };
-                for (id, v) in inst.take_edits() {
-                    slot.params.retain(|(i, _)| *i != id);
-                    slot.params.push((id, v));
+        let mut windows = std::mem::take(&mut p.windows);
+        windows.retain_mut(|w| {
+            let slot = if w.place == "master" {
+                p.plugins.get_mut(w.index)
+            } else {
+                p.tracks
+                    .iter_mut()
+                    .find(|t| format!("track {}", t.channel) == w.place)
+                    .and_then(|t| t.plugins.get_mut(w.index))
+            };
+            let (Some(slot), Some(ui)) = (slot, w.ui.upgrade()) else { return false };
+            if slot.plugin.id != w.plugin {
+                ui.close();
+                return false;
+            }
+            let Some(open) = ui.poll() else { return false };
+            for (id, v) in ui.take_edits() {
+                slot.params.retain(|(i, _)| *i != id);
+                slot.params.push((id, v));
+            }
+            if !open {
+                // Settings that aren't parameters (curves, modes...) too.
+                if let Ok(st) = ui.save_state() {
+                    slot.state = Some(st);
+                    slot.params.clear();
                 }
-                if !open {
-                    // Settings that aren't parameters (curves, modes...) too.
-                    if let Ok(st) = inst.save_state() {
-                        slot.state = Some(st);
-                        slot.params.clear();
+                return false;
+            }
+            if !w.playing {
+                // Playback has picked the plugin up: move the window to the
+                // instance that plays, so its meters follow the sound.
+                if let Some(live) = plug::live_ui(&w.place, w.index, &slot.plugin) {
+                    if live.open().is_ok() {
+                        ui.close();
+                        w.ui = std::sync::Arc::downgrade(&live);
+                        w.playing = true;
                     }
                 }
             }
-        }
+            true
+        });
+        p.windows = windows;
     }
 
     pub(crate) fn fx_window(&mut self, ctx: &egui::Context) {
@@ -893,7 +979,19 @@ impl App {
                 open = false;
             }
             egui::CentralPanel::default().show(ui, |ui| {
-                let ProcessState { tracks, plugins, live, track_live, available, pick, plugin_error, scanned, .. } = p;
+                let place = place_of(target, &p.tracks);
+                let ProcessState {
+                    tracks,
+                    plugins,
+                    live,
+                    track_live,
+                    available,
+                    pick,
+                    plugin_error,
+                    scanned,
+                    windows,
+                    ..
+                } = p;
                 let (slots, live, on): (&mut Vec<PluginSlot>, _, bool) = match target {
                     FxTarget::Master => (plugins, live, p.master_fx_on),
                     FxTarget::Track(i) => {
@@ -913,6 +1011,8 @@ impl App {
                         scan = chain_ui(
                             ui,
                             &format!("{target:?}"),
+                            &place,
+                            windows,
                             slots,
                             live,
                             available,

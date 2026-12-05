@@ -23,7 +23,7 @@ use vst3::Steinberg::{
 };
 use vst3::{Class, ComPtr, ComWrapper, Interface};
 
-use super::{Format, ParamInfo, Plugin, PluginInfo};
+use super::{Format, ParamInfo, Plugin, PluginInfo, PluginUi};
 use crate::error::{Error, Result};
 
 const AUDIO_EFFECT_CLASS: &str = "Audio Module Class";
@@ -501,7 +501,7 @@ impl IAttributeListTrait for AttrList {
 #[derive(Default)]
 struct EditHandler {
     /// Changes made in the plugin's own window, for the host to pick up.
-    edits: std::sync::Mutex<Vec<(u32, f64)>>,
+    edits: Arc<std::sync::Mutex<Vec<(u32, f64)>>>,
 }
 
 impl Class for EditHandler {
@@ -692,7 +692,7 @@ pub struct Vst3Plugin {
     separate_controller: bool,
     _host: ComWrapper<HostApp>,
     _handler: ComWrapper<EditHandler>,
-    editor: Option<Editor>,
+    ui: Arc<UiShared>,
     pending: Vec<(u32, f64)>,
     /// Process in real-time mode (live playback) instead of offline.
     realtime: bool,
@@ -770,13 +770,20 @@ impl Vst3Plugin {
             }
             Ok(Vst3Plugin {
                 info: info.clone(),
-                component,
+                component: component.clone(),
                 processor,
-                controller,
+                controller: controller.clone(),
                 separate_controller: separate,
                 _host: host,
+                ui: Arc::new(UiShared {
+                    name: info.name.clone(),
+                    component: component.clone(),
+                    controller: controller.clone(),
+                    separate,
+                    edits: handler.edits.clone(),
+                    editor: std::sync::Mutex::new(None),
+                }),
                 _handler: handler,
-                editor: None,
                 pending: Vec::new(),
                 realtime: false,
                 active: false,
@@ -1057,58 +1064,12 @@ impl Plugin for Vst3Plugin {
         }
     }
 
-    fn has_editor(&self) -> bool {
-        cfg!(target_os = "macos") && self.controller.is_some()
-    }
-
-    fn open_editor(&mut self) -> Result<()> {
-        if let Some(e) = &self.editor {
-            e.show();
-            return Ok(());
-        }
-        let c = self.controller.as_ref().ok_or_else(|| Error::msg("this plugin has no window of its own"))?;
-        self.editor = Some(Editor::open(c, &self.info.name)?);
-        Ok(())
-    }
-
-    fn poll_editor(&mut self) -> Option<bool> {
-        let open = self.editor.as_ref()?.visible();
-        if !open {
-            self.editor = None;
-        }
-        Some(open)
-    }
-
-    fn close_editor(&mut self) {
-        self.editor = None;
-    }
-
-    fn take_edits(&mut self) -> Vec<(u32, f64)> {
-        self._handler.edits.lock().map(|mut e| std::mem::take(&mut *e)).unwrap_or_default()
+    fn ui(&self) -> Option<Arc<dyn PluginUi>> {
+        (cfg!(target_os = "macos") && self.controller.is_some()).then(|| self.ui.clone() as Arc<dyn PluginUi>)
     }
 
     fn save_state(&mut self) -> Result<Vec<u8>> {
-        // Our own wrapper: component state, then controller state.
-        unsafe {
-            let s = mem_stream(Vec::new());
-            let sp = s.as_com_ref::<IBStream>().unwrap().as_ptr();
-            if self.component.getState(sp) != kResultOk {
-                return Err(Error::msg(format!("{}: couldn't save its settings", self.info.name)));
-            }
-            let comp = s.data.borrow().clone();
-            let mut ctrl = Vec::new();
-            if let (true, Some(c)) = (self.separate_controller, &self.controller) {
-                let s2 = mem_stream(Vec::new());
-                if c.getState(s2.as_com_ref::<IBStream>().unwrap().as_ptr()) == kResultOk {
-                    ctrl = s2.data.borrow().clone();
-                }
-            }
-            let mut out = b"TTV3".to_vec();
-            out.extend_from_slice(&(comp.len() as u32).to_le_bytes());
-            out.extend_from_slice(&comp);
-            out.extend_from_slice(&ctrl);
-            Ok(out)
-        }
+        self.ui.save_state()
     }
 
     fn load_state(&mut self, state: &[u8]) -> Result<()> {
@@ -1139,7 +1100,9 @@ impl Plugin for Vst3Plugin {
 
 impl Drop for Vst3Plugin {
     fn drop(&mut self) {
-        self.editor = None;
+        // The window goes first, on the main thread where windows live.
+        let ui = self.ui.clone();
+        super::on_main_thread(move || ui.close());
         self.deactivate();
         unsafe {
             if let Some(c) = &self.controller {
@@ -1395,4 +1358,75 @@ mod native {
     }
 
     pub fn resize(_win: Handle, _w: f64, _h: f64) {}
+}
+
+/// What the plugin's window needs, shared between the instance (which may
+/// be processing on another thread) and the GUI.
+struct UiShared {
+    name: String,
+    component: ComPtr<IComponent>,
+    controller: Option<ComPtr<IEditController>>,
+    separate: bool,
+    edits: Arc<std::sync::Mutex<Vec<(u32, f64)>>>,
+    editor: std::sync::Mutex<Option<Editor>>,
+}
+
+// The COM objects are only used as VST3 allows across threads: the window
+// and controller from the main thread, audio from the processing thread.
+unsafe impl Send for UiShared {}
+unsafe impl Sync for UiShared {}
+
+impl PluginUi for UiShared {
+    fn open(&self) -> Result<()> {
+        let mut ed = self.editor.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(e) = &*ed {
+            e.show();
+            return Ok(());
+        }
+        let c = self.controller.as_ref().ok_or_else(|| Error::msg("this plugin has no window of its own"))?;
+        *ed = Some(Editor::open(c, &self.name)?);
+        Ok(())
+    }
+
+    fn poll(&self) -> Option<bool> {
+        let mut ed = self.editor.lock().unwrap_or_else(|e| e.into_inner());
+        let open = ed.as_ref()?.visible();
+        if !open {
+            *ed = None;
+        }
+        Some(open)
+    }
+
+    fn close(&self) {
+        let e = self.editor.lock().unwrap_or_else(|e| e.into_inner()).take();
+        drop(e);
+    }
+
+    fn take_edits(&self) -> Vec<(u32, f64)> {
+        self.edits.lock().map(|mut e| std::mem::take(&mut *e)).unwrap_or_default()
+    }
+
+    fn save_state(&self) -> Result<Vec<u8>> {
+        // Our own wrapper: component state, then controller state.
+        unsafe {
+            let s = mem_stream(Vec::new());
+            let sp = s.as_com_ref::<IBStream>().unwrap().as_ptr();
+            if self.component.getState(sp) != kResultOk {
+                return Err(Error::msg(format!("{}: couldn't save its settings", self.name)));
+            }
+            let comp = s.data.borrow().clone();
+            let mut ctrl = Vec::new();
+            if let (true, Some(c)) = (self.separate, &self.controller) {
+                let s2 = mem_stream(Vec::new());
+                if c.getState(s2.as_com_ref::<IBStream>().unwrap().as_ptr()) == kResultOk {
+                    ctrl = s2.data.borrow().clone();
+                }
+            }
+            let mut out = b"TTV3".to_vec();
+            out.extend_from_slice(&(comp.len() as u32).to_le_bytes());
+            out.extend_from_slice(&comp);
+            out.extend_from_slice(&ctrl);
+            Ok(out)
+        }
+    }
 }
