@@ -1,0 +1,21 @@
+//! TaperTools core library.
+//!
+//! Everything here works on decoded PCM in the same layout as a WAV file's
+//! `data` chunk (interleaved, little-endian, 8-bit unsigned / 16+ bit signed),
+//! which is also the layout shntool and the etree.org tools reason about.
+
+pub mod aiff;
+pub mod audio;
+pub mod checksum;
+pub mod cue;
+pub mod error;
+pub mod flac;
+pub mod format;
+pub mod ops;
+pub mod timefmt;
+pub mod torrent;
+pub mod util;
+pub mod wav;
+
+pub use error::{Error, Result};
+pub use format::{OutputFormat, PcmFormat, SECTOR_BYTES};

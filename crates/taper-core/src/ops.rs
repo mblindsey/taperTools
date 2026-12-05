@@ -1,0 +1,724 @@
+//! shntool-style operations on PCM audio: len, info, join, split, cmp,
+//! trim, pad, strip/convert and fix (sector boundary errors).
+
+use std::path::{Path, PathBuf};
+
+use md5::{Digest, Md5};
+
+use crate::audio::{self, AudioInfo, PcmRead, PcmWrite, WriteOptions};
+use crate::error::{Error, Result};
+use crate::format::{OutputFormat, PcmFormat, SECTOR_BYTES};
+use crate::timefmt::format_length;
+use crate::util::write_replacing;
+
+/// Minimum CD track length: 4 seconds.
+pub const MIN_CD_TRACK_BYTES: u64 = 705_600;
+
+/// Where and how operations write their output.
+#[derive(Clone, Debug)]
+pub struct OutputSpec {
+    pub format: OutputFormat,
+    /// Output folder; `None` writes next to each input.
+    pub dir: Option<PathBuf>,
+    pub write: WriteOptions,
+    /// Replace existing files.
+    pub overwrite: bool,
+}
+
+impl Default for OutputSpec {
+    fn default() -> Self {
+        OutputSpec { format: OutputFormat::Wav, dir: None, write: WriteOptions::default(), overwrite: false }
+    }
+}
+
+impl OutputSpec {
+    pub fn path_for(&self, input: &Path, suffix: &str) -> PathBuf {
+        crate::util::output_path(input, self.dir.as_deref(), suffix, self.format.extension())
+    }
+}
+
+/// Open a writer at `dest` (through a temp file), run `f`, and finish it.
+pub fn write_audio(
+    dest: &Path,
+    spec: &OutputSpec,
+    format: PcmFormat,
+    hint: Option<u64>,
+    f: impl FnOnce(&mut dyn PcmWrite) -> Result<()>,
+) -> Result<()> {
+    if dest.exists() && !spec.overwrite {
+        return Err(Error::msg(format!("{} already exists (use --force to replace it)", dest.display())));
+    }
+    if let Some(parent) = dest.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent).map_err(|e| Error::Io { path: parent.into(), source: e })?;
+        }
+    }
+    write_replacing(dest, |tmp| {
+        let mut w = audio::create(tmp, spec.format, format, hint, &spec.write)?;
+        f(w.as_mut())?;
+        w.finish()
+    })
+}
+
+// ---------------------------------------------------------------- len
+
+#[derive(Clone, Debug)]
+pub struct LenRow {
+    pub path: PathBuf,
+    pub info: AudioInfo,
+}
+
+impl LenRow {
+    /// `cdr` column: c = not CD quality, b = not on a sector boundary, s = too short to burn.
+    pub fn cdr_flags(&self) -> String {
+        let i = &self.info;
+        if !i.format.is_cd_quality() {
+            return "c--".into();
+        }
+        format!(
+            "-{}{}",
+            if i.data_len % SECTOR_BYTES != 0 { 'b' } else { '-' },
+            if i.data_len < MIN_CD_TRACK_BYTES { 's' } else { '-' }
+        )
+    }
+    /// `WAVE` column: h = non-canonical header, e = extra RIFF chunks.
+    pub fn wave_flags(&self) -> String {
+        let i = &self.info;
+        if i.kind != audio::AudioKind::Wav {
+            return "--".into();
+        }
+        format!("{}{}", if i.non_canonical { 'h' } else { '-' }, if i.extra_chunks { 'e' } else { '-' })
+    }
+    /// `problems` column: 3 = ID3v2 tag, a = not block-aligned, t = truncated, j = junk appended.
+    pub fn problem_flags(&self) -> String {
+        let i = &self.info;
+        format!(
+            "{}{}-{}{}",
+            if i.id3v2 { '3' } else { '-' },
+            if !i.block_aligned() { 'a' } else { '-' },
+            if i.truncated { 't' } else { '-' },
+            if i.trailing_bytes > 0 { 'j' } else { '-' }
+        )
+    }
+    pub fn has_sbe(&self) -> bool {
+        self.info.format.is_cd_quality() && self.info.data_len % SECTOR_BYTES != 0
+    }
+}
+
+pub fn len_rows(paths: &[PathBuf]) -> Vec<(PathBuf, Result<LenRow>)> {
+    paths.iter().map(|p| (p.clone(), audio::info(p).map(|info| LenRow { path: p.clone(), info }))).collect()
+}
+
+/// Render rows the way `shntool len` does.
+pub fn format_len_table(rows: &[(PathBuf, Result<LenRow>)]) -> String {
+    let mut s = String::from("    length     expanded size    cdr  WAVE problems  fmt   ratio  filename\n");
+    let mut total_len = 0u64;
+    let mut total_size = 0u64;
+    let mut total_expanded = 0u64;
+    let mut fmt_all: Option<PcmFormat> = None;
+    let mut mixed = false;
+    let mut n = 0;
+    for (path, row) in rows {
+        match row {
+            Ok(r) => {
+                let i = &r.info;
+                s.push_str(&format!(
+                    "{:>12} {:>14} B   {:>3}   {:>2}   {:>5}    {:<4} {:>6.4}  {}\n",
+                    format_length(i.data_len, i.format),
+                    i.data_len + 44,
+                    r.cdr_flags(),
+                    r.wave_flags(),
+                    r.problem_flags(),
+                    i.kind.name(),
+                    i.ratio(),
+                    path.display()
+                ));
+                total_len += i.data_len;
+                total_size += i.file_size;
+                total_expanded += i.data_len + 44;
+                match fmt_all {
+                    None => fmt_all = Some(i.format),
+                    Some(f) if f != i.format => mixed = true,
+                    _ => {}
+                }
+                n += 1;
+            }
+            Err(e) => s.push_str(&format!("{:>12}  error: {}\n", "-", e)),
+        }
+    }
+    if n > 1 {
+        let f = fmt_all.unwrap_or(PcmFormat::CD);
+        let len = if mixed { format!("{} B", total_len) } else { format_length(total_len, f) };
+        let ratio = total_size as f64 / total_expanded.max(1) as f64;
+        s.push_str(&format!(
+            "{:>12} {:>14} B                            {:>6.4}  ({} files)\n",
+            len, total_expanded, ratio, n
+        ));
+    }
+    s
+}
+
+/// Detailed, human-readable description of one file (like `shntool info`).
+pub fn format_info(path: &Path, i: &AudioInfo) -> String {
+    let f = i.format;
+    let mut s = format!(
+        "-------------------------------------------------------------------\nFile name:                 {}\n",
+        path.display()
+    );
+    s.push_str(&format!("Handled by:                {} format module\n", i.kind.name()));
+    s.push_str(&format!("Length:                    {}\n", format_length(i.data_len, f)));
+    s.push_str(&format!("Channels:                  {}\n", f.channels));
+    s.push_str(&format!("Bits/sample:               {}\n", f.bits_per_sample));
+    if let Some(fl) = &i.flac {
+        if fl.stored_bits != f.bits_per_sample {
+            s.push_str(&format!("Stored bits/sample:        {}\n", fl.stored_bits));
+        }
+    }
+    s.push_str(&format!("Samples/sec:               {}\n", f.sample_rate));
+    s.push_str(&format!("Average bytes/sec:         {}\n", f.bytes_per_sec()));
+    s.push_str(&format!("Block align:               {}\n", f.block_align()));
+    s.push_str(&format!("Header size:               {} bytes\n", i.header_len));
+    s.push_str(&format!("Data size:                 {} bytes\n", i.data_len));
+    s.push_str(&format!("Total size (header + data): {} bytes\n", i.file_size));
+    s.push_str(&format!("Compression ratio:         {:.4}\n", i.ratio()));
+    s.push_str(&format!("CD quality properties:     {}\n", if f.is_cd_quality() { "yes" } else { "no" }));
+    if f.is_cd_quality() {
+        let ok = i.data_len % SECTOR_BYTES == 0;
+        s.push_str(&format!(
+            "Sector boundary:           {}\n",
+            if ok { "ok".to_string() } else { format!("not aligned ({} bytes over)", i.data_len % SECTOR_BYTES) }
+        ));
+        s.push_str(&format!(
+            "Long enough to burn:       {}\n",
+            if i.data_len >= MIN_CD_TRACK_BYTES { "yes" } else { "no" }
+        ));
+    }
+    if i.kind == audio::AudioKind::Wav {
+        s.push_str(&format!("Canonical header:          {}\n", if i.non_canonical { "no" } else { "yes" }));
+        s.push_str(&format!("Extra RIFF chunks:         {}\n", if i.extra_chunks { "yes" } else { "no" }));
+        s.push_str(&format!("WAVE_FORMAT_EXTENSIBLE:    {}\n", if i.extensible { "yes" } else { "no" }));
+    }
+    if i.id3v2 {
+        s.push_str("ID3v2 tag:                 yes\n");
+    }
+    if i.truncated {
+        s.push_str("Truncated:                 yes\n");
+    }
+    if i.trailing_bytes > 0 {
+        s.push_str(&format!("Junk appended:             {} bytes\n", i.trailing_bytes));
+    }
+    if let Some(fl) = &i.flac {
+        s.push_str(&format!(
+            "FLAC MD5 (ffp):            {}\n",
+            if fl.md5_is_set() { fl.md5_hex() } else { "not set".into() }
+        ));
+    }
+    s
+}
+
+// ---------------------------------------------------------------- convert / strip
+
+/// Decode `input` and write it in `spec.format` (canonical headers, no extra chunks).
+pub fn convert(input: &Path, dest: &Path, spec: &OutputSpec) -> Result<()> {
+    let mut r = audio::open(input)?;
+    let fmt = r.format();
+    let len = r.data_len();
+    write_audio(dest, spec, fmt, Some(len), |w| {
+        audio::copy_pcm(r.as_mut(), w, None)?;
+        Ok(())
+    })
+}
+
+// ---------------------------------------------------------------- join
+
+/// Where `join` adds silence so CD-quality output ends on a sector boundary
+/// (shntool join -e, -b and -n).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum JoinPad {
+    #[default]
+    End,
+    Beginning,
+    None,
+}
+
+pub fn join(inputs: &[PathBuf], dest: &Path, pad: JoinPad, spec: &OutputSpec) -> Result<()> {
+    if inputs.is_empty() {
+        return Err(Error::msg("nothing to join"));
+    }
+    let mut readers = Vec::new();
+    let mut total = 0;
+    for p in inputs {
+        let r = audio::open(p)?;
+        total += r.data_len();
+        readers.push((p, r));
+    }
+    let fmt = readers[0].1.format();
+    for (p, r) in &readers {
+        if r.format() != fmt {
+            return Err(Error::format(*p, format!("format {} differs from {}", r.format(), fmt)));
+        }
+    }
+    let padding = if fmt.is_cd_quality() && pad != JoinPad::None {
+        (SECTOR_BYTES - total % SECTOR_BYTES) % SECTOR_BYTES
+    } else {
+        0
+    };
+    let zeros = vec![0u8; padding as usize];
+    write_audio(dest, spec, fmt, Some(total + padding), |w| {
+        if pad == JoinPad::Beginning {
+            w.write(&zeros)?;
+        }
+        for (_, r) in readers.iter_mut() {
+            audio::copy_pcm(r.as_mut(), w, None)?;
+        }
+        if pad == JoinPad::End {
+            w.write(&zeros)?;
+        }
+        Ok(())
+    })
+}
+
+// ---------------------------------------------------------------- split
+
+/// Naming for split output: `%n` track number (2 digits), `%t` title, `%p` performer.
+#[derive(Clone, Debug)]
+pub struct SplitNames {
+    pub pattern: String,
+    pub titles: Vec<Option<String>>,
+    pub performers: Vec<Option<String>>,
+    /// Number of the first output track.
+    pub first: u32,
+}
+
+impl Default for SplitNames {
+    fn default() -> Self {
+        SplitNames { pattern: "split-track%n".into(), titles: vec![], performers: vec![], first: 1 }
+    }
+}
+
+pub fn sanitize_file_name(s: &str) -> String {
+    let cleaned: String = s
+        .chars()
+        .map(|c| match c {
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '-',
+            c if c.is_control() => '_',
+            c => c,
+        })
+        .collect();
+    cleaned.trim().trim_end_matches('.').to_string()
+}
+
+impl SplitNames {
+    pub fn name(&self, i: usize) -> String {
+        let num = format!("{:02}", self.first as usize + i);
+        let title = self.titles.get(i).cloned().flatten().unwrap_or_else(|| format!("Track {num}"));
+        let perf = self.performers.get(i).cloned().flatten().unwrap_or_default();
+        let s = self.pattern.replace("%n", &num).replace("%t", &title).replace("%p", &perf);
+        sanitize_file_name(&s)
+    }
+}
+
+/// Split `input` at byte offsets `points` (ascending). Returns the files written.
+pub fn split(input: &Path, points: &[u64], names: &SplitNames, spec: &OutputSpec) -> Result<Vec<PathBuf>> {
+    let mut r = audio::open(input)?;
+    let fmt = r.format();
+    let total = r.data_len();
+    let mut bounds = vec![0u64];
+    for &p in points {
+        if p <= *bounds.last().unwrap() {
+            return Err(Error::msg(format!("split points must increase (got {p} after {})", bounds.last().unwrap())));
+        }
+        if p >= total {
+            return Err(Error::msg(format!("split point {p} is beyond the end of the audio ({total} bytes)")));
+        }
+        if fmt.is_cd_quality() && p % SECTOR_BYTES != 0 {
+            eprintln!("warning: split point {p} is not on a CD sector boundary");
+        }
+        bounds.push(p);
+    }
+    bounds.push(total);
+    let dir = spec.dir.clone().unwrap_or_else(|| input.parent().map(Path::to_path_buf).unwrap_or_default());
+    let mut written = Vec::new();
+    for i in 0..bounds.len() - 1 {
+        let len = bounds[i + 1] - bounds[i];
+        let dest = dir.join(format!("{}.{}", names.name(i), spec.format.extension()));
+        write_audio(&dest, spec, fmt, Some(len), |w| {
+            let got = audio::copy_pcm(r.as_mut(), w, Some(len))?;
+            if got != len {
+                return Err(Error::format(input, "audio ended before the last split point"));
+            }
+            Ok(())
+        })?;
+        written.push(dest);
+    }
+    Ok(written)
+}
+
+// ---------------------------------------------------------------- cmp
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CmpResult {
+    Identical,
+    FormatsDiffer(PcmFormat, PcmFormat),
+    /// First differing byte of PCM data; `len_a`/`len_b` are the data lengths.
+    Differ {
+        offset: u64,
+        len_a: u64,
+        len_b: u64,
+    },
+    /// One file is a prefix of the other.
+    LengthDiffers {
+        len_a: u64,
+        len_b: u64,
+    },
+}
+
+pub fn cmp(a: &Path, b: &Path) -> Result<CmpResult> {
+    let mut ra = audio::open(a)?;
+    let mut rb = audio::open(b)?;
+    if ra.format() != rb.format() {
+        return Ok(CmpResult::FormatsDiffer(ra.format(), rb.format()));
+    }
+    let (len_a, len_b) = (ra.data_len(), rb.data_len());
+    let mut ba = vec![0u8; 1 << 16];
+    let mut bb = vec![0u8; 1 << 16];
+    let mut offset = 0u64;
+    loop {
+        let na = audio::read_full(ra.as_mut(), &mut ba)?;
+        let nb = audio::read_full(rb.as_mut(), &mut bb)?;
+        let n = na.min(nb);
+        if let Some(i) = ba[..n].iter().zip(&bb[..n]).position(|(x, y)| x != y) {
+            return Ok(CmpResult::Differ { offset: offset + i as u64, len_a, len_b });
+        }
+        offset += n as u64;
+        if na != nb {
+            return Ok(CmpResult::LengthDiffers { len_a: offset + (na - n) as u64, len_b: offset + (nb - n) as u64 });
+        }
+        if na == 0 {
+            return Ok(CmpResult::Identical);
+        }
+    }
+}
+
+// ---------------------------------------------------------------- trim
+
+fn frame_is_silent(frame: &[u8], bytes_per_sample: usize) -> bool {
+    if bytes_per_sample == 1 {
+        frame.iter().all(|&b| b == 0x80)
+    } else {
+        frame.iter().all(|&b| b == 0)
+    }
+}
+
+/// Byte range [start, end) of `input` that remains after trimming digital silence.
+/// Like shntool, every silent sample frame is removed. With `sector_aligned`
+/// (CD-quality audio only) only whole silent sectors are removed, so no SBEs appear.
+pub fn trim_range(input: &Path, begin: bool, end: bool, sector_aligned: bool) -> Result<(u64, u64)> {
+    let mut r = audio::open(input)?;
+    let fmt = r.format();
+    let total = r.data_len();
+    let block = fmt.block_align() as usize;
+    let bps = fmt.bytes_per_sample() as usize;
+    let mut buf = vec![0u8; block * 16384];
+    let mut pos = 0u64;
+    let mut first: Option<u64> = None;
+    let mut last_end = 0u64;
+    loop {
+        let n = audio::read_full(r.as_mut(), &mut buf)?;
+        if n == 0 {
+            break;
+        }
+        for (i, frame) in buf[..n - n % block].chunks_exact(block).enumerate() {
+            if !frame_is_silent(frame, bps) {
+                let at = pos + (i * block) as u64;
+                first.get_or_insert(at);
+                last_end = at + block as u64;
+            }
+        }
+        pos += n as u64;
+    }
+    let Some(first) = first else {
+        return Ok((0, 0));
+    };
+    let (mut s, mut e) = (if begin { first } else { 0 }, if end { last_end } else { total });
+    if sector_aligned && fmt.is_cd_quality() {
+        s -= s % SECTOR_BYTES;
+        if end && e % SECTOR_BYTES != 0 {
+            e = (e + SECTOR_BYTES - e % SECTOR_BYTES).min(total);
+        }
+    }
+    Ok((s, e))
+}
+
+pub fn trim(
+    input: &Path,
+    dest: &Path,
+    begin: bool,
+    end: bool,
+    sector_aligned: bool,
+    spec: &OutputSpec,
+) -> Result<(u64, u64)> {
+    let (s, e) = trim_range(input, begin, end, sector_aligned)?;
+    let mut r = audio::open(input)?;
+    let fmt = r.format();
+    write_audio(dest, spec, fmt, Some(e - s), |w| {
+        skip(r.as_mut(), s)?;
+        audio::copy_pcm(r.as_mut(), w, Some(e - s))?;
+        Ok(())
+    })?;
+    Ok((s, e))
+}
+
+fn skip(r: &mut dyn PcmRead, mut n: u64) -> Result<()> {
+    let mut buf = vec![0u8; 1 << 16];
+    while n > 0 {
+        let want = (n as usize).min(buf.len());
+        let got = r.read(&mut buf[..want])?;
+        if got == 0 {
+            break;
+        }
+        n -= got as u64;
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------- pad
+
+/// Pad CD-quality audio with silence up to the next sector boundary,
+/// at the end (default) or the beginning. Returns bytes of padding added.
+pub fn pad(input: &Path, dest: &Path, at_beginning: bool, spec: &OutputSpec) -> Result<u64> {
+    let mut r = audio::open(input)?;
+    let fmt = r.format();
+    if !fmt.is_cd_quality() {
+        return Err(Error::format(input, "padding only applies to CD-quality audio"));
+    }
+    let len = r.data_len();
+    let padding = (SECTOR_BYTES - len % SECTOR_BYTES) % SECTOR_BYTES;
+    let zeros = vec![0u8; padding as usize];
+    write_audio(dest, spec, fmt, Some(len + padding), |w| {
+        if at_beginning {
+            w.write(&zeros)?;
+        }
+        audio::copy_pcm(r.as_mut(), w, None)?;
+        if !at_beginning {
+            w.write(&zeros)?;
+        }
+        Ok(())
+    })?;
+    Ok(padding)
+}
+
+// ---------------------------------------------------------------- fix (SBE)
+
+/// Which way `fix` moves a track break that is not on a sector boundary
+/// (shntool fix -b, -f and -u).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BreakShift {
+    /// Back to the previous boundary (default).
+    #[default]
+    Backward,
+    /// Forward to the next boundary.
+    Forward,
+    /// To the nearest boundary (exactly half way goes forward).
+    Nearest,
+}
+
+#[derive(Clone, Debug)]
+pub struct FixOptions {
+    pub shift: BreakShift,
+    /// Do not pad the last file with silence.
+    pub no_pad_last: bool,
+    /// Suffix added to output names (shntool uses "-fixed"; xACT uses none).
+    pub suffix: String,
+    /// Also write files that need no change.
+    pub write_unchanged: bool,
+}
+
+impl Default for FixOptions {
+    fn default() -> Self {
+        FixOptions { shift: BreakShift::Backward, no_pad_last: false, suffix: String::new(), write_unchanged: false }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct FixPlan {
+    pub input: PathBuf,
+    /// Range of the joined audio this output will hold.
+    pub start: u64,
+    pub end: u64,
+    pub padding: u64,
+    pub changed: bool,
+}
+
+/// Work out how to move track breaks onto sector boundaries for a set of
+/// CD-quality files that play back to back.
+pub fn plan_fix(inputs: &[PathBuf], opts: &FixOptions) -> Result<Vec<FixPlan>> {
+    if inputs.is_empty() {
+        return Err(Error::msg("no files to fix"));
+    }
+    let mut lens = Vec::new();
+    for p in inputs {
+        let i = audio::info(p)?;
+        if !i.format.is_cd_quality() {
+            return Err(Error::format(
+                p,
+                "sector boundary fixing only applies to CD-quality audio (44.1 kHz, 16-bit, stereo)",
+            ));
+        }
+        lens.push(i.data_len);
+    }
+    let mut plans = Vec::new();
+    let mut orig_start = 0u64;
+    let mut new_start = 0u64;
+    let total: u64 = lens.iter().sum();
+    for (k, p) in inputs.iter().enumerate() {
+        let orig_end = orig_start + lens[k];
+        let last = k + 1 == inputs.len();
+        let new_end = if last {
+            total
+        } else {
+            let rem = orig_end % SECTOR_BYTES;
+            if rem == 0 {
+                orig_end
+            } else {
+                let forward = match opts.shift {
+                    BreakShift::Backward => false,
+                    BreakShift::Forward => true,
+                    BreakShift::Nearest => rem >= SECTOR_BYTES / 2,
+                };
+                if forward {
+                    (orig_end + SECTOR_BYTES - rem).min(total)
+                } else {
+                    orig_end - rem
+                }
+            }
+        };
+        let new_end = new_end.max(new_start);
+        let padding = if last && !opts.no_pad_last {
+            (SECTOR_BYTES - (new_end - new_start) % SECTOR_BYTES) % SECTOR_BYTES
+        } else {
+            0
+        };
+        let changed = new_start != orig_start || new_end != orig_end || padding != 0;
+        plans.push(FixPlan { input: p.clone(), start: new_start, end: new_end, padding, changed });
+        orig_start = orig_end;
+        new_start = new_end;
+    }
+    Ok(plans)
+}
+
+/// Run the fix. Returns (plan, output written) per input.
+pub fn fix(inputs: &[PathBuf], opts: &FixOptions, spec: &OutputSpec) -> Result<Vec<(FixPlan, Option<PathBuf>)>> {
+    let plans = plan_fix(inputs, opts)?;
+    // A virtual stream over all inputs in order.
+    let mut readers = inputs.iter();
+    let mut cur: Option<Box<dyn PcmRead>> = None;
+    let mut stream_pos = 0u64;
+    let mut buf = vec![0u8; 1 << 16];
+    let mut results = Vec::new();
+    let mut pending: Vec<(PathBuf, PathBuf)> = Vec::new();
+
+    let mut read_stream = |out: &mut [u8], cur: &mut Option<Box<dyn PcmRead>>| -> Result<usize> {
+        loop {
+            if cur.is_none() {
+                match readers.next() {
+                    Some(p) => *cur = Some(audio::open(p)?),
+                    None => return Ok(0),
+                }
+            }
+            let n = cur.as_mut().unwrap().read(out)?;
+            if n > 0 {
+                return Ok(n);
+            }
+            *cur = None;
+        }
+    };
+
+    for plan in &plans {
+        let len = plan.end - plan.start;
+        let write_it = plan.changed || opts.write_unchanged;
+        // Advance the stream to plan.start (it never needs to go back).
+        while stream_pos < plan.start {
+            let want = ((plan.start - stream_pos) as usize).min(buf.len());
+            let n = read_stream(&mut buf[..want], &mut cur)?;
+            if n == 0 {
+                break;
+            }
+            stream_pos += n as u64;
+        }
+        if !write_it {
+            results.push((plan.clone(), None));
+            continue;
+        }
+        let dest = spec.path_for(&plan.input, &opts.suffix);
+        // Fixing in place is allowed: that is the point when output goes to
+        // the source folder. Other existing files are protected.
+        if dest.exists() && !spec.overwrite && !inputs.contains(&dest) {
+            return Err(Error::msg(format!("{} already exists (use --force to replace it)", dest.display())));
+        }
+        if let Some(parent) = dest.parent() {
+            if !parent.as_os_str().is_empty() {
+                std::fs::create_dir_all(parent).map_err(|e| Error::Io { path: parent.into(), source: e })?;
+            }
+        }
+        // Write to a temp file; all renames happen after every input is closed
+        // (Windows cannot replace a file that is still open for reading).
+        let tmp = temp_sibling(&dest);
+        let res = (|| -> Result<()> {
+            let mut w = audio::create(&tmp, spec.format, PcmFormat::CD, Some(len + plan.padding), &spec.write)?;
+            let mut left = len;
+            while left > 0 {
+                let want = (left as usize).min(buf.len());
+                let n = read_stream(&mut buf[..want], &mut cur)?;
+                if n == 0 {
+                    return Err(Error::msg("audio ended early while fixing"));
+                }
+                w.write(&buf[..n])?;
+                left -= n as u64;
+            }
+            if plan.padding > 0 {
+                w.write(&vec![0u8; plan.padding as usize])?;
+            }
+            w.finish()
+        })();
+        if let Err(e) = res {
+            let _ = std::fs::remove_file(&tmp);
+            for (t, _) in &pending {
+                let _ = std::fs::remove_file(t);
+            }
+            return Err(e);
+        }
+        pending.push((tmp, dest.clone()));
+        stream_pos += len;
+        results.push((plan.clone(), Some(dest)));
+    }
+    drop(cur);
+    for (tmp, dest) in pending {
+        std::fs::rename(&tmp, &dest).map_err(|e| Error::Io { path: dest.clone(), source: e })?;
+    }
+    Ok(results)
+}
+
+fn temp_sibling(dest: &Path) -> PathBuf {
+    let mut name = std::ffi::OsString::from(".");
+    name.push(dest.file_name().unwrap_or_default());
+    name.push(".taper-tmp");
+    dest.with_file_name(name)
+}
+
+// ---------------------------------------------------------------- hashing
+
+/// MD5 of the decoded PCM data (what `shntool hash` and .st5 files use).
+pub fn pcm_md5(path: &Path) -> Result<[u8; 16]> {
+    let mut r = audio::open(path)?;
+    let mut h = Md5::new();
+    let mut buf = vec![0u8; 1 << 16];
+    loop {
+        let n = r.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        h.update(&buf[..n]);
+    }
+    Ok(h.finalize().into())
+}

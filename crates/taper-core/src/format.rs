@@ -1,0 +1,86 @@
+use std::fmt;
+use std::str::FromStr;
+
+/// Bytes in one CD audio sector (1/75 second of 44.1 kHz 16-bit stereo).
+pub const SECTOR_BYTES: u64 = 2352;
+/// CD frames (sectors) per second.
+pub const CD_FRAMES_PER_SEC: u64 = 75;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct PcmFormat {
+    pub sample_rate: u32,
+    pub channels: u16,
+    pub bits_per_sample: u16,
+}
+
+impl PcmFormat {
+    pub const CD: PcmFormat = PcmFormat { sample_rate: 44100, channels: 2, bits_per_sample: 16 };
+
+    pub fn bytes_per_sample(&self) -> u32 {
+        (self.bits_per_sample as u32).div_ceil(8)
+    }
+    /// Bytes per sample frame (one sample for every channel).
+    pub fn block_align(&self) -> u32 {
+        self.channels as u32 * self.bytes_per_sample()
+    }
+    pub fn bytes_per_sec(&self) -> u64 {
+        self.sample_rate as u64 * self.block_align() as u64
+    }
+    pub fn is_cd_quality(&self) -> bool {
+        *self == Self::CD
+    }
+    pub fn validate(&self) -> Result<(), String> {
+        if self.channels == 0 || self.channels > 8 {
+            return Err(format!("unsupported channel count {}", self.channels));
+        }
+        if !matches!(self.bits_per_sample, 8 | 16 | 24 | 32) {
+            return Err(format!("unsupported bit depth {}", self.bits_per_sample));
+        }
+        if self.sample_rate == 0 {
+            return Err("sample rate is 0".into());
+        }
+        Ok(())
+    }
+}
+
+impl fmt::Display for PcmFormat {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} Hz, {}-bit, {} ch", self.sample_rate, self.bits_per_sample, self.channels)
+    }
+}
+
+/// Formats TaperTools can write.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OutputFormat {
+    Wav,
+    Aiff,
+    Flac,
+}
+
+impl OutputFormat {
+    pub fn extension(&self) -> &'static str {
+        match self {
+            OutputFormat::Wav => "wav",
+            OutputFormat::Aiff => "aiff",
+            OutputFormat::Flac => "flac",
+        }
+    }
+}
+
+impl FromStr for OutputFormat {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, String> {
+        match s.to_ascii_lowercase().as_str() {
+            "wav" | "wave" => Ok(OutputFormat::Wav),
+            "aif" | "aiff" => Ok(OutputFormat::Aiff),
+            "flac" => Ok(OutputFormat::Flac),
+            other => Err(format!("unknown output format '{other}' (use wav, aiff or flac)")),
+        }
+    }
+}
+
+impl fmt::Display for OutputFormat {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.extension())
+    }
+}

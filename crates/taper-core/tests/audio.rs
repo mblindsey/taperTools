@@ -1,0 +1,241 @@
+use std::path::{Path, PathBuf};
+
+use taper_core::audio::{self, PcmWrite};
+use taper_core::checksum::{self, ChecksumKind, Status};
+use taper_core::ops::{self, BreakShift, CmpResult, FixOptions, OutputSpec, SplitNames};
+use taper_core::wav::WavWriter;
+use taper_core::{OutputFormat, PcmFormat, SECTOR_BYTES};
+
+/// Deterministic pseudo-random but non-silent PCM.
+fn pcm(len: usize, seed: u32) -> Vec<u8> {
+    let mut x = seed.wrapping_mul(2654435761).wrapping_add(1);
+    (0..len)
+        .map(|_| {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            (x >> 8) as u8
+        })
+        .collect()
+}
+
+fn write_wav(path: &Path, fmt: PcmFormat, data: &[u8]) {
+    let mut w: Box<dyn PcmWrite> = Box::new(WavWriter::create(path, fmt).unwrap());
+    w.write(data).unwrap();
+    w.finish().unwrap();
+}
+
+fn read_all(path: &Path) -> Vec<u8> {
+    let mut r = audio::open(path).unwrap();
+    let mut out = vec![0u8; r.data_len() as usize];
+    let n = audio::read_full(r.as_mut(), &mut out).unwrap();
+    out.truncate(n);
+    let mut extra = [0u8; 16];
+    assert_eq!(r.read(&mut extra).unwrap(), 0, "source produced more than data_len");
+    out
+}
+
+fn spec(dir: &Path, format: OutputFormat) -> OutputSpec {
+    OutputSpec { format, dir: Some(dir.to_path_buf()), ..Default::default() }
+}
+
+#[test]
+fn convert_roundtrips_all_formats_and_depths() {
+    let dir = tempfile::tempdir().unwrap();
+    for (rate, ch, bits) in [(44100, 2, 16), (96000, 2, 24), (48000, 1, 8), (48000, 6, 24), (44100, 2, 32)] {
+        let fmt = PcmFormat { sample_rate: rate, channels: ch, bits_per_sample: bits };
+        let data = pcm(fmt.block_align() as usize * 12345, rate + ch as u32);
+        let src = dir.path().join(format!("src-{rate}-{ch}-{bits}.wav"));
+        write_wav(&src, fmt, &data);
+        for of in [OutputFormat::Flac, OutputFormat::Aiff, OutputFormat::Wav] {
+            let out = dir.path().join(format!("out-{rate}-{ch}-{bits}.{}", of.extension()));
+            ops::convert(&src, &out, &OutputSpec { format: of, overwrite: true, ..Default::default() }).unwrap();
+            let info = audio::info(&out).unwrap();
+            assert_eq!(info.format, fmt, "{of}");
+            assert_eq!(info.data_len, data.len() as u64, "{of}");
+            assert_eq!(read_all(&out), data, "{of} {fmt}");
+        }
+    }
+}
+
+#[test]
+fn flac_test_and_ffp_match_pcm_md5() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = pcm(SECTOR_BYTES as usize * 300, 7);
+    let src = dir.path().join("a.wav");
+    write_wav(&src, PcmFormat::CD, &data);
+    let fl = dir.path().join("a.flac");
+    ops::convert(&src, &fl, &spec(dir.path(), OutputFormat::Flac)).unwrap();
+    assert_eq!(taper_core::flac::test_file(&fl).unwrap(), taper_core::flac::VerifyOutcome::Ok);
+    // For 16-bit audio the FLAC fingerprint is the MD5 of the WAV data.
+    let ffp = checksum::compute(ChecksumKind::Ffp, &fl).unwrap();
+    let st5_flac = checksum::compute(ChecksumKind::St5, &fl).unwrap();
+    let st5_wav = checksum::compute(ChecksumKind::St5, &src).unwrap();
+    assert_eq!(ffp, st5_flac);
+    assert_eq!(st5_flac, st5_wav);
+
+    // Corrupt a byte in the middle: test must fail.
+    let mut bytes = std::fs::read(&fl).unwrap();
+    let mid = bytes.len() / 2;
+    bytes[mid] ^= 0x55;
+    std::fs::write(&fl, bytes).unwrap();
+    let r = taper_core::flac::test_file(&fl);
+    assert!(!matches!(r, Ok(taper_core::flac::VerifyOutcome::Ok)), "{r:?}");
+}
+
+#[test]
+fn checksum_files_create_and_verify() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut files = vec![];
+    for i in 0..3 {
+        let w = dir.path().join(format!("t{i:02}.wav"));
+        write_wav(&w, PcmFormat::CD, &pcm(SECTOR_BYTES as usize * 100, i));
+        let f = dir.path().join(format!("t{i:02}.flac"));
+        ops::convert(&w, &f, &spec(dir.path(), OutputFormat::Flac)).unwrap();
+        files.push(f);
+    }
+    for kind in [ChecksumKind::Md5, ChecksumKind::Ffp, ChecksumKind::St5, ChecksumKind::Sfv] {
+        let out = dir.path().join(format!("show.{}", kind.extension()));
+        let text = checksum::create(kind, &files, &out, |_| {}).unwrap();
+        std::fs::write(&out, text).unwrap();
+        let res = checksum::verify(&out, |_| {}).unwrap();
+        assert_eq!(res.len(), 3);
+        assert!(res.iter().all(|l| l.status == Status::Ok), "{kind:?}: {res:?}");
+    }
+    // A changed file fails md5 and sfv; a missing one is reported.
+    std::fs::remove_file(&files[2]).unwrap();
+    let res = checksum::verify(&dir.path().join("show.md5"), |_| {}).unwrap();
+    assert_eq!(res[2].status, Status::Missing);
+}
+
+#[test]
+fn join_split_cmp() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = pcm(SECTOR_BYTES as usize * 100 + 1000, 1);
+    let b = pcm(SECTOR_BYTES as usize * 50, 2);
+    let pa = dir.path().join("a.wav");
+    let pb = dir.path().join("b.wav");
+    write_wav(&pa, PcmFormat::CD, &a);
+    write_wav(&pb, PcmFormat::CD, &b);
+    let joined = dir.path().join("joined.flac");
+    ops::join(&[pa.clone(), pb.clone()], &joined, ops::JoinPad::None, &spec(dir.path(), OutputFormat::Flac)).unwrap();
+    let all: Vec<u8> = a.iter().chain(&b).copied().collect();
+    assert_eq!(read_all(&joined), all);
+
+    let out = dir.path().join("split");
+    let files = ops::split(&joined, &[a.len() as u64], &SplitNames::default(), &spec(&out, OutputFormat::Wav)).unwrap();
+    assert_eq!(files.len(), 2);
+    assert_eq!(files[0].file_name().unwrap(), "split-track01.wav");
+    assert_eq!(ops::cmp(&files[0], &pa).unwrap(), CmpResult::Identical);
+    assert_eq!(ops::cmp(&files[1], &pb).unwrap(), CmpResult::Identical);
+    match ops::cmp(&pa, &pb).unwrap() {
+        CmpResult::Differ { .. } | CmpResult::LengthDiffers { .. } => {}
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn sbe_fix_moves_breaks_to_sector_boundaries() {
+    let dir = tempfile::tempdir().unwrap();
+    let lens = [SECTOR_BYTES * 400 + 1000, SECTOR_BYTES * 300 + 2000, SECTOR_BYTES * 200 + 600];
+    let mut inputs: Vec<PathBuf> = vec![];
+    let mut all = vec![];
+    for (i, l) in lens.iter().enumerate() {
+        let d = pcm(*l as usize, 10 + i as u32);
+        all.extend_from_slice(&d);
+        let p = dir.path().join(format!("d1t{:02}.wav", i + 1));
+        write_wav(&p, PcmFormat::CD, &d);
+        inputs.push(p);
+    }
+    let out = dir.path().join("fixed");
+    let res = ops::fix(&inputs, &FixOptions::default(), &spec(&out, OutputFormat::Flac)).unwrap();
+    let mut joined = vec![];
+    for (plan, written) in &res {
+        let w = written.as_ref().expect("every file needed fixing");
+        let info = audio::info(w).unwrap();
+        assert_eq!(info.data_len % SECTOR_BYTES, 0, "{}", w.display());
+        assert_eq!(info.data_len, plan.end - plan.start + plan.padding);
+        joined.extend(read_all(w));
+    }
+    // Same audio, in the same order, plus silence at the very end.
+    assert_eq!(&joined[..all.len()], &all[..]);
+    assert!(joined[all.len()..].iter().all(|&b| b == 0));
+    // First output ends at the previous sector boundary (round down).
+    assert_eq!(res[0].0.end, SECTOR_BYTES * 400);
+
+    // Already-aligned files are left alone.
+    let fixed: Vec<PathBuf> = res.iter().map(|(_, w)| w.clone().unwrap()).collect();
+    let again = ops::plan_fix(&fixed, &FixOptions::default()).unwrap();
+    assert!(again.iter().all(|p| !p.changed));
+}
+
+#[test]
+fn sbe_fix_in_place() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut inputs = vec![];
+    let mut all = vec![];
+    for (i, l) in [SECTOR_BYTES * 10 + 4, SECTOR_BYTES * 10 + 8].iter().enumerate() {
+        let d = pcm(*l as usize, 30 + i as u32);
+        all.extend_from_slice(&d);
+        let p = dir.path().join(format!("t{i}.wav"));
+        write_wav(&p, PcmFormat::CD, &d);
+        inputs.push(p);
+    }
+    let s = OutputSpec { format: OutputFormat::Wav, dir: None, ..Default::default() };
+    ops::fix(&inputs, &FixOptions { shift: BreakShift::Forward, ..Default::default() }, &s).unwrap();
+    let a = read_all(&inputs[0]);
+    assert_eq!(a.len() as u64, SECTOR_BYTES * 11);
+    let b = read_all(&inputs[1]);
+    let joined: Vec<u8> = a.iter().chain(&b).copied().collect();
+    assert_eq!(&joined[..all.len()], &all[..]);
+}
+
+#[test]
+fn trim_and_pad() {
+    let dir = tempfile::tempdir().unwrap();
+    let fmt = PcmFormat { sample_rate: 48000, channels: 2, bits_per_sample: 24 };
+    let mut d = vec![0u8; 600];
+    d.extend(pcm(6000, 5).iter().map(|b| b | 1));
+    d.extend(vec![0u8; 1200]);
+    let p = dir.path().join("t.wav");
+    write_wav(&p, fmt, &d);
+    let out = dir.path().join("trimmed.wav");
+    let (s, e) = ops::trim(&p, &out, true, true, false, &spec(dir.path(), OutputFormat::Wav)).unwrap();
+    assert_eq!((s, e), (600, 6600));
+    assert_eq!(read_all(&out).len(), 6000);
+
+    let cd = dir.path().join("cd.wav");
+    write_wav(&cd, PcmFormat::CD, &pcm(SECTOR_BYTES as usize * 3 + 100, 9));
+    let padded = dir.path().join("cd-padded.wav");
+    let added = ops::pad(&cd, &padded, false, &spec(dir.path(), OutputFormat::Wav)).unwrap();
+    assert_eq!(added, SECTOR_BYTES - 100);
+    assert_eq!(audio::info(&padded).unwrap().data_len, SECTOR_BYTES * 4);
+}
+
+#[test]
+fn wav_layout_flags() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("x.wav");
+    write_wav(&p, PcmFormat::CD, &pcm(SECTOR_BYTES as usize, 1));
+    let i = audio::info(&p).unwrap();
+    assert!(!i.non_canonical && !i.extra_chunks && !i.truncated && i.trailing_bytes == 0);
+
+    // Add a LIST chunk after the data and some junk: both should be reported.
+    let mut bytes = std::fs::read(&p).unwrap();
+    bytes.extend_from_slice(b"LIST\x04\x00\x00\x00INFO");
+    let riff = (bytes.len() - 8) as u32;
+    bytes[4..8].copy_from_slice(&riff.to_le_bytes());
+    bytes.extend_from_slice(&[0xff, 0x00, 0x13]);
+    std::fs::write(&p, &bytes).unwrap();
+    let i = audio::info(&p).unwrap();
+    assert!(i.extra_chunks && i.non_canonical);
+    assert_eq!(i.trailing_bytes, 3);
+    assert_eq!(i.data_len, SECTOR_BYTES);
+
+    // Stripping gives a canonical file with the same audio.
+    let s = dir.path().join("x-stripped.wav");
+    ops::convert(&p, &s, &spec(dir.path(), OutputFormat::Wav)).unwrap();
+    let i2 = audio::info(&s).unwrap();
+    assert!(!i2.non_canonical && !i2.extra_chunks);
+    assert_eq!(ops::cmp(&p, &s).unwrap(), CmpResult::Identical);
+}

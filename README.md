@@ -1,2 +1,89 @@
-# taperTools
-AI generated app with utilties for processing live concert recordings.
+# TaperTools
+
+Lossless audio utilities for recording and trading live concerts, in one
+self-contained program for Windows, macOS and Linux.
+
+TaperTools brings together the features of
+[xACT](http://xact.scottcbrown.org/),
+[Trader's Little Helper](https://tlh.easytree.org/) and
+[CD Wave](http://www.milosoftware.com/en/index.php?body=cdwave.php). It is a new
+program: none of their code or binaries are included. FLAC support comes from
+the reference libFLAC, built into the binary, so there is nothing else to install.
+
+This is phase 1: the `taper` command-line tool. A desktop GUI and a waveform
+editor come next (see [Roadmap](#roadmap)).
+
+## Download
+
+Every push to `main` builds binaries for:
+
+| System | File |
+| --- | --- |
+| Windows 10/11 (x64) | `taper-windows-x86_64.exe` |
+| macOS 11+ (Apple Silicon and Intel) | `taper-macos-universal` |
+| Linux x64 / arm64 (static, any distribution) | `taper-linux-x86_64`, `taper-linux-arm64` |
+
+Tagged versions (`v0.1.0`, ...) are published on the Releases page. Builds of
+other commits are under the Actions tab, in each run's artifacts.
+
+## What it does
+
+| Task | Command | Notes |
+| --- | --- | --- |
+| Show lengths and problems | `taper len FILES` | Same columns as `shntool len`: SBEs, short tracks, non-canonical headers, extra chunks, truncation |
+| Show details | `taper info FILES` | Includes the FLAC MD5 (ffp) |
+| Encode to FLAC | `taper encode FILES [-l 0-8] [--ffp] [--md5]` | Verifies while encoding; `--ffp`/`--md5` write checksum files per folder |
+| Decode to WAV | `taper decode FILES` | |
+| Convert WAV / AIFF / FLAC | `taper convert -f aiff FILES` | |
+| Test files | `taper test FILES` | Full FLAC decode with CRC and MD5 check (`flac -t`) |
+| Checksum files | `taper checksum create -t md5\|ffp\|st5\|sfv FILES` | `.st5` matches `shntool hash -m` |
+| Verify checksum files | `taper checksum verify FILES` | |
+| Fix sector boundary errors | `taper fix FILES -d OUTDIR` | Output is byte-identical to `shntool fix` (`--forward` = `-f`, `--nearest` = `-u`, `--no-pad` = `-n`) |
+| Check for SBEs | `taper fix --check FILES` | |
+| Join | `taper join FILES -o show.flac` | Pads CD audio to a sector boundary like `shntool join` |
+| Split | `taper split FILE --cue show.cue` | Also `--points FILE`, `--at 3:12.37 ...`, `--every 10` (minutes); names with `-n "%n %t"` |
+| Cue sheet | `taper cue FILES [--per-file]` | |
+| Compare audio | `taper cmp A B` | |
+| Trim silence | `taper trim FILES [--sector-aligned]` | |
+| Pad | `taper pad FILES [--begin]` | |
+| Strip headers | `taper strip FILES` | Canonical 44-byte WAV header, extra chunks removed |
+| Torrents | `taper torrent create FOLDER -t URL [--private]`, `taper torrent info`, `taper torrent verify` | |
+
+Folders given as inputs are expanded to the audio files inside them, in the
+same order Finder and Explorer show them. Run `taper COMMAND --help` for every option.
+
+Common output options: `-d DIR` (output folder, default: next to the input),
+`-f wav|aiff|flac`, `-l LEVEL` (FLAC 0-8, default 8), `--force` (replace existing files),
+`-j N` (files processed at once for `encode`/`decode`/`convert`/`test`).
+
+### Example: prepare a show for trading
+
+```sh
+taper fix --check wav/                 # any sector boundary errors?
+taper fix -d fixed wav/                # fix them
+taper encode -d flac16 --ffp --md5 fixed/
+taper test flac16/
+taper torrent create flac16 -t https://tracker.example/announce --private
+```
+
+## Roadmap
+
+1. **Command-line core** (this release): WAV, AIFF and FLAC; checksums; all shntool functions; torrents.
+2. **More formats and tags**: SHN, APE, WavPack, TTA, ALAC; MP3, Opus, Vorbis; tag editing with album art; ReplayGain, de-emphasis, resampling, batch rename, MP3-source detection.
+3. **Desktop GUI**: tabbed window with drag and drop and a job queue.
+4. **Waveform editor**: zoom, play, split markers, auto-split on silence, cue sheets, recording.
+5. **CD extraction and desktop integration**: secure ripping, MusicBrainz/GnuDB lookup, right-click menus.
+6. **Archive.org upload**: Live Music Archive and Taper's Section uploads with pre-upload checks.
+
+## Building from source
+
+Install Rust (https://rustup.rs), CMake and a C compiler, then:
+
+```sh
+cargo build --release      # binary at target/release/taper
+cargo test
+```
+
+## License
+
+GPL-3.0-or-later. See [LICENSE](LICENSE). libFLAC is BSD-licensed.

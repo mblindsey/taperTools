@@ -1,0 +1,20 @@
+[package]
+name = "taper-cli"
+description = "TaperTools command-line interface"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "taper"
+path = "src/main.rs"
+
+[dependencies]
+taper-core = { path = "../taper-core" }
+clap = { version = "4", features = ["derive"] }
+anyhow = "1"
+
+[dev-dependencies]
+tempfile = "3"

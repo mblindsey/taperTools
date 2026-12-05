@@ -1,0 +1,284 @@
+//! AIFF / AIFF-C (uncompressed) reading and AIFF writing.
+//!
+//! Samples are converted to and from the WAV byte layout (little-endian,
+//! 8-bit unsigned) so the rest of the library sees one PCM layout.
+
+use std::fs::File;
+use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+
+use crate::error::{Error, IoContext, Result};
+use crate::format::PcmFormat;
+
+#[derive(Clone, Debug)]
+pub struct AiffLayout {
+    pub format: PcmFormat,
+    pub data_offset: u64,
+    pub data_len: u64,
+    pub declared_data_len: u64,
+    pub file_size: u64,
+    /// AIFF-C 'sowt': samples are already little-endian.
+    pub little_endian: bool,
+    pub extra_chunks: bool,
+}
+
+fn be16(b: &[u8]) -> u16 {
+    u16::from_be_bytes([b[0], b[1]])
+}
+fn be32(b: &[u8]) -> u32 {
+    u32::from_be_bytes([b[0], b[1], b[2], b[3]])
+}
+
+/// Decode an 80-bit IEEE 754 extended float (big-endian) to f64.
+pub fn ext80_to_f64(b: &[u8; 10]) -> f64 {
+    let sign = b[0] & 0x80 != 0;
+    let exp = (((b[0] & 0x7f) as i32) << 8) | b[1] as i32;
+    let mant = u64::from_be_bytes(b[2..10].try_into().unwrap());
+    if exp == 0 && mant == 0 {
+        return 0.0;
+    }
+    let v = (mant as f64) * 2f64.powi(exp - 16383 - 63);
+    if sign {
+        -v
+    } else {
+        v
+    }
+}
+
+/// Encode a non-negative integer sample rate as an 80-bit extended float.
+pub fn u32_to_ext80(v: u32) -> [u8; 10] {
+    let mut out = [0u8; 10];
+    if v == 0 {
+        return out;
+    }
+    let shift = (v as u64).leading_zeros();
+    let mant = (v as u64) << shift;
+    let exp = 16383 + 63 - shift as u16;
+    out[0..2].copy_from_slice(&exp.to_be_bytes());
+    out[2..10].copy_from_slice(&mant.to_be_bytes());
+    out
+}
+
+pub fn parse_layout(path: &Path) -> Result<AiffLayout> {
+    let mut f = File::open(path).at(path)?;
+    let file_size = f.metadata().at(path)?.len();
+    let mut head = [0u8; 12];
+    f.read_exact(&mut head).map_err(|_| Error::Unsupported(path.into()))?;
+    if &head[0..4] != b"FORM" || !(&head[8..12] == b"AIFF" || &head[8..12] == b"AIFC") {
+        return Err(Error::Unsupported(path.into()));
+    }
+    let aifc = &head[8..12] == b"AIFC";
+    let mut r = BufReader::new(f);
+    let mut pos = 12u64;
+    let mut comm: Option<(PcmFormat, bool)> = None;
+    let mut ssnd: Option<(u64, u64)> = None;
+    let mut extra = false;
+    while pos + 8 <= file_size {
+        r.seek(SeekFrom::Start(pos)).at(path)?;
+        let mut ch = [0u8; 8];
+        if r.read_exact(&mut ch).is_err() {
+            break;
+        }
+        let size = be32(&ch[4..8]) as u64;
+        match &ch[0..4] {
+            b"COMM" => {
+                let mut b = vec![0u8; size.min(64) as usize];
+                r.read_exact(&mut b).map_err(|_| Error::format(path, "truncated COMM chunk"))?;
+                if b.len() < 18 {
+                    return Err(Error::format(path, "COMM chunk too short"));
+                }
+                let channels = be16(&b[0..2]);
+                let bits = be16(&b[6..8]);
+                let rate = ext80_to_f64(b[8..18].try_into().unwrap());
+                let mut little = false;
+                if aifc && b.len() >= 22 {
+                    match &b[18..22] {
+                        b"NONE" | b"twos" => {}
+                        b"sowt" => little = true,
+                        other => {
+                            return Err(Error::format(
+                                path,
+                                format!("compressed AIFF-C ('{}') is not supported", String::from_utf8_lossy(other)),
+                            ))
+                        }
+                    }
+                }
+                // Container size rounds up to whole bytes.
+                let container_bits = (bits as u32).div_ceil(8) as u16 * 8;
+                let pf = PcmFormat { sample_rate: rate.round() as u32, channels, bits_per_sample: container_bits };
+                pf.validate().map_err(|m| Error::format(path, m))?;
+                comm = Some((pf, little));
+            }
+            b"SSND" => {
+                let mut b = [0u8; 8];
+                r.read_exact(&mut b).map_err(|_| Error::format(path, "truncated SSND chunk"))?;
+                let offset = be32(&b[0..4]) as u64;
+                let start = pos + 16 + offset;
+                ssnd = Some((start, size.saturating_sub(8 + offset)));
+            }
+            _ => extra = true,
+        }
+        pos += 8 + size + (size & 1);
+    }
+    let (format, little_endian) = comm.ok_or_else(|| Error::format(path, "no COMM chunk"))?;
+    let (data_offset, declared) = ssnd.ok_or_else(|| Error::format(path, "no SSND chunk"))?;
+    let data_len = declared.min(file_size.saturating_sub(data_offset));
+    // Only whole sample frames are usable.
+    let data_len = data_len - data_len % format.block_align() as u64;
+    Ok(AiffLayout {
+        format,
+        data_offset,
+        data_len,
+        declared_data_len: declared,
+        file_size,
+        little_endian,
+        extra_chunks: extra,
+    })
+}
+
+/// Swap between big-endian/signed-8 AIFF bytes and little-endian/unsigned-8 WAV bytes.
+/// The transform is its own inverse.
+pub fn swap_layout(buf: &mut [u8], bytes_per_sample: usize) {
+    match bytes_per_sample {
+        1 => buf.iter_mut().for_each(|b| *b ^= 0x80),
+        n => buf.chunks_exact_mut(n).for_each(|c| c.reverse()),
+    }
+}
+
+pub struct AiffReader {
+    inner: BufReader<File>,
+    remaining: u64,
+    layout: AiffLayout,
+    buf: Vec<u8>,
+    pos: usize,
+}
+
+impl AiffReader {
+    pub fn open(path: &Path) -> Result<Self> {
+        let layout = parse_layout(path)?;
+        let mut f = File::open(path).at(path)?;
+        f.seek(SeekFrom::Start(layout.data_offset)).at(path)?;
+        Ok(AiffReader {
+            inner: BufReader::with_capacity(1 << 16, f),
+            remaining: layout.data_len,
+            layout,
+            buf: Vec::new(),
+            pos: 0,
+        })
+    }
+    pub fn layout(&self) -> &AiffLayout {
+        &self.layout
+    }
+}
+
+impl crate::audio::PcmRead for AiffReader {
+    fn format(&self) -> PcmFormat {
+        self.layout.format
+    }
+    fn data_len(&self) -> u64 {
+        self.layout.data_len
+    }
+    fn read(&mut self, out: &mut [u8]) -> Result<usize> {
+        if self.pos == self.buf.len() {
+            let bps = self.layout.format.bytes_per_sample() as usize;
+            let want = (self.remaining.min(1 << 16) as usize) / bps * bps;
+            if want == 0 {
+                return Ok(0);
+            }
+            self.buf.resize(want, 0);
+            self.inner.read_exact(&mut self.buf)?;
+            self.remaining -= want as u64;
+            self.pos = 0;
+            if self.layout.little_endian {
+                if bps == 1 {
+                    swap_layout(&mut self.buf, 1);
+                }
+            } else {
+                swap_layout(&mut self.buf, bps);
+            }
+        }
+        let n = (self.buf.len() - self.pos).min(out.len());
+        out[..n].copy_from_slice(&self.buf[self.pos..self.pos + n]);
+        self.pos += n;
+        Ok(n)
+    }
+}
+
+pub struct AiffWriter {
+    out: BufWriter<File>,
+    path: PathBuf,
+    written: u64,
+    format: PcmFormat,
+    carry: Vec<u8>,
+}
+
+fn aiff_header(format: PcmFormat, data_len: u64) -> Result<Vec<u8>> {
+    if data_len + 54 > u32::MAX as u64 {
+        return Err(Error::msg("output is larger than 4 GB, which an AIFF file cannot hold"));
+    }
+    let frames = data_len / format.block_align() as u64;
+    let mut h = Vec::with_capacity(54);
+    let form_size = 4 + (8 + 18) + (8 + 8 + data_len + (data_len & 1));
+    h.extend_from_slice(b"FORM");
+    h.extend_from_slice(&(form_size as u32).to_be_bytes());
+    h.extend_from_slice(b"AIFF");
+    h.extend_from_slice(b"COMM");
+    h.extend_from_slice(&18u32.to_be_bytes());
+    h.extend_from_slice(&format.channels.to_be_bytes());
+    h.extend_from_slice(&(frames as u32).to_be_bytes());
+    h.extend_from_slice(&format.bits_per_sample.to_be_bytes());
+    h.extend_from_slice(&u32_to_ext80(format.sample_rate));
+    h.extend_from_slice(b"SSND");
+    h.extend_from_slice(&((8 + data_len) as u32).to_be_bytes());
+    h.extend_from_slice(&0u32.to_be_bytes());
+    h.extend_from_slice(&0u32.to_be_bytes());
+    Ok(h)
+}
+
+impl AiffWriter {
+    pub fn create(path: &Path, format: PcmFormat) -> Result<Self> {
+        let f = File::create(path).at(path)?;
+        let mut out = BufWriter::with_capacity(1 << 16, f);
+        out.write_all(&aiff_header(format, 0)?).at(path)?;
+        Ok(AiffWriter { out, path: path.to_path_buf(), written: 0, format, carry: Vec::new() })
+    }
+}
+
+impl crate::audio::PcmWrite for AiffWriter {
+    fn write(&mut self, data: &[u8]) -> Result<()> {
+        let bps = self.format.bytes_per_sample() as usize;
+        self.carry.extend_from_slice(data);
+        let whole = self.carry.len() / bps * bps;
+        let mut chunk: Vec<u8> = self.carry.drain(..whole).collect();
+        swap_layout(&mut chunk, bps);
+        self.out.write_all(&chunk).at(&self.path)?;
+        self.written += chunk.len() as u64;
+        Ok(())
+    }
+    fn finish(mut self: Box<Self>) -> Result<()> {
+        let path = self.path.clone();
+        if !self.carry.is_empty() {
+            return Err(Error::format(&path, "PCM data ended in the middle of a sample"));
+        }
+        if self.written & 1 == 1 {
+            self.out.write_all(&[0]).at(&path)?;
+        }
+        let header = aiff_header(self.format, self.written)?;
+        self.out.seek(SeekFrom::Start(0)).at(&path)?;
+        self.out.write_all(&header).at(&path)?;
+        self.out.flush().at(&path)?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ext80_roundtrip() {
+        for r in [8000u32, 44100, 48000, 88200, 96000, 192000] {
+            assert_eq!(ext80_to_f64(&u32_to_ext80(r)), r as f64);
+        }
+    }
+}

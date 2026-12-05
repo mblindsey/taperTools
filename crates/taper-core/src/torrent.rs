@@ -1,0 +1,540 @@
+//! BitTorrent (v1) metainfo files: create, inspect and hash-check.
+
+use std::collections::BTreeMap;
+use std::fs::File;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+use sha1::{Digest, Sha1};
+
+use crate::error::{Error, IoContext, Result};
+
+// ---------------------------------------------------------------- bencode
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Value {
+    Int(i64),
+    Bytes(Vec<u8>),
+    List(Vec<Value>),
+    Dict(BTreeMap<Vec<u8>, Value>),
+}
+
+impl Value {
+    pub fn str(s: &str) -> Value {
+        Value::Bytes(s.as_bytes().to_vec())
+    }
+    pub fn encode(&self, out: &mut Vec<u8>) {
+        match self {
+            Value::Int(i) => out.extend_from_slice(format!("i{i}e").as_bytes()),
+            Value::Bytes(b) => {
+                out.extend_from_slice(format!("{}:", b.len()).as_bytes());
+                out.extend_from_slice(b);
+            }
+            Value::List(l) => {
+                out.push(b'l');
+                l.iter().for_each(|v| v.encode(out));
+                out.push(b'e');
+            }
+            Value::Dict(d) => {
+                out.push(b'd');
+                for (k, v) in d {
+                    Value::Bytes(k.clone()).encode(out);
+                    v.encode(out);
+                }
+                out.push(b'e');
+            }
+        }
+    }
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut v = Vec::new();
+        self.encode(&mut v);
+        v
+    }
+    pub fn get(&self, key: &str) -> Option<&Value> {
+        match self {
+            Value::Dict(d) => d.get(key.as_bytes()),
+            _ => None,
+        }
+    }
+    pub fn as_bytes(&self) -> Option<&[u8]> {
+        match self {
+            Value::Bytes(b) => Some(b),
+            _ => None,
+        }
+    }
+    pub fn as_str(&self) -> Option<String> {
+        self.as_bytes().map(|b| String::from_utf8_lossy(b).into_owned())
+    }
+    pub fn as_int(&self) -> Option<i64> {
+        match self {
+            Value::Int(i) => Some(*i),
+            _ => None,
+        }
+    }
+    pub fn as_list(&self) -> Option<&[Value]> {
+        match self {
+            Value::List(l) => Some(l),
+            _ => None,
+        }
+    }
+}
+
+/// Decode one value; returns it and the bytes consumed.
+pub fn decode(data: &[u8]) -> std::result::Result<(Value, usize), String> {
+    fn go(d: &[u8], i: usize, depth: u32) -> std::result::Result<(Value, usize), String> {
+        if depth > 64 {
+            return Err("nesting too deep".into());
+        }
+        match d.get(i) {
+            Some(b'i') => {
+                let end = d[i..].iter().position(|&c| c == b'e').ok_or("unterminated integer")? + i;
+                let s = std::str::from_utf8(&d[i + 1..end]).map_err(|_| "bad integer")?;
+                Ok((Value::Int(s.parse().map_err(|_| "bad integer")?), end + 1))
+            }
+            Some(b'l') => {
+                let mut j = i + 1;
+                let mut v = Vec::new();
+                while d.get(j) != Some(&b'e') {
+                    if j >= d.len() {
+                        return Err("unterminated list".into());
+                    }
+                    let (x, nj) = go(d, j, depth + 1)?;
+                    v.push(x);
+                    j = nj;
+                }
+                Ok((Value::List(v), j + 1))
+            }
+            Some(b'd') => {
+                let mut j = i + 1;
+                let mut m = BTreeMap::new();
+                while d.get(j) != Some(&b'e') {
+                    if j >= d.len() {
+                        return Err("unterminated dictionary".into());
+                    }
+                    let (k, nj) = go(d, j, depth + 1)?;
+                    let Value::Bytes(k) = k else { return Err("dictionary key is not a string".into()) };
+                    let (v, nj2) = go(d, nj, depth + 1)?;
+                    m.insert(k, v);
+                    j = nj2;
+                }
+                Ok((Value::Dict(m), j + 1))
+            }
+            Some(c) if c.is_ascii_digit() => {
+                let colon = d[i..].iter().position(|&c| c == b':').ok_or("bad string length")? + i;
+                let n: usize =
+                    std::str::from_utf8(&d[i..colon]).ok().and_then(|s| s.parse().ok()).ok_or("bad string length")?;
+                let start = colon + 1;
+                let end = start.checked_add(n).filter(|&e| e <= d.len()).ok_or("string runs past end of data")?;
+                Ok((Value::Bytes(d[start..end].to_vec()), end))
+            }
+            _ => Err(format!("unexpected byte at offset {i}")),
+        }
+    }
+    go(data, 0, 0)
+}
+
+/// Find the raw bytes of the top-level `info` dictionary (for the info hash).
+fn raw_info_slice(data: &[u8]) -> Option<&[u8]> {
+    // Walk the top-level dict keeping byte offsets.
+    if data.first() != Some(&b'd') {
+        return None;
+    }
+    let mut j = 1;
+    while j < data.len() && data[j] != b'e' {
+        let (k, nj) = decode(&data[j..]).ok()?;
+        let vstart = j + nj;
+        let (_, vn) = decode(&data[vstart..]).ok()?;
+        if k.as_bytes() == Some(b"info") {
+            return Some(&data[vstart..vstart + vn]);
+        }
+        j = vstart + vn;
+    }
+    None
+}
+
+// ---------------------------------------------------------------- model
+
+#[derive(Clone, Debug)]
+pub struct TorrentFile {
+    /// Path components relative to the torrent root.
+    pub path: Vec<String>,
+    pub length: u64,
+}
+
+#[derive(Clone, Debug)]
+pub struct Torrent {
+    pub name: String,
+    pub piece_length: u64,
+    pub pieces: Vec<[u8; 20]>,
+    /// Empty for a single-file torrent's implicit file (see `files()`).
+    pub files: Vec<TorrentFile>,
+    pub single_file_length: Option<u64>,
+    pub announce: Option<String>,
+    pub announce_list: Vec<Vec<String>>,
+    pub comment: Option<String>,
+    pub created_by: Option<String>,
+    pub creation_date: Option<i64>,
+    pub private: bool,
+    pub source: Option<String>,
+    pub info_hash: [u8; 20],
+}
+
+impl Torrent {
+    pub fn total_length(&self) -> u64 {
+        self.single_file_length.unwrap_or_else(|| self.files.iter().map(|f| f.length).sum())
+    }
+    /// Files with paths relative to the folder that holds the torrent's data.
+    pub fn files(&self) -> Vec<TorrentFile> {
+        match self.single_file_length {
+            Some(l) => vec![TorrentFile { path: vec![self.name.clone()], length: l }],
+            None => self
+                .files
+                .iter()
+                .map(|f| {
+                    let mut p = vec![self.name.clone()];
+                    p.extend(f.path.iter().cloned());
+                    TorrentFile { path: p, length: f.length }
+                })
+                .collect(),
+        }
+    }
+    pub fn info_hash_hex(&self) -> String {
+        crate::util::hex(&self.info_hash)
+    }
+}
+
+pub fn parse(data: &[u8]) -> std::result::Result<Torrent, String> {
+    let (root, _) = decode(data)?;
+    let info = root.get("info").ok_or("no info dictionary")?;
+    let name = info.get("name").and_then(Value::as_str).ok_or("no name")?;
+    let piece_length = info.get("piece length").and_then(Value::as_int).ok_or("no piece length")? as u64;
+    let pieces_raw = info.get("pieces").and_then(Value::as_bytes).ok_or("no pieces")?;
+    if pieces_raw.len() % 20 != 0 {
+        return Err("pieces field is not a multiple of 20 bytes".into());
+    }
+    let pieces = pieces_raw.chunks_exact(20).map(|c| c.try_into().unwrap()).collect();
+    let single_file_length = info.get("length").and_then(Value::as_int).map(|l| l as u64);
+    let mut files = Vec::new();
+    if let Some(list) = info.get("files").and_then(Value::as_list) {
+        for f in list {
+            let length = f.get("length").and_then(Value::as_int).ok_or("file without length")? as u64;
+            let path = f
+                .get("path")
+                .and_then(Value::as_list)
+                .ok_or("file without path")?
+                .iter()
+                .filter_map(Value::as_str)
+                .collect();
+            files.push(TorrentFile { path, length });
+        }
+    }
+    let announce_list = root
+        .get("announce-list")
+        .and_then(Value::as_list)
+        .map(|tiers| {
+            tiers.iter().filter_map(Value::as_list).map(|t| t.iter().filter_map(Value::as_str).collect()).collect()
+        })
+        .unwrap_or_default();
+    let info_raw = raw_info_slice(data).ok_or("could not locate info dictionary")?;
+    Ok(Torrent {
+        name,
+        piece_length,
+        pieces,
+        files,
+        single_file_length,
+        announce: root.get("announce").and_then(Value::as_str),
+        announce_list,
+        comment: root.get("comment").and_then(Value::as_str),
+        created_by: root.get("created by").and_then(Value::as_str),
+        creation_date: root.get("creation date").and_then(Value::as_int),
+        private: info.get("private").and_then(Value::as_int) == Some(1),
+        source: info.get("source").and_then(Value::as_str),
+        info_hash: Sha1::digest(info_raw).into(),
+    })
+}
+
+pub fn read(path: &Path) -> Result<Torrent> {
+    let data = std::fs::read(path).at(path)?;
+    parse(&data).map_err(|m| Error::format(path, m))
+}
+
+// ---------------------------------------------------------------- create
+
+#[derive(Clone, Debug, Default)]
+pub struct CreateOptions {
+    /// Tracker announce URLs; each becomes its own tier.
+    pub trackers: Vec<String>,
+    pub comment: Option<String>,
+    pub private: bool,
+    pub source: Option<String>,
+    /// Piece size in bytes; `None` picks one from the total size.
+    pub piece_length: Option<u64>,
+    /// Unix time to record; `None` records none.
+    pub creation_date: Option<i64>,
+}
+
+/// Files that are never included (OS clutter).
+fn ignored(name: &str) -> bool {
+    matches!(name, ".DS_Store" | "Thumbs.db" | "desktop.ini") || name.starts_with("._") || name.ends_with(".taper-tmp")
+}
+
+fn walk(dir: &Path, rel: &mut Vec<String>, out: &mut Vec<(Vec<String>, PathBuf)>) -> Result<()> {
+    let mut entries: Vec<_> = std::fs::read_dir(dir).at(dir)?.collect::<std::io::Result<_>>().at(dir)?;
+    entries.sort_by_key(|e| e.file_name());
+    for e in entries {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if ignored(&name) {
+            continue;
+        }
+        let p = e.path();
+        rel.push(name);
+        if p.is_dir() {
+            walk(&p, rel, out)?;
+        } else {
+            out.push((rel.clone(), p));
+        }
+        rel.pop();
+    }
+    Ok(())
+}
+
+/// Piece size aiming for roughly 1000-2000 pieces, between 32 KiB and 16 MiB.
+pub fn auto_piece_length(total: u64) -> u64 {
+    let mut p: u64 = 32 * 1024;
+    while p < 16 * 1024 * 1024 && total / p > 2000 {
+        p *= 2;
+    }
+    p
+}
+
+pub fn create(root: &Path, opts: &CreateOptions, mut progress: impl FnMut(u64, u64)) -> Result<Vec<u8>> {
+    let name = root
+        .file_name()
+        .map(|s| s.to_string_lossy().into_owned())
+        .ok_or_else(|| Error::msg(format!("{}: cannot use as torrent root", root.display())))?;
+    let mut files: Vec<(Vec<String>, PathBuf)> = Vec::new();
+    let single = root.is_file();
+    if single {
+        files.push((vec![], root.to_path_buf()));
+    } else {
+        walk(root, &mut Vec::new(), &mut files)?;
+        if files.is_empty() {
+            return Err(Error::msg(format!("{} contains no files", root.display())));
+        }
+    }
+    let mut lengths = Vec::new();
+    for (_, p) in &files {
+        lengths.push(std::fs::metadata(p).at(p)?.len());
+    }
+    let total: u64 = lengths.iter().sum();
+    let piece_length = opts.piece_length.unwrap_or_else(|| auto_piece_length(total));
+    if piece_length < 16 * 1024 || !piece_length.is_power_of_two() {
+        return Err(Error::msg("piece size must be a power of two of at least 16 KiB"));
+    }
+
+    // Hash the concatenation of all files in pieces.
+    let mut pieces = Vec::new();
+    let mut hasher = Sha1::new();
+    let mut in_piece = 0u64;
+    let mut done = 0u64;
+    let mut buf = vec![0u8; 1 << 16];
+    for (_, p) in &files {
+        let mut f = File::open(p).at(p)?;
+        loop {
+            let want = ((piece_length - in_piece) as usize).min(buf.len());
+            let n = f.read(&mut buf[..want]).at(p)?;
+            if n == 0 {
+                break;
+            }
+            hasher.update(&buf[..n]);
+            in_piece += n as u64;
+            done += n as u64;
+            if in_piece == piece_length {
+                pieces.extend_from_slice(&hasher.finalize_reset());
+                in_piece = 0;
+            }
+            progress(done, total);
+        }
+    }
+    if in_piece > 0 {
+        pieces.extend_from_slice(&hasher.finalize());
+    }
+
+    let mut info = BTreeMap::new();
+    info.insert(b"name".to_vec(), Value::str(&name));
+    info.insert(b"piece length".to_vec(), Value::Int(piece_length as i64));
+    info.insert(b"pieces".to_vec(), Value::Bytes(pieces));
+    if single {
+        info.insert(b"length".to_vec(), Value::Int(total as i64));
+    } else {
+        let list = files
+            .iter()
+            .zip(&lengths)
+            .map(|((rel, _), len)| {
+                let mut d = BTreeMap::new();
+                d.insert(b"length".to_vec(), Value::Int(*len as i64));
+                d.insert(b"path".to_vec(), Value::List(rel.iter().map(|s| Value::str(s)).collect()));
+                Value::Dict(d)
+            })
+            .collect();
+        info.insert(b"files".to_vec(), Value::List(list));
+    }
+    if opts.private {
+        info.insert(b"private".to_vec(), Value::Int(1));
+    }
+    if let Some(s) = &opts.source {
+        info.insert(b"source".to_vec(), Value::str(s));
+    }
+
+    let mut root_d = BTreeMap::new();
+    root_d.insert(b"info".to_vec(), Value::Dict(info));
+    if let Some(first) = opts.trackers.first() {
+        root_d.insert(b"announce".to_vec(), Value::str(first));
+        if opts.trackers.len() > 1 {
+            let tiers = opts.trackers.iter().map(|t| Value::List(vec![Value::str(t)])).collect();
+            root_d.insert(b"announce-list".to_vec(), Value::List(tiers));
+        }
+    }
+    if let Some(c) = &opts.comment {
+        root_d.insert(b"comment".to_vec(), Value::str(c));
+    }
+    root_d.insert(b"created by".to_vec(), Value::str(concat!("TaperTools ", env!("CARGO_PKG_VERSION"))));
+    if let Some(t) = opts.creation_date {
+        root_d.insert(b"creation date".to_vec(), Value::Int(t));
+    }
+    Ok(Value::Dict(root_d).to_bytes())
+}
+
+// ---------------------------------------------------------------- verify
+
+#[derive(Clone, Debug)]
+pub struct VerifyReport {
+    pub pieces_total: usize,
+    pub pieces_ok: usize,
+    /// Files that are missing or have the wrong size.
+    pub file_problems: Vec<(String, String)>,
+    /// Files that contain at least one bad piece.
+    pub damaged_files: Vec<String>,
+}
+
+impl VerifyReport {
+    pub fn complete(&self) -> bool {
+        self.pieces_ok == self.pieces_total && self.file_problems.is_empty()
+    }
+}
+
+/// Hash-check the files of `t` that live under `data_dir` (the folder that
+/// contains the torrent's top-level name).
+pub fn verify(t: &Torrent, data_dir: &Path, mut progress: impl FnMut(u64, u64)) -> Result<VerifyReport> {
+    let files = t.files();
+    let mut problems = Vec::new();
+    let mut spans = Vec::new(); // (start, end, display name)
+    let mut offset = 0u64;
+    for f in &files {
+        let name = f.path.join("/");
+        let p = f.path.iter().fold(data_dir.to_path_buf(), |acc, c| acc.join(c));
+        match std::fs::metadata(&p) {
+            Err(_) => problems.push((name.clone(), "missing".to_string())),
+            Ok(m) if m.len() != f.length => {
+                problems.push((name.clone(), format!("size {} bytes, expected {}", m.len(), f.length)))
+            }
+            Ok(_) => {}
+        }
+        spans.push((offset, offset + f.length, name, p));
+        offset += f.length;
+    }
+    let total = offset;
+    let mut ok = 0;
+    let mut damaged: Vec<String> = Vec::new();
+    let mut buf = vec![0u8; 1 << 16];
+    let mut done = 0u64;
+    for (i, expected) in t.pieces.iter().enumerate() {
+        let start = i as u64 * t.piece_length;
+        let end = (start + t.piece_length).min(total);
+        let mut h = Sha1::new();
+        let mut readable = true;
+        for (fs, fe, _, p) in spans.iter().filter(|(fs, fe, _, _)| *fe > start && *fs < end) {
+            let from = start.max(*fs) - fs;
+            let to = end.min(*fe) - fs;
+            let res = (|| -> std::io::Result<()> {
+                use std::io::{Seek, SeekFrom};
+                let mut f = File::open(p)?;
+                f.seek(SeekFrom::Start(from))?;
+                let mut left = to - from;
+                while left > 0 {
+                    let n = f.read(&mut buf[..(left as usize).min(1 << 16)])?;
+                    if n == 0 {
+                        return Err(std::io::ErrorKind::UnexpectedEof.into());
+                    }
+                    h.update(&buf[..n]);
+                    left -= n as u64;
+                }
+                Ok(())
+            })();
+            if res.is_err() {
+                readable = false;
+            }
+        }
+        let good = readable && h.finalize().as_slice() == expected;
+        if good {
+            ok += 1;
+        } else {
+            for (_, _, name, _) in spans.iter().filter(|(fs, fe, _, _)| *fe > start && *fs < end) {
+                if !damaged.contains(name) {
+                    damaged.push(name.clone());
+                }
+            }
+        }
+        done = end;
+        progress(done, total);
+    }
+    let _ = done;
+    Ok(VerifyReport { pieces_total: t.pieces.len(), pieces_ok: ok, file_problems: problems, damaged_files: damaged })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bencode_roundtrip() {
+        let mut d = BTreeMap::new();
+        d.insert(b"a".to_vec(), Value::Int(-3));
+        d.insert(b"b".to_vec(), Value::List(vec![Value::str("x"), Value::Int(0)]));
+        let v = Value::Dict(d);
+        let bytes = v.to_bytes();
+        assert_eq!(bytes, b"d1:ai-3e1:bl1:xi0eee");
+        assert_eq!(decode(&bytes).unwrap().0, v);
+    }
+
+    #[test]
+    fn create_parse_verify() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("show");
+        std::fs::create_dir_all(root.join("d1")).unwrap();
+        std::fs::write(root.join("d1/t01.flac"), vec![1u8; 70_000]).unwrap();
+        std::fs::write(root.join("info.txt"), b"setlist").unwrap();
+        std::fs::write(root.join(".DS_Store"), b"junk").unwrap();
+        let opts = CreateOptions {
+            trackers: vec!["http://tracker.example/announce".into()],
+            private: true,
+            ..Default::default()
+        };
+        let bytes = create(&root, &opts, |_, _| {}).unwrap();
+        let t = parse(&bytes).unwrap();
+        assert_eq!(t.name, "show");
+        assert_eq!(t.files.len(), 2);
+        assert!(t.private);
+        assert_eq!(t.total_length(), 70_007);
+        let r = verify(&t, dir.path(), |_, _| {}).unwrap();
+        assert!(r.complete(), "{r:?}");
+
+        // Damage a byte and check it is caught.
+        let mut data = std::fs::read(root.join("d1/t01.flac")).unwrap();
+        data[40_000] ^= 0xff;
+        std::fs::write(root.join("d1/t01.flac"), data).unwrap();
+        let r = verify(&t, dir.path(), |_, _| {}).unwrap();
+        assert!(!r.complete());
+        assert_eq!(r.damaged_files, vec!["show/d1/t01.flac".to_string()]);
+    }
+}

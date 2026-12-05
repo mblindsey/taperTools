@@ -1,0 +1,576 @@
+//! FLAC support through the reference libFLAC (statically linked).
+
+use std::ffi::{c_void, CStr};
+use std::fs::File;
+use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+
+use libflac_sys as ffi;
+
+use crate::error::{Error, IoContext, Result};
+use crate::format::PcmFormat;
+use crate::wav::id3v2_len;
+
+/// The parts of a FLAC STREAMINFO block TaperTools uses.
+#[derive(Clone, Debug)]
+pub struct StreamInfo {
+    pub format: PcmFormat,
+    /// Bits per sample as stored (may be e.g. 20; `format` rounds up to bytes).
+    pub stored_bits: u16,
+    pub total_samples: u64,
+    pub md5: [u8; 16],
+    pub min_blocksize: u16,
+    pub max_blocksize: u16,
+    /// Offset of the "fLaC" marker (non-zero when an ID3v2 tag precedes it).
+    pub marker_offset: u64,
+}
+
+impl StreamInfo {
+    pub fn md5_hex(&self) -> String {
+        crate::util::hex(&self.md5)
+    }
+    pub fn md5_is_set(&self) -> bool {
+        self.md5.iter().any(|b| *b != 0)
+    }
+    pub fn data_len(&self) -> u64 {
+        self.total_samples * self.format.block_align() as u64
+    }
+}
+
+/// Read STREAMINFO directly from the file header (no decoding).
+pub fn read_streaminfo(path: &Path) -> Result<StreamInfo> {
+    let mut f = BufReader::new(File::open(path).at(path)?);
+    let mut head = [0u8; 10];
+    f.read_exact(&mut head).map_err(|_| Error::Unsupported(path.into()))?;
+    let mut marker_offset = 0;
+    if let Some(len) = id3v2_len(&head) {
+        marker_offset = len;
+        f.seek(SeekFrom::Start(len)).at(path)?;
+        f.read_exact(&mut head[..4]).map_err(|_| Error::Unsupported(path.into()))?;
+    }
+    if &head[0..4] != b"fLaC" {
+        return Err(Error::Unsupported(path.into()));
+    }
+    f.seek(SeekFrom::Start(marker_offset + 4)).at(path)?;
+    let mut bh = [0u8; 4];
+    f.read_exact(&mut bh).map_err(|_| Error::format(path, "truncated FLAC header"))?;
+    if bh[0] & 0x7f != 0 {
+        return Err(Error::format(path, "first FLAC metadata block is not STREAMINFO"));
+    }
+    let mut si = [0u8; 34];
+    f.read_exact(&mut si).map_err(|_| Error::format(path, "truncated STREAMINFO"))?;
+    let min_blocksize = u16::from_be_bytes([si[0], si[1]]);
+    let max_blocksize = u16::from_be_bytes([si[2], si[3]]);
+    let packed = u64::from_be_bytes(si[10..18].try_into().unwrap());
+    let sample_rate = (packed >> 44) as u32;
+    let channels = ((packed >> 41) & 0x7) as u16 + 1;
+    let bits = ((packed >> 36) & 0x1f) as u16 + 1;
+    let total_samples = packed & 0xF_FFFF_FFFF;
+    let mut md5 = [0u8; 16];
+    md5.copy_from_slice(&si[18..34]);
+    let format = PcmFormat { sample_rate, channels, bits_per_sample: bits.div_ceil(8) * 8 };
+    Ok(StreamInfo { format, stored_bits: bits, total_samples, md5, min_blocksize, max_blocksize, marker_offset })
+}
+
+// ---------------------------------------------------------------- decoding
+
+struct DecState {
+    file: BufReader<File>,
+    len: u64,
+    out: Vec<u8>,
+    out_pos: usize,
+    bytes_per_sample: usize,
+    error: Option<String>,
+}
+
+unsafe extern "C" fn dec_read(
+    _d: *const ffi::FLAC__StreamDecoder,
+    buffer: *mut ffi::FLAC__byte,
+    bytes: *mut usize,
+    client: *mut c_void,
+) -> ffi::FLAC__StreamDecoderReadStatus {
+    let st = &mut *(client as *mut DecState);
+    let want = *bytes;
+    if want == 0 {
+        return ffi::FLAC__STREAM_DECODER_READ_STATUS_ABORT;
+    }
+    let slice = std::slice::from_raw_parts_mut(buffer, want);
+    match st.file.read(slice) {
+        Ok(0) => {
+            *bytes = 0;
+            ffi::FLAC__STREAM_DECODER_READ_STATUS_END_OF_STREAM
+        }
+        Ok(n) => {
+            *bytes = n;
+            ffi::FLAC__STREAM_DECODER_READ_STATUS_CONTINUE
+        }
+        Err(e) => {
+            st.error = Some(e.to_string());
+            ffi::FLAC__STREAM_DECODER_READ_STATUS_ABORT
+        }
+    }
+}
+
+unsafe extern "C" fn dec_seek(
+    _d: *const ffi::FLAC__StreamDecoder,
+    off: ffi::FLAC__uint64,
+    client: *mut c_void,
+) -> ffi::FLAC__StreamDecoderSeekStatus {
+    let st = &mut *(client as *mut DecState);
+    match st.file.seek(SeekFrom::Start(off)) {
+        Ok(_) => ffi::FLAC__STREAM_DECODER_SEEK_STATUS_OK,
+        Err(_) => ffi::FLAC__STREAM_DECODER_SEEK_STATUS_ERROR,
+    }
+}
+
+unsafe extern "C" fn dec_tell(
+    _d: *const ffi::FLAC__StreamDecoder,
+    off: *mut ffi::FLAC__uint64,
+    client: *mut c_void,
+) -> ffi::FLAC__StreamDecoderTellStatus {
+    let st = &mut *(client as *mut DecState);
+    match st.file.stream_position() {
+        Ok(p) => {
+            *off = p;
+            ffi::FLAC__STREAM_DECODER_TELL_STATUS_OK
+        }
+        Err(_) => ffi::FLAC__STREAM_DECODER_TELL_STATUS_ERROR,
+    }
+}
+
+unsafe extern "C" fn dec_length(
+    _d: *const ffi::FLAC__StreamDecoder,
+    len: *mut ffi::FLAC__uint64,
+    client: *mut c_void,
+) -> ffi::FLAC__StreamDecoderLengthStatus {
+    let st = &mut *(client as *mut DecState);
+    *len = st.len;
+    ffi::FLAC__STREAM_DECODER_LENGTH_STATUS_OK
+}
+
+unsafe extern "C" fn dec_eof(_d: *const ffi::FLAC__StreamDecoder, client: *mut c_void) -> ffi::FLAC__bool {
+    let st = &mut *(client as *mut DecState);
+    match st.file.stream_position() {
+        Ok(p) => (p >= st.len) as ffi::FLAC__bool,
+        Err(_) => 1,
+    }
+}
+
+unsafe extern "C" fn dec_write(
+    _d: *const ffi::FLAC__StreamDecoder,
+    frame: *const ffi::FLAC__Frame,
+    buffer: *const *const ffi::FLAC__int32,
+    client: *mut c_void,
+) -> ffi::FLAC__StreamDecoderWriteStatus {
+    let st = &mut *(client as *mut DecState);
+    let h = &(*frame).header;
+    let n = h.blocksize as usize;
+    let ch = h.channels as usize;
+    let bps = st.bytes_per_sample;
+    // Shift samples whose stored depth is not a whole number of bytes (e.g. 20-bit)
+    // up to the container size, as WAV stores them.
+    let shift = (bps as u32 * 8).saturating_sub(h.bits_per_sample);
+    let chans: Vec<&[i32]> = (0..ch).map(|c| std::slice::from_raw_parts(*buffer.add(c), n)).collect();
+    if st.out_pos > 0 {
+        st.out.drain(..st.out_pos);
+        st.out_pos = 0;
+    }
+    st.out.reserve(n * ch * bps);
+    for i in 0..n {
+        for c in &chans {
+            let v = c[i] << shift;
+            match bps {
+                1 => st.out.push((v + 128) as u8),
+                2 => st.out.extend_from_slice(&(v as i16).to_le_bytes()),
+                3 => st.out.extend_from_slice(&v.to_le_bytes()[..3]),
+                _ => st.out.extend_from_slice(&v.to_le_bytes()),
+            }
+        }
+    }
+    ffi::FLAC__STREAM_DECODER_WRITE_STATUS_CONTINUE
+}
+
+unsafe extern "C" fn dec_metadata(
+    _d: *const ffi::FLAC__StreamDecoder,
+    _m: *const ffi::FLAC__StreamMetadata,
+    _client: *mut c_void,
+) {
+}
+
+unsafe extern "C" fn dec_error(
+    _d: *const ffi::FLAC__StreamDecoder,
+    status: ffi::FLAC__StreamDecoderErrorStatus,
+    client: *mut c_void,
+) {
+    let st = &mut *(client as *mut DecState);
+    let msg = match status {
+        ffi::FLAC__STREAM_DECODER_ERROR_STATUS_LOST_SYNC => "lost sync",
+        ffi::FLAC__STREAM_DECODER_ERROR_STATUS_BAD_HEADER => "bad frame header",
+        ffi::FLAC__STREAM_DECODER_ERROR_STATUS_FRAME_CRC_MISMATCH => "frame CRC mismatch",
+        ffi::FLAC__STREAM_DECODER_ERROR_STATUS_UNPARSEABLE_STREAM => "unparseable stream",
+        _ => "decoding error",
+    };
+    if st.error.is_none() {
+        st.error = Some(msg.to_string());
+    }
+}
+
+/// Streams decoded PCM out of a FLAC file.
+pub struct FlacReader {
+    dec: *mut ffi::FLAC__StreamDecoder,
+    state: Box<DecState>,
+    info: StreamInfo,
+    path: PathBuf,
+    done: bool,
+    produced: u64,
+}
+
+// The decoder is only used from the thread that owns the reader.
+unsafe impl Send for FlacReader {}
+
+impl FlacReader {
+    pub fn open(path: &Path) -> Result<Self> {
+        Self::open_with(path, false)
+    }
+
+    /// `check_md5` makes `finish` compare the decoded audio with STREAMINFO's MD5.
+    pub fn open_with(path: &Path, check_md5: bool) -> Result<Self> {
+        let info = read_streaminfo(path)?;
+        info.format.validate().map_err(|m| Error::format(path, m))?;
+        let file = File::open(path).at(path)?;
+        let len = file.metadata().at(path)?.len();
+        let mut state = Box::new(DecState {
+            file: BufReader::with_capacity(1 << 16, file),
+            len,
+            out: Vec::new(),
+            out_pos: 0,
+            bytes_per_sample: info.format.bytes_per_sample() as usize,
+            error: None,
+        });
+        unsafe {
+            let dec = ffi::FLAC__stream_decoder_new();
+            if dec.is_null() {
+                return Err(Error::msg("could not allocate FLAC decoder"));
+            }
+            ffi::FLAC__stream_decoder_set_md5_checking(dec, check_md5 as ffi::FLAC__bool);
+            let st = ffi::FLAC__stream_decoder_init_stream(
+                dec,
+                Some(dec_read),
+                Some(dec_seek),
+                Some(dec_tell),
+                Some(dec_length),
+                Some(dec_eof),
+                Some(dec_write),
+                Some(dec_metadata),
+                Some(dec_error),
+                &mut *state as *mut DecState as *mut c_void,
+            );
+            if st != ffi::FLAC__STREAM_DECODER_INIT_STATUS_OK {
+                ffi::FLAC__stream_decoder_delete(dec);
+                return Err(Error::format(path, "could not initialise FLAC decoder"));
+            }
+            Ok(FlacReader { dec, state, info, path: path.to_path_buf(), done: false, produced: 0 })
+        }
+    }
+
+    pub fn info(&self) -> &StreamInfo {
+        &self.info
+    }
+
+    /// Finish decoding. Returns Ok(true) when MD5 checking was on and matched
+    /// (or was off), Ok(false) on an MD5 mismatch.
+    pub fn finish(mut self) -> Result<bool> {
+        let ok = unsafe { ffi::FLAC__stream_decoder_finish(self.dec) } != 0;
+        self.done = true;
+        if let Some(e) = self.state.error.take() {
+            return Err(Error::format(&self.path, e));
+        }
+        Ok(ok)
+    }
+
+    fn decode_more(&mut self) -> Result<bool> {
+        unsafe {
+            let state = ffi::FLAC__stream_decoder_get_state(self.dec);
+            if state == ffi::FLAC__STREAM_DECODER_END_OF_STREAM {
+                return Ok(false);
+            }
+            let ok = ffi::FLAC__stream_decoder_process_single(self.dec) != 0;
+            if let Some(e) = self.state.error.take() {
+                return Err(Error::format(&self.path, e));
+            }
+            if !ok {
+                let state = ffi::FLAC__stream_decoder_get_state(self.dec);
+                let s = CStr::from_ptr(*ffi::FLAC__StreamDecoderStateString.as_ptr().add(state as usize));
+                return Err(Error::format(&self.path, format!("FLAC decoder failed: {}", s.to_string_lossy())));
+            }
+            Ok(true)
+        }
+    }
+}
+
+impl crate::audio::PcmRead for FlacReader {
+    fn format(&self) -> PcmFormat {
+        self.info.format
+    }
+    fn data_len(&self) -> u64 {
+        self.info.data_len()
+    }
+    fn read(&mut self, buf: &mut [u8]) -> Result<usize> {
+        loop {
+            let avail = self.state.out.len() - self.state.out_pos;
+            if avail > 0 {
+                let n = avail.min(buf.len());
+                let p = self.state.out_pos;
+                buf[..n].copy_from_slice(&self.state.out[p..p + n]);
+                self.state.out_pos += n;
+                self.produced += n as u64;
+                return Ok(n);
+            }
+            self.state.out.clear();
+            self.state.out_pos = 0;
+            if !self.decode_more()? {
+                if self.info.total_samples != 0 && self.produced < self.info.data_len() {
+                    return Err(Error::format(&self.path, "file is truncated (fewer samples than STREAMINFO says)"));
+                }
+                return Ok(0);
+            }
+        }
+    }
+}
+
+impl Drop for FlacReader {
+    fn drop(&mut self) {
+        unsafe {
+            if !self.done {
+                ffi::FLAC__stream_decoder_finish(self.dec);
+            }
+            ffi::FLAC__stream_decoder_delete(self.dec);
+        }
+    }
+}
+
+/// Fully decode a FLAC file and check frame CRCs and the STREAMINFO MD5
+/// (the equivalent of `flac -t`).
+pub fn test_file(path: &Path) -> Result<VerifyOutcome> {
+    use crate::audio::PcmRead;
+    let mut r = FlacReader::open_with(path, true)?;
+    let md5_set = r.info.md5_is_set();
+    let mut buf = vec![0u8; 1 << 16];
+    while r.read(&mut buf)? > 0 {}
+    let ok = r.finish()?;
+    Ok(if !md5_set {
+        VerifyOutcome::NoMd5
+    } else if ok {
+        VerifyOutcome::Ok
+    } else {
+        VerifyOutcome::Md5Mismatch
+    })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VerifyOutcome {
+    Ok,
+    /// Decoded cleanly, but the encoder stored no MD5 to compare.
+    NoMd5,
+    Md5Mismatch,
+}
+
+// ---------------------------------------------------------------- encoding
+
+struct EncState {
+    file: BufWriter<File>,
+    error: Option<String>,
+}
+
+unsafe extern "C" fn enc_write(
+    _e: *const ffi::FLAC__StreamEncoder,
+    buffer: *const ffi::FLAC__byte,
+    bytes: usize,
+    _samples: u32,
+    _frame: u32,
+    client: *mut c_void,
+) -> ffi::FLAC__StreamEncoderWriteStatus {
+    let st = &mut *(client as *mut EncState);
+    let data = std::slice::from_raw_parts(buffer, bytes);
+    match st.file.write_all(data) {
+        Ok(()) => ffi::FLAC__STREAM_ENCODER_WRITE_STATUS_OK,
+        Err(e) => {
+            st.error = Some(e.to_string());
+            ffi::FLAC__STREAM_ENCODER_WRITE_STATUS_FATAL_ERROR
+        }
+    }
+}
+
+unsafe extern "C" fn enc_seek(
+    _e: *const ffi::FLAC__StreamEncoder,
+    off: ffi::FLAC__uint64,
+    client: *mut c_void,
+) -> ffi::FLAC__StreamEncoderSeekStatus {
+    let st = &mut *(client as *mut EncState);
+    match st.file.seek(SeekFrom::Start(off)) {
+        Ok(_) => ffi::FLAC__STREAM_ENCODER_SEEK_STATUS_OK,
+        Err(_) => ffi::FLAC__STREAM_ENCODER_SEEK_STATUS_ERROR,
+    }
+}
+
+unsafe extern "C" fn enc_tell(
+    _e: *const ffi::FLAC__StreamEncoder,
+    off: *mut ffi::FLAC__uint64,
+    client: *mut c_void,
+) -> ffi::FLAC__StreamEncoderTellStatus {
+    let st = &mut *(client as *mut EncState);
+    match st.file.stream_position() {
+        Ok(p) => {
+            *off = p;
+            ffi::FLAC__STREAM_ENCODER_TELL_STATUS_OK
+        }
+        Err(_) => ffi::FLAC__STREAM_ENCODER_TELL_STATUS_ERROR,
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct FlacOptions {
+    /// 0 (fastest) to 8 (smallest).
+    pub level: u32,
+    /// Decode every frame while encoding and compare (`flac --verify`).
+    pub verify: bool,
+    /// Encoder threads (libFLAC 1.5+); 1 = single-threaded.
+    pub threads: u32,
+}
+
+impl Default for FlacOptions {
+    fn default() -> Self {
+        FlacOptions { level: 8, verify: true, threads: 1 }
+    }
+}
+
+pub struct FlacWriter {
+    enc: *mut ffi::FLAC__StreamEncoder,
+    state: Box<EncState>,
+    path: PathBuf,
+    format: PcmFormat,
+    carry: Vec<u8>,
+    samples: Vec<i32>,
+    finished: bool,
+}
+
+unsafe impl Send for FlacWriter {}
+
+impl FlacWriter {
+    pub fn create(path: &Path, format: PcmFormat, total_bytes_hint: Option<u64>, opts: &FlacOptions) -> Result<Self> {
+        format.validate().map_err(|m| Error::format(path, m))?;
+        let file = File::create(path).at(path)?;
+        let mut state = Box::new(EncState { file: BufWriter::with_capacity(1 << 16, file), error: None });
+        unsafe {
+            let enc = ffi::FLAC__stream_encoder_new();
+            if enc.is_null() {
+                return Err(Error::msg("could not allocate FLAC encoder"));
+            }
+            ffi::FLAC__stream_encoder_set_channels(enc, format.channels as u32);
+            ffi::FLAC__stream_encoder_set_bits_per_sample(enc, format.bits_per_sample as u32);
+            ffi::FLAC__stream_encoder_set_sample_rate(enc, format.sample_rate);
+            ffi::FLAC__stream_encoder_set_compression_level(enc, opts.level.min(8));
+            ffi::FLAC__stream_encoder_set_verify(enc, opts.verify as ffi::FLAC__bool);
+            if opts.threads > 1 {
+                ffi::FLAC__stream_encoder_set_num_threads(enc, opts.threads);
+            }
+            if let Some(b) = total_bytes_hint {
+                ffi::FLAC__stream_encoder_set_total_samples_estimate(enc, b / format.block_align() as u64);
+            }
+            let st = ffi::FLAC__stream_encoder_init_stream(
+                enc,
+                Some(enc_write),
+                Some(enc_seek),
+                Some(enc_tell),
+                None,
+                &mut *state as *mut EncState as *mut c_void,
+            );
+            if st != ffi::FLAC__STREAM_ENCODER_INIT_STATUS_OK {
+                ffi::FLAC__stream_encoder_delete(enc);
+                return Err(Error::format(path, format!("could not initialise FLAC encoder (status {st})")));
+            }
+            Ok(FlacWriter {
+                enc,
+                state,
+                path: path.to_path_buf(),
+                format,
+                carry: Vec::new(),
+                samples: Vec::new(),
+                finished: false,
+            })
+        }
+    }
+
+    fn encoder_error(&self) -> Error {
+        if let Some(e) = &self.state.error {
+            return Error::format(&self.path, e.clone());
+        }
+        unsafe {
+            let state = ffi::FLAC__stream_encoder_get_state(self.enc);
+            if state == ffi::FLAC__STREAM_ENCODER_VERIFY_MISMATCH_IN_AUDIO_DATA {
+                return Error::format(&self.path, "FLAC verify failed: decoded audio differs from the input");
+            }
+            let s = CStr::from_ptr(*ffi::FLAC__StreamEncoderStateString.as_ptr().add(state as usize));
+            Error::format(&self.path, format!("FLAC encoder failed: {}", s.to_string_lossy()))
+        }
+    }
+}
+
+impl crate::audio::PcmWrite for FlacWriter {
+    fn write(&mut self, data: &[u8]) -> Result<()> {
+        let block = self.format.block_align() as usize;
+        let bps = self.format.bytes_per_sample() as usize;
+        let src: &[u8] = if self.carry.is_empty() {
+            data
+        } else {
+            self.carry.extend_from_slice(data);
+            &self.carry
+        };
+        let whole = src.len() / block * block;
+        self.samples.clear();
+        self.samples.reserve(whole / bps);
+        for s in src[..whole].chunks_exact(bps) {
+            let v = match bps {
+                1 => s[0] as i32 - 128,
+                2 => i16::from_le_bytes([s[0], s[1]]) as i32,
+                3 => (i32::from_le_bytes([0, s[0], s[1], s[2]])) >> 8,
+                _ => i32::from_le_bytes([s[0], s[1], s[2], s[3]]),
+            };
+            self.samples.push(v);
+        }
+        let rest = src[whole..].to_vec();
+        self.carry = rest;
+        let frames = (whole / block) as u32;
+        if frames > 0 {
+            let ok = unsafe { ffi::FLAC__stream_encoder_process_interleaved(self.enc, self.samples.as_ptr(), frames) };
+            if ok == 0 {
+                return Err(self.encoder_error());
+            }
+        }
+        Ok(())
+    }
+
+    fn finish(mut self: Box<Self>) -> Result<()> {
+        if !self.carry.is_empty() {
+            return Err(Error::format(&self.path, "PCM data ended in the middle of a sample frame"));
+        }
+        let ok = unsafe { ffi::FLAC__stream_encoder_finish(self.enc) } != 0;
+        self.finished = true;
+        if !ok {
+            return Err(self.encoder_error());
+        }
+        self.state.file.flush().at(&self.path)?;
+        Ok(())
+    }
+}
+
+impl Drop for FlacWriter {
+    fn drop(&mut self) {
+        unsafe {
+            if !self.finished {
+                ffi::FLAC__stream_encoder_finish(self.enc);
+            }
+            ffi::FLAC__stream_encoder_delete(self.enc);
+        }
+    }
+}

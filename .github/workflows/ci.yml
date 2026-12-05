@@ -1,0 +1,121 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-14, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - name: Format
+        if: runner.os == 'Linux'
+        run: cargo fmt --all --check
+      - name: Clippy
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Tests
+        run: cargo test --all
+
+  build:
+    name: Build ${{ matrix.target }}
+    needs: test
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-musl, musl: true }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, musl: true }
+          - { os: macos-14, target: aarch64-apple-darwin }
+          - { os: macos-14, target: x86_64-apple-darwin }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, ext: .exe }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - name: Install musl tools
+        if: matrix.musl
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Build
+        shell: bash
+        env:
+          # Fully static binaries: musl on Linux, static C runtime on Windows.
+          RUSTFLAGS: ${{ runner.os == 'Windows' && '-C target-feature=+crt-static' || '' }}
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
+        run: |
+          if [ "${{ matrix.musl }}" = "true" ]; then
+            t=$(echo "${{ matrix.target }}" | tr '-' '_')
+            export CC_${t}=musl-gcc
+            # libFLAC's CMake project also probes for a C++ compiler; nothing C++ is built.
+            export CXX_${t}=g++
+          fi
+          cargo build --release --locked --target ${{ matrix.target }} -p taper-cli
+      - name: Smoke test
+        if: "!(matrix.target == 'x86_64-apple-darwin')"
+        shell: bash
+        run: target/${{ matrix.target }}/release/taper${{ matrix.ext }} --version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: taper-${{ matrix.target }}
+          path: target/${{ matrix.target }}/release/taper${{ matrix.ext }}
+
+  macos-universal:
+    name: macOS universal binary
+    needs: build
+    runs-on: macos-14
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: taper-*-apple-darwin
+      - run: |
+          lipo -create -output taper taper-aarch64-apple-darwin/taper taper-x86_64-apple-darwin/taper
+          chmod +x taper
+          ./taper --version
+          lipo -info taper
+      - uses: actions/upload-artifact@v4
+        with:
+          name: taper-macos-universal
+          path: taper
+
+  release:
+    name: Publish release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, macos-universal]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+      - name: Package
+        run: |
+          mkdir dist
+          cp taper-x86_64-unknown-linux-musl/taper dist/taper-linux-x86_64
+          cp taper-aarch64-unknown-linux-musl/taper dist/taper-linux-arm64
+          cp taper-macos-universal/taper dist/taper-macos-universal
+          cp taper-x86_64-pc-windows-msvc/taper.exe dist/taper-windows-x86_64.exe
+          chmod +x dist/taper-linux-* dist/taper-macos-*
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*

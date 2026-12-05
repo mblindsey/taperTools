@@ -1,0 +1,919 @@
+//! `taper`: the TaperTools command-line interface.
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
+
+use anyhow::{anyhow, bail, Context, Result};
+use clap::{Args, Parser, Subcommand};
+
+use taper_core::audio::{self, WriteOptions, AUDIO_EXTENSIONS};
+use taper_core::checksum::{self, ChecksumKind, Status};
+use taper_core::flac::{FlacOptions, VerifyOutcome};
+use taper_core::ops::{self, BreakShift, CmpResult, FixOptions, OutputSpec, SplitNames};
+use taper_core::timefmt::{format_length, parse_split_point};
+use taper_core::util::{expand_inputs, natural_sort_paths};
+use taper_core::{cue, torrent, OutputFormat, SECTOR_BYTES};
+
+#[derive(Parser)]
+#[command(
+    name = "taper",
+    version,
+    about = "TaperTools: lossless audio utilities for live-music trading",
+    long_about = "TaperTools combines the features of xACT, Trader's Little Helper and CD Wave in one \
+                  cross-platform program. Folders given as inputs are expanded to the audio files inside them."
+)]
+struct Cli {
+    #[command(subcommand)]
+    cmd: Cmd,
+}
+
+#[derive(Subcommand)]
+enum Cmd {
+    /// Show length, size and problems of audio files (like `shntool len`)
+    Len {
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+    },
+    /// Show detailed properties of audio files (like `shntool info`)
+    Info {
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+    },
+    /// Convert audio files between WAV, AIFF and FLAC
+    Convert(ConvertArgs),
+    /// Encode to FLAC (same as `convert -f flac`)
+    Encode(ConvertArgs),
+    /// Decode to WAV (same as `convert -f wav`)
+    Decode(ConvertArgs),
+    /// Test the integrity of audio files (FLAC: full decode with CRC and MD5 check)
+    Test {
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        /// Files to check at the same time
+        #[arg(short = 'j', long, default_value_t = default_jobs())]
+        jobs: usize,
+    },
+    /// Create or verify checksum files (md5, ffp, st5, sfv)
+    #[command(subcommand)]
+    Checksum(ChecksumCmd),
+    /// Join audio files into one (like `shntool join`)
+    Join {
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        /// Output file name (default: joined.<format> next to the first input)
+        #[arg(short = 'o', long)]
+        output: Option<PathBuf>,
+        /// Pad CD audio to a sector boundary at the beginning instead of the end
+        #[arg(long, conflicts_with = "no_pad")]
+        pad_begin: bool,
+        /// Do not pad CD audio with silence
+        #[arg(long)]
+        no_pad: bool,
+        #[command(flatten)]
+        out: OutArgs,
+    },
+    /// Split one audio file at split points or by a cue sheet (like `shntool split`)
+    Split(SplitArgs),
+    /// Compare the audio data of two files (like `shntool cmp`)
+    Cmp { a: PathBuf, b: PathBuf },
+    /// Write a cue sheet for a set of CD-quality files (like `shntool cue`)
+    Cue {
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        /// One FILE entry per input (DAO-compatible) instead of one joined file
+        #[arg(long)]
+        per_file: bool,
+        /// File name the joined cue sheet refers to
+        #[arg(long, default_value = "joined.wav")]
+        name: String,
+        /// Write to this file instead of printing
+        #[arg(short = 'o', long)]
+        output: Option<PathBuf>,
+    },
+    /// Trim digital silence from the start and/or end (like `shntool trim`)
+    Trim {
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        /// Only trim the beginning
+        #[arg(long, conflicts_with = "end_only")]
+        begin_only: bool,
+        /// Only trim the end
+        #[arg(long)]
+        end_only: bool,
+        /// For CD audio, only remove whole silent sectors so no SBEs are created
+        #[arg(long)]
+        sector_aligned: bool,
+        #[arg(long, default_value = "-trimmed", allow_hyphen_values = true)]
+        suffix: String,
+        #[command(flatten)]
+        out: OutArgs,
+    },
+    /// Pad CD-quality files with silence to a sector boundary (like `shntool pad`)
+    Pad {
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        /// Pad at the beginning instead of the end
+        #[arg(long)]
+        begin: bool,
+        #[arg(long, default_value = "-padded", allow_hyphen_values = true)]
+        suffix: String,
+        #[command(flatten)]
+        out: OutArgs,
+    },
+    /// Rewrite canonical WAV headers and drop extra RIFF chunks (like `shntool strip`)
+    Strip {
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        #[arg(long, default_value = "-stripped", allow_hyphen_values = true)]
+        suffix: String,
+        #[command(flatten)]
+        out: OutArgs,
+    },
+    /// Find or fix sector boundary errors (SBEs) in a set of CD-quality tracks
+    Fix(FixArgs),
+    /// Create, inspect and hash-check .torrent files
+    #[command(subcommand)]
+    Torrent(TorrentCmd),
+}
+
+fn default_jobs() -> usize {
+    std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2)
+}
+
+#[derive(Args, Clone)]
+struct OutArgs {
+    /// Output folder (default: next to each input)
+    #[arg(short = 'd', long)]
+    dir: Option<PathBuf>,
+    /// Output format: wav, aiff or flac
+    #[arg(short = 'f', long)]
+    format: Option<OutputFormat>,
+    /// FLAC compression level, 0 (fast) to 8 (small)
+    #[arg(short = 'l', long, default_value_t = 8, value_parser = clap::value_parser!(u32).range(0..=8))]
+    flac_level: u32,
+    /// Skip FLAC's verify-while-encoding check
+    #[arg(long)]
+    no_verify: bool,
+    /// Encoder threads per FLAC file
+    #[arg(long, default_value_t = 1)]
+    flac_threads: u32,
+    /// Replace files that already exist
+    #[arg(long)]
+    force: bool,
+}
+
+impl OutArgs {
+    fn spec(&self, default: OutputFormat) -> OutputSpec {
+        OutputSpec {
+            format: self.format.unwrap_or(default),
+            dir: self.dir.clone(),
+            write: WriteOptions {
+                flac: FlacOptions { level: self.flac_level, verify: !self.no_verify, threads: self.flac_threads },
+            },
+            overwrite: self.force,
+        }
+    }
+}
+
+#[derive(Args)]
+struct ConvertArgs {
+    #[arg(required = true)]
+    files: Vec<PathBuf>,
+    #[command(flatten)]
+    out: OutArgs,
+    /// Files to convert at the same time
+    #[arg(short = 'j', long, default_value_t = default_jobs())]
+    jobs: usize,
+    /// Delete each source file after it converts successfully
+    #[arg(long)]
+    delete_source: bool,
+    /// After encoding to FLAC, write an .ffp fingerprint file per output folder
+    #[arg(long)]
+    ffp: bool,
+    /// After converting, write an .md5 file per output folder
+    #[arg(long)]
+    md5: bool,
+}
+
+#[derive(Args)]
+struct SplitArgs {
+    file: PathBuf,
+    /// Text file with one split point per line (bytes, m:ss, m:ss.ff or m:ss.nnn)
+    #[arg(short = 'p', long, group = "how")]
+    points: Option<PathBuf>,
+    /// Split points on the command line
+    #[arg(long, group = "how", num_args = 1..)]
+    at: Vec<String>,
+    /// Split by a cue sheet (track titles are used for names with %t)
+    #[arg(short = 'c', long, group = "how")]
+    cue: Option<PathBuf>,
+    /// Split every N minutes
+    #[arg(long, group = "how")]
+    every: Option<f64>,
+    /// Output name pattern: %n number, %t title, %p performer
+    #[arg(short = 'n', long)]
+    names: Option<String>,
+    /// Text file with one track name per line (used for %t)
+    #[arg(long)]
+    titles: Option<PathBuf>,
+    #[command(flatten)]
+    out: OutArgs,
+}
+
+#[derive(Args)]
+struct FixArgs {
+    /// Tracks in play order
+    #[arg(required = true)]
+    files: Vec<PathBuf>,
+    /// Only report which files have SBEs
+    #[arg(long)]
+    check: bool,
+    /// Move each track break forward to the next sector boundary (shntool fix -f)
+    #[arg(long, conflicts_with = "nearest")]
+    forward: bool,
+    /// Move each track break to the nearest sector boundary (shntool fix -u)
+    #[arg(long)]
+    nearest: bool,
+    /// Do not pad the last track with silence
+    #[arg(long)]
+    no_pad: bool,
+    /// Suffix for output names (shntool uses -fixed)
+    #[arg(long, default_value = "", allow_hyphen_values = true)]
+    suffix: String,
+    /// Also write tracks that need no change
+    #[arg(long)]
+    all: bool,
+    #[command(flatten)]
+    out: OutArgs,
+}
+
+#[derive(Subcommand)]
+enum ChecksumCmd {
+    /// Create a checksum file
+    Create {
+        /// md5, ffp, st5 or sfv
+        #[arg(short = 't', long = "type")]
+        kind: ChecksumKind,
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        /// Output file (default: <folder name>.<type> in the first file's folder)
+        #[arg(short = 'o', long)]
+        output: Option<PathBuf>,
+        /// Include files in subfolders when a folder is given
+        #[arg(short = 'r', long)]
+        recursive: bool,
+        #[arg(long)]
+        force: bool,
+    },
+    /// Verify one or more checksum files
+    Verify {
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+    },
+}
+
+#[derive(Subcommand)]
+enum TorrentCmd {
+    /// Create a .torrent for a file or folder
+    Create {
+        path: PathBuf,
+        /// Tracker announce URL (repeat for backups)
+        #[arg(short = 't', long = "tracker")]
+        trackers: Vec<String>,
+        #[arg(long)]
+        private: bool,
+        #[arg(long)]
+        comment: Option<String>,
+        /// Value for the info "source" field (some private trackers require one)
+        #[arg(long)]
+        source: Option<String>,
+        /// Piece size in KiB (power of two; default picks one)
+        #[arg(long)]
+        piece_size: Option<u64>,
+        /// Output file (default: <name>.torrent next to the path)
+        #[arg(short = 'o', long)]
+        output: Option<PathBuf>,
+        #[arg(long)]
+        force: bool,
+    },
+    /// Show what a .torrent contains
+    Info { file: PathBuf },
+    /// Hash-check local files against a .torrent
+    Verify {
+        file: PathBuf,
+        /// Folder that contains the torrent's data (default: the .torrent's folder)
+        #[arg(long)]
+        data: Option<PathBuf>,
+    },
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    match run(cli.cmd) {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::from(1),
+        Err(e) => {
+            eprintln!("taper: {e:#}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn audio_inputs(files: &[PathBuf]) -> Result<Vec<PathBuf>> {
+    let v = expand_inputs(files, AUDIO_EXTENSIONS, false)?;
+    if v.is_empty() {
+        bail!("no audio files found");
+    }
+    Ok(v)
+}
+
+/// Run `f` over `items` on `jobs` threads, printing each result line in order of completion.
+/// Returns true when every item succeeded.
+fn parallel<T: Sync>(
+    items: &[T],
+    jobs: usize,
+    f: impl Fn(&T) -> Result<String> + Sync,
+    label: impl Fn(&T) -> String + Sync,
+) -> bool {
+    let next = AtomicUsize::new(0);
+    let failed = AtomicUsize::new(0);
+    let out = Mutex::new(());
+    std::thread::scope(|s| {
+        for _ in 0..jobs.clamp(1, items.len().max(1)) {
+            s.spawn(|| loop {
+                let i = next.fetch_add(1, Ordering::SeqCst);
+                let Some(item) = items.get(i) else { break };
+                let res = f(item);
+                let _g = out.lock().unwrap();
+                match res {
+                    Ok(msg) => println!("{msg}"),
+                    Err(e) => {
+                        failed.fetch_add(1, Ordering::SeqCst);
+                        println!("FAILED  {}: {e:#}", label(item));
+                    }
+                }
+            });
+        }
+    });
+    failed.load(Ordering::SeqCst) == 0
+}
+
+fn run(cmd: Cmd) -> Result<bool> {
+    match cmd {
+        Cmd::Len { files } => {
+            let files = audio_inputs(&files)?;
+            let rows = ops::len_rows(&files);
+            print!("{}", ops::format_len_table(&rows));
+            Ok(rows.iter().all(|(_, r)| r.is_ok()))
+        }
+        Cmd::Info { files } => {
+            let mut ok = true;
+            for f in audio_inputs(&files)? {
+                match audio::info(&f) {
+                    Ok(i) => print!("{}", ops::format_info(&f, &i)),
+                    Err(e) => {
+                        ok = false;
+                        eprintln!("taper: {e}");
+                    }
+                }
+            }
+            Ok(ok)
+        }
+        Cmd::Convert(a) => convert(a, None),
+        Cmd::Encode(a) => convert(a, Some(OutputFormat::Flac)),
+        Cmd::Decode(a) => convert(a, Some(OutputFormat::Wav)),
+        Cmd::Test { files, jobs } => {
+            let files = audio_inputs(&files)?;
+            let ok = parallel(
+                &files,
+                jobs,
+                |f| test_one(f).map(|m| format!("{m:<8}{}", f.display())),
+                |f| f.display().to_string(),
+            );
+            println!("{}", if ok { "All files passed." } else { "Some files FAILED." });
+            Ok(ok)
+        }
+        Cmd::Checksum(c) => checksum_cmd(c),
+        Cmd::Join { files, output, pad_begin, no_pad, out } => {
+            let files = audio_inputs(&files)?;
+            let spec = out.spec(OutputFormat::Wav);
+            let dest = match output {
+                Some(o) => o,
+                None => {
+                    let dir = spec
+                        .dir
+                        .clone()
+                        .unwrap_or_else(|| files[0].parent().map(Path::to_path_buf).unwrap_or_default());
+                    dir.join(format!("joined.{}", spec.format.extension()))
+                }
+            };
+            let pad = if no_pad {
+                ops::JoinPad::None
+            } else if pad_begin {
+                ops::JoinPad::Beginning
+            } else {
+                ops::JoinPad::End
+            };
+            ops::join(&files, &dest, pad, &spec)?;
+            println!("Joined {} files into {}", files.len(), dest.display());
+            Ok(true)
+        }
+        Cmd::Split(a) => split_cmd(a),
+        Cmd::Cmp { a, b } => {
+            let r = ops::cmp(&a, &b)?;
+            match r {
+                CmpResult::Identical => {
+                    println!("The audio in these files is identical.");
+                    Ok(true)
+                }
+                CmpResult::FormatsDiffer(x, y) => {
+                    println!("The files have different formats: {x} vs {y}.");
+                    Ok(false)
+                }
+                CmpResult::Differ { offset, len_a, len_b } => {
+                    println!("The audio differs starting at byte {offset} of the PCM data.");
+                    if len_a != len_b {
+                        println!("Lengths also differ: {len_a} vs {len_b} bytes.");
+                    }
+                    Ok(false)
+                }
+                CmpResult::LengthDiffers { len_a, len_b } => {
+                    println!(
+                        "The shorter file matches the start of the longer one; lengths are {len_a} and {len_b} bytes."
+                    );
+                    Ok(false)
+                }
+            }
+        }
+        Cmd::Cue { files, per_file, name, output } => {
+            let files = audio_inputs(&files)?;
+            let text = if per_file {
+                let names: Vec<String> =
+                    files.iter().map(|f| f.file_name().unwrap_or_default().to_string_lossy().into_owned()).collect();
+                cue::generate_per_file(&names, &[])
+            } else {
+                let mut lens = Vec::new();
+                for f in &files {
+                    let i = audio::info(f)?;
+                    if !i.format.is_cd_quality() {
+                        bail!("{}: cue sheets need CD-quality audio", f.display());
+                    }
+                    if i.data_len % SECTOR_BYTES != 0 {
+                        eprintln!("warning: {} is not on a sector boundary (run `taper fix` first)", f.display());
+                    }
+                    lens.push(i.data_len);
+                }
+                cue::generate_joined(&name, &lens, &[])
+            };
+            match output {
+                Some(o) => std::fs::write(&o, text).with_context(|| o.display().to_string())?,
+                None => print!("{text}"),
+            }
+            Ok(true)
+        }
+        Cmd::Trim { files, begin_only, end_only, sector_aligned, suffix, out } => {
+            let spec = out.spec(OutputFormat::Wav);
+            each_file(&files, |f| {
+                let dest = spec.path_for(f, &suffix);
+                let (s, e) = ops::trim(f, &dest, !end_only, !begin_only, sector_aligned, &spec)?;
+                let fmt = audio::info(&dest)?.format;
+                Ok(format!(
+                    "trimmed {} from start, kept {}  -> {}",
+                    format_length(s, fmt),
+                    format_length(e - s, fmt),
+                    dest.display()
+                ))
+            })
+        }
+        Cmd::Pad { files, begin, suffix, out } => {
+            let spec = out.spec(OutputFormat::Wav);
+            each_file(&files, |f| {
+                let dest = spec.path_for(f, &suffix);
+                let n = ops::pad(f, &dest, begin, &spec)?;
+                Ok(format!("added {n} bytes of silence  -> {}", dest.display()))
+            })
+        }
+        Cmd::Strip { files, suffix, out } => {
+            let spec = out.spec(OutputFormat::Wav);
+            each_file(&files, |f| {
+                let dest = spec.path_for(f, &suffix);
+                ops::convert(f, &dest, &spec)?;
+                Ok(format!("-> {}", dest.display()))
+            })
+        }
+        Cmd::Fix(a) => fix_cmd(a),
+        Cmd::Torrent(t) => torrent_cmd(t),
+    }
+}
+
+fn each_file(files: &[PathBuf], f: impl Fn(&Path) -> Result<String>) -> Result<bool> {
+    let mut ok = true;
+    for p in audio_inputs(files)? {
+        match f(&p) {
+            Ok(m) => println!("{}: {m}", p.display()),
+            Err(e) => {
+                ok = false;
+                println!("FAILED  {}: {e:#}", p.display());
+            }
+        }
+    }
+    Ok(ok)
+}
+
+fn test_one(f: &Path) -> Result<&'static str> {
+    match audio::detect(f)? {
+        audio::AudioKind::Flac => Ok(match taper_core::flac::test_file(f)? {
+            VerifyOutcome::Ok => "OK",
+            VerifyOutcome::NoMd5 => "OK*",
+            VerifyOutcome::Md5Mismatch => bail!("decoded audio does not match the MD5 stored in the file"),
+        }),
+        _ => {
+            let i = audio::info(f)?;
+            if i.truncated {
+                bail!("file is truncated");
+            }
+            if !i.block_aligned() {
+                bail!("audio data ends in the middle of a sample");
+            }
+            Ok("OK")
+        }
+    }
+}
+
+fn convert(a: ConvertArgs, forced: Option<OutputFormat>) -> Result<bool> {
+    let files = audio_inputs(&a.files)?;
+    let mut spec = a.out.spec(forced.unwrap_or(OutputFormat::Flac));
+    if let Some(f) = forced {
+        if a.out.format.is_some_and(|x| x != f) {
+            bail!("this command always writes {f}; use `taper convert` for other formats");
+        }
+        spec.format = f;
+    }
+    let written: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+    let ok = parallel(
+        &files,
+        a.jobs,
+        |f| {
+            let dest = spec.path_for(f, "");
+            if same_file(&dest, f) {
+                bail!("output would replace the input; choose another --dir or --format");
+            }
+            ops::convert(f, &dest, &spec)?;
+            if a.delete_source {
+                std::fs::remove_file(f).with_context(|| format!("could not delete {}", f.display()))?;
+            }
+            written.lock().unwrap().push(dest.clone());
+            Ok(format!("OK      {} -> {}", f.display(), dest.display()))
+        },
+        |f| f.display().to_string(),
+    );
+    let mut written = written.into_inner().unwrap();
+    natural_sort_paths(&mut written);
+    if a.ffp && spec.format == OutputFormat::Flac {
+        write_checksums_per_folder(ChecksumKind::Ffp, &written)?;
+    }
+    if a.md5 {
+        write_checksums_per_folder(ChecksumKind::Md5, &written)?;
+    }
+    Ok(ok)
+}
+
+fn same_file(a: &Path, b: &Path) -> bool {
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(x), Ok(y)) => x == y,
+        _ => false,
+    }
+}
+
+/// One checksum file per folder, named after the folder (etree convention).
+fn write_checksums_per_folder(kind: ChecksumKind, files: &[PathBuf]) -> Result<()> {
+    let mut by_dir: Vec<(PathBuf, Vec<PathBuf>)> = Vec::new();
+    for f in files {
+        let d = f.parent().map(Path::to_path_buf).unwrap_or_default();
+        match by_dir.iter_mut().find(|(x, _)| *x == d) {
+            Some((_, v)) => v.push(f.clone()),
+            None => by_dir.push((d, vec![f.clone()])),
+        }
+    }
+    for (dir, list) in by_dir {
+        let out = default_checksum_path(&dir, kind);
+        let text = checksum::create(kind, &list, &out, |_| {})?;
+        std::fs::write(&out, text).with_context(|| out.display().to_string())?;
+        println!("Wrote {}", out.display());
+    }
+    Ok(())
+}
+
+fn default_checksum_path(dir: &Path, kind: ChecksumKind) -> PathBuf {
+    let abs = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    let name = abs.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "checksums".into());
+    dir.join(format!("{name}.{}", kind.extension()))
+}
+
+fn checksum_cmd(c: ChecksumCmd) -> Result<bool> {
+    match c {
+        ChecksumCmd::Create { kind, files, output, recursive, force } => {
+            let all = expand_inputs(&files, &[], false)?;
+            let mut list: Vec<PathBuf> = if files.iter().any(|f| f.is_dir()) {
+                let mut v = Vec::new();
+                for f in &files {
+                    if f.is_dir() {
+                        let mut found = expand_all(f, recursive)?;
+                        found.retain(|p| checksum::applies_to(kind, p));
+                        v.extend(found);
+                    } else {
+                        v.push(f.clone());
+                    }
+                }
+                v
+            } else {
+                all
+            };
+            if list.is_empty() {
+                bail!("no files for a .{} checksum file", kind.extension());
+            }
+            natural_sort_paths(&mut list);
+            let out = match output {
+                Some(o) => o,
+                None => {
+                    let base = if files.len() == 1 && files[0].is_dir() {
+                        files[0].clone()
+                    } else {
+                        list[0].parent().map(Path::to_path_buf).unwrap_or_default()
+                    };
+                    default_checksum_path(&base, kind)
+                }
+            };
+            if out.exists() && !force {
+                bail!("{} already exists (use --force to replace it)", out.display());
+            }
+            let text = checksum::create(kind, &list, &out, |p| eprintln!("  {}", p.display()))?;
+            std::fs::write(&out, text).with_context(|| out.display().to_string())?;
+            println!("Wrote {} ({} files)", out.display(), list.len());
+            Ok(true)
+        }
+        ChecksumCmd::Verify { files } => {
+            let mut all_ok = true;
+            let mut list = Vec::new();
+            for f in &files {
+                if f.is_dir() {
+                    list.extend(expand_inputs(std::slice::from_ref(f), &["md5", "ffp", "st5", "sfv"], false)?);
+                } else {
+                    list.push(f.clone());
+                }
+            }
+            if list.is_empty() {
+                bail!("no checksum files found");
+            }
+            for cf in list {
+                println!("{}:", cf.display());
+                let (mut ok, mut bad) = (0, 0);
+                let res = checksum::verify(&cf, |l| {
+                    let tag = match &l.status {
+                        Status::Ok => "OK".to_string(),
+                        Status::Mismatch { actual } => format!("FAILED (got {actual})"),
+                        Status::Missing => "MISSING".to_string(),
+                        Status::Error(e) => format!("ERROR ({e})"),
+                    };
+                    println!("  {:<8} {}", tag, l.name);
+                    let _ = std::io::stdout().flush();
+                });
+                match res {
+                    Ok(lines) => {
+                        for l in &lines {
+                            if l.status == Status::Ok {
+                                ok += 1
+                            } else {
+                                bad += 1
+                            }
+                        }
+                        println!("  {ok} OK, {bad} problem(s)");
+                        if bad > 0 {
+                            all_ok = false;
+                        }
+                    }
+                    Err(e) => {
+                        all_ok = false;
+                        println!("  ERROR: {e}");
+                    }
+                }
+            }
+            Ok(all_ok)
+        }
+    }
+}
+
+fn expand_all(dir: &Path, recursive: bool) -> Result<Vec<PathBuf>> {
+    let mut out = Vec::new();
+    for e in std::fs::read_dir(dir).with_context(|| dir.display().to_string())? {
+        let p = e?.path();
+        let name = p.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        if name.starts_with('.') || name == "Thumbs.db" || name == "desktop.ini" {
+            continue;
+        }
+        if p.is_dir() {
+            if recursive {
+                out.extend(expand_all(&p, true)?);
+            }
+        } else {
+            out.push(p);
+        }
+    }
+    Ok(out)
+}
+
+fn split_cmd(a: SplitArgs) -> Result<bool> {
+    let info = audio::info(&a.file)?;
+    let fmt = info.format;
+    let mut names = SplitNames::default();
+    let points: Vec<u64> = if let Some(p) = &a.points {
+        let text = std::fs::read_to_string(p).with_context(|| p.display().to_string())?;
+        text.lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+            .map(|l| parse_split_point(l, fmt).map_err(|e| anyhow!(e)))
+            .collect::<Result<_>>()?
+    } else if !a.at.is_empty() {
+        a.at.iter().map(|l| parse_split_point(l, fmt).map_err(|e| anyhow!(e))).collect::<Result<_>>()?
+    } else if let Some(c) = &a.cue {
+        let sheet = cue::read(c)?;
+        if !fmt.is_cd_quality() {
+            bail!("cue sheet positions are in CD frames; the audio is {fmt}");
+        }
+        names.titles = sheet.tracks.iter().map(|t| t.title.clone()).collect();
+        names.performers =
+            sheet.tracks.iter().map(|t| t.performer.clone().or_else(|| sheet.performer.clone())).collect();
+        names.first = sheet.tracks.first().map(|t| t.number).unwrap_or(1);
+        if a.names.is_none() && names.titles.iter().any(Option::is_some) {
+            names.pattern = "%n %t".into();
+        }
+        sheet.split_points()
+    } else if let Some(m) = a.every {
+        if m <= 0.0 {
+            bail!("--every must be positive");
+        }
+        let step = (m * 60.0 * fmt.bytes_per_sec() as f64) as u64;
+        let step =
+            if fmt.is_cd_quality() { step - step % SECTOR_BYTES } else { step - step % fmt.block_align() as u64 };
+        (1..).map(|k| k * step).take_while(|&p| p < info.data_len).collect()
+    } else {
+        bail!("give split points with --points, --at, --cue or --every");
+    };
+    if let Some(t) = &a.titles {
+        let text = std::fs::read_to_string(t).with_context(|| t.display().to_string())?;
+        names.titles = text.lines().map(|l| Some(l.trim().to_string()).filter(|s| !s.is_empty())).collect();
+        if a.names.is_none() {
+            names.pattern = "%n %t".into();
+        }
+    }
+    if let Some(n) = a.names {
+        names.pattern = n;
+    }
+    let spec = a.out.spec(OutputFormat::Wav);
+    let written = ops::split(&a.file, &points, &names, &spec)?;
+    for w in &written {
+        println!("{}", w.display());
+    }
+    Ok(true)
+}
+
+fn fix_cmd(a: FixArgs) -> Result<bool> {
+    let files = audio_inputs(&a.files)?;
+    if a.check {
+        let rows = ops::len_rows(&files);
+        let mut any = false;
+        for (p, r) in &rows {
+            let r = r.as_ref().map_err(|e| anyhow!("{e}"))?;
+            if !r.info.format.is_cd_quality() {
+                println!("not CD quality  {}", p.display());
+            } else if r.has_sbe() {
+                any = true;
+                println!("SBE ({:>4} bytes over)  {}", r.info.data_len % SECTOR_BYTES, p.display());
+            } else {
+                println!("ok                     {}", p.display());
+            }
+        }
+        println!("{}", if any { "Sector boundary errors found." } else { "No sector boundary errors." });
+        return Ok(!any);
+    }
+    let shift = if a.forward {
+        BreakShift::Forward
+    } else if a.nearest {
+        BreakShift::Nearest
+    } else {
+        BreakShift::Backward
+    };
+    let opts = FixOptions { shift, no_pad_last: a.no_pad, suffix: a.suffix, write_unchanged: a.all };
+    let spec = a.out.spec(OutputFormat::Wav);
+    if !spec.overwrite && files.iter().any(|f| spec.path_for(f, &opts.suffix) == *f) {
+        bail!("this would replace the original files; add --force to fix them in place, or use --dir or --suffix");
+    }
+    let res = ops::fix(&files, &opts, &spec)?;
+    for (plan, out) in res {
+        match out {
+            Some(o) => println!(
+                "fixed      {} -> {}{}",
+                plan.input.display(),
+                o.display(),
+                if plan.padding > 0 { format!(" (+{} bytes silence)", plan.padding) } else { String::new() }
+            ),
+            None => println!("unchanged  {}", plan.input.display()),
+        }
+    }
+    Ok(true)
+}
+
+fn torrent_cmd(t: TorrentCmd) -> Result<bool> {
+    match t {
+        TorrentCmd::Create { path, trackers, private, comment, source, piece_size, output, force } => {
+            let opts = torrent::CreateOptions {
+                trackers,
+                comment,
+                private,
+                source,
+                piece_length: piece_size.map(|k| k * 1024),
+                creation_date: std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .ok()
+                    .map(|d| d.as_secs() as i64),
+            };
+            let name = std::fs::canonicalize(&path)
+                .ok()
+                .and_then(|p| p.file_name().map(|s| s.to_string_lossy().into_owned()))
+                .ok_or_else(|| anyhow!("{}: not found", path.display()))?;
+            let out = output.unwrap_or_else(|| {
+                path.parent().map(Path::to_path_buf).unwrap_or_default().join(format!("{name}.torrent"))
+            });
+            if out.exists() && !force {
+                bail!("{} already exists (use --force to replace it)", out.display());
+            }
+            let abs = std::fs::canonicalize(&path)?;
+            let bytes = torrent::create(&abs, &opts, |_, _| {})?;
+            std::fs::write(&out, &bytes).with_context(|| out.display().to_string())?;
+            let t = torrent::parse(&bytes).map_err(|e| anyhow!(e))?;
+            println!(
+                "Wrote {} ({} files, {} pieces of {} KiB, info hash {})",
+                out.display(),
+                t.files().len(),
+                t.pieces.len(),
+                t.piece_length / 1024,
+                t.info_hash_hex()
+            );
+            if opts.trackers.is_empty() {
+                println!("Note: no tracker URL given (use --tracker).");
+            }
+            Ok(true)
+        }
+        TorrentCmd::Info { file } => {
+            let t = torrent::read(&file)?;
+            println!("Name:         {}", t.name);
+            println!("Info hash:    {}", t.info_hash_hex());
+            println!("Total size:   {} bytes", t.total_length());
+            println!("Pieces:       {} x {} KiB", t.pieces.len(), t.piece_length / 1024);
+            println!("Private:      {}", if t.private { "yes" } else { "no" });
+            if let Some(a) = &t.announce {
+                println!("Tracker:      {a}");
+            }
+            for tier in t.announce_list.iter().skip(1) {
+                println!("              {}", tier.join(", "));
+            }
+            if let Some(c) = &t.comment {
+                println!("Comment:      {c}");
+            }
+            if let Some(s) = &t.source {
+                println!("Source:       {s}");
+            }
+            if let Some(c) = &t.created_by {
+                println!("Created by:   {c}");
+            }
+            if let Some(d) = t.creation_date {
+                println!("Created:      {d} (Unix time)");
+            }
+            println!("Files:");
+            for f in t.files() {
+                println!("  {:>14}  {}", f.length, f.path.join("/"));
+            }
+            Ok(true)
+        }
+        TorrentCmd::Verify { file, data } => {
+            let t = torrent::read(&file)?;
+            let dir = data.unwrap_or_else(|| file.parent().map(Path::to_path_buf).unwrap_or_default());
+            let r = torrent::verify(&t, &dir, |_, _| {})?;
+            for (name, why) in &r.file_problems {
+                println!("  {why:<10} {name}");
+            }
+            for name in &r.damaged_files {
+                println!("  damaged    {name}");
+            }
+            println!("{} of {} pieces OK", r.pieces_ok, r.pieces_total);
+            println!(
+                "{}",
+                if r.complete() { "All files are complete and correct." } else { "Some data is missing or damaged." }
+            );
+            Ok(r.complete())
+        }
+    }
+}
