@@ -106,6 +106,13 @@ mod cf {
     }
 }
 
+static LOADED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// True once any plugin binary has been loaded into this process.
+pub(crate) fn any_loaded() -> bool {
+    LOADED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 impl Module {
     fn factory(&self) -> &ComPtr<IPluginFactory> {
         self.factory.as_ref().expect("factory lives as long as the module")
@@ -127,6 +134,7 @@ impl Module {
         let fail = |what: &str| Error::msg(format!("{}: {what}", bundle.display()));
         unsafe {
             let lib = libloading::Library::new(&bin).map_err(|e| fail(&format!("can't load ({e})")))?;
+            LOADED.store(true, std::sync::atomic::Ordering::Relaxed);
             #[cfg(target_os = "linux")]
             {
                 type Entry = unsafe extern "system" fn(*mut c_void) -> bool;

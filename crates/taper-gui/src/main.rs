@@ -25,9 +25,8 @@ use process_tab::{PolyChannel, PolyState, ProcessState};
 
 fn main() -> eframe::Result {
     // Started by the plugin scanner to look at one plugin in isolation.
-    if let Some(code) = taper_core::plugins::run_scan_child() {
-        std::process::exit(code);
-    }
+    // (It ends the process itself and never returns.)
+    taper_core::plugins::run_scan_child();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1100.0, 760.0])
@@ -37,7 +36,7 @@ fn main() -> eframe::Result {
     };
     // Files given on the command line (or dropped on the app icon) start in the list.
     let args: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
-    eframe::run_native(
+    let result = eframe::run_native(
         "TaperTools",
         options,
         Box::new(move |cc| {
@@ -56,7 +55,13 @@ fn main() -> eframe::Result {
             }
             Ok(Box::new(app))
         }),
-    )
+    );
+    // Some plugins crash in their own clean-up code when a program quits
+    // normally. Settings are saved and files closed by now, so skip it.
+    if result.is_ok() && taper_core::plugins::any_loaded() {
+        taper_core::plugins::exit_now(0);
+    }
+    result
 }
 
 // ---------------------------------------------------------------- jobs

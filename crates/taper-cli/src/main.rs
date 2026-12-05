@@ -583,18 +583,23 @@ enum TorrentCmd {
 
 fn main() -> ExitCode {
     // Started by the plugin scanner to look at one plugin in isolation.
-    if let Some(code) = taper_core::plugins::run_scan_child() {
-        return ExitCode::from(code as u8);
-    }
+    // (It ends the process itself and never returns.)
+    taper_core::plugins::run_scan_child();
     let cli = Cli::parse();
-    match run(cli.cmd) {
-        Ok(true) => ExitCode::SUCCESS,
-        Ok(false) => ExitCode::from(1),
+    let code = match run(cli.cmd) {
+        Ok(true) => 0,
+        Ok(false) => 1,
         Err(e) => {
             eprintln!("taper: {e:#}");
-            ExitCode::from(2)
+            2
         }
+    };
+    // Some plugins crash in their own clean-up code when a program quits
+    // normally. Everything is written by now, so skip it.
+    if taper_core::plugins::any_loaded() {
+        taper_core::plugins::exit_now(code);
     }
+    ExitCode::from(code as u8)
 }
 
 fn audio_inputs(files: &[PathBuf]) -> Result<Vec<PathBuf>> {

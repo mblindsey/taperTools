@@ -331,3 +331,57 @@ fn plugin_scan_survives_broken_plugins() {
     assert!(ok, "{out}");
     assert!(d.join("t-processed.wav").exists());
 }
+
+/// Some plugins (Native Instruments' Qt-based ones) crash in their own
+/// clean-up code when the process exits. That must not lose the scan
+/// result or make `process` fail. Linux only: it needs a C compiler to
+/// build a plugin that crashes at exit.
+#[cfg(target_os = "linux")]
+#[test]
+fn plugin_that_crashes_at_exit() {
+    let Ok(st) = Command::new("cc").arg("--version").output() else { return };
+    if !st.status.success() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let plugs = d.join("plugs");
+    std::fs::create_dir(&plugs).unwrap();
+    let gain = gain_plugin();
+    // A wrapper around the gain plugin with a destructor that segfaults.
+    let src = d.join("crashy.c");
+    std::fs::write(
+        &src,
+        r#"
+#include <dlfcn.h>
+static void *h;
+static void *sym(const char *n) {
+    if (!h) h = dlopen(GAIN, RTLD_NOW | RTLD_LOCAL);
+    return h ? dlsym(h, n) : 0;
+}
+void *GetPluginFactory(void) { void *(*f)(void) = sym("GetPluginFactory"); return f ? f() : 0; }
+_Bool ModuleEntry(void *p) { _Bool (*f)(void *) = sym("ModuleEntry"); return f ? f(p) : 1; }
+_Bool ModuleExit(void) { _Bool (*f)(void) = sym("ModuleExit"); return f ? f() : 1; }
+__attribute__((destructor)) static void boom(void) { *(volatile int *)0 = 0; }
+"#,
+    )
+    .unwrap();
+    let crashy = plugs.join("Crashy.vst3");
+    let st = Command::new("cc")
+        .args(["-shared", "-fPIC", "-o"])
+        .arg(&crashy)
+        .arg(format!("-DGAIN=\"{}\"", gain.display()))
+        .arg(&src)
+        .arg("-ldl")
+        .status()
+        .unwrap();
+    assert!(st.success());
+    let (ok, out) = taper(&["plugins", "list", "-p", plugs.to_str().unwrap()], d);
+    assert!(ok, "{out}");
+    assert!(out.contains("Gain") && !out.contains("skipped"), "{out}");
+    write_cd_wav(&d.join("t.wav"), 2352 * 75, 6);
+    let spec = format!("{}|Gain=0.5", crashy.display());
+    let (ok, out) = taper(&["process", "t.wav", "--plugin", &spec], d);
+    assert!(ok, "{out}");
+    assert!(d.join("t-processed.wav").exists());
+}
