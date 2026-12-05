@@ -1,5 +1,21 @@
 //! shntool-style operations on PCM audio: len, info, join, split, cmp,
 //! trim, pad, strip/convert and fix (sector boundary errors).
+//!
+//! These are the tools tapers and traders have used for decades (shntool,
+//! xACT, CD Wave): they work on the decoded audio, whatever format it is
+//! stored in, and never change an input file: results go to new files,
+//! written through a temporary file and moved into place only when complete
+//! ([`write_audio`]).
+//!
+//! # Sector boundary errors
+//!
+//! An audio CD stores sound in sectors of 2352 bytes (1/75 second). When a
+//! show is split into tracks at arbitrary points, a track's length is
+//! usually not a whole number of sectors, and burning such tracks
+//! track-at-once inserts tiny gaps or clicks. This is a "sector boundary
+//! error" (SBE). [`plan_fix`] / [`fix`] move each track break to a sector
+//! boundary, carrying the extra samples over to the next track, so the
+//! audio plays back exactly as before but every track burns cleanly.
 
 use std::path::{Path, PathBuf};
 
@@ -17,9 +33,11 @@ pub const MIN_CD_TRACK_BYTES: u64 = 705_600;
 /// Where and how operations write their output.
 #[derive(Clone, Debug)]
 pub struct OutputSpec {
+    /// File format of the outputs.
     pub format: OutputFormat,
     /// Output folder; `None` writes next to each input.
     pub dir: Option<PathBuf>,
+    /// Encoder settings.
     pub write: WriteOptions,
     /// Replace existing files.
     pub overwrite: bool,
@@ -32,6 +50,8 @@ impl Default for OutputSpec {
 }
 
 impl OutputSpec {
+    /// The output path for `input`: the output folder (or the input's own),
+    /// the input's name plus `suffix`, and this format's extension.
     pub fn path_for(&self, input: &Path, suffix: &str) -> PathBuf {
         crate::util::output_path(input, self.dir.as_deref(), suffix, self.format.extension())
     }
@@ -62,9 +82,12 @@ pub fn write_audio(
 
 // ---------------------------------------------------------------- len
 
+/// One row of `taper len` (like `shntool len`): a file and what it holds.
 #[derive(Clone, Debug)]
 pub struct LenRow {
+    /// The file.
     pub path: PathBuf,
+    /// What [`audio::info`] found.
     pub info: AudioInfo,
 }
 
@@ -100,11 +123,14 @@ impl LenRow {
             if i.trailing_bytes > 0 { 'j' } else { '-' }
         )
     }
+    /// CD-quality audio whose length isn't a whole number of CD sectors.
     pub fn has_sbe(&self) -> bool {
         self.info.format.is_cd_quality() && self.info.data_len % SECTOR_BYTES != 0
     }
 }
 
+/// A row per path; files that can't be read keep their error, so one bad
+/// file doesn't hide the rest.
 pub fn len_rows(paths: &[PathBuf]) -> Vec<(PathBuf, Result<LenRow>)> {
     paths.iter().map(|p| (p.clone(), audio::info(p).map(|info| LenRow { path: p.clone(), info }))).collect()
 }
@@ -236,12 +262,16 @@ pub fn convert(input: &Path, dest: &Path, spec: &OutputSpec) -> Result<()> {
 /// (shntool join -e, -b and -n).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum JoinPad {
+    /// Silence after the audio (shntool's default).
     #[default]
     End,
+    /// Silence before the audio.
     Beginning,
+    /// No padding: the output may end mid-sector.
     None,
 }
 
+/// Join `inputs` (all in the same format) end to end into `dest`.
 pub fn join(inputs: &[PathBuf], dest: &Path, pad: JoinPad, spec: &OutputSpec) -> Result<()> {
     if inputs.is_empty() {
         return Err(Error::msg("nothing to join"));
@@ -284,8 +314,11 @@ pub fn join(inputs: &[PathBuf], dest: &Path, pad: JoinPad, spec: &OutputSpec) ->
 /// Naming for split output: `%n` track number (2 digits), `%t` title, `%p` performer.
 #[derive(Clone, Debug)]
 pub struct SplitNames {
+    /// Name pattern, without extension.
     pub pattern: String,
+    /// Title of each output track, for `%t`.
     pub titles: Vec<Option<String>>,
+    /// Performer of each output track, for `%p`.
     pub performers: Vec<Option<String>>,
     /// Number of the first output track.
     pub first: u32,
@@ -309,6 +342,8 @@ pub fn sanitize_file_name(s: &str) -> String {
 }
 
 impl SplitNames {
+    /// The file name (without extension) for output track `i` (0-based), made
+    /// safe for every system.
     pub fn name(&self, i: usize) -> String {
         let num = format!("{:02}", self.first as usize + i);
         let title = self.titles.get(i).cloned().flatten().unwrap_or_else(|| format!("Track {num}"));
@@ -356,23 +391,33 @@ pub fn split(input: &Path, points: &[u64], names: &SplitNames, spec: &OutputSpec
 
 // ---------------------------------------------------------------- cmp
 
+/// How two files' audio compares.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CmpResult {
+    /// Same format and every byte of audio the same.
     Identical,
+    /// Different sample formats, so the audio can't be compared byte for byte.
     FormatsDiffer(PcmFormat, PcmFormat),
     /// First differing byte of PCM data; `len_a`/`len_b` are the data lengths.
     Differ {
+        /// Byte offset into the audio.
         offset: u64,
+        /// Audio length of the first file.
         len_a: u64,
+        /// Audio length of the second file.
         len_b: u64,
     },
     /// One file is a prefix of the other.
     LengthDiffers {
+        /// Audio length of the first file.
         len_a: u64,
+        /// Audio length of the second file.
         len_b: u64,
     },
 }
 
+/// Compare the decoded audio of two files (like `shntool cmp`): a FLAC and
+/// the WAV it was made from compare identical.
 pub fn cmp(a: &Path, b: &Path) -> Result<CmpResult> {
     let mut ra = audio::open(a)?;
     let mut rb = audio::open(b)?;
@@ -450,6 +495,8 @@ pub fn trim_range(input: &Path, begin: bool, end: bool, sector_aligned: bool) ->
     Ok((s, e))
 }
 
+/// Write `input` to `dest` without its leading (`begin`) and/or trailing
+/// (`end`) digital silence. Returns the byte range kept.
 pub fn trim(
     input: &Path,
     dest: &Path,
@@ -523,8 +570,10 @@ pub enum BreakShift {
     Nearest,
 }
 
+/// Settings for [`plan_fix`].
 #[derive(Clone, Debug)]
 pub struct FixOptions {
+    /// Which way breaks move.
     pub shift: BreakShift,
     /// Do not pad the last file with silence.
     pub no_pad_last: bool,
@@ -540,13 +589,18 @@ impl Default for FixOptions {
     }
 }
 
+/// What [`fix`] will write for one input.
 #[derive(Clone, Debug)]
 pub struct FixPlan {
+    /// The input file this output replaces.
     pub input: PathBuf,
     /// Range of the joined audio this output will hold.
     pub start: u64,
+    /// End of the range (exclusive).
     pub end: u64,
+    /// Bytes of silence added at the end (last file only).
     pub padding: u64,
+    /// The output differs from the input (unchanged files are skipped unless asked for).
     pub changed: bool,
 }
 
@@ -748,7 +802,9 @@ fn read_floats(r: &mut dyn audio::PcmRead, mut f: impl FnMut(&[f32]) -> Result<(
 /// Sample format for `resample`: integer bits, or 32/64-bit float.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SampleFormat {
+    /// Bits per sample: 8, 16, 24 or 32 (or 64 for float).
     pub bits: u16,
+    /// IEEE floating point instead of integers.
     pub float: bool,
 }
 

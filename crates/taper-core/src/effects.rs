@@ -1,11 +1,30 @@
-//! Simple mastering for a set of tracks: fade in on the first track and out
-//! on the last, a few bands of EQ, loudness or peak normalization with a
-//! true-peak ceiling, and dither on the way to the output bit depth.
+//! Simple mastering for a set of tracks: a track mixer (per-channel EQ,
+//! gain, pan, polarity, mute and solo), stereo width, EQ, VST3 plugins, fade
+//! in on the first track and out on the last, loudness or peak normalization
+//! with a true-peak ceiling, and dither on the way to the output bit depth.
+//! This is what `taper process` and the Process tab run.
 //!
-//! The chain runs per file in this order: channel selection (polywav ISO
-//! tracks), sample-rate change, EQ, fades, gain, quantize (with dither).
-//! Normalization measures the audio after EQ and fades, so the gain it picks
-//! is what the output gets.
+//! The chain runs per output file in this order:
+//!
+//! 1. **Source**: the input file, or several files read side by side (a
+//!    left and a right recorder file), with their channels numbered one
+//!    after another. Channel selection (polywav ISO tracks) happens here.
+//! 2. **Mixer**: each channel as a track, mixed to stereo or mono.
+//! 3. **Resample** to the output rate.
+//! 4. **Width** (mid/side) on stereo.
+//! 5. **EQ** on every output channel.
+//! 6. **Plugins**, latency-compensated so lengths don't change.
+//! 7. **Fades** (first file in, last file out).
+//! 8. **Gain** from normalization plus any extra gain.
+//! 9. **Quantize** to the output sample format, with dither.
+//!
+//! Normalization needs to know the loudness before it can pick a gain, so
+//! it runs the chain twice: once to measure (steps 1-7) and once to write.
+//! Because it measures after EQ, plugins and fades, the gain it picks is
+//! exactly what the output gets. In album mode (the default) one gain is
+//! picked for the whole set, keeping the balance between songs as played.
+//!
+//! Nothing here ever changes the input files; outputs go to new files.
 
 use std::path::{Path, PathBuf};
 
@@ -32,8 +51,10 @@ pub enum FadeCurve {
 }
 
 impl FadeCurve {
+    /// Every curve, for menus.
     pub const ALL: [FadeCurve; 3] = [FadeCurve::Linear, FadeCurve::Sine, FadeCurve::Log];
 
+    /// Name used on the command line and in settings.
     pub fn name(self) -> &'static str {
         match self {
             FadeCurve::Linear => "linear",
@@ -82,16 +103,23 @@ impl std::str::FromStr for FadeCurve {
 /// What an EQ band does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EqKind {
+    /// Boost or cut everything below `freq`.
     LowShelf,
+    /// Boost or cut everything above `freq`.
     HighShelf,
+    /// Boost or cut a bell around `freq`; `q` sets how narrow.
     Peak,
+    /// Remove everything below `freq` (rumble, wind, stage thumps), 12 dB/octave.
     HighPass,
+    /// Remove everything above `freq` (hiss), 12 dB/octave.
     LowPass,
 }
 
 impl EqKind {
+    /// Every kind, in the order a menu shows them (low to high frequency).
     pub const ALL: [EqKind; 5] = [EqKind::HighPass, EqKind::LowShelf, EqKind::Peak, EqKind::HighShelf, EqKind::LowPass];
 
+    /// Name used on the command line (`low-shelf:100:+3`).
     pub fn name(self) -> &'static str {
         match self {
             EqKind::LowShelf => "low-shelf",
@@ -102,6 +130,7 @@ impl EqKind {
         }
     }
 
+    /// Whether the kind takes a gain (filters only cut).
     pub fn has_gain(self) -> bool {
         matches!(self, EqKind::LowShelf | EqKind::HighShelf | EqKind::Peak)
     }
@@ -118,14 +147,19 @@ impl EqKind {
 /// One EQ band (RBJ "Audio EQ Cookbook" biquads).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EqBand {
+    /// What the band does.
     pub kind: EqKind,
+    /// Corner or centre frequency, Hz.
     pub freq: f64,
     /// Boost or cut in dB (shelves and peaks only).
     pub gain_db: f64,
+    /// Width (peak) or slope/resonance (shelves and filters); see
+    /// [`EqKind::default_q`].
     pub q: f64,
 }
 
 impl EqBand {
+    /// A band with the kind's default Q.
     pub fn new(kind: EqKind, freq: f64, gain_db: f64) -> EqBand {
         EqBand { kind, freq, gain_db, q: kind.default_q() }
     }
@@ -312,18 +346,23 @@ pub struct Track {
     pub channel: usize,
     /// Label for lists (optional).
     pub name: String,
+    /// Level change in dB.
     pub gain_db: f64,
     /// −1 hard left to +1 hard right; `None` leaves the channel where it
     /// sits (left of a pair left, right right, mono centre).
     pub pan: Option<f64>,
+    /// Leave the track out of the mix.
     pub mute: bool,
+    /// When any track is soloed, only soloed tracks are heard.
     pub solo: bool,
     /// Flip polarity (for a mic wired backwards or a cancelling pair).
     pub invert: bool,
+    /// EQ on this track only (before it is panned into the mix).
     pub eq: Vec<EqBand>,
 }
 
 impl Track {
+    /// A track for input `channel` at unity gain, panned where it sits.
     pub fn new(channel: usize) -> Track {
         Track {
             channel,
@@ -538,11 +577,13 @@ pub struct ProcessOptions {
     pub fade_in: f64,
     /// Fade out at the end of the last file, in seconds.
     pub fade_out: f64,
+    /// Shape of both fades.
     pub fade_curve: FadeCurve,
     /// EQ on every output channel (after the mixer).
     pub eq: Vec<EqBand>,
     /// VST3/CLAP/AU plugins, in order, after the EQ.
     pub plugins: Vec<crate::plugins::PluginSlot>,
+    /// Loudness or peak target.
     pub normalize: Option<Normalize>,
     /// Normalize each file on its own instead of the set as one (album).
     pub per_track: bool,
@@ -550,6 +591,7 @@ pub struct ProcessOptions {
     pub true_peak_ceiling: Option<f64>,
     /// Extra gain in dB, after normalization.
     pub gain_db: f64,
+    /// Dither used when reducing to a smaller integer sample size.
     pub dither: Dither,
 }
 
@@ -576,6 +618,7 @@ impl ProcessOptions {
 pub struct ProcessResult {
     /// The (first) input.
     pub input: PathBuf,
+    /// The file written.
     pub output: PathBuf,
     /// Loudness after EQ and fades, before gain (when it was measured).
     pub lufs_before: Option<f64>,
@@ -583,14 +626,18 @@ pub struct ProcessResult {
     pub true_peak_before: Option<f64>,
     /// Gain applied in dB.
     pub gain_db: f64,
+    /// A fade in was applied.
     pub faded_in: bool,
+    /// A fade out was applied.
     pub faded_out: bool,
 }
 
 impl ProcessResult {
+    /// Loudness of the output (measured loudness plus the gain applied).
     pub fn lufs_after(&self) -> Option<f64> {
         self.lufs_before.map(|l| l + self.gain_db)
     }
+    /// True peak of the output, dBTP (before dither, which adds well under 0.01 dB).
     pub fn true_peak_after(&self) -> Option<f64> {
         self.true_peak_before.map(|p| p + self.gain_db)
     }
@@ -847,7 +894,9 @@ impl Stage {
 
 /// Loudness and true peak of one output after EQ and fades.
 pub struct Analysis {
+    /// Loudness measurement (for integrated LUFS, alone or as part of an album).
     pub loudness: Loudness,
+    /// Highest true peak, linear (1.0 = 0 dBTP).
     pub true_peak: f64,
 }
 
@@ -1003,12 +1052,20 @@ pub fn process_items(
 
 /// Measure loudness, sample peak and true peak of each file and the set.
 pub struct LevelReport {
+    /// Per file: path, integrated LUFS (`None` for near-silence), sample peak
+    /// and true peak (both linear).
     pub files: Vec<(PathBuf, Option<f64>, f64, f64)>,
+    /// Loudness of the whole set, as if it were one file.
     pub album_lufs: Option<f64>,
+    /// Highest sample peak in the set, linear.
     pub album_peak: f64,
+    /// Highest true peak in the set, linear.
     pub album_true_peak: f64,
 }
 
+/// Measure loudness (EBU R128 / ITU-R BS.1770), sample peak and true peak of
+/// each file and of the set, optionally on some channels only. Decodes
+/// every file once.
 pub fn measure(files: &[PathBuf], channels: Option<&[usize]>) -> Result<LevelReport> {
     let opts = ProcessOptions { channels: channels.map(<[usize]>::to_vec), ..Default::default() };
     let mut out = Vec::new();
