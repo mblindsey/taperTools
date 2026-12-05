@@ -187,6 +187,163 @@ impl Meter {
     }
 }
 
+/// Where `db` sits on a vertical bar from `bottom` up to `top`.
+fn y_of(db: f32, top: f32, bottom: f32) -> f32 {
+    bottom - ((db - FLOOR_DB) / -FLOOR_DB).clamp(0.0, 1.0) * (bottom - top)
+}
+
+/// Fill a vertical bar up to `level` dB in the green/yellow/orange zones,
+/// with a hold line.
+fn paint_vbar(painter: &egui::Painter, bar: Rect, level: f32, hold: f32) {
+    painter.rect_filled(bar, 1.0, Color32::from_gray(22));
+    let (t, b) = (bar.top(), bar.bottom());
+    for (from, to, color) in [(FLOOR_DB, -18.0, GREEN), (-18.0, -6.0, YELLOW), (-6.0, 0.0, ORANGE)] {
+        if level > from {
+            let r = Rect::from_min_max(
+                Pos2::new(bar.left(), y_of(level.min(to), t, b)),
+                Pos2::new(bar.right(), y_of(from, t, b)),
+            );
+            painter.rect_filled(r, 0.0, color);
+        }
+    }
+    if hold > FLOOR_DB {
+        let y = y_of(hold, t, b);
+        let color = if hold >= -0.01 { CLIP_RED } else { Color32::WHITE };
+        painter.line_segment([Pos2::new(bar.left(), y), Pos2::new(bar.right(), y)], Stroke::new(2.0, color));
+    }
+}
+
+/// dB marks beside a vertical bar.
+fn paint_vscale(painter: &egui::Painter, x: f32, top: f32, bottom: f32, align: Align2) {
+    // As many marks as fit without crowding.
+    let marks: &[f32] = if bottom - top > 220.0 {
+        &[0.0, -6.0, -12.0, -18.0, -24.0, -36.0, -48.0]
+    } else if bottom - top > 120.0 {
+        &[0.0, -12.0, -24.0, -36.0, -48.0]
+    } else {
+        &[0.0, -24.0, -48.0]
+    };
+    for &db in marks {
+        painter.text(
+            Pos2::new(x, y_of(db, top, bottom)),
+            align,
+            format!("{}", -(db as i32)),
+            FontId::monospace(8.0),
+            Color32::from_gray(130),
+        );
+    }
+}
+
+impl Meter {
+    /// The two bars standing up, for the master strip: peak numbers on top,
+    /// clip lights below. Clicking a number or light resets them.
+    pub fn show_vertical(&mut self, ui: &mut egui::Ui, height: f32) {
+        let bar_w = 10.0;
+        let scale_w = 14.0;
+        let num_h = 12.0;
+        let led_h = 11.0;
+        let size = Vec2::new(bar_w * 2.0 + 6.0 + scale_w * 2.0, height.max(80.0));
+        let (rect, resp) = ui.allocate_exact_size(size, Sense::hover());
+        let painter = ui.painter_at(rect);
+        let top = rect.top() + num_h + 2.0;
+        let bottom = rect.bottom() - led_h - 3.0;
+        let left = rect.left() + scale_w;
+        for c in 0..2 {
+            let x = left + c as f32 * (bar_w + 6.0);
+            let bar = Rect::from_min_max(Pos2::new(x, top), Pos2::new(x + bar_w, bottom));
+            paint_vbar(&painter, bar, self.level[c], self.hold[c]);
+            let m = self.max[c];
+            let text = if m.is_finite() { format!("{:.0}", m) } else { "-".into() };
+            painter.text(
+                Pos2::new(bar.center().x, rect.top()),
+                Align2::CENTER_TOP,
+                text,
+                FontId::monospace(9.0),
+                if m >= -0.01 { CLIP_RED } else { Color32::LIGHT_GRAY },
+            );
+            let led = Rect::from_min_size(Pos2::new(x - 1.0, rect.bottom() - led_h), Vec2::new(bar_w + 2.0, led_h));
+            let on = self.clip[c];
+            painter.rect_filled(led, 2.0, if on { CLIP_RED } else { Color32::from_gray(40) });
+            painter.text(
+                led.center(),
+                Align2::CENTER_CENTER,
+                if c == 0 { "L" } else { "R" },
+                FontId::monospace(8.0),
+                if on { Color32::WHITE } else { Color32::from_gray(110) },
+            );
+        }
+        paint_vscale(&painter, rect.left() + scale_w - 2.0, top, bottom, Align2::RIGHT_CENTER);
+        paint_vscale(&painter, left + 2.0 * bar_w + 8.0, top, bottom, Align2::LEFT_CENTER);
+        let num = Rect::from_min_size(rect.min, Vec2::new(rect.width(), num_h));
+        let led = Rect::from_min_max(Pos2::new(rect.left(), rect.bottom() - led_h), rect.max);
+        for (i, r) in [num, led].into_iter().enumerate() {
+            if ui.interact(r, resp.id.with(("reset", i)), Sense::click()).help("editor.clip_light").clicked() {
+                self.reset();
+            }
+        }
+        resp.help("mixer.master_meter");
+    }
+}
+
+/// A single bar for a track's strip: the channel's level after the track's
+/// gain, mute and solo. Same ballistics as [`Meter`]; the light shows the
+/// track reached full scale (click it to reset).
+pub struct TrackMeter {
+    level: f32,
+    hold: f32,
+    hold_until: Instant,
+    over: bool,
+    last: Instant,
+}
+
+impl Default for TrackMeter {
+    fn default() -> Self {
+        let now = Instant::now();
+        TrackMeter { level: FLOOR_DB, hold: FLOOR_DB, hold_until: now, over: false, last: now }
+    }
+}
+
+impl TrackMeter {
+    /// Take in the peak (linear) since the last update. True while moving.
+    pub fn update(&mut self, peak: f32) -> bool {
+        let now = Instant::now();
+        let dt = now.duration_since(self.last).as_secs_f32().min(0.5);
+        self.last = now;
+        let db = to_db(peak);
+        if db >= -0.01 {
+            self.over = true;
+        }
+        let input = db.max(FLOOR_DB);
+        self.level = (self.level - FALL_DB_PER_SEC * dt).max(input).max(FLOOR_DB);
+        if input >= self.hold {
+            self.hold = input;
+            self.hold_until = now + HOLD;
+        } else if now > self.hold_until {
+            self.hold = (self.hold - FALL_DB_PER_SEC * dt).max(self.level);
+        }
+        self.level > FLOOR_DB || self.hold > FLOOR_DB
+    }
+
+    pub fn show(&mut self, ui: &mut egui::Ui, height: f32) -> egui::Response {
+        let bar_w = 8.0;
+        let led_h = 8.0;
+        let (rect, resp) = ui.allocate_exact_size(Vec2::new(bar_w + 12.0, height.max(60.0)), Sense::click());
+        let painter = ui.painter_at(rect);
+        let bar = Rect::from_min_max(
+            Pos2::new(rect.left(), rect.top() + led_h + 2.0),
+            Pos2::new(rect.left() + bar_w, rect.bottom()),
+        );
+        paint_vbar(&painter, bar, self.level, self.hold);
+        paint_vscale(&painter, bar.right() + 2.0, bar.top(), bar.bottom(), Align2::LEFT_CENTER);
+        let led = Rect::from_min_size(rect.min, Vec2::new(bar_w, led_h));
+        painter.rect_filled(led, 2.0, if self.over { CLIP_RED } else { Color32::from_gray(40) });
+        if resp.clicked() {
+            self.over = false;
+        }
+        resp.help("mixer.track_meter")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

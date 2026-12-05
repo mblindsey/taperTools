@@ -9,6 +9,16 @@
   a gauge showing the lean while playing. Separate from the mixer's pan.
   Also applied by the Process tab when on, and by `taper process
   --recenter` on the command line.
+- **New Editor layout**, like a recording program's main window: one
+  horizontal **lane per track** (channel) with mute, solo, polarity, pan,
+  level and FX at its left end; a **mixer dock** along the bottom with a
+  strip per track (pan knob, fader, meter, mute/solo) plus the **master**
+  (level, mono, FX, stereo meter with clip lights); and the split list in a
+  side panel. The dock and the list can be hidden. The tracks are the
+  Process tab's mixer, so changes are used when you process or split.
+- **FX chains on every track** as well as the master: add several VST3
+  plugins, reorder them, switch each one on or off, or switch the whole
+  chain off. Track plugins are latency-compensated across tracks.
 
 ## 0.1.1
 

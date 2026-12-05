@@ -336,9 +336,9 @@ impl std::str::FromStr for Normalize {
 
 // ---------------------------------------------------------------- mixer
 
-/// One input channel as a track with its own EQ, gain, polarity, pan, mute
-/// and solo. Nothing changes in the source file: tracks are mixed into the
-/// output.
+/// One input channel as a track with its own EQ, effect plugins, gain,
+/// polarity, pan, mute and solo. Nothing changes in the source file: tracks
+/// are mixed into the output.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Track {
     /// Input channel, 0-based. When several files are combined, their
@@ -359,6 +359,14 @@ pub struct Track {
     pub invert: bool,
     /// EQ on this track only (before it is panned into the mix).
     pub eq: Vec<EqBand>,
+    /// Effect plugins on this track only, in order, after its EQ. They get
+    /// the track as a stereo pair (the channel on both sides), so stereo
+    /// effects like reverb work; their output is then panned like a balance
+    /// control. Latency is compensated across all tracks.
+    pub plugins: Vec<crate::plugins::PluginSlot>,
+    /// Turn the track's whole plugin chain off (each plugin keeps its own
+    /// bypass switch too).
+    pub fx_bypass: bool,
 }
 
 impl Track {
@@ -373,7 +381,14 @@ impl Track {
             solo: false,
             invert: false,
             eq: Vec::new(),
+            plugins: Vec::new(),
+            fx_bypass: false,
         }
+    }
+
+    /// Whether any of the track's plugins will run.
+    pub fn has_active_fx(&self) -> bool {
+        !self.fx_bypass && self.plugins.iter().any(|p| !p.bypass)
     }
 }
 
@@ -462,11 +477,32 @@ impl Mixer {
     }
 }
 
+/// One track as the mixer runs it.
+struct MixTrack {
+    channel: usize,
+    /// Gain to the left and right outputs (level, polarity and pan).
+    gl: f64,
+    gr: f64,
+    eq: Vec<Biquad>,
+    /// The track's plugins (stereo), when it has any running.
+    fx: Option<crate::plugins::Chain>,
+    /// Delay that lines this track up with the slowest plugin chain, as
+    /// left/right pairs (empty when nothing needs delaying).
+    delay: std::collections::VecDeque<(f32, f32)>,
+}
+
 struct MixState {
     in_ch: usize,
     out_ch: usize,
-    /// channel, gain left, gain right, EQ.
-    tracks: Vec<(usize, f64, f64, Vec<Biquad>)>,
+    tracks: Vec<MixTrack>,
+    /// The longest plugin latency among the tracks: every track is delayed
+    /// to it, and this many frames are dropped from the start of the mix
+    /// (and pushed out at the end), so the output lines up with the input.
+    latency: u64,
+    skip: u64,
+    /// Scratch buffers.
+    stereo: Vec<f32>,
+    acc: Vec<(f64, f64)>,
 }
 
 impl MixState {
@@ -504,30 +540,115 @@ impl MixState {
                 p if p >= 1.0 => (0.0, 1.0),
                 _ => (theta.cos(), theta.sin()),
             };
-            tracks.push((t.channel, g * gl, g * gr, t.eq.iter().map(|b| b.biquad(rate)).collect()));
+            let fx = if t.has_active_fx() {
+                let mut chain = crate::plugins::Chain::new(&t.plugins, rate as f64, 2)?;
+                // The mixer lines the tracks up itself.
+                chain.set_compensate(false);
+                Some(chain)
+            } else {
+                None
+            };
+            tracks.push(MixTrack {
+                channel: t.channel,
+                gl: g * gl,
+                gr: g * gr,
+                eq: t.eq.iter().map(|b| b.biquad(rate)).collect(),
+                fx,
+                delay: Default::default(),
+            });
         }
-        Ok(MixState { in_ch, out_ch: if m.mono { 1 } else { 2 }, tracks })
+        let latency = tracks.iter().filter_map(|t| t.fx.as_ref().map(|c| c.latency())).max().unwrap_or(0);
+        for t in &mut tracks {
+            let own = t.fx.as_ref().map_or(0, |c| c.latency());
+            t.delay.extend(std::iter::repeat((0.0, 0.0)).take((latency - own) as usize));
+        }
+        Ok(MixState {
+            in_ch,
+            out_ch: if m.mono { 1 } else { 2 },
+            tracks,
+            latency,
+            skip: latency,
+            stereo: Vec::new(),
+            acc: Vec::new(),
+        })
     }
 
-    fn mix(&mut self, input: &[f32], out: &mut Vec<f32>) {
+    fn mix(&mut self, input: &[f32], out: &mut Vec<f32>) -> Result<()> {
         out.clear();
-        for frame in input.chunks_exact(self.in_ch) {
-            let (mut l, mut r) = (0.0, 0.0);
-            for (c, gl, gr, eq) in &mut self.tracks {
-                let mut x = frame[*c] as f64;
-                for b in eq.iter_mut() {
+        let frames = input.len() / self.in_ch;
+        // The plain case: no plugins anywhere, one pass with no buffers.
+        if self.latency == 0 && self.tracks.iter().all(|t| t.fx.is_none()) {
+            for frame in input.chunks_exact(self.in_ch) {
+                let (mut l, mut r) = (0.0, 0.0);
+                for t in &mut self.tracks {
+                    let mut x = frame[t.channel] as f64;
+                    for b in t.eq.iter_mut() {
+                        x = b.run(x);
+                    }
+                    l += x * t.gl;
+                    r += x * t.gr;
+                }
+                self.push(l, r, out);
+            }
+            return Ok(());
+        }
+        self.acc.clear();
+        self.acc.resize(frames, (0.0, 0.0));
+        for t in &mut self.tracks {
+            // EQ, then the track as a stereo pair through its plugins.
+            self.stereo.clear();
+            for frame in input.chunks_exact(self.in_ch) {
+                let mut x = frame[t.channel] as f64;
+                for b in t.eq.iter_mut() {
                     x = b.run(x);
                 }
-                l += x * *gl;
-                r += x * *gr;
+                self.stereo.extend([x as f32, x as f32]);
             }
-            if self.out_ch == 1 {
-                out.push(((l + r) * 0.5) as f32);
-            } else {
-                out.push(l as f32);
-                out.push(r as f32);
+            if let Some(chain) = &mut t.fx {
+                chain.process(&mut self.stereo)?;
+            }
+            let delayed = !t.delay.is_empty();
+            for (i, p) in self.stereo.chunks_exact(2).enumerate().take(frames) {
+                let (l, r) = if delayed {
+                    t.delay.push_back((p[0], p[1]));
+                    t.delay.pop_front().unwrap_or_default()
+                } else {
+                    (p[0], p[1])
+                };
+                self.acc[i].0 += l as f64 * t.gl;
+                self.acc[i].1 += r as f64 * t.gr;
             }
         }
+        let acc = std::mem::take(&mut self.acc);
+        for &(l, r) in &acc {
+            self.push(l, r, out);
+        }
+        self.acc = acc;
+        Ok(())
+    }
+
+    /// Add one mixed frame to the output, unless it is still latency to drop.
+    fn push(&mut self, l: f64, r: f64, out: &mut Vec<f32>) {
+        if self.skip > 0 {
+            self.skip -= 1;
+            return;
+        }
+        if self.out_ch == 1 {
+            out.push(((l + r) * 0.5) as f32);
+        } else {
+            out.push(l as f32);
+            out.push(r as f32);
+        }
+    }
+
+    /// The frames still held by plugin latency, at the end of the input.
+    fn finish(&mut self, out: &mut Vec<f32>) -> Result<()> {
+        out.clear();
+        if self.latency == 0 {
+            return Ok(());
+        }
+        let silence = vec![0f32; self.latency as usize * self.in_ch];
+        self.mix(&silence, out)
     }
 }
 
@@ -826,7 +947,7 @@ impl Stage {
         out.clear();
         let input = match &mut self.mixer {
             Some(m) => {
-                m.mix(input, &mut self.mixed);
+                m.mix(input, &mut self.mixed)?;
                 &self.mixed[..]
             }
             None => input,
@@ -840,11 +961,21 @@ impl Stage {
 
     fn finish(&mut self, out: &mut Vec<f32>) -> Result<()> {
         out.clear();
+        // What the track plugins' latency held back.
+        let mut tail = Vec::new();
+        if let Some(m) = &mut self.mixer {
+            m.finish(&mut tail)?;
+        }
         if let Some(rs) = &mut self.rs {
-            rs.finish(out);
+            rs.process(&tail, out);
+            let mut rest = Vec::new();
+            rs.finish(&mut rest);
+            out.extend_from_slice(&rest);
             // The resampler may give a frame more or less than promised.
             let keep = ((self.total - self.done.min(self.total)) as usize * self.channels).min(out.len());
             out.truncate(keep);
+        } else {
+            out.extend_from_slice(&tail);
         }
         self.effects(out, true)
     }

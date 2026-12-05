@@ -28,22 +28,28 @@ pub(crate) struct ProcessState {
     per_track: bool,
     ceiling_on: bool,
     ceiling: f64,
-    gain: f64,
+    pub(crate) gain: f64,
     bits: String,
     rate: String,
     dither: Dither,
     channels: String,
     use_convert_format: bool,
-    mixer_on: bool,
-    combine: bool,
-    mono: bool,
-    tracks: Vec<Track>,
-    labels: Vec<String>,
+    pub(crate) mixer_on: bool,
+    pub(crate) combine: bool,
+    pub(crate) mono: bool,
+    pub(crate) tracks: Vec<Track>,
+    pub(crate) labels: Vec<String>,
     width_on: bool,
     width: f64,
     pub plugins: Vec<PluginSlot>,
     /// A live instance per slot, for parameter names and value text.
     live: Vec<Option<Box<dyn Plugin>>>,
+    /// The master chain is on (each plugin has its own bypass too).
+    pub(crate) master_fx_on: bool,
+    /// Live instances for each track's plugins, like `live`.
+    track_live: Vec<Vec<Option<Box<dyn Plugin>>>>,
+    /// The FX chain window, when it's open.
+    pub(crate) fx_open: Option<FxTarget>,
     pub available: Vec<PluginInfo>,
     pub scanned: bool,
     pick: usize,
@@ -80,11 +86,38 @@ impl Default for ProcessState {
             width: 1.0,
             plugins: Vec::new(),
             live: Vec::new(),
+            master_fx_on: true,
+            track_live: Vec::new(),
+            fx_open: None,
             available: Vec::new(),
             scanned: false,
             pick: 0,
             plugin_error: String::new(),
         }
+    }
+}
+
+/// Whose plugin chain the FX window shows.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum FxTarget {
+    Master,
+    /// Index into the mixer's tracks.
+    Track(usize),
+}
+
+/// Make tracks for every channel of `sources`, where each channel sits.
+pub(crate) fn make_tracks(p: &mut ProcessState, sources: &[PathBuf]) {
+    match effects::track_labels(sources) {
+        Ok(labels) => {
+            let n = labels.len();
+            p.tracks = (0..n).map(|c| Track { pan: Some(Mixer::default_pan(c, n)), ..Track::new(c) }).collect();
+            p.labels = labels;
+        }
+        Err(e) => p.labels = vec![format!("error: {e}")],
+    }
+    p.track_live.clear();
+    if matches!(p.fx_open, Some(FxTarget::Track(_))) {
+        p.fx_open = None;
     }
 }
 
@@ -144,7 +177,7 @@ impl App {
             fade_out: if p.fade_out_on { p.fade_out } else { 0.0 },
             fade_curve: p.curve,
             eq: p.eq.clone(),
-            plugins: p.plugins.clone(),
+            plugins: if p.master_fx_on { p.plugins.clone() } else { Vec::new() },
             normalize: match p.norm {
                 NormKind::Off => None,
                 NormKind::Lufs => Some(Normalize::Lufs(p.lufs)),
@@ -167,6 +200,7 @@ impl App {
         let files = self.lossless_targets();
         let busy = self.busy();
         let mut scan = false;
+        let mut open_fx = None;
         egui::ScrollArea::vertical().id_salt("process").show(ui, |ui| {
             let p = &mut self.process;
             ui.add_space(4.0);
@@ -213,16 +247,7 @@ impl App {
                         .help("process.make_tracks")
                         .clicked()
                     {
-                        match effects::track_labels(&sources) {
-                            Ok(labels) => {
-                                let n = labels.len();
-                                p.tracks = (0..n)
-                                    .map(|c| Track { pan: Some(Mixer::default_pan(c, n)), ..Track::new(c) })
-                                    .collect();
-                                p.labels = labels;
-                            }
-                            Err(e) => p.labels = vec![format!("error: {e}")],
-                        }
+                        make_tracks(p, &sources);
                     }
                     ui.label(if p.combine {
                         "from the channels of all selected files"
@@ -251,6 +276,14 @@ impl App {
                             .changed()
                         {
                             t.pan = Some(pan);
+                        }
+                        let fx = format!("FX ({})", t.plugins.len());
+                        if ui
+                            .add(egui::Button::new(fx).selected(p.fx_open == Some(FxTarget::Track(i))))
+                            .help("mixer.fx")
+                            .clicked()
+                        {
+                            open_fx = Some(FxTarget::Track(i));
                         }
                         ui.collapsing(format!("EQ ({})", t.eq.len()), |ui| {
                             eq_editor(ui, &format!("t{i}"), &mut t.eq);
@@ -285,112 +318,24 @@ impl App {
             ui.separator();
             help::section(ui, "Plugins (VST3)", "process.plugins");
             ui.horizontal(|ui| {
-                if ui
-                    .add_enabled(!busy, egui::Button::new(if p.scanned { "Rescan" } else { "Find plugins" }))
-                    .help("process.find_plugins")
-                    .clicked()
-                {
-                    scan = true;
-                }
-                if !p.available.is_empty() {
-                    let label = p.available.get(p.pick).map_or(String::new(), |i| i.to_string());
-                    egui::ComboBox::from_id_salt("plugpick")
-                        .selected_text(label)
-                        .width(320.0)
-                        .show_ui(ui, |ui| {
-                            for (i, info) in p.available.iter().enumerate() {
-                                ui.selectable_value(&mut p.pick, i, info.to_string());
-                            }
-                        })
-                        .response
-                        .help("process.plugin_pick");
-                    if ui.button("Add").help("process.plugin_add").clicked() {
-                        if let Some(info) = p.available.get(p.pick).cloned() {
-                            match plug::load(&info) {
-                                Ok(inst) => {
-                                    p.plugins.push(PluginSlot::new(info));
-                                    p.live.push(Some(inst));
-                                    p.plugin_error.clear();
-                                }
-                                Err(e) => p.plugin_error = e.to_string(),
-                            }
-                        }
-                    }
-                } else if p.scanned {
-                    ui.label("No VST3 effect plugins found in the standard folders.");
+                ui.checkbox(&mut p.master_fx_on, "Master chain on").help("mixer.fx_chain_on");
+                if ui.button("Open in a window").help("mixer.fx").clicked() {
+                    open_fx = Some(FxTarget::Master);
                 }
             });
-            if !p.plugin_error.is_empty() {
-                ui.colored_label(egui::Color32::LIGHT_RED, &p.plugin_error);
-            }
-            p.live.resize_with(p.plugins.len(), || None);
-            let mut remove = None;
-            let mut swap = None;
-            let n = p.plugins.len();
-            for (i, (slot, live)) in p.plugins.iter_mut().zip(p.live.iter_mut()).enumerate() {
-                ui.horizontal(|ui| {
-                    ui.label(format!("{}. {}", i + 1, slot.plugin.name));
-                    ui.checkbox(&mut slot.bypass, "bypass").help("process.plugin_bypass");
-                    if ui.add_enabled(i > 0, egui::Button::new("Up").small()).help("process.plugin_order").clicked() {
-                        swap = Some((i, i - 1));
-                    }
-                    if ui
-                        .add_enabled(i + 1 < n, egui::Button::new("Down").small())
-                        .help("process.plugin_order")
-                        .clicked()
-                    {
-                        swap = Some((i, i + 1));
-                    }
-                    if ui.small_button("Remove").help("process.plugin_order").clicked() {
-                        remove = Some(i);
-                    }
-                });
-                if live.is_none() {
-                    *live = plug::load(&slot.plugin).ok().map(|mut l| {
-                        for &(id, v) in &slot.params {
-                            l.set_param(id, v);
-                        }
-                        l
-                    });
-                }
-                let Some(inst) = live.as_mut() else {
-                    ui.colored_label(egui::Color32::LIGHT_RED, "couldn't load this plugin");
-                    continue;
-                };
-                let settings = egui::CollapsingHeader::new("Settings").id_salt(("plugset", i)).show(ui, |ui| {
-                    egui::Grid::new(("plugparams", i)).show(ui, |ui| {
-                        for pi in inst.params().into_iter().filter(|p| !p.hidden && !p.read_only && !p.bypass) {
-                            let mut v = inst.param(pi.id);
-                            ui.label(&pi.name);
-                            let text = inst.param_text(pi.id, v);
-                            let slider = egui::Slider::new(&mut v, 0.0..=1.0).show_value(false).text(text);
-                            let slider = if pi.steps > 0 { slider.step_by(1.0 / pi.steps as f64) } else { slider };
-                            if ui.add(slider).changed() {
-                                inst.set_param(pi.id, v);
-                                slot.params.retain(|(id, _)| *id != pi.id);
-                                slot.params.push((pi.id, v));
-                            }
-                            if ui.small_button("reset").clicked() {
-                                inst.set_param(pi.id, pi.default);
-                                slot.params.retain(|(id, _)| *id != pi.id);
-                                slot.params.push((pi.id, pi.default));
-                            }
-                            ui.end_row();
-                        }
-                    });
-                });
-                settings.header_response.help("process.plugin_settings");
-            }
-            if let Some(i) = remove {
-                p.plugins.remove(i);
-                p.live.remove(i);
-            }
-            if let Some((a, b)) = swap {
-                p.plugins.swap(a, b);
-                p.live.swap(a, b);
-            }
+            scan |= chain_ui(
+                ui,
+                "master",
+                &mut p.plugins,
+                &mut p.live,
+                &p.available,
+                &mut p.pick,
+                &mut p.plugin_error,
+                p.scanned,
+                busy,
+            );
             ui.label(
-                "Plugins run after the EQ, on every file. Their own editor windows aren't shown yet: use the sliders.",
+                "The master chain runs after the EQ, on every file. Each track can have its own chain too (its FX button). Plugins' own windows aren't shown yet: use the sliders.",
             );
 
             ui.separator();
@@ -467,16 +412,11 @@ impl App {
             );
         });
 
+        if let Some(t) = open_fx {
+            self.process.fx_open = Some(t);
+        }
         if scan {
-            self.start(ctx, "Find plugins", |r| {
-                let (list, failed) = plug::scan(&[]);
-                for (p, e) in &failed {
-                    r.line(format!("skipped {}: {e}", p.display()));
-                }
-                r.line(format!("found {} plugins", list.len()));
-                r.send(Msg::Plugins(list));
-                true
-            });
+            self.scan_plugins(ctx);
         }
         ui.separator();
         let opts = self.process_options();
@@ -741,6 +681,238 @@ impl App {
 }
 
 /// Rows of EQ bands with add/remove buttons.
+/// A plugin chain: add, reorder, bypass and remove plugins, and set their
+/// parameters. Returns true when the person asked to look for plugins.
+#[allow(clippy::too_many_arguments)]
+fn chain_ui(
+    ui: &mut egui::Ui,
+    id: &str,
+    slots: &mut Vec<PluginSlot>,
+    live: &mut Vec<Option<Box<dyn Plugin>>>,
+    available: &[PluginInfo],
+    pick: &mut usize,
+    error: &mut String,
+    scanned: bool,
+    busy: bool,
+) -> bool {
+    let mut scan = false;
+    ui.horizontal(|ui| {
+        if ui
+            .add_enabled(!busy, egui::Button::new(if scanned { "Rescan" } else { "Find plugins" }))
+            .help("process.find_plugins")
+            .clicked()
+        {
+            scan = true;
+        }
+        if !available.is_empty() {
+            let label = available.get(*pick).map_or(String::new(), |i| i.to_string());
+            egui::ComboBox::from_id_salt(("plugpick", id))
+                .selected_text(label)
+                .width(300.0)
+                .show_ui(ui, |ui| {
+                    for (i, info) in available.iter().enumerate() {
+                        ui.selectable_value(pick, i, info.to_string());
+                    }
+                })
+                .response
+                .help("process.plugin_pick");
+            if ui.button("Add").help("process.plugin_add").clicked() {
+                if let Some(info) = available.get(*pick).cloned() {
+                    match plug::load(&info) {
+                        Ok(inst) => {
+                            slots.push(PluginSlot::new(info));
+                            live.resize_with(slots.len() - 1, || None);
+                            live.push(Some(inst));
+                            error.clear();
+                        }
+                        Err(e) => *error = e.to_string(),
+                    }
+                }
+            }
+        } else if scanned {
+            ui.label("No VST3 effect plugins found in the standard folders.");
+        } else {
+            ui.weak("Find plugins first: it looks in the standard VST3 folders.");
+        }
+    });
+    if !error.is_empty() {
+        ui.colored_label(egui::Color32::LIGHT_RED, error.as_str());
+    }
+    if slots.is_empty() {
+        ui.weak("No plugins in this chain yet.");
+    }
+    live.resize_with(slots.len(), || None);
+    let mut remove = None;
+    let mut swap = None;
+    let n = slots.len();
+    for (i, (slot, live)) in slots.iter_mut().zip(live.iter_mut()).enumerate() {
+        ui.horizontal(|ui| {
+            let mut on = !slot.bypass;
+            if ui.checkbox(&mut on, "").help("process.plugin_bypass").changed() {
+                slot.bypass = !on;
+            }
+            let name = egui::RichText::new(format!("{}. {}", i + 1, slot.plugin.name));
+            ui.label(if slot.bypass { name.weak().strikethrough() } else { name.strong() });
+            if ui.add_enabled(i > 0, egui::Button::new("Up").small()).help("process.plugin_order").clicked() {
+                swap = Some((i, i - 1));
+            }
+            if ui.add_enabled(i + 1 < n, egui::Button::new("Down").small()).help("process.plugin_order").clicked() {
+                swap = Some((i, i + 1));
+            }
+            if ui.small_button("Remove").help("process.plugin_order").clicked() {
+                remove = Some(i);
+            }
+        });
+        if live.is_none() {
+            *live = plug::load(&slot.plugin).ok().map(|mut l| {
+                for &(id, v) in &slot.params {
+                    l.set_param(id, v);
+                }
+                l
+            });
+        }
+        let Some(inst) = live.as_mut() else {
+            ui.colored_label(egui::Color32::LIGHT_RED, "couldn't load this plugin");
+            continue;
+        };
+        let settings = egui::CollapsingHeader::new("Settings").id_salt(("plugset", id, i)).show(ui, |ui| {
+            egui::Grid::new(("plugparams", id, i)).show(ui, |ui| {
+                for pi in inst.params().into_iter().filter(|p| !p.hidden && !p.read_only && !p.bypass) {
+                    let mut v = inst.param(pi.id);
+                    ui.label(&pi.name);
+                    let text = inst.param_text(pi.id, v);
+                    let slider = egui::Slider::new(&mut v, 0.0..=1.0).show_value(false).text(text);
+                    let slider = if pi.steps > 0 { slider.step_by(1.0 / pi.steps as f64) } else { slider };
+                    if ui.add(slider).changed() {
+                        inst.set_param(pi.id, v);
+                        slot.params.retain(|(id, _)| *id != pi.id);
+                        slot.params.push((pi.id, v));
+                    }
+                    if ui.small_button("reset").clicked() {
+                        inst.set_param(pi.id, pi.default);
+                        slot.params.retain(|(id, _)| *id != pi.id);
+                        slot.params.push((pi.id, pi.default));
+                    }
+                    ui.end_row();
+                }
+            });
+        });
+        settings.header_response.help("process.plugin_settings");
+    }
+    if let Some(i) = remove {
+        slots.remove(i);
+        live.remove(i);
+    }
+    if let Some((a, b)) = swap {
+        slots.swap(a, b);
+        live.swap(a, b);
+    }
+    scan
+}
+
+impl App {
+    pub(crate) fn scan_plugins(&mut self, ctx: &egui::Context) {
+        self.start(ctx, "Find plugins", |r| {
+            let (list, failed) = plug::scan(&[]);
+            for (p, e) in &failed {
+                r.line(format!("skipped {}: {e}", p.display()));
+            }
+            r.line(format!("found {} plugins", list.len()));
+            r.send(Msg::Plugins(list));
+            true
+        });
+    }
+
+    /// The FX window: one track's plugin chain, or the master's.
+    pub(crate) fn fx_window(&mut self, ctx: &egui::Context) {
+        let Some(target) = self.process.fx_open else { return };
+        let busy = self.busy();
+        let p = &mut self.process;
+        let title = match target {
+            FxTarget::Master => "FX: Master".to_string(),
+            FxTarget::Track(i) => match p.tracks.get(i) {
+                Some(t) => {
+                    let label = p.labels.get(i).cloned().unwrap_or_default();
+                    format!("FX: Track {} {label}", t.channel + 1)
+                }
+                None => {
+                    p.fx_open = None;
+                    return;
+                }
+            },
+        };
+        p.track_live.resize_with(p.tracks.len(), Vec::new);
+        let mut open = true;
+        let mut scan = false;
+        egui::Window::new(title)
+            .id(egui::Id::unique("fx-window"))
+            .open(&mut open)
+            .default_size([540.0, 360.0])
+            .min_width(480.0)
+            .default_pos(ctx.content_rect().center_top() + egui::vec2(-270.0, 120.0))
+            .resizable(true)
+            .collapsible(false)
+            .show(ctx, |ui| {
+                let ProcessState { tracks, plugins, live, track_live, available, pick, plugin_error, scanned, .. } = p;
+                let (slots, live, on): (&mut Vec<PluginSlot>, _, bool) = match target {
+                    FxTarget::Master => (plugins, live, p.master_fx_on),
+                    FxTarget::Track(i) => {
+                        let on = !tracks[i].fx_bypass;
+                        (&mut tracks[i].plugins, &mut track_live[i], on)
+                    }
+                };
+                let mut on_now = on;
+                ui.horizontal(|ui| {
+                    ui.checkbox(&mut on_now, "Chain on").help("mixer.fx_chain_on");
+                    let active = slots.iter().filter(|s| !s.bypass).count();
+                    ui.weak(format!("{} plugin{}, {active} on", slots.len(), if slots.len() == 1 { "" } else { "s" }));
+                });
+                ui.separator();
+                egui::ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
+                    ui.add_enabled_ui(true, |ui| {
+                        scan = chain_ui(
+                            ui,
+                            &format!("{target:?}"),
+                            slots,
+                            live,
+                            available,
+                            pick,
+                            plugin_error,
+                            *scanned,
+                            busy,
+                        );
+                    });
+                });
+                ui.separator();
+                ui.weak(
+                    "Plugins are applied when you process or split files. Playback here doesn't run them yet, \
+                     so what you hear is without them.",
+                );
+                if on_now != on {
+                    match target {
+                        FxTarget::Master => p.master_fx_on = on_now,
+                        FxTarget::Track(i) => {
+                            p.tracks[i].fx_bypass = !on_now;
+                            p.mixer_on = true;
+                        }
+                    }
+                }
+                if matches!(target, FxTarget::Track(_)) && !p.tracks.is_empty() {
+                    // Track plugins only run through the mixer.
+                    if p.tracks.iter().any(|t| !t.plugins.is_empty()) {
+                        p.mixer_on = true;
+                    }
+                }
+            });
+        if !open {
+            self.process.fx_open = None;
+        }
+        if scan {
+            self.scan_plugins(ctx);
+        }
+    }
+}
+
 fn eq_editor(ui: &mut egui::Ui, id: &str, eq: &mut Vec<EqBand>) {
     let mut remove = None;
     for (i, b) in eq.iter_mut().enumerate() {

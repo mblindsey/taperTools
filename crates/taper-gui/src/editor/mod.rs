@@ -2,7 +2,7 @@
 //! playback, split points (track markers), cue sheets and splitting.
 
 mod clipscan;
-mod meter;
+pub(crate) mod meter;
 mod peaks;
 mod player;
 mod source;
@@ -87,6 +87,13 @@ pub(crate) struct EditorState {
     /// Silence finder: level (dBFS) and shortest gap (seconds).
     gap_db: f64,
     gap_secs: f64,
+    /// A meter for each mixer track.
+    track_meters: Vec<meter::TrackMeter>,
+    /// The mixer dock and the split list are showing.
+    show_mixer: bool,
+    show_splits: bool,
+    /// The file the mixer's tracks were last made for.
+    tracks_for: Option<PathBuf>,
     /// Stereo recentering: on/off, and its settings (amount in percent).
     pub(crate) recenter_on: bool,
     rc_amount: f64,
@@ -124,6 +131,10 @@ impl Default for EditorState {
             redo: Vec::new(),
             gap_db: -40.0,
             gap_secs: 2.0,
+            track_meters: Vec::new(),
+            show_mixer: true,
+            show_splits: true,
+            tracks_for: None,
             recenter_on: false,
             rc_amount: 100.0,
             rc_response: Recenter::default().response,
@@ -507,6 +518,7 @@ impl App {
         let options = self.process_options().ok();
         let busy = self.busy();
         let ed = &mut self.editor;
+        let mix = &mut self.process;
         ed.poll_detail();
 
         // ---- file row
@@ -568,6 +580,16 @@ impl App {
             return;
         };
         let total = ed.file.as_ref().map_or(0, |f| f.frames);
+        let n_ch = ed.file.as_ref().map_or(0, |f| f.format.channels as usize);
+
+        // ---- the mixer's tracks are this file's channels
+        if let Some(f) = &ed.file {
+            let stale = mix.tracks.is_empty() || (!mix.combine && mix.tracks.iter().any(|t| t.channel >= n_ch));
+            if stale && ed.tracks_for.as_ref() != Some(&f.path) {
+                ed.tracks_for = Some(f.path.clone());
+                crate::process_tab::make_tracks(mix, std::slice::from_ref(&f.path));
+            }
+        }
 
         // ---- keep live playback in step with the Process tab
         let (popts, key) = match (&options, ed.audition) {
@@ -687,6 +709,9 @@ impl App {
             }
             ui.separator();
             ui.checkbox(&mut ed.audition, "Hear Process tab settings").help("editor.audition");
+            ui.separator();
+            ui.toggle_value(&mut ed.show_mixer, "Mixer").help("mixer.show");
+            ui.toggle_value(&mut ed.show_splits, "Split list").help("editor.show_splits");
             if let Some(p) = &ed.player {
                 ui.weak(&p.device);
                 if let Some(w) = p.warning() {
@@ -700,10 +725,24 @@ impl App {
         if ed.meter.update(now, counts) {
             ctx.request_repaint();
         }
+        // Each track's meter: its channel as recorded, after its level, mute and solo.
+        let levels = ed.player.as_ref().map(|p| p.take_channel_levels(n_ch)).unwrap_or_default();
+        let any_solo = mix.tracks.iter().any(|t| t.solo);
+        ed.track_meters.resize_with(mix.tracks.len(), Default::default);
+        for (t, m) in mix.tracks.iter().zip(&mut ed.track_meters) {
+            let heard = !t.mute && (!any_solo || t.solo);
+            let raw = levels.get(t.channel).copied().unwrap_or(0.0);
+            let v = if heard { raw * 10f32.powf(t.gain_db as f32 / 20.0) } else { 0.0 };
+            if m.update(v) {
+                ctx.request_repaint();
+            }
+        }
         let mut jump = None;
         ui.horizontal(|ui| {
-            ed.meter.show(ui, 240.0);
-            ui.separator();
+            if !ed.show_mixer {
+                ed.meter.show(ui, 240.0);
+                ui.separator();
+            }
             let Some(f) = ed.file.as_ref() else { return };
             let res = f.clips.result.lock().unwrap();
             match res.as_ref() {
@@ -774,7 +813,7 @@ impl App {
         });
 
         // ---- split tools
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if ui.button("Add split (M)").help("editor.add_split").clicked() {
                 let at = ed.position();
                 ed.add_mark(at);
@@ -826,11 +865,8 @@ impl App {
                     }
                 }
             }
-            ui.label(&ed.message);
-        });
-
-        // ---- silence finder
-        ui.horizontal(|ui| {
+            ui.separator();
+            // ---- silence finder
             let ready = ed.file.as_ref().is_some_and(|f| f.peaks.finished.load(Ordering::Relaxed));
             if ui.add_enabled(ready, egui::Button::new("Find gaps")).help("editor.find_gaps").clicked() {
                 let n = ed.split_at_gaps();
@@ -846,15 +882,155 @@ impl App {
             ui.label("for at least");
             ui.add(egui::DragValue::new(&mut ed.gap_secs).range(0.2..=30.0).speed(0.05).suffix(" s"))
                 .help("editor.gap_length");
+            ui.label(&ed.message);
         });
 
-        // ---- waveform
-        let avail = ui.available_height();
-        let wave_h = (avail * 0.5).clamp(160.0, 600.0);
+        // ---- the mixer dock (bottom) and the split list (right)
+        let mut split_now = false;
+        let mut jump = None;
+        let mut delete = None;
+        let mut open_fx = None;
+        let mut mix_changed = false;
+        if ed.show_mixer {
+            egui::Panel::bottom("editor-mixer")
+                .resizable(true)
+                .default_size(250.0)
+                .size_range(190.0..=520.0)
+                .frame(egui::Frame::new().fill(Color32::from_gray(24)).inner_margin(6.0))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.strong("Mixer").help("mixer.show");
+                        ui.weak(if mix.mixer_on {
+                            "the Process tab's mixer: what you set here is used when you process or split"
+                        } else {
+                            "touch a control to turn the mixer on (as recorded until then)"
+                        });
+                    });
+                    let h = ui.available_height().max(180.0);
+                    egui::ScrollArea::horizontal().id_salt("mixer-strips").show(ui, |ui| {
+                        ui.horizontal_top(|ui| {
+                            ui.spacing_mut().item_spacing.x = 4.0;
+                            let mono_before = mix.mono;
+                            let master = crate::mixer::MasterStrip {
+                                gain_db: &mut mix.gain,
+                                mono: &mut mix.mono,
+                                fx_on: &mut mix.master_fx_on,
+                                fx_count: mix.plugins.len(),
+                                fx_open: mix.fx_open == Some(crate::process_tab::FxTarget::Master),
+                            };
+                            let act = crate::mixer::master_strip(ui, master, &mut ed.meter, h);
+                            if act.open_fx {
+                                open_fx = Some(crate::process_tab::FxTarget::Master);
+                            }
+                            if mix.mono != mono_before {
+                                mix_changed = true;
+                            }
+                            ui.add_space(6.0);
+                            let n = mix.tracks.len();
+                            for i in 0..n {
+                                let label = mix.labels.get(i).cloned().unwrap_or_default();
+                                let fx_open = mix.fx_open == Some(crate::process_tab::FxTarget::Track(i));
+                                let act = crate::mixer::track_strip(
+                                    ui,
+                                    i,
+                                    &label,
+                                    &mut mix.tracks[i],
+                                    n_ch,
+                                    &mut ed.track_meters[i],
+                                    fx_open,
+                                    h,
+                                );
+                                mix_changed |= act.changed;
+                                if act.open_fx {
+                                    open_fx = Some(crate::process_tab::FxTarget::Track(i));
+                                }
+                            }
+                        });
+                    });
+                });
+        }
+        if ed.show_splits {
+            egui::Panel::right("editor-splits")
+                .resizable(true)
+                .default_size(340.0)
+                .size_range(240.0..=800.0)
+                .show(ui, |ui| {
+                    ui.strong("Splits: the CD tracks this file will be cut into").help("editor.show_splits");
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label("Album").help("editor.album");
+                        ui.add(egui::TextEdit::singleline(&mut ed.album_title).hint_text("title").desired_width(150.0))
+                            .help("editor.album");
+                        ui.add(egui::TextEdit::singleline(&mut ed.album_performer).hint_text("performer").desired_width(110.0))
+                            .help("editor.album");
+                        ui.separator();
+                        ui.label("File names").help("editor.file_names");
+                        ui.add(egui::TextEdit::singleline(&mut ed.pattern).desired_width(110.0)).help("editor.file_names");
+                        ui.checkbox(&mut ed.use_convert_format, "Convert tab's format and folder")
+                            .help("editor.use_convert_format");
+                    });
+                    ui.horizontal_wrapped(|ui| {
+                        let n = ed.marks.len();
+                        if ui
+                            .add_enabled(!busy && n > 1, egui::Button::new(format!("Split into {n} tracks")))
+                            .help("editor.split")
+                            .clicked()
+                        {
+                            split_now = true;
+                        }
+                        if n > 99 {
+                            ui.colored_label(Color32::from_rgb(220, 90, 70), "A CD holds at most 99 tracks.");
+                        }
+                        ui.weak("Double-click the waveform or press M while playing to add a split; drag a split to move it.");
+                    });
+                    egui::ScrollArea::vertical().id_salt("editor-tracks").auto_shrink(false).show(ui, |ui| {
+                        egui::Grid::new("editor-track-grid").striped(true).num_columns(6).show(ui, |ui| {
+                            ui.strong("#");
+                            ui.strong("Start");
+                            ui.strong("Length");
+                            ui.strong("Title");
+                            ui.strong("Performer");
+                            ui.label("");
+                            ui.end_row();
+                            let starts: Vec<u64> = ed.marks.iter().map(|m| m.frame).collect();
+                            for (i, m) in ed.marks.iter_mut().enumerate() {
+                                let end = starts.get(i + 1).copied().unwrap_or(total);
+                                let sel = ed.selected == Some(i);
+                                if ui.selectable_label(sel, format!("{:02}", i + 1)).clicked() {
+                                    jump = Some(i);
+                                }
+                                ui.monospace(clock(m.frame, rate));
+                                let len = end - m.frame;
+                                if len < 4 * rate as u64 {
+                                    ui.label(
+                                        egui::RichText::new(clock(len, rate)).monospace().color(Color32::from_rgb(220, 90, 70)),
+                                    )
+                                    .help("editor.short_track");
+                                } else {
+                                    ui.monospace(clock(len, rate));
+                                }
+                                ui.add_sized([150.0, 18.0], egui::TextEdit::singleline(&mut m.title));
+                                ui.add_sized([90.0, 18.0], egui::TextEdit::singleline(&mut m.performer));
+                                if i > 0 && ui.small_button("Remove").on_hover_text("Remove this split").clicked() {
+                                    delete = Some(i);
+                                }
+                                ui.end_row();
+                            }
+                        });
+                    });
+                });
+        }
+
+        // ---- track lanes: controls on the left, the waveform on the right
+        const HEADER_W: f32 = 236.0;
         let overview_h = 36.0;
-        let (ov_rect, ov_resp) =
-            ui.allocate_exact_size(Vec2::new(ui.available_width(), overview_h), Sense::click_and_drag());
-        let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), wave_h), Sense::click_and_drag());
+        let (ov_row, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), overview_h), Sense::hover());
+        let ov_rect = Rect::from_min_max(Pos2::new(ov_row.left() + HEADER_W, ov_row.top()), ov_row.max);
+        let ov_resp = ui.interact(ov_rect, ui.scope_id().with("overview"), Sense::click_and_drag());
+        let lanes_h = (ui.available_height() - 2.0).max(40.0);
+        let (lanes, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), lanes_h), Sense::hover());
+        let rect = Rect::from_min_max(Pos2::new(lanes.left() + HEADER_W, lanes.top()), lanes.max);
+        let resp = ui.interact(rect, ui.scope_id().with("wave"), Sense::click_and_drag());
+        let headers = Rect::from_min_max(lanes.min, Pos2::new(rect.left() - 2.0, lanes.bottom()));
         let width = rect.width();
         if (width - ed.last_width).abs() > 0.5 {
             ed.last_width = width;
@@ -980,72 +1156,67 @@ impl App {
         draw_overview(ed, &painter, ov_rect, total, pos);
         draw_wave(ed, &painter, rect, rate, pos);
 
-        // ---- track list
-        ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            ui.label("Album").help("editor.album");
-            ui.add(egui::TextEdit::singleline(&mut ed.album_title).hint_text("title").desired_width(200.0))
-                .help("editor.album");
-            ui.add(egui::TextEdit::singleline(&mut ed.album_performer).hint_text("performer").desired_width(160.0))
-                .help("editor.album");
-            ui.separator();
-            ui.label("File names").help("editor.file_names");
-            ui.add(egui::TextEdit::singleline(&mut ed.pattern).desired_width(110.0)).help("editor.file_names");
-            ui.checkbox(&mut ed.use_convert_format, "Convert tab's format and folder")
-                .help("editor.use_convert_format");
-        });
-        let mut split_now = false;
-        ui.horizontal(|ui| {
-            let n = ed.marks.len();
-            if ui
-                .add_enabled(!busy && n > 1, egui::Button::new(format!("Split into {n} tracks")))
-                .help("editor.split")
-                .clicked()
-            {
-                split_now = true;
-            }
-            if n > 99 {
-                ui.colored_label(Color32::from_rgb(220, 90, 70), "A CD holds at most 99 tracks.");
-            }
-            ui.label("Double-click the waveform or press M while playing to add a split; drag a split to move it.");
-        });
-        let mut jump = None;
-        let mut delete = None;
-        egui::ScrollArea::vertical().id_salt("editor-tracks").auto_shrink(false).show(ui, |ui| {
-            egui::Grid::new("editor-track-grid").striped(true).num_columns(6).show(ui, |ui| {
-                ui.strong("#");
-                ui.strong("Start");
-                ui.strong("Length");
-                ui.strong("Title");
-                ui.strong("Performer");
-                ui.label("");
-                ui.end_row();
-                let starts: Vec<u64> = ed.marks.iter().map(|m| m.frame).collect();
-                for (i, m) in ed.marks.iter_mut().enumerate() {
-                    let end = starts.get(i + 1).copied().unwrap_or(total);
-                    let sel = ed.selected == Some(i);
-                    if ui.selectable_label(sel, format!("{:02}", i + 1)).clicked() {
-                        jump = Some(i);
+        // Lane headers, one per channel, lined up with the waveform's lanes.
+        {
+            let hp = ui.painter_at(ov_row.union(headers));
+            hp.rect_filled(
+                Rect::from_min_max(ov_row.min, Pos2::new(headers.right(), ov_row.bottom())),
+                2.0,
+                Color32::from_gray(30),
+            );
+            hp.text(
+                Pos2::new(ov_row.left() + 8.0, ov_row.center().y),
+                Align2::LEFT_CENTER,
+                format!("{} track{}", n_ch, if n_ch == 1 { "" } else { "s" }),
+                FontId::proportional(12.0),
+                Color32::from_gray(170),
+            );
+            let ruler_h = 16.0;
+            hp.rect_filled(
+                Rect::from_min_size(headers.min, Vec2::new(headers.width(), ruler_h)),
+                0.0,
+                Color32::from_gray(16),
+            );
+            let lane_h = (headers.height() - ruler_h) / n_ch.max(1) as f32;
+            for c in 0..n_ch {
+                let top = headers.top() + ruler_h + c as f32 * lane_h;
+                let r = Rect::from_min_size(Pos2::new(headers.left(), top), Vec2::new(headers.width(), lane_h));
+                let wave_lane = Rect::from_min_max(Pos2::new(rect.left(), top), Pos2::new(rect.right(), top + lane_h));
+                match mix.tracks.iter().position(|t| t.channel == c) {
+                    Some(i) => {
+                        let label = mix.labels.get(i).cloned().unwrap_or_default();
+                        let fx_open = mix.fx_open == Some(crate::process_tab::FxTarget::Track(i));
+                        let t = &mut mix.tracks[i];
+                        let heard = !t.mute && (!any_solo || t.solo);
+                        let act = crate::mixer::lane_header(ui, r, i, &label, t, n_ch, fx_open, !heard);
+                        mix_changed |= act.changed;
+                        if act.open_fx {
+                            open_fx = Some(crate::process_tab::FxTarget::Track(i));
+                        }
+                        if !heard {
+                            painter.rect_filled(wave_lane, 0.0, Color32::from_black_alpha(140));
+                        }
                     }
-                    ui.monospace(clock(m.frame, rate));
-                    let len = end - m.frame;
-                    if len < 4 * rate as u64 {
-                        ui.label(
-                            egui::RichText::new(clock(len, rate)).monospace().color(Color32::from_rgb(220, 90, 70)),
-                        )
-                        .help("editor.short_track");
-                    } else {
-                        ui.monospace(clock(len, rate));
+                    None => {
+                        hp.rect_filled(r, 0.0, Color32::from_gray(30));
+                        hp.text(
+                            r.left_center() + Vec2::new(10.0, 0.0),
+                            Align2::LEFT_CENTER,
+                            format!("{}  not in the mix", c + 1),
+                            FontId::proportional(12.0),
+                            Color32::from_gray(140),
+                        );
                     }
-                    ui.add_sized([260.0, 18.0], egui::TextEdit::singleline(&mut m.title));
-                    ui.add_sized([140.0, 18.0], egui::TextEdit::singleline(&mut m.performer));
-                    if i > 0 && ui.small_button("Remove").on_hover_text("Remove this split").clicked() {
-                        delete = Some(i);
-                    }
-                    ui.end_row();
                 }
-            });
-        });
+            }
+        }
+        if mix_changed {
+            mix.mixer_on = true;
+        }
+        if let Some(t) = open_fx {
+            mix.fx_open = if mix.fx_open == Some(t) { None } else { Some(t) };
+        }
+
         if let Some(i) = jump {
             ed.selected = Some(i);
             let f = ed.marks[i].frame;

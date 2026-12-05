@@ -1,0 +1,500 @@
+//! Mixer controls in the style of a recording program's mixer: a pan knob,
+//! a fader, small lit buttons (mute, solo, polarity, FX), the lane header
+//! for a track in the editor, and a channel strip for the editor's mixer
+//! dock. The look is drawn here, not taken from the theme, so the strips
+//! read the same on any system.
+
+use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, Vec2};
+use taper_core::effects::{Mixer, Track};
+
+use crate::help::HelpExt;
+
+/// Colours that tell the tracks apart (lane stripes and strip labels).
+pub const TRACK_COLORS: [Color32; 8] = [
+    Color32::from_rgb(64, 170, 160),
+    Color32::from_rgb(214, 160, 70),
+    Color32::from_rgb(140, 120, 210),
+    Color32::from_rgb(210, 100, 110),
+    Color32::from_rgb(110, 170, 80),
+    Color32::from_rgb(80, 140, 210),
+    Color32::from_rgb(200, 130, 190),
+    Color32::from_rgb(170, 170, 90),
+];
+
+pub fn track_color(i: usize) -> Color32 {
+    TRACK_COLORS[i % TRACK_COLORS.len()]
+}
+
+/// The accent for the on state of FX and the master.
+pub const ACCENT: Color32 = Color32::from_rgb(64, 190, 170);
+const MUTE_ON: Color32 = Color32::from_rgb(215, 75, 65);
+const SOLO_ON: Color32 = Color32::from_rgb(230, 190, 50);
+const INVERT_ON: Color32 = Color32::from_rgb(120, 150, 230);
+const PANEL: Color32 = Color32::from_gray(38);
+const PANEL_DARK: Color32 = Color32::from_gray(28);
+
+/// Width of a track strip in the dock.
+pub const STRIP_W: f32 = 78.0;
+/// Width of the master strip.
+pub const MASTER_W: f32 = 112.0;
+
+/// `C`, `L40`, `R100`.
+pub fn pan_text(pan: f64) -> String {
+    match pan {
+        x if x.abs() < 0.005 => "C".to_string(),
+        x if x < 0.0 => format!("L{:.0}", -x * 100.0),
+        x => format!("R{:.0}", x * 100.0),
+    }
+}
+
+/// `+1.5 dB`, `-inf`.
+pub fn db_text(db: f64) -> String {
+    if db <= FADER_MIN {
+        "-inf".into()
+    } else {
+        format!("{db:+.1}")
+    }
+}
+
+/// A small lit button: dark when off, filled with `color` when on.
+pub fn lit_button(ui: &mut egui::Ui, on: bool, text: &str, color: Color32, size: Vec2) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+    if ui.is_rect_visible(rect) {
+        let hover = resp.hovered();
+        let fill = match (on, hover) {
+            (true, _) => color,
+            (false, true) => Color32::from_gray(66),
+            (false, false) => Color32::from_gray(52),
+        };
+        let p = ui.painter();
+        p.rect_filled(rect, 3.0, fill);
+        p.rect_stroke(rect, 3.0, Stroke::new(1.0, Color32::from_gray(20)), egui::StrokeKind::Inside);
+        let text_color = if on { Color32::from_gray(15) } else { color.gamma_multiply(0.9) };
+        p.text(rect.center(), Align2::CENTER_CENTER, text, FontId::proportional(12.0), text_color);
+    }
+    resp
+}
+
+/// A toggle made of [`lit_button`].
+pub fn lit_toggle(ui: &mut egui::Ui, value: &mut bool, text: &str, color: Color32, size: Vec2) -> egui::Response {
+    let mut resp = lit_button(ui, *value, text, color, size);
+    if resp.clicked() {
+        *value = !*value;
+        resp.mark_changed();
+    }
+    resp
+}
+
+/// A power switch for a plugin chain: lit when the chain is on.
+pub fn power_toggle(ui: &mut egui::Ui, on: &mut bool, size: Vec2) -> egui::Response {
+    let (rect, mut resp) = ui.allocate_exact_size(size, Sense::click());
+    if resp.clicked() {
+        *on = !*on;
+        resp.mark_changed();
+    }
+    if ui.is_rect_visible(rect) {
+        let p = ui.painter();
+        let fill = if resp.hovered() { Color32::from_gray(66) } else { Color32::from_gray(52) };
+        p.rect_filled(rect, 3.0, fill);
+        let c = rect.center();
+        let r = rect.height().min(rect.width()) * 0.28;
+        let color = if *on { ACCENT } else { Color32::from_gray(120) };
+        // A ring open at the top with a line through the gap.
+        let pts: Vec<Pos2> = (0..=24)
+            .map(|k| {
+                let a = -std::f32::consts::FRAC_PI_2 + 0.6 + k as f32 / 24.0 * (std::f32::consts::TAU - 1.2);
+                Pos2::new(c.x + r * a.cos(), c.y + r * a.sin())
+            })
+            .collect();
+        p.add(egui::Shape::line(pts, Stroke::new(1.5, color)));
+        p.line_segment([Pos2::new(c.x, c.y - r - 1.0), Pos2::new(c.x, c.y - 1.0)], Stroke::new(1.5, color));
+    }
+    resp
+}
+
+/// A pan knob: drag up/right for right, down/left for left; double-click
+/// for centre. The arc shows where it points from the centre.
+pub fn pan_knob(ui: &mut egui::Ui, pan: &mut f64, diameter: f32) -> egui::Response {
+    let (rect, mut resp) = ui.allocate_exact_size(Vec2::splat(diameter), Sense::click_and_drag());
+    if resp.dragged() {
+        let d = resp.drag_delta();
+        let fine = ui.input(|i| i.modifiers.shift);
+        let k = if fine { 0.002 } else { 0.01 };
+        let v = (*pan + (d.x - d.y) as f64 * k).clamp(-1.0, 1.0);
+        if v != *pan {
+            *pan = v;
+            resp.mark_changed();
+        }
+    }
+    if resp.double_clicked() {
+        *pan = 0.0;
+        resp.mark_changed();
+    }
+    if resp.hovered() {
+        // The scroll wheel nudges it too.
+        let scroll = ui.input(|i| i.smooth_scroll_delta.y);
+        if scroll != 0.0 {
+            *pan = (*pan + scroll as f64 * 0.002).clamp(-1.0, 1.0);
+            resp.mark_changed();
+        }
+    }
+    if ui.is_rect_visible(rect) {
+        let p = ui.painter();
+        let c = rect.center();
+        let r = diameter / 2.0 - 1.0;
+        p.circle_filled(c, r, Color32::from_gray(30));
+        // Arc from the top (centre) to the value.
+        let start = -std::f32::consts::FRAC_PI_2;
+        let span = *pan as f32 * 2.4;
+        let steps = 16;
+        if span.abs() > 0.01 {
+            let pts: Vec<Pos2> = (0..=steps)
+                .map(|k| {
+                    let a = start + span * k as f32 / steps as f32;
+                    Pos2::new(c.x + (r - 1.5) * a.cos(), c.y + (r - 1.5) * a.sin())
+                })
+                .collect();
+            p.add(egui::Shape::line(pts, Stroke::new(2.5, ACCENT)));
+        }
+        let body = if resp.hovered() || resp.dragged() { Color32::from_gray(150) } else { Color32::from_gray(125) };
+        p.circle_filled(c, r * 0.62, body);
+        p.circle_stroke(c, r * 0.62, Stroke::new(1.0, Color32::from_gray(60)));
+        let a = start + span;
+        p.line_segment(
+            [
+                Pos2::new(c.x + r * 0.15 * a.cos(), c.y + r * 0.15 * a.sin()),
+                Pos2::new(c.x + r * 0.6 * a.cos(), c.y + r * 0.6 * a.sin()),
+            ],
+            Stroke::new(2.0, Color32::from_gray(20)),
+        );
+    }
+    resp
+}
+
+/// Bottom and top of a fader, dB.
+pub const FADER_MIN: f64 = -60.0;
+pub const FADER_MAX: f64 = 12.0;
+
+/// Fader travel (0 bottom, 1 top) for a level: more room near unity, where
+/// small changes matter, than down in the quiet end.
+fn fader_pos(db: f64) -> f64 {
+    const PTS: [(f64, f64); 4] = [(FADER_MIN, 0.0), (-24.0, 0.3), (0.0, 0.78), (FADER_MAX, 1.0)];
+    let db = db.clamp(FADER_MIN, FADER_MAX);
+    for w in PTS.windows(2) {
+        let ((d0, p0), (d1, p1)) = (w[0], w[1]);
+        if db <= d1 {
+            return p0 + (db - d0) / (d1 - d0) * (p1 - p0);
+        }
+    }
+    1.0
+}
+
+fn fader_db(pos: f64) -> f64 {
+    const PTS: [(f64, f64); 4] = [(FADER_MIN, 0.0), (-24.0, 0.3), (0.0, 0.78), (FADER_MAX, 1.0)];
+    let pos = pos.clamp(0.0, 1.0);
+    for w in PTS.windows(2) {
+        let ((d0, p0), (d1, p1)) = (w[0], w[1]);
+        if pos <= p1 {
+            return d0 + (pos - p0) / (p1 - p0) * (d1 - d0);
+        }
+    }
+    FADER_MAX
+}
+
+/// A vertical fader for a level in dB. Drag the cap (Shift for fine
+/// steps), double-click for 0 dB.
+pub fn fader(ui: &mut egui::Ui, db: &mut f64, size: Vec2) -> egui::Response {
+    let (rect, mut resp) = ui.allocate_exact_size(size, Sense::click_and_drag());
+    let cap_h = 22.0;
+    let top = rect.top() + cap_h / 2.0;
+    let bottom = rect.bottom() - cap_h / 2.0;
+    let travel = (bottom - top).max(1.0);
+    if resp.dragged() {
+        let fine = ui.input(|i| i.modifiers.shift);
+        let dy = -resp.drag_delta().y as f64 / travel as f64 * if fine { 0.2 } else { 1.0 };
+        let v = (fader_db(fader_pos(*db) + dy) * 10.0).round() / 10.0;
+        if v != *db {
+            *db = v;
+            resp.mark_changed();
+        }
+    }
+    if resp.double_clicked() {
+        *db = 0.0;
+        resp.mark_changed();
+    }
+    if resp.hovered() {
+        let scroll = ui.input(|i| i.smooth_scroll_delta.y);
+        if scroll != 0.0 {
+            *db = ((*db + scroll as f64 * 0.02).clamp(FADER_MIN, FADER_MAX) * 10.0).round() / 10.0;
+            resp.mark_changed();
+        }
+    }
+    if ui.is_rect_visible(rect) {
+        let p = ui.painter();
+        let x = rect.center().x;
+        let groove = Rect::from_min_max(Pos2::new(x - 2.0, top), Pos2::new(x + 2.0, bottom));
+        p.rect_filled(groove, 2.0, Color32::from_gray(12));
+        // Unity mark.
+        let y0 = bottom - fader_pos(0.0) as f32 * travel;
+        p.line_segment(
+            [Pos2::new(rect.left() + 2.0, y0), Pos2::new(rect.right() - 2.0, y0)],
+            Stroke::new(1.0, Color32::from_gray(90)),
+        );
+        let y = bottom - fader_pos(*db) as f32 * travel;
+        let cap = Rect::from_center_size(Pos2::new(x, y), Vec2::new(rect.width().min(26.0), cap_h));
+        let body = if resp.hovered() || resp.dragged() { Color32::from_gray(185) } else { Color32::from_gray(160) };
+        p.rect_filled(cap, 3.0, body);
+        p.rect_stroke(cap, 3.0, Stroke::new(1.0, Color32::from_gray(40)), egui::StrokeKind::Inside);
+        p.line_segment(
+            [Pos2::new(cap.left() + 3.0, y), Pos2::new(cap.right() - 3.0, y)],
+            Stroke::new(2.0, Color32::from_gray(30)),
+        );
+    }
+    resp
+}
+
+/// What a lane header or strip asks for.
+#[derive(Default)]
+pub struct StripAction {
+    /// A mixer setting changed (the mixer should be turned on).
+    pub changed: bool,
+    /// Open this track's FX window.
+    pub open_fx: bool,
+}
+
+impl StripAction {
+    fn take(&mut self, r: &egui::Response) {
+        self.changed |= r.changed();
+    }
+}
+
+/// The FX button with its chain switch beside it.
+fn fx_buttons(ui: &mut egui::Ui, t: &mut Track, fx_open: bool, act: &mut StripAction, w: f32) {
+    let n = t.plugins.len();
+    let lit = fx_open || (n > 0 && !t.fx_bypass);
+    let label = if n > 0 { format!("FX {n}") } else { "FX".into() };
+    if lit_button(ui, lit, &label, ACCENT, Vec2::new(w, 20.0)).help("mixer.fx").clicked() {
+        act.open_fx = true;
+    }
+    let mut on = !t.fx_bypass;
+    let r = power_toggle(ui, &mut on, Vec2::new(20.0, 20.0)).help("mixer.fx_power");
+    if r.changed() {
+        t.fx_bypass = !on;
+    }
+    act.take(&r);
+}
+
+/// Mute, solo and polarity.
+fn msp_buttons(ui: &mut egui::Ui, t: &mut Track, act: &mut StripAction, size: Vec2) {
+    let r = lit_toggle(ui, &mut t.mute, "M", MUTE_ON, size).help("process.mute");
+    act.take(&r);
+    let r = lit_toggle(ui, &mut t.solo, "S", SOLO_ON, size).help("process.solo");
+    act.take(&r);
+    let r = lit_toggle(ui, &mut t.invert, "Ø", INVERT_ON, size).help("process.invert");
+    act.take(&r);
+}
+
+/// The controls at the left end of a track's lane in the editor: name,
+/// mute, solo, polarity, FX, pan and level. `rect` is the header's area.
+#[allow(clippy::too_many_arguments)]
+pub fn lane_header(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    index: usize,
+    label: &str,
+    t: &mut Track,
+    total: usize,
+    fx_open: bool,
+    selected_dim: bool,
+) -> StripAction {
+    let mut act = StripAction::default();
+    let painter = ui.painter_at(rect);
+    let shade = if selected_dim { PANEL_DARK } else { PANEL };
+    painter.rect_filled(rect, 0.0, shade);
+    painter.rect_filled(Rect::from_min_size(rect.min, Vec2::new(5.0, rect.height())), 0.0, track_color(index));
+    painter.line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, Color32::from_gray(18)));
+    let inner = Rect::from_min_max(rect.min + Vec2::new(10.0, 4.0), rect.max - Vec2::new(6.0, 4.0));
+    let mut child =
+        ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(egui::Align::Min)));
+    let ui = &mut child;
+    ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
+    let tall = inner.height() >= 46.0;
+    ui.horizontal(|ui| {
+        ui.label(egui::RichText::new(format!("{}", t.channel + 1)).monospace().strong().color(track_color(index)));
+        let name = if label.is_empty() { format!("Ch {}", t.channel + 1) } else { label.to_string() };
+        ui.add_sized([62.0, 18.0], egui::Label::new(egui::RichText::new(name).strong()).truncate())
+            .help("mixer.track_name");
+        msp_buttons(ui, t, &mut act, Vec2::new(20.0, 20.0));
+        if !tall {
+            fx_buttons(ui, t, fx_open, &mut act, 34.0);
+        }
+    });
+    if tall {
+        ui.horizontal(|ui| {
+            let mut pan = t.pan.unwrap_or_else(|| Mixer::default_pan(t.channel, total));
+            let r = pan_knob(ui, &mut pan, 22.0).help("process.pan");
+            if r.changed() {
+                t.pan = Some(pan);
+            }
+            act.take(&r);
+            ui.add_sized([30.0, 18.0], egui::Label::new(egui::RichText::new(pan_text(pan)).monospace().small()));
+            let r = ui
+                .add(
+                    egui::DragValue::new(&mut t.gain_db)
+                        .range(FADER_MIN..=FADER_MAX)
+                        .speed(0.1)
+                        .fixed_decimals(1)
+                        .suffix(" dB"),
+                )
+                .help("process.gain");
+            act.take(&r);
+            fx_buttons(ui, t, fx_open, &mut act, 34.0);
+        });
+    }
+    act
+}
+
+/// One track's strip in the mixer dock: name, pan, FX, fader beside the
+/// meter, level readout, and mute/solo/polarity.
+#[allow(clippy::too_many_arguments)]
+pub fn track_strip(
+    ui: &mut egui::Ui,
+    index: usize,
+    label: &str,
+    t: &mut Track,
+    total: usize,
+    meter: &mut crate::editor::meter::TrackMeter,
+    fx_open: bool,
+    height: f32,
+) -> StripAction {
+    let mut act = StripAction::default();
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(STRIP_W, height), Sense::hover());
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, 3.0, PANEL);
+    let foot = Rect::from_min_max(Pos2::new(rect.left(), rect.bottom() - 18.0), rect.max);
+    painter.rect_filled(foot, 3.0, track_color(index).gamma_multiply(0.75));
+    let name = if label.is_empty() { format!("Ch {}", t.channel + 1) } else { label.to_string() };
+    painter.text(
+        foot.center(),
+        Align2::CENTER_CENTER,
+        format!("{} {name}", t.channel + 1),
+        FontId::proportional(11.0),
+        Color32::from_gray(15),
+    );
+    let inner = Rect::from_min_max(rect.min + Vec2::new(4.0, 4.0), Pos2::new(rect.right() - 4.0, foot.top() - 3.0));
+    let mut child =
+        ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(egui::Align::Center)));
+    let ui = &mut child;
+    ui.spacing_mut().item_spacing = Vec2::new(3.0, 3.0);
+    let mut pan = t.pan.unwrap_or_else(|| Mixer::default_pan(t.channel, total));
+    let r = pan_knob(ui, &mut pan, 26.0).help("process.pan");
+    if r.changed() {
+        t.pan = Some(pan);
+    }
+    act.take(&r);
+    ui.label(egui::RichText::new(pan_text(pan)).monospace().small());
+    ui.horizontal(|ui| {
+        ui.add_space(1.0);
+        fx_buttons(ui, t, fx_open, &mut act, inner.width() - 26.0);
+    });
+    // Fader and meter side by side, filling what's left above the buttons.
+    let below = 20.0 + 20.0 + 8.0;
+    let fh = (ui.available_height() - below).max(60.0);
+    ui.horizontal(|ui| {
+        let r = fader(ui, &mut t.gain_db, Vec2::new(30.0, fh)).help("mixer.fader");
+        act.take(&r);
+        meter.show(ui, fh);
+    });
+    let r = ui
+        .add(
+            egui::DragValue::new(&mut t.gain_db)
+                .range(FADER_MIN..=FADER_MAX)
+                .speed(0.1)
+                .custom_formatter(|v, _| db_text(v)),
+        )
+        .help("process.gain");
+    act.take(&r);
+    ui.horizontal(|ui| {
+        ui.add_space(2.0);
+        msp_buttons(ui, t, &mut act, Vec2::new(20.0, 18.0));
+    });
+    act
+}
+
+/// What the master strip shows and changes.
+pub struct MasterStrip<'a> {
+    pub gain_db: &'a mut f64,
+    pub mono: &'a mut bool,
+    pub fx_on: &'a mut bool,
+    pub fx_count: usize,
+    pub fx_open: bool,
+}
+
+/// The master strip: the output's level, mono switch, FX chain and the
+/// stereo meter with clip lights.
+pub fn master_strip(
+    ui: &mut egui::Ui,
+    m: MasterStrip<'_>,
+    meter: &mut crate::editor::meter::Meter,
+    height: f32,
+) -> StripAction {
+    let mut act = StripAction::default();
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(MASTER_W, height), Sense::hover());
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, 3.0, Color32::from_gray(44));
+    let foot = Rect::from_min_max(Pos2::new(rect.left(), rect.bottom() - 18.0), rect.max);
+    painter.rect_filled(foot, 3.0, Color32::from_gray(70));
+    painter.text(foot.center(), Align2::CENTER_CENTER, "MASTER", FontId::proportional(11.0), Color32::from_gray(230));
+    let inner = Rect::from_min_max(rect.min + Vec2::new(4.0, 4.0), Pos2::new(rect.right() - 4.0, foot.top() - 3.0));
+    let mut child =
+        ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(egui::Align::Center)));
+    let ui = &mut child;
+    ui.spacing_mut().item_spacing = Vec2::new(3.0, 3.0);
+    ui.horizontal(|ui| {
+        ui.add_space(4.0);
+        let r = lit_toggle(ui, m.mono, "Mono", INVERT_ON, Vec2::new(44.0, 20.0)).help("process.mono");
+        act.take(&r);
+        let lit = m.fx_open || (m.fx_count > 0 && *m.fx_on);
+        let label = if m.fx_count > 0 { format!("FX {}", m.fx_count) } else { "FX".into() };
+        if lit_button(ui, lit, &label, ACCENT, Vec2::new(32.0, 20.0)).help("mixer.master_fx").clicked() {
+            act.open_fx = true;
+        }
+    });
+    ui.horizontal(|ui| {
+        ui.add_space(4.0);
+        let r = power_toggle(ui, m.fx_on, Vec2::new(20.0, 20.0)).help("mixer.fx_power");
+        act.take(&r);
+        let r = ui
+            .add(
+                egui::DragValue::new(m.gain_db)
+                    .range(-24.0..=24.0)
+                    .speed(0.1)
+                    .custom_formatter(|v, _| format!("{v:+.1} dB")),
+            )
+            .help("mixer.master_gain");
+        act.take(&r);
+    });
+    let fh = (ui.available_height() - 4.0).max(60.0);
+    ui.horizontal(|ui| {
+        let r = fader(ui, m.gain_db, Vec2::new(30.0, fh)).help("mixer.master_gain");
+        act.take(&r);
+        meter.show_vertical(ui, fh);
+    });
+    act
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fader_mapping_round_trips() {
+        for db in [-60.0, -40.0, -24.0, -6.0, 0.0, 3.0, 12.0] {
+            assert!((fader_db(fader_pos(db)) - db).abs() < 1e-9, "{db}");
+        }
+        assert!(fader_pos(-100.0) == 0.0 && fader_pos(40.0) == 1.0);
+        assert_eq!(pan_text(0.0), "C");
+        assert_eq!(pan_text(-0.4), "L40");
+        assert_eq!(pan_text(1.0), "R100");
+    }
+}

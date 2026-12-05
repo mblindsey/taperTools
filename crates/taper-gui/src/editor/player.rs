@@ -45,6 +45,10 @@ struct Shared {
     clips: [AtomicU64; 2],
     /// Recentering readout from the decoder, or `None` when it's off.
     recenter: Mutex<Option<taper_core::recenter::Status>>,
+    /// Peak of each of the file's channels (before the mixer), per chunk
+    /// the decoder read, with the source frame the chunk starts at. The
+    /// track meters take the chunks that have been heard.
+    channel_peaks: Mutex<std::collections::VecDeque<(u64, Vec<f32>)>>,
     /// Live-preview settings could not be used; playing as recorded.
     warning: Mutex<Option<String>>,
     quit: AtomicBool,
@@ -88,6 +92,7 @@ impl Player {
             level: [AtomicU32::new(0), AtomicU32::new(0)],
             clips: [AtomicU64::new(0), AtomicU64::new(0)],
             recenter: Mutex::new(None),
+            channel_peaks: Mutex::new(Default::default()),
             warning: Mutex::new(None),
             quit: AtomicBool::new(false),
         });
@@ -150,6 +155,24 @@ impl Player {
     /// What recentering sees and does, while it's on.
     pub fn recenter_status(&self) -> Option<taper_core::recenter::Status> {
         *self.shared.recenter.lock().unwrap()
+    }
+
+    /// Peak level (linear) of each of the file's channels, as recorded, for
+    /// the audio heard since the last call.
+    pub fn take_channel_levels(&self, channels: usize) -> Vec<f32> {
+        let pos = self.position();
+        let mut out = vec![0f32; channels];
+        if !self.is_playing() {
+            return out;
+        }
+        let mut q = self.shared.channel_peaks.lock().unwrap();
+        while q.front().is_some_and(|(start, _)| *start <= pos) {
+            let (_, peaks) = q.pop_front().unwrap();
+            for (o, p) in out.iter_mut().zip(peaks) {
+                *o = o.max(p);
+            }
+        }
+        out
     }
 
     pub fn warning(&self) -> Option<String> {
@@ -282,6 +305,9 @@ fn decode(
     let mut out = Vec::new();
     // Output not yet pushed (the ring was full).
     let mut pending: Vec<f32> = Vec::new();
+    // Source frame of the next read.
+    let mut at = 0u64;
+    let ch = src.format.channels.max(1) as usize;
     loop {
         if shared.quit.load(Ordering::Relaxed) {
             return;
@@ -295,6 +321,8 @@ fn decode(
                         std::thread::sleep(Duration::from_millis(1));
                     }
                     pending.clear();
+                    at = frame;
+                    shared.channel_peaks.lock().unwrap().clear();
                     if let Err(e) = src.seek(frame) {
                         *shared.warning.lock().unwrap() = Some(e);
                     }
@@ -325,6 +353,21 @@ fn decode(
                 shared.ended.store(true, Ordering::Relaxed);
                 continue;
             }
+            let mut peaks = vec![0f32; ch];
+            for frame in input.chunks_exact(ch) {
+                for (p, v) in peaks.iter_mut().zip(frame) {
+                    *p = p.max(v.abs());
+                }
+            }
+            {
+                let mut q = shared.channel_peaks.lock().unwrap();
+                // Far more than the ring holds; only a stalled GUI gets here.
+                if q.len() > 512 {
+                    q.pop_front();
+                }
+                q.push_back((at, peaks));
+            }
+            at += (input.len() / ch) as u64;
             if let Err(e) = preview.process(&input, &mut out) {
                 *shared.warning.lock().unwrap() = Some(e.to_string());
             }
