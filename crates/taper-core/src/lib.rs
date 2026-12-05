@@ -1,8 +1,55 @@
 //! TaperTools core library.
 //!
+//! Everything the `taper` command line and the TaperTools desktop app do is
+//! implemented here; both are thin front ends over this crate.
+//!
 //! Everything here works on decoded PCM in the same layout as a WAV file's
 //! `data` chunk (interleaved, little-endian, 8-bit unsigned / 16+ bit signed),
 //! which is also the layout shntool and the etree.org tools reason about.
+//!
+//! # Map of the modules
+//!
+//! Reading and writing audio:
+//! - [`audio`]: open any supported file by its contents ([`audio::open`]),
+//!   create any output format ([`audio::create`]), and the [`audio::PcmRead`]
+//!   / [`audio::PcmWrite`] traits every format implements.
+//! - [`wav`], [`aiff`], [`flac`], [`wavpack`], [`legacy`] (Shorten, Monkey's
+//!   Audio, TTA) and [`lossy`] (MP3, Vorbis, Opus encoders): one module per
+//!   format.
+//! - [`mod@format`]: [`PcmFormat`] and [`OutputFormat`].
+//!
+//! Working on files (the shntool-style operations):
+//! - [`ops`]: convert, join, split, fix sector-boundary errors, compare,
+//!   pad, trim, rename.
+//! - [`cue`]: cue sheets. [`timefmt`]: `m:ss.ff` style times.
+//! - [`polywav`]: multichannel field-recorder files (pick, split, track names).
+//! - [`resample`] and [`dsp`]: sample-rate conversion, dither, loudness and
+//!   true-peak meters, filters.
+//! - [`effects`]: the mastering chain (mixer, width, EQ, plugins, fades,
+//!   normalization) behind `taper process` and the Process tab.
+//! - [`plugins`]: hosting VST3 effect plugins.
+//! - [`spectrum`]: spotting lossy-sourced "lossless" files.
+//!
+//! Trading and archiving:
+//! - [`checksum`]: `.md5`, `.ffp` (FLAC fingerprints), `.st5` (shntool),
+//!   `.sfv`.
+//! - [`torrent`]: create and verify `.torrent` files.
+//! - [`tags`]: read and write tags in every format.
+//! - [`naming`], [`bands`]: etree / archive.org style names
+//!   (`gd1977-05-08.sbd.miller.flac16`) and band abbreviations.
+//! - [`infofile`]: the show's info `.txt` file. [`online`]: setlist.fm and
+//!   archive.org lookups. [`profile`]: saved taper profiles and settings.
+//! - [`util`]: small helpers (natural sorting, safe file names, ...).
+//!
+//! # Untrusted input
+//!
+//! Audio files, cue sheets, checksum lists and torrents come from anyone.
+//! Every reader treats them as untrusted: sizes from headers are checked
+//! against the file, arithmetic on them saturates instead of overflowing,
+//! names from them are never allowed to point outside their folder, and
+//! third-party decoders are wrapped so a damaged file gives an error
+//! instead of a crash. `tests/fuzz.rs` checks this by feeding every reader
+//! thousands of damaged files.
 
 pub mod aiff;
 pub mod audio;

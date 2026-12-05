@@ -1,4 +1,18 @@
 //! RIFF/WAVE (and RF64) reading and canonical WAV writing.
+//!
+//! A WAV file is a RIFF container: a 12-byte header (`RIFF`, size, `WAVE`)
+//! followed by chunks, each an ID, a 32-bit little-endian size, the body and a
+//! pad byte when the size is odd. Audio needs two: `fmt ` (the sample format)
+//! and `data` (the PCM). Recorders and editors add others (`bext` broadcast
+//! info, `iXML` track names, `LIST` tags, `JUNK` padding, ...).
+//!
+//! The "canonical" WAV that shntool and CD burners expect is exactly 44 bytes
+//! of header (`fmt ` of 16 bytes, then `data`) with nothing else. [`WavWriter`]
+//! always writes that form; [`parse_layout`] reports when a file differs,
+//! which `taper fix`/`taper info` show as header problems.
+//!
+//! RF64 (and BW64) is the same layout for files over 4 GB: the 32-bit sizes are
+//! set to 0xFFFFFFFF and the real 64-bit sizes sit in a `ds64` chunk.
 
 use std::fs::File;
 use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
@@ -14,6 +28,7 @@ const WAVE_FORMAT_IEEE_FLOAT: u16 = 3;
 /// What we learned from walking a WAV file's chunks.
 #[derive(Clone, Debug)]
 pub struct WavLayout {
+    /// Sample format from the `fmt ` chunk.
     pub format: PcmFormat,
     /// Byte offset of the first PCM byte.
     pub data_offset: u64,
@@ -21,6 +36,7 @@ pub struct WavLayout {
     pub data_len: u64,
     /// PCM bytes the header claims.
     pub declared_data_len: u64,
+    /// Size of the whole file in bytes.
     pub file_size: u64,
     /// Header is the canonical 44-byte PCM header with nothing else.
     pub canonical: bool,
@@ -28,6 +44,7 @@ pub struct WavLayout {
     pub extra_chunks: bool,
     /// The fmt chunk uses WAVE_FORMAT_EXTENSIBLE.
     pub extensible: bool,
+    /// The file is RF64/BW64 (64-bit sizes in a `ds64` chunk).
     pub rf64: bool,
     /// Bytes after the data chunk (and its pad byte) that belong to no chunk we read.
     pub trailing_bytes: u64,
@@ -36,9 +53,11 @@ pub struct WavLayout {
 }
 
 impl WavLayout {
+    /// The file is shorter than its `data` chunk says (an interrupted copy or download).
     pub fn truncated(&self) -> bool {
         self.data_len < self.declared_data_len
     }
+    /// Bytes before the audio (44 for a canonical file).
     pub fn header_len(&self) -> u64 {
         self.data_offset
     }
@@ -55,6 +74,10 @@ fn u64le(b: &[u8]) -> u64 {
 }
 
 /// Size of an ID3v2 tag at the start of `head`, if any.
+///
+/// The size field is "syncsafe": four bytes of 7 bits each, so the tag
+/// can never contain a false MP3 sync pattern. Bit 4 of the flags byte
+/// means a 10-byte footer follows the tag.
 pub fn id3v2_len(head: &[u8]) -> Option<u64> {
     if head.len() >= 10 && &head[0..3] == b"ID3" {
         let s = &head[6..10];
@@ -69,6 +92,14 @@ pub fn id3v2_len(head: &[u8]) -> Option<u64> {
     }
 }
 
+/// Walk a WAV file's chunks and report where the audio is and anything
+/// unusual about the header. Reads only headers, never the audio, so it is
+/// fast on any size of file.
+///
+/// Damaged files are handled leniently where it is safe: a `data` chunk
+/// longer than the file is clamped (and reported as truncated), and bytes
+/// after the last chunk that don't look like a chunk ID are reported as
+/// trailing junk rather than refused.
 pub fn parse_layout(path: &Path) -> Result<WavLayout> {
     let mut f = File::open(path).at(path)?;
     let file_size = f.metadata().at(path)?.len();
@@ -214,12 +245,14 @@ pub struct WavReader {
 }
 
 impl WavReader {
+    /// Open `path` and position the reader at the first PCM byte.
     pub fn open(path: &Path) -> Result<Self> {
         let layout = parse_layout(path)?;
         let mut f = File::open(path).at(path)?;
         f.seek(SeekFrom::Start(layout.data_offset)).at(path)?;
         Ok(WavReader { inner: BufReader::with_capacity(1 << 16, f), remaining: layout.data_len, layout })
     }
+    /// What [`parse_layout`] found.
     pub fn layout(&self) -> &WavLayout {
         &self.layout
     }
@@ -254,6 +287,8 @@ pub struct WavWriter {
     format: PcmFormat,
 }
 
+/// The 44-byte canonical header for `data_len` bytes of PCM in `format`.
+/// Fails past 4 GB, the most a plain RIFF size field can describe.
 pub fn canonical_header(format: PcmFormat, data_len: u64) -> Result<[u8; 44]> {
     // The RIFF size field (36 + data + pad byte) must fit in 32 bits.
     if data_len + (data_len & 1) + 36 > u32::MAX as u64 {
@@ -279,6 +314,7 @@ pub fn canonical_header(format: PcmFormat, data_len: u64) -> Result<[u8; 44]> {
 }
 
 impl WavWriter {
+    /// Create `path` (replacing any existing file) with a placeholder header.
     pub fn create(path: &Path, format: PcmFormat) -> Result<Self> {
         let f = File::create(path).at(path)?;
         let mut out = BufWriter::with_capacity(1 << 16, f);

@@ -4,6 +4,16 @@
 //! `oxideav-tta`; encoding uses `oxideav-shorten`, `oxideav-ape` and
 //! `oxideav-tta`. Shorten and TTA are decoded and encoded in memory (the
 //! codecs work on whole buffers); Monkey's Audio decodes frame by frame.
+//!
+//! These are older lossless formats still found in live-music archives:
+//! Shorten was the original etree trading format (many 1990s and early 2000s
+//! circulations are still `.shn`), and Monkey's Audio and TTA turn up in
+//! older trades. TaperTools reads all three so they can be checked and
+//! converted to FLAC, and writes them for people who need to match an
+//! existing circulation.
+//!
+//! The guard function below wraps every call into these young codec crates:
+//! see its comment.
 
 use std::fs::File;
 use std::io::{BufReader, Write};
@@ -27,6 +37,8 @@ fn guard<T>(path: &Path, codec: &str, f: impl FnOnce() -> T) -> Result<T> {
 }
 
 /// Interleaved i32 samples (right-justified) to WAV-layout bytes.
+///
+/// `bytes_per_sample` is 1 to 4; 8-bit output is unsigned, as WAV stores it.
 pub fn samples_to_bytes(samples: &[i32], bytes_per_sample: usize, out: &mut Vec<u8>) {
     out.reserve(samples.len() * bytes_per_sample);
     for &v in samples {
@@ -41,6 +53,10 @@ pub fn samples_to_bytes(samples: &[i32], bytes_per_sample: usize, out: &mut Vec<
 }
 
 /// WAV-layout bytes to interleaved i32 samples.
+///
+/// The inverse of [`samples_to_bytes`]: 8-bit input is unsigned, wider input
+/// signed little-endian; 24-bit samples are sign-extended with an arithmetic
+/// shift.
 pub fn bytes_to_samples(data: &[u8], bytes_per_sample: usize) -> Vec<i32> {
     data.chunks_exact(bytes_per_sample)
         .map(|s| match bytes_per_sample {
@@ -53,6 +69,9 @@ pub fn bytes_to_samples(data: &[u8], bytes_per_sample: usize) -> Vec<i32> {
 }
 
 /// PCM held in memory.
+/// Decoded PCM kept in memory and handed out by [`PcmRead::read`]. Shorten and
+/// TTA are decoded whole when opened, because their decoders work on whole
+/// buffers; a two-hour 16-bit set takes about 1.3 GB this way.
 pub struct MemoryReader {
     format: PcmFormat,
     data: Vec<u8>,
@@ -60,6 +79,7 @@ pub struct MemoryReader {
 }
 
 impl MemoryReader {
+    /// Wrap decoded `data` in `format`.
     pub fn new(format: PcmFormat, data: Vec<u8>) -> Self {
         MemoryReader { format, data, pos: 0 }
     }
@@ -109,6 +129,9 @@ fn format_from_wav_header(h: &[u8]) -> Option<PcmFormat> {
 
 // ---------------------------------------------------------------- Shorten
 
+/// Decode a whole Shorten file. Shorten stores no sample rate of its own:
+/// it comes from the copy of the original WAV header Shorten keeps inside
+/// the file, and is assumed to be 44.1 kHz when there is none.
 pub fn open_shn(path: &Path) -> Result<MemoryReader> {
     let bytes = read_file(path)?;
     let d = guard(path, "Shorten", || oxideav_shorten::decode_stream(&bytes))?
@@ -141,6 +164,7 @@ pub fn open_shn(path: &Path) -> Result<MemoryReader> {
 
 // ---------------------------------------------------------------- Monkey's Audio
 
+/// Streams a Monkey's Audio file, decoding one frame at a time.
 pub struct ApeReader {
     dec: ape_decoder::ApeDecoder<BufReader<File>>,
     format: PcmFormat,
@@ -152,6 +176,7 @@ pub struct ApeReader {
 }
 
 impl ApeReader {
+    /// Open a Monkey's Audio file and read its header.
     pub fn open(path: &Path) -> Result<Self> {
         let f = BufReader::with_capacity(1 << 16, File::open(path).at(path)?);
         let dec = guard(path, "Monkey's Audio", || ape_decoder::ApeDecoder::new(f))?
@@ -208,6 +233,7 @@ impl PcmRead for ApeReader {
 
 // ---------------------------------------------------------------- TTA
 
+/// Decode a whole TTA (True Audio) file.
 pub fn open_tta(path: &Path) -> Result<MemoryReader> {
     let bytes = read_file(path)?;
     let (h, samples) =
@@ -226,6 +252,7 @@ pub fn open_tta(path: &Path) -> Result<MemoryReader> {
 
 // ---------------------------------------------------------------- encoders
 
+/// The formats [`MemoryWriter`] can encode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MemoryCodec {
     Shn,
@@ -236,6 +263,8 @@ pub enum MemoryCodec {
 /// Monkey's Audio compression level: 1 (fast) to 5 (insane).
 #[derive(Clone, Debug)]
 pub struct LegacyOptions {
+    /// Monkey's Audio compression level: 1 fast, 2 normal, 3 high, 4 extra
+    /// high, 5 insane.
     pub ape_level: u8,
 }
 
@@ -255,6 +284,8 @@ pub struct MemoryWriter {
 }
 
 impl MemoryWriter {
+    /// Start a file in `codec`. Formats each codec can't hold are refused here,
+    /// before any audio is collected.
     pub fn create(path: &Path, codec: MemoryCodec, format: PcmFormat, opts: &LegacyOptions) -> Result<Self> {
         let ok = match codec {
             MemoryCodec::Shn => matches!(format.bits_per_sample, 8 | 16),
@@ -300,13 +331,16 @@ impl PcmWrite for MemoryWriter {
                     meanblocks: 4,
                     skipbytes: 0,
                 };
+                // Shorten's unsigned 8-bit type stores the raw WAV byte value.
                 let shn_samples: Vec<i32> = if bps == 1 { samples.iter().map(|v| v + 128).collect() } else { samples };
                 let wav = crate::wav::canonical_header(f, self.data.len() as u64)?;
-                oxideav_shorten::encode_stream(&header, &shn_samples, &wav)
+                guard(&self.path, "Shorten", || oxideav_shorten::encode_stream(&header, &shn_samples, &wav))?
                     .map_err(|e| Error::format(&self.path, format!("Shorten: {e}")))?
             }
-            MemoryCodec::Tta => oxideav_tta::encode(&samples, f.channels, f.bits_per_sample, f.sample_rate)
-                .map_err(|e| Error::format(&self.path, format!("TTA: {e}")))?,
+            MemoryCodec::Tta => guard(&self.path, "TTA", || {
+                oxideav_tta::encode(&samples, f.channels, f.bits_per_sample, f.sample_rate)
+            })?
+            .map_err(|e| Error::format(&self.path, format!("TTA: {e}")))?,
             MemoryCodec::Ape => {
                 use oxideav_ape::header::CompressionLevel as L;
                 let level = match self.opts.ape_level {
@@ -322,7 +356,7 @@ impl PcmWrite for MemoryWriter {
                     planes[i % ch].push(*v);
                 }
                 let cfg = oxideav_ape::EncoderConfig::new(level, f.channels, f.sample_rate, f.bits_per_sample);
-                oxideav_ape::encode_pcm(cfg, &planes)
+                guard(&self.path, "Monkey's Audio", || oxideav_ape::encode_pcm(cfg, &planes))?
                     .map_err(|e| Error::format(&self.path, format!("Monkey's Audio: {e}")))?
             }
         };

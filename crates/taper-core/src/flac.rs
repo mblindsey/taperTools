@@ -1,4 +1,19 @@
 //! FLAC support through the reference libFLAC (statically linked).
+//!
+//! FLAC is the lossless format of choice for trading live recordings. This
+//! module uses the reference implementation (libFLAC, compiled into the
+//! program by the `libflac-sys` crate), the same code as the `flac` command,
+//! so files written here are bit-identical in content to `flac -8` and are
+//! checked the same way as `flac -t`.
+//!
+//! Every FLAC file stores the MD5 of its decoded audio in the STREAMINFO
+//! header block. That MD5 is what `.ffp` "FLAC fingerprint" files list, so a
+//! fingerprint can be checked without decoding ([`read_streaminfo`]), and a
+//! full test decodes everything and compares ([`test_file`]).
+//!
+//! libFLAC reads and writes through callbacks (`dec_*` and `enc_*` below)
+//! that use Rust's own file handles, so file names in any encoding and long
+//! Windows paths work, and every error ends up as a Rust error.
 
 use std::ffi::{c_void, CStr};
 use std::fs::File;
@@ -14,30 +29,43 @@ use crate::wav::id3v2_len;
 /// The parts of a FLAC STREAMINFO block TaperTools uses.
 #[derive(Clone, Debug)]
 pub struct StreamInfo {
+    /// Decoded sample format (bits rounded up to whole bytes).
     pub format: PcmFormat,
     /// Bits per sample as stored (may be e.g. 20; `format` rounds up to bytes).
     pub stored_bits: u16,
+    /// Sample frames in the stream; 0 when the encoder didn't know (rare).
     pub total_samples: u64,
+    /// MD5 of the decoded audio in WAV layout (the FLAC fingerprint); all zeros
+    /// when the encoder didn't compute one.
     pub md5: [u8; 16],
+    /// Smallest block (frame) size used, in samples.
     pub min_blocksize: u16,
+    /// Largest block size used, in samples.
     pub max_blocksize: u16,
     /// Offset of the "fLaC" marker (non-zero when an ID3v2 tag precedes it).
     pub marker_offset: u64,
 }
 
 impl StreamInfo {
+    /// The audio MD5 as 32 lowercase hex digits, as `.ffp` files write it.
     pub fn md5_hex(&self) -> String {
         crate::util::hex(&self.md5)
     }
+    /// False when the encoder stored no MD5 (all zeros).
     pub fn md5_is_set(&self) -> bool {
         self.md5.iter().any(|b| *b != 0)
     }
+    /// Decoded PCM length in bytes.
     pub fn data_len(&self) -> u64 {
         self.total_samples * self.format.block_align() as u64
     }
 }
 
 /// Read STREAMINFO directly from the file header (no decoding).
+///
+/// STREAMINFO must be the first metadata block, right after the `fLaC`
+/// marker. Its 34 bytes pack the sample rate (20 bits), channels − 1 (3),
+/// bits per sample − 1 (5) and total samples (36) into one 64-bit field.
 pub fn read_streaminfo(path: &Path) -> Result<StreamInfo> {
     let mut f = BufReader::new(File::open(path).at(path)?);
     let mut head = [0u8; 10];
@@ -74,15 +102,30 @@ pub fn read_streaminfo(path: &Path) -> Result<StreamInfo> {
 
 // ---------------------------------------------------------------- decoding
 
+/// What the decoder callbacks share with [`FlacReader`]. libFLAC calls the
+/// `dec_*` functions below with a pointer to this as its "client data".
+///
+/// The callbacks are called from C, so they must never panic: a panic can't
+/// unwind through libFLAC and would abort the whole program.
 struct DecState {
+    /// The file being decoded (read through these callbacks, not by libFLAC
+    /// itself, so file names in any encoding and long Windows paths work).
     file: BufReader<File>,
+    /// File size, for libFLAC's length and end-of-file queries.
     len: u64,
+    /// Decoded PCM in WAV layout not yet handed out by `read`.
     out: Vec<u8>,
+    /// How much of `out` has been handed out.
     out_pos: usize,
+    /// Container bytes per sample, from STREAMINFO.
     bytes_per_sample: usize,
+    /// Channels, from STREAMINFO. Every frame must have this many.
+    channels: usize,
+    /// First error seen by a callback, reported by the next `read`.
     error: Option<String>,
 }
 
+/// libFLAC wants more bytes of the file.
 unsafe extern "C" fn dec_read(
     _d: *const ffi::FLAC__StreamDecoder,
     buffer: *mut ffi::FLAC__byte,
@@ -111,6 +154,7 @@ unsafe extern "C" fn dec_read(
     }
 }
 
+/// libFLAC wants to move in the file (used for seeking and the final MD5 check).
 unsafe extern "C" fn dec_seek(
     _d: *const ffi::FLAC__StreamDecoder,
     off: ffi::FLAC__uint64,
@@ -123,6 +167,7 @@ unsafe extern "C" fn dec_seek(
     }
 }
 
+/// libFLAC asks for the current position in the file.
 unsafe extern "C" fn dec_tell(
     _d: *const ffi::FLAC__StreamDecoder,
     off: *mut ffi::FLAC__uint64,
@@ -138,6 +183,7 @@ unsafe extern "C" fn dec_tell(
     }
 }
 
+/// libFLAC asks for the file size.
 unsafe extern "C" fn dec_length(
     _d: *const ffi::FLAC__StreamDecoder,
     len: *mut ffi::FLAC__uint64,
@@ -148,6 +194,7 @@ unsafe extern "C" fn dec_length(
     ffi::FLAC__STREAM_DECODER_LENGTH_STATUS_OK
 }
 
+/// libFLAC asks whether the end of the file has been reached.
 unsafe extern "C" fn dec_eof(_d: *const ffi::FLAC__StreamDecoder, client: *mut c_void) -> ffi::FLAC__bool {
     let st = &mut *(client as *mut DecState);
     match st.file.stream_position() {
@@ -156,6 +203,8 @@ unsafe extern "C" fn dec_eof(_d: *const ffi::FLAC__StreamDecoder, client: *mut c
     }
 }
 
+/// libFLAC hands over one decoded frame: one buffer of 32-bit samples per
+/// channel. They are interleaved into WAV-layout bytes in `out`.
 unsafe extern "C" fn dec_write(
     _d: *const ffi::FLAC__StreamDecoder,
     frame: *const ffi::FLAC__Frame,
@@ -167,6 +216,18 @@ unsafe extern "C" fn dec_write(
     let n = h.blocksize as usize;
     let ch = h.channels as usize;
     let bps = st.bytes_per_sample;
+    // The output layout comes from STREAMINFO: a frame with another channel
+    // count or a deeper sample size (possible only in a damaged or crafted
+    // file) would scramble it, so stop with an error instead.
+    if ch != st.channels || h.bits_per_sample > bps as u32 * 8 {
+        st.error = Some(format!(
+            "a frame has {ch} channels of {} bits, but the stream header says {} channels of at most {} bits",
+            h.bits_per_sample,
+            st.channels,
+            bps * 8
+        ));
+        return ffi::FLAC__STREAM_DECODER_WRITE_STATUS_ABORT;
+    }
     // Shift samples whose stored depth is not a whole number of bytes (e.g. 20-bit)
     // up to the container size, as WAV stores them.
     let shift = (bps as u32 * 8).saturating_sub(h.bits_per_sample);
@@ -180,7 +241,8 @@ unsafe extern "C" fn dec_write(
         for c in &chans {
             let v = c[i] << shift;
             match bps {
-                1 => st.out.push((v + 128) as u8),
+                // 8-bit WAV is unsigned.
+                1 => st.out.push(v.wrapping_add(128) as u8),
                 2 => st.out.extend_from_slice(&(v as i16).to_le_bytes()),
                 3 => st.out.extend_from_slice(&v.to_le_bytes()[..3]),
                 _ => st.out.extend_from_slice(&v.to_le_bytes()),
@@ -190,6 +252,7 @@ unsafe extern "C" fn dec_write(
     ffi::FLAC__STREAM_DECODER_WRITE_STATUS_CONTINUE
 }
 
+/// Metadata blocks are read separately ([`read_streaminfo`], [`crate::tags`]).
 unsafe extern "C" fn dec_metadata(
     _d: *const ffi::FLAC__StreamDecoder,
     _m: *const ffi::FLAC__StreamMetadata,
@@ -197,6 +260,8 @@ unsafe extern "C" fn dec_metadata(
 ) {
 }
 
+/// libFLAC reports a problem in the stream (lost sync, a CRC mismatch, ...).
+/// The first one is kept and returned by the next `read`.
 unsafe extern "C" fn dec_error(
     _d: *const ffi::FLAC__StreamDecoder,
     status: ffi::FLAC__StreamDecoderErrorStatus,
@@ -229,6 +294,7 @@ pub struct FlacReader {
 unsafe impl Send for FlacReader {}
 
 impl FlacReader {
+    /// Open `path` for decoding (without the MD5 check; see [`FlacReader::open_with`]).
     pub fn open(path: &Path) -> Result<Self> {
         Self::open_with(path, false)
     }
@@ -245,6 +311,7 @@ impl FlacReader {
             out: Vec::new(),
             out_pos: 0,
             bytes_per_sample: info.format.bytes_per_sample() as usize,
+            channels: info.format.channels as usize,
             error: None,
         });
         unsafe {
@@ -273,6 +340,7 @@ impl FlacReader {
         }
     }
 
+    /// The file's STREAMINFO.
     pub fn info(&self) -> &StreamInfo {
         &self.info
     }
@@ -288,6 +356,7 @@ impl FlacReader {
         Ok(ok)
     }
 
+    /// Decode the next frame into `state.out`; false at the end of the stream.
     fn decode_more(&mut self) -> Result<bool> {
         unsafe {
             let state = ffi::FLAC__stream_decoder_get_state(self.dec);
@@ -367,21 +436,27 @@ pub fn test_file(path: &Path) -> Result<VerifyOutcome> {
     })
 }
 
+/// Result of a full integrity test of a file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VerifyOutcome {
+    /// Decoded cleanly and the stored MD5 matched.
     Ok,
     /// Decoded cleanly, but the encoder stored no MD5 to compare.
     NoMd5,
+    /// Decoded, but the audio doesn't match the stored MD5: the file is damaged
+    /// (or was edited without updating the MD5).
     Md5Mismatch,
 }
 
 // ---------------------------------------------------------------- encoding
 
+/// What the encoder callbacks share with [`FlacWriter`].
 struct EncState {
     file: BufWriter<File>,
     error: Option<String>,
 }
 
+/// libFLAC hands over encoded bytes to write to the file.
 unsafe extern "C" fn enc_write(
     _e: *const ffi::FLAC__StreamEncoder,
     buffer: *const ffi::FLAC__byte,
@@ -401,6 +476,7 @@ unsafe extern "C" fn enc_write(
     }
 }
 
+/// libFLAC moves back to rewrite STREAMINFO (length and MD5) when it finishes.
 unsafe extern "C" fn enc_seek(
     _e: *const ffi::FLAC__StreamEncoder,
     off: ffi::FLAC__uint64,
@@ -413,6 +489,7 @@ unsafe extern "C" fn enc_seek(
     }
 }
 
+/// libFLAC asks for the current position in the output.
 unsafe extern "C" fn enc_tell(
     _e: *const ffi::FLAC__StreamEncoder,
     off: *mut ffi::FLAC__uint64,
@@ -428,6 +505,7 @@ unsafe extern "C" fn enc_tell(
     }
 }
 
+/// FLAC encoder settings.
 #[derive(Clone, Debug)]
 pub struct FlacOptions {
     /// 0 (fastest) to 8 (smallest).
@@ -444,12 +522,15 @@ impl Default for FlacOptions {
     }
 }
 
+/// Encodes WAV-layout PCM to a FLAC file.
 pub struct FlacWriter {
     enc: *mut ffi::FLAC__StreamEncoder,
     state: Box<EncState>,
     path: PathBuf,
     format: PcmFormat,
+    // Bytes of a sample frame split across two `write` calls.
     carry: Vec<u8>,
+    // Reused buffer of interleaved samples for libFLAC.
     samples: Vec<i32>,
     finished: bool,
 }
@@ -457,6 +538,8 @@ pub struct FlacWriter {
 unsafe impl Send for FlacWriter {}
 
 impl FlacWriter {
+    /// Create `path` and start a FLAC stream for audio in `format`. With
+    /// `total_bytes_hint`, the length goes into STREAMINFO from the start.
     pub fn create(path: &Path, format: PcmFormat, total_bytes_hint: Option<u64>, opts: &FlacOptions) -> Result<Self> {
         format.validate().map_err(|m| Error::format(path, m))?;
         // Checked before the file is created, so a refused job leaves nothing behind.

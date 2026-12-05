@@ -1,3 +1,13 @@
+//! Describing PCM audio: sample rate, channels and sample size
+//! ([`PcmFormat`]), and the file formats TaperTools writes ([`OutputFormat`]).
+//!
+//! Throughout the library, decoded audio is passed around as bytes in the same
+//! layout as a WAV file's `data` chunk: interleaved (L R L R ...),
+//! little-endian, 8-bit samples unsigned and wider ones signed two's
+//! complement, floats as IEEE 754. That layout is what shntool, the etree.org
+//! checksum tools (`.st5` and `.ffp`) and CD rippers reason about, so lengths
+//! and checksums computed here match theirs byte for byte.
+
 use std::fmt;
 use std::str::FromStr;
 
@@ -6,16 +16,24 @@ pub const SECTOR_BYTES: u64 = 2352;
 /// CD frames (sectors) per second.
 pub const CD_FRAMES_PER_SEC: u64 = 75;
 
+/// The shape of uncompressed audio.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PcmFormat {
+    /// Sample frames per second (44100 for CD audio).
     pub sample_rate: u32,
+    /// Number of interleaved channels (2 for stereo; polywav files have more).
     pub channels: u16,
+    /// Container size of one sample in bits: 8, 16, 24 or 32 (or 64 for float).
+    /// A 20-bit recording is stored in 24-bit containers and reports 24 here.
     pub bits_per_sample: u16,
     /// IEEE floating-point samples (32- or 64-bit) instead of integers.
     pub float: bool,
 }
 
 impl PcmFormat {
+    /// Red Book CD audio: 44.1 kHz, 16-bit, stereo. Only this format has CD
+    /// sectors, sector-boundary errors (SBEs) and cue sheet frames that map
+    /// directly onto bytes.
     pub const CD: PcmFormat = PcmFormat { sample_rate: 44100, channels: 2, bits_per_sample: 16, float: false };
 
     /// An integer PCM format.
@@ -28,6 +46,7 @@ impl PcmFormat {
         PcmFormat { sample_rate, channels, bits_per_sample: bits, float: true }
     }
 
+    /// Bytes in one sample of one channel (bits rounded up to whole bytes).
     pub fn bytes_per_sample(&self) -> u32 {
         (self.bits_per_sample as u32).div_ceil(8)
     }
@@ -35,12 +54,17 @@ impl PcmFormat {
     pub fn block_align(&self) -> u32 {
         self.channels as u32 * self.bytes_per_sample()
     }
+    /// Bytes of PCM per second of audio.
     pub fn bytes_per_sec(&self) -> u64 {
         self.sample_rate as u64 * self.block_align() as u64
     }
+    /// True for exactly 44.1 kHz, 16-bit, stereo, integer PCM.
     pub fn is_cd_quality(&self) -> bool {
         *self == Self::CD
     }
+    /// Check that TaperTools can handle this format. Every reader calls this on
+    /// what a file's header claims before trusting it, so a damaged header gives
+    /// an error message instead of a crash later on.
     pub fn validate(&self) -> Result<(), String> {
         // 64 covers the largest field recorders' polywav files (32 tracks
         // plus mixes). Formats with a lower limit (FLAC: 8, MP3: 2) check
@@ -72,20 +96,30 @@ impl fmt::Display for PcmFormat {
 /// Formats TaperTools can write.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OutputFormat {
+    /// RIFF WAVE, with the canonical 44-byte header.
     Wav,
+    /// Apple's AIFF (big-endian PCM).
     Aiff,
+    /// FLAC, the standard for lossless trading (via the reference libFLAC).
     Flac,
+    /// WavPack lossless (`.wv`), which can also hold 32-bit float.
     WavPack,
+    /// Monkey's Audio (`.ape`).
     Ape,
+    /// Shorten (`.shn`), the original etree trading format.
     Shn,
+    /// True Audio (`.tta`).
     Tta,
+    /// MP3 via LAME (lossy).
     Mp3,
     /// Ogg Vorbis.
     Ogg,
+    /// Opus in Ogg (lossy).
     Opus,
 }
 
 impl OutputFormat {
+    /// The usual file extension, without the dot.
     pub fn extension(&self) -> &'static str {
         match self {
             OutputFormat::Wav => "wav",
@@ -115,6 +149,8 @@ impl OutputFormat {
         )
     }
 
+    /// True for formats that throw information away (MP3, Vorbis, Opus): these
+    /// never get checksums or "lossless" claims.
     pub fn is_lossy(&self) -> bool {
         matches!(self, OutputFormat::Mp3 | OutputFormat::Ogg | OutputFormat::Opus)
     }
