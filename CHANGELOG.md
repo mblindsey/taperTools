@@ -2,7 +2,21 @@
 
 ## 0.1.1
 
-Fixes found by the first testers and a full review of the code.
+New features, plus fixes found by the first testers and a full review of
+the code.
+
+### New
+- **Editor tab**: a waveform view of a recording with playback, split
+  points and cue sheet export. Undo and redo, find split points from silent
+  gaps, listen around a split, and a warning for very short tracks.
+- **Level meters and clipping detection**: left and right peak meters
+  while playing, CLIP lights for full-scale runs and overs, and every clip
+  in a file marked on the waveform with Previous/Next clip buttons.
+- **Tooltips on every control** and a beginner-friendly **user guide**.
+  Press F1 (Cmd+? on macOS) to open the guide at the control under the
+  mouse.
+- Sample rates are picked from a list of common rates on the Tools and
+  Process tabs.
 
 ### Plugins
 - **Find plugins no longer crashes or shows crash windows** on macOS with
