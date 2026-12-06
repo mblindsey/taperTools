@@ -376,11 +376,11 @@ pub fn scan(extra: &[PathBuf]) -> (Vec<PluginInfo>, Vec<(PathBuf, String)>) {
                     let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     let Some(b) = list.get(i) else { break };
                     let r = scan_one(&exe, b);
-                    out.lock().unwrap()[i] = r;
+                    out.lock().unwrap_or_else(|e| e.into_inner())[i] = r;
                 });
             }
         });
-        out.into_inner().unwrap()
+        out.into_inner().unwrap_or_else(|e| e.into_inner())
     };
     let mut found = Vec::new();
     let mut failed = Vec::new();

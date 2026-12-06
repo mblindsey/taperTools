@@ -181,6 +181,13 @@ Plugins run in order from the top. **Up** and **Down** change the order,
 off (bypass) while keeping it in the chain, to compare with and without.
 **Master chain on** switches the whole chain off and on.
 
+When a plugin works on a different number of channels than the recording,
+TaperTools bridges the gap: a mono track through a stereo-only plugin is fed
+to both of its inputs and its two outputs are mixed back to one; a mono-only
+plugin on a stereo track hears only the left channel; a plugin with
+fewer outputs than the recording has channels repeats its last output on the
+remaining ones. A plugin that has no audio outputs at all isn't loaded.
+
 Each track of the mixer can have its own chain too: press its **FX** button
 here or in the Editor's mixer. See [FX chains](editor.md#fx-chains).
 

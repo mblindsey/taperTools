@@ -148,11 +148,11 @@ impl Module {
     /// Open a module once per program run; later calls share it.
     fn open(bundle: &Path) -> Result<Arc<Module>> {
         static CACHE: std::sync::Mutex<Vec<(PathBuf, Arc<Module>)>> = std::sync::Mutex::new(Vec::new());
-        if let Some((_, m)) = CACHE.lock().unwrap().iter().find(|(p, _)| p == bundle) {
+        if let Some((_, m)) = CACHE.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(p, _)| p == bundle) {
             return Ok(m.clone());
         }
         let m = Module::open_uncached(bundle)?;
-        CACHE.lock().unwrap().push((bundle.to_path_buf(), m.clone()));
+        CACHE.lock().unwrap_or_else(|e| e.into_inner()).push((bundle.to_path_buf(), m.clone()));
         Ok(m)
     }
 
@@ -304,7 +304,9 @@ impl IHostApplicationTrait for HostApp {
         let n: Vec<u16> = "TaperTools".encode_utf16().collect();
         let dst = &mut *name;
         dst.fill(0);
-        dst[..n.len()].copy_from_slice(&n);
+        // Leave room for the terminating zero, however long the name gets.
+        let len = n.len().min(dst.len() - 1);
+        dst[..len].copy_from_slice(&n[..len]);
         kResultOk
     }
 
