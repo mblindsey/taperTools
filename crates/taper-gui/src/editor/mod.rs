@@ -2789,7 +2789,16 @@ mod tests {
         w.finish().unwrap();
         let mut ed = EditorState::default();
         ed.set_recording(Recording::file(&path));
-        ed.load(&egui::Context::default());
+        let ctx = egui::Context::default();
+        ed.load(&ctx);
+        // It opens in the background.
+        for _ in 0..500 {
+            ed.poll_open(&ctx);
+            if !ed.is_opening() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
         assert!(ed.file.is_some(), "{}", ed.message);
         ed
     }
