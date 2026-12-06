@@ -5,6 +5,8 @@
 #![allow(non_camel_case_types)]
 #![allow(non_snake_case)]
 
+mod clap;
+
 use std::cell::Cell;
 use std::ffi::{c_char, c_void, CString};
 use std::str::FromStr;

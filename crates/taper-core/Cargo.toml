@@ -28,6 +28,7 @@ toml = "1.2"
 dirs = "7"
 ureq = { version = "3.5", features = ["json"] }
 vst3 = "0.3.0"
+clap-sys = "0.6.0"
 libloading = "0.9"
 
 [target.'cfg(unix)'.dependencies]

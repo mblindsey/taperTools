@@ -110,8 +110,8 @@ The **master** strip at the left is the whole mix:
 
 ### FX chains {#fx-chains}
 
-Every track, and the master, can have a chain of [VST3
-plugins](process.md#plugins). **FX** opens it in a window:
+Every track, and the master, can have a chain of [VST3, CLAP and Audio
+Unit plugins](process.md#plugins). **FX** opens it in a window:
 
 - **Find plugins** (or **Rescan**) looks for the plugins installed on your
   computer. Pick one and press **Add** to put it at the end of the chain. Add
@@ -129,7 +129,7 @@ the plugins delay the sound (many look ahead a little), the other tracks are
 delayed to match, so everything stays lined up and the files keep their
 length.
 
-![A track's FX chain with two plugins, the second switched off](images/editor-fx-chain.png)
+![A track's FX chain with two CLAP plugins and a VST3 one, the second switched off and the first one's settings open](images/editor-fx-chain.png)
 
 You hear the plugins as the Editor plays (with [Hear the
 processing](#hear-process-settings) on), and Render applies them. Changing a plugin's settings, switching plugins on and off,
