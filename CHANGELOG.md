@@ -35,6 +35,13 @@ The tabs are now **1 Files → 2 Editor → 3 Render**, plus **Show info** and
   TaperTools'; on Linux it's an X11 window (through XWayland under
   Wayland), with the run loop Linux plugins need for their drawing and
   timers.
+- **More setlist sites**: JerryBase (Grateful Dead, Jerry Garcia Band and
+  Jerry's other bands), setlists.net (Grateful Dead), Dead & Company DB,
+  davematthewsband.com, LiveFootsteps (Pearl Jam, Eddie Vedder),
+  cure-concerts.de and BillyBase (Billy Strings, by pasted link). Each has a
+  reader that knows its pages, so their song notes, guests, segues and
+  tours come through, not a best guess. As with any page, each site's
+  robots.txt is honored.
 - **Projects**: **Save project** keeps the recording, splits, processing
   (plugin settings included), show details and render settings in a
   .ttproj file, and Render saves one with the tracks. Open it later to fix
