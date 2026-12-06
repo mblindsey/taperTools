@@ -1,5 +1,5 @@
-//! Sharing a finished show folder: upload it to the Live Music Archive
-//! ([`lma`]), copy it to another folder (a NAS, a USB drive, or the folder a
+//! Sharing a finished show folder: upload it to archive.org's Live Music
+//! Archive or its Taper's Section ([`lma`]), copy it to another folder (a NAS, a USB drive, or the folder a
 //! cloud service such as Dropbox, Google Drive, Box or OneDrive keeps in
 //! sync, see [`cloud_folders`]), or make a `.torrent` of it
 //! ([`crate::torrent`]).
@@ -17,8 +17,9 @@ use std::path::{Path, PathBuf};
 
 use crate::error::{Error, IoContext, Result};
 
-/// Extensions of lossy audio. The Live Music Archive refuses them next to
-/// lossless files (it makes its own MP3s), so [`lma::files`] reports them.
+/// Extensions of lossy audio. The Live Music Archive and the Taper's Section
+/// refuse them (archive.org makes its own MP3s), so [`lma::files`] reports
+/// them.
 pub const LOSSY_EXTENSIONS: &[&str] = &["mp3", "ogg", "oga", "opus", "m4a", "aac", "wma"];
 
 /// Every file in `folder` and its subfolders, as paths relative to it, in
