@@ -558,6 +558,7 @@ fn render_files_and_then_the_project() {
     // A project's splits are its own.
     let (ok, out) = taper_env(&["render", project, "--at", "0:01"], d, &cfg);
     assert!(!ok && out.contains("are for audio files"), "{out}");
+}
 
 #[test]
 fn tags_cover_and_no_cover() {

@@ -68,7 +68,8 @@ pub fn spot(ui: &mut egui::Ui, cover: &mut Option<PathBuf>, help_key: &str) -> O
                     .paint_at(ui, rect.shrink(4.0));
             }
             _ => {
-                let text = if dragging { "Drop to use\nas album art" } else { "Drop a picture\nhere, or click\nto choose" };
+                let text =
+                    if dragging { "Drop to use\nas album art" } else { "Drop a picture\nhere, or click\nto choose" };
                 painter.text(
                     rect.center(),
                     egui::Align2::CENTER_CENTER,
