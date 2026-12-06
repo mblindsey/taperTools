@@ -40,9 +40,9 @@ impl ClipJob {
                 !cancel.load(Ordering::Relaxed)
             });
             match res {
-                Ok(Some(r)) => *result.lock().unwrap() = Some(Ok(r)),
+                Ok(Some(r)) => *result.lock().unwrap_or_else(|e| e.into_inner()) = Some(Ok(r)),
                 Ok(None) => return,
-                Err(e) => *result.lock().unwrap() = Some(Err(e.to_string())),
+                Err(e) => *result.lock().unwrap_or_else(|e| e.into_inner()) = Some(Err(e.to_string())),
             }
             ctx.request_repaint();
         });

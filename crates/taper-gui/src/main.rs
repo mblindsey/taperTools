@@ -1326,7 +1326,7 @@ impl App {
                                 .collect();
                             natural_sort_paths(&mut found);
                             for p in found {
-                                if let Ok(t) = std::fs::read_to_string(&p) {
+                                if let Ok(t) = taper_core::util::read_text_capped(&p, 16 << 20) {
                                     info.checksums
                                         .push((p.file_name().unwrap_or_default().to_string_lossy().into_owned(), t));
                                 }
@@ -1365,7 +1365,7 @@ impl App {
                 .clicked()
             {
                 let path = infofile::default_path(folder.as_ref().unwrap());
-                match std::fs::write(&path, &self.info.preview) {
+                match taper_core::util::write_file_replacing(&path, self.info.preview.as_bytes()) {
                     Ok(()) => self.status = format!("Saved {}", path.display()),
                     Err(e) => self.status = format!("Could not save {}: {e}", path.display()),
                 }
@@ -1534,9 +1534,9 @@ impl App {
         };
         self.start(ctx, "Torrent", move |r| {
             let out = dir.with_extension("torrent");
-            match taper_core::torrent::create(&dir, &opts, |d, t| r.progress(d as usize, t as usize)).and_then(|b| {
-                std::fs::write(&out, b).map_err(|e| taper_core::Error::Io { path: out.clone(), source: e })
-            }) {
+            match taper_core::torrent::create(&dir, &opts, |d, t| r.progress(d as usize, t as usize))
+                .and_then(|b| taper_core::util::write_file_replacing(&out, &b))
+            {
                 Ok(()) => {
                     r.line(format!("OK      wrote {}", out.display()));
                     true

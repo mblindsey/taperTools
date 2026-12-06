@@ -94,6 +94,25 @@ pub fn has_ext(p: &Path, exts: &[&str]) -> bool {
     p.extension().and_then(|e| e.to_str()).map(|e| exts.iter().any(|x| x.eq_ignore_ascii_case(e))).unwrap_or(false)
 }
 
+/// Read a whole file that should be small (a cue sheet, torrent, project,
+/// checksum list, picture), refusing one over `max` bytes: these often come
+/// from someone else, and a huge one would only use up memory.
+pub fn read_capped(path: &Path, max: u64) -> Result<Vec<u8>> {
+    use std::io::Read;
+    let f = std::fs::File::open(path).at(path)?;
+    let mut bytes = Vec::new();
+    f.take(max + 1).read_to_end(&mut bytes).at(path)?;
+    if bytes.len() as u64 > max {
+        return Err(Error::format(path, format!("too large (over {} MiB) for this kind of file", max >> 20)));
+    }
+    Ok(bytes)
+}
+
+/// [`read_capped`] as UTF-8 text.
+pub fn read_text_capped(path: &Path, max: u64) -> Result<String> {
+    String::from_utf8(read_capped(path, max)?).map_err(|_| Error::format(path, "not UTF-8 text"))
+}
+
 /// Reserve a new, empty temporary file next to `dest` and return its path.
 ///
 /// The name is hidden (`.NAME.PID-N.taper-tmp`), unique to this process and
@@ -301,7 +320,14 @@ pub fn write_new_or_replacing<T>(dest: &Path, replace: bool, f: impl FnOnce(&Pat
 /// Write `bytes` to `dest` through a temporary file, so the previous `dest`
 /// (a project, settings) survives a failed or interrupted write.
 pub fn write_file_replacing(dest: &Path, bytes: &[u8]) -> Result<()> {
-    write_replacing(dest, |tmp| {
+    write_file_new_or_replacing(dest, true, bytes)
+}
+
+/// [`write_file_replacing`], but with `replace` false an existing `dest`
+/// (even one that appears meanwhile) is left alone and the write fails
+/// with "… already exists".
+pub fn write_file_new_or_replacing(dest: &Path, replace: bool, bytes: &[u8]) -> Result<()> {
+    write_new_or_replacing(dest, replace, |tmp| {
         use std::io::Write;
         let mut f = std::fs::OpenOptions::new().write(true).truncate(true).open(tmp).at(tmp)?;
         f.write_all(bytes).at(tmp)?;

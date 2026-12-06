@@ -548,7 +548,7 @@ struct OutArgs {
     #[arg(long, default_value_t = 1)]
     flac_threads: u32,
     /// WavPack mode: fast, normal, high or very-high
-    #[arg(long, default_value = "high")]
+    #[arg(long, default_value = "high", value_parser = ["fast", "f", "normal", "n", "high", "h", "very-high", "veryhigh", "hh"], ignore_case = true)]
     wv_mode: String,
     /// WavPack extra processing, 0-6
     #[arg(long, default_value_t = 0, value_parser = clap::value_parser!(u8).range(0..=6))]
@@ -577,6 +577,7 @@ impl OutArgs {
             "fast" | "f" => WavpackMode::Fast,
             "normal" | "n" => WavpackMode::Normal,
             "very-high" | "veryhigh" | "hh" => WavpackMode::VeryHigh,
+            // "high" or "h": anything else was refused when reading the arguments.
             _ => WavpackMode::High,
         };
         OutputSpec {
@@ -778,7 +779,7 @@ fn parallel<T: Sync>(
                 let i = next.fetch_add(1, Ordering::SeqCst);
                 let Some(item) = items.get(i) else { break };
                 let res = f(item);
-                let _g = out.lock().unwrap();
+                let _g = out.lock().unwrap_or_else(|e| e.into_inner());
                 match res {
                     Ok(msg) => println!("{msg}"),
                     Err(e) => {
@@ -908,7 +909,7 @@ fn run(cmd: Cmd) -> Result<bool> {
                 cue::generate_joined(&name, &lens, &[])
             };
             match output {
-                Some(o) => std::fs::write(&o, text).with_context(|| o.display().to_string())?,
+                Some(o) => taper_core::util::write_file_replacing(&o, text.as_bytes())?,
                 None => print!("{text}"),
             }
             Ok(true)
@@ -1130,7 +1131,7 @@ fn convert(a: ConvertArgs, forced: Option<OutputFormat>) -> Result<bool> {
             if a.delete_source {
                 std::fs::remove_file(f).with_context(|| format!("could not delete {}", f.display()))?;
             }
-            written.lock().unwrap().push(dest.clone());
+            written.lock().unwrap_or_else(|e| e.into_inner()).push(dest.clone());
             Ok(format!("OK      {} -> {}", f.display(), dest.display()))
         },
         |f| f.display().to_string(),
@@ -1166,7 +1167,7 @@ fn write_checksums_per_folder(kind: ChecksumKind, files: &[PathBuf]) -> Result<(
     for (dir, list) in by_dir {
         let out = default_checksum_path(&dir, kind);
         let text = checksum::create(kind, &list, &out, |_| {})?;
-        std::fs::write(&out, text).with_context(|| out.display().to_string())?;
+        taper_core::util::write_file_replacing(&out, text.as_bytes())?;
         println!("Wrote {}", out.display());
     }
     Ok(())
@@ -1216,7 +1217,7 @@ fn checksum_cmd(c: ChecksumCmd) -> Result<bool> {
                 bail!("{} already exists (use --force to replace it)", out.display());
             }
             let text = checksum::create(kind, &list, &out, |p| eprintln!("  {}", p.display()))?;
-            std::fs::write(&out, text).with_context(|| out.display().to_string())?;
+            taper_core::util::write_file_new_or_replacing(&out, force, text.as_bytes())?;
             println!("Wrote {} ({} files)", out.display(), list.len());
             Ok(true)
         }
@@ -1415,7 +1416,7 @@ fn torrent_cmd(t: TorrentCmd) -> Result<bool> {
             }
             let abs = std::fs::canonicalize(&path)?;
             let bytes = torrent::create(&abs, &opts, |_, _| {})?;
-            std::fs::write(&out, &bytes).with_context(|| out.display().to_string())?;
+            taper_core::util::write_file_new_or_replacing(&out, force, &bytes)?;
             let t = torrent::parse(&bytes).map_err(|e| anyhow!(e))?;
             println!(
                 "Wrote {} ({} files, {} pieces of {} KiB, info hash {})",
@@ -2712,7 +2713,7 @@ fn infofile_cmd(a: InfoArgs) -> Result<bool> {
     if out.exists() && !a.force {
         bail!("{} already exists (use --force to replace it)", out.display());
     }
-    std::fs::write(&out, text).with_context(|| format!("writing {}", out.display()))?;
+    taper_core::util::write_file_new_or_replacing(&out, a.force, text.as_bytes())?;
     println!("Wrote {}", out.display());
     Ok(true)
 }

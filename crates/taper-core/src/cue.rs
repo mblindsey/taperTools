@@ -11,7 +11,7 @@
 
 use std::path::Path;
 
-use crate::error::{Error, IoContext, Result};
+use crate::error::{Error, Result};
 use crate::format::SECTOR_BYTES;
 use crate::timefmt::{cue_time, parse_cue_time};
 
@@ -171,7 +171,7 @@ pub fn parse(text: &str) -> std::result::Result<CueSheet, String> {
 
 /// Read and parse the cue sheet at `path` (UTF-8 or Latin-1).
 pub fn read(path: &Path) -> Result<CueSheet> {
-    let bytes = std::fs::read(path).at(path)?;
+    let bytes = crate::util::read_capped(path, 16 << 20)?;
     // Cue sheets are often Latin-1; fall back byte-for-byte when not UTF-8.
     let text = match String::from_utf8(bytes) {
         Ok(s) => s,

@@ -87,7 +87,7 @@ impl Cover {
     /// Load an image file as album art, recognizing the type from its first
     /// bytes (not the extension).
     pub fn from_file(path: &Path) -> Result<Cover> {
-        let data = std::fs::read(path).map_err(|e| Error::Io { path: path.into(), source: e })?;
+        let data = crate::util::read_capped(path, 64 << 20)?;
         let mime = if data.starts_with(&[0x89, b'P', b'N', b'G']) {
             "image/png"
         } else if data.starts_with(&[0xFF, 0xD8]) {

@@ -616,7 +616,7 @@ impl Project {
 
     /// Read a project file, following its files if its folder was moved.
     pub fn open(path: &Path) -> Result<Project> {
-        let text = std::fs::read_to_string(path).at(path)?;
+        let text = crate::util::read_text_capped(path, 64 << 20)?;
         let mut p = Project::parse(&text).map_err(|m| Error::format(path, m))?;
         p.relocate(path.parent());
         Ok(p)
@@ -904,7 +904,7 @@ pub fn render(
                 rd.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| has_ext(p, &["ffp", "md5"])).collect();
             natural_sort_paths(&mut found);
             for f in found {
-                if let Ok(t) = std::fs::read_to_string(&f) {
+                if let Ok(t) = crate::util::read_text_capped(&f, 16 << 20) {
                     info.checksums.push((f.file_name().unwrap_or_default().to_string_lossy().into_owned(), t));
                 }
             }

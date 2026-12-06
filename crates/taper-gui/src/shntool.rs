@@ -409,10 +409,8 @@ impl App {
                         }
                     })();
                     let written = res.and_then(|(path, text)| {
-                        if path.exists() {
-                            return Err(format!("{} already exists", path.display()));
-                        }
-                        std::fs::write(&path, &text).map_err(|e| format!("{}: {e}", path.display()))?;
+                        taper_core::util::write_file_new_or_replacing(&path, false, text.as_bytes())
+                            .map_err(|e| e.to_string())?;
                         Ok((path, text))
                     });
                     match written {

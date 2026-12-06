@@ -381,7 +381,7 @@ pub fn parse(data: &[u8]) -> std::result::Result<Torrent, String> {
 
 /// Read and parse the `.torrent` file at `path`.
 pub fn read(path: &Path) -> Result<Torrent> {
-    let data = std::fs::read(path).at(path)?;
+    let data = crate::util::read_capped(path, 64 << 20)?;
     parse(&data).map_err(|m| Error::format(path, m))
 }
 

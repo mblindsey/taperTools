@@ -243,7 +243,7 @@ impl App {
     /// Open a project file: its files, recording, processing, splits, show
     /// details and render settings replace what is set up now.
     pub(crate) fn open_project(&mut self, path: &Path, _ctx: &egui::Context) {
-        let text = match std::fs::read_to_string(path) {
+        let text = match taper_core::util::read_text_capped(path, 64 << 20) {
             Ok(t) => t,
             Err(e) => {
                 self.status = format!("Can't open {}: {e}", path.display());

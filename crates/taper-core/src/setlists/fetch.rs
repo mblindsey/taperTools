@@ -139,7 +139,7 @@ fn check_robots(url: &str) -> Result<()> {
     let h = host(url).ok_or_else(|| Error::msg("that doesn't look like a web link"))?;
     let scheme = if url.starts_with("http://") { "http" } else { "https" };
     let key = format!("{scheme}://{h}");
-    let known = ROBOTS.lock().unwrap().get_or_insert_with(HashMap::new).get(&key).cloned();
+    let known = ROBOTS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).get(&key).cloned();
     let rules = match known {
         Some(r) => r,
         None => {
@@ -150,7 +150,7 @@ fn check_robots(url: &str) -> Result<()> {
                 Ok(r) if r.status == 200 => r.text,
                 _ => String::new(),
             };
-            ROBOTS.lock().unwrap().get_or_insert_with(HashMap::new).insert(key, r.clone());
+            ROBOTS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(key, r.clone());
             r
         }
     };
