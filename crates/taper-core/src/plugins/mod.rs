@@ -447,18 +447,33 @@ fn run_helper(exe: &Path, args: &[&std::ffi::OsStr], timeout: u64) -> std::resul
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("couldn't start the plugin helper: {e}"))?;
-    let mut stdout = child.stdout.take().unwrap();
-    let mut stderr = child.stderr.take().unwrap();
-    let reader = std::thread::spawn(move || {
-        let mut s = String::new();
-        let _ = stdout.read_to_string(&mut s);
-        s
-    });
-    let err_reader = std::thread::spawn(move || {
-        let mut s = String::new();
-        let _ = stderr.read_to_string(&mut s);
-        s
-    });
+    let stdout = child.stdout.take().unwrap();
+    let stderr = child.stderr.take().unwrap();
+    // Each pipe is drained to the end (so the helper never blocks writing),
+    // but only the first `KEEP` bytes are kept: a plugin that floods its
+    // output can't use up TaperTools' memory.
+    const KEEP: usize = 4 << 20;
+    type Kept = std::sync::Arc<std::sync::Mutex<(Vec<u8>, bool)>>;
+    fn drain(mut r: impl Read + Send + 'static) -> Kept {
+        let kept: Kept = Default::default();
+        let k = kept.clone();
+        std::thread::spawn(move || {
+            let mut buf = [0u8; 8192];
+            loop {
+                match r.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        let mut g = k.lock().unwrap_or_else(|e| e.into_inner());
+                        let room = KEEP.saturating_sub(g.0.len());
+                        g.0.extend_from_slice(&buf[..n.min(room)]);
+                    }
+                }
+            }
+            k.lock().unwrap_or_else(|e| e.into_inner()).1 = true;
+        });
+        kept
+    }
+    let (out_k, err_k) = (drain(stdout), drain(stderr));
     let start = std::time::Instant::now();
     let status = loop {
         match child.try_wait() {
@@ -472,7 +487,17 @@ fn run_helper(exe: &Path, args: &[&std::ffi::OsStr], timeout: u64) -> std::resul
             Err(e) => return Err(e.to_string()),
         }
     };
-    Ok(HelperRun { status, out: reader.join().unwrap_or_default(), err: err_reader.join().unwrap_or_default() })
+    // A process the plugin started can keep the pipes open after the
+    // helper has gone: wait a little for the pipes to close, then take
+    // what was written so far.
+    let done = |k: &Kept| k.lock().unwrap_or_else(|e| e.into_inner()).1;
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    while !(done(&out_k) && done(&err_k)) && std::time::Instant::now() < until {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let text = |k: &Kept| String::from_utf8_lossy(&k.lock().unwrap_or_else(|e| e.into_inner()).0).into_owned();
+    let (out, err) = (text(&out_k), text(&err_k));
+    Ok(HelperRun { status, out, err })
 }
 
 // ---------------------------------------------------------------- trying a plugin first
@@ -1162,6 +1187,21 @@ impl Drop for Chain {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn helper_output_and_time_are_bounded() {
+        let sh = Path::new("/bin/sh");
+        // A flood of output is drained but only partly kept.
+        let r = run_helper(sh, &["-c".as_ref(), "head -c 30000000 /dev/zero | tr '\\0' x".as_ref()], 30).unwrap();
+        assert!(r.out.len() <= 4 << 20, "{} bytes kept", r.out.len());
+        // A process left behind holding the pipes doesn't hold TaperTools.
+        let t = std::time::Instant::now();
+        let r = run_helper(sh, &["-c".as_ref(), "sleep 30 & echo done".as_ref()], 30).unwrap();
+        assert!(t.elapsed() < std::time::Duration::from_secs(10), "{:?}", t.elapsed());
+        assert!(r.status.is_some());
+        assert_eq!(r.out.trim(), "done", "what the helper printed is kept");
+    }
 
     #[test]
     fn plugins_outside_the_plugin_folders_are_refused() {

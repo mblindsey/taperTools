@@ -293,9 +293,16 @@ pub fn render(
 
     let measure = opts.normalize.is_some() || opts.true_peak_ceiling.is_some();
     let mut measured: Vec<(Loudness, f64)> = Vec::new();
+    // The whole show, measured in one pass across the splits, for the
+    // album gain: per-track meters restart at each split (losing gating
+    // blocks and inter-sample peaks there), so moving a split would change
+    // the gain.
+    let mut show: Option<(Loudness, f64)> = None;
     let mut buf = Vec::new();
     if measure {
         let (mut feed, _) = Feed::open(&layout, opts)?;
+        let mut show_lm = LoudnessMeter::new(out);
+        let mut show_tp = TruePeakMeter::new(out);
         for i in 0..n {
             let mut lm = LoudnessMeter::new(out);
             let mut tp = TruePeakMeter::new(out);
@@ -311,21 +318,22 @@ pub fn render(
                 }
                 lm.process(&buf);
                 tp.process(&buf);
+                show_lm.process(&buf);
+                show_tp.process(&buf);
                 pos += got as u64;
                 progress(Phase::Measuring, pos.min(total), total)?;
             }
             measured.push((lm.finish(), tp.peak()));
         }
+        show = Some((show_lm.finish(), show_tp.peak()));
     }
     let gains: Vec<f64> = if !measure {
         vec![opts.gain_db; n]
     } else if opts.per_track {
         measured.iter().map(|(l, tp)| pick_gain(opts, dsp::integrated([l]), l.peak as f64, *tp)).collect()
     } else {
-        let lufs = dsp::integrated(measured.iter().map(|(l, _)| l));
-        let sp = measured.iter().map(|(l, _)| l.peak as f64).fold(0.0, f64::max);
-        let tp = measured.iter().map(|(_, t)| *t).fold(0.0, f64::max);
-        vec![pick_gain(opts, lufs, sp, tp); n]
+        let (l, tp) = show.as_ref().expect("measured");
+        vec![pick_gain(opts, dsp::integrated([l]), l.peak as f64, *tp); n]
     };
 
     let (mut feed, _) = Feed::open(&layout, opts)?;
@@ -565,6 +573,33 @@ mod tests {
         // The quiet half is a fifth as loud: about 14 dB more gain.
         let diff = each[1].gain_db - each[0].gain_db;
         assert!((diff - 13.98).abs() < 0.2, "{each:?}");
+    }
+
+    #[test]
+    fn album_gain_does_not_depend_on_where_the_splits_are() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = dir.path().join("show.wav");
+        wav(&a, fmt(2), 0, 44_100 * 6, 60);
+        let opts = ProcessOptions { normalize: Some(Normalize::Lufs(-16.0)), ..plain() };
+        let gain = |cuts: &[u64], sub: &str| {
+            let out = dir.path().join(sub);
+            let made = render(
+                &[vec![a.clone()]],
+                &opts,
+                cuts,
+                &spec(&out, OutputFormat::Wav),
+                |i| out.join(format!("{i}.wav")),
+                |_, _, _| Ok(()),
+            )
+            .unwrap();
+            made[0].gain_db
+        };
+        let none = gain(&[], "none");
+        // Splits every 300 ms: each track is shorter than a 400 ms gating
+        // block, so per-track meters would have measured nothing at all.
+        let dense: Vec<u64> = (1..20).map(|k| k * 588 * 23).collect();
+        let cut = gain(&dense, "dense");
+        assert!((none - cut).abs() < 0.01, "no splits {none} dB, dense splits {cut} dB");
     }
 
     #[test]
