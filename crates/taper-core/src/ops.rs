@@ -135,51 +135,148 @@ pub fn len_rows(paths: &[PathBuf]) -> Vec<(PathBuf, Result<LenRow>)> {
     paths.iter().map(|p| (p.clone(), audio::info(p).map(|info| LenRow { path: p.clone(), info }))).collect()
 }
 
-/// Render rows the way `shntool len` does.
-pub fn format_len_table(rows: &[(PathBuf, Result<LenRow>)]) -> String {
-    let mut s = String::from("    length     expanded size    cdr  WAVE problems  fmt   ratio  filename\n");
-    let mut total_len = 0u64;
-    let mut total_size = 0u64;
-    let mut total_expanded = 0u64;
-    let mut fmt_all: Option<PcmFormat> = None;
-    let mut mixed = false;
-    let mut n = 0;
-    for (path, row) in rows {
-        match row {
-            Ok(r) => {
-                let i = &r.info;
-                s.push_str(&format!(
-                    "{:>12} {:>14} B   {:>3}   {:>2}   {:>5}    {:<4} {:>6.4}  {}\n",
-                    format_length(i.data_len, i.format),
-                    i.data_len + 44,
-                    r.cdr_flags(),
-                    r.wave_flags(),
-                    r.problem_flags(),
-                    i.kind.name(),
-                    i.ratio(),
-                    path.display()
-                ));
-                total_len += i.data_len;
-                total_size += i.file_size;
-                total_expanded += i.data_len + 44;
-                match fmt_all {
-                    None => fmt_all = Some(i.format),
-                    Some(f) if f != i.format => mixed = true,
-                    _ => {}
-                }
-                n += 1;
-            }
-            Err(e) => s.push_str(&format!("{:>12}  error: {}\n", "-", e)),
+/// Which `len` report to print (xACT's three `len` choices).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LenReport {
+    /// A line per file, then the total (`shntool len`).
+    #[default]
+    Files,
+    /// Only the total for the whole set (`shntool len -t`).
+    Totals,
+    /// A subtotal per disc, worked out from `d1t01`-style names, then the total.
+    ByDisc,
+}
+
+/// The disc number in a track name such as `foobar2003-10-31d1t01` or
+/// `gd77-05-08d2t03.flac`: the digits of the last `d<n>t<n>` in the name.
+pub fn disc_number(path: &Path) -> Option<u32> {
+    let name = path.file_stem()?.to_string_lossy().to_lowercase();
+    let b = name.as_bytes();
+    let mut found = None;
+    for i in 0..b.len() {
+        if b[i] != b'd' {
+            continue;
+        }
+        let dn = b[i + 1..].iter().take_while(|c| c.is_ascii_digit()).count();
+        let t = i + 1 + dn;
+        if dn > 0 && b.get(t) == Some(&b't') && b.get(t + 1).is_some_and(u8::is_ascii_digit) {
+            found = name[i + 1..t].parse().ok();
         }
     }
-    if n > 1 {
-        let f = fmt_all.unwrap_or(PcmFormat::CD);
-        let len = if mixed { format!("{} B", total_len) } else { format_length(total_len, f) };
-        let ratio = total_size as f64 / total_expanded.max(1) as f64;
-        s.push_str(&format!(
-            "{:>12} {:>14} B                            {:>6.4}  ({} files)\n",
-            len, total_expanded, ratio, n
-        ));
+    found
+}
+
+const LEN_HEADER: &str = "    length     expanded size    cdr  WAVE problems  fmt   ratio  filename\n";
+
+/// Running totals for a `len` report.
+#[derive(Default)]
+struct LenTotals {
+    len: u64,
+    size: u64,
+    expanded: u64,
+    fmt: Option<PcmFormat>,
+    mixed: bool,
+    n: usize,
+}
+
+impl LenTotals {
+    fn add(&mut self, i: &AudioInfo) {
+        self.len += i.data_len;
+        self.size += i.file_size;
+        self.expanded += i.data_len + 44;
+        match self.fmt {
+            None => self.fmt = Some(i.format),
+            Some(f) if f != i.format => self.mixed = true,
+            _ => {}
+        }
+        self.n += 1;
+    }
+    fn line(&self, label: &str) -> String {
+        let f = self.fmt.unwrap_or(PcmFormat::CD);
+        let len = if self.mixed { format!("{} B", self.len) } else { format_length(self.len, f) };
+        let ratio = self.size as f64 / self.expanded.max(1) as f64;
+        let files = if self.n == 1 { "1 file".to_string() } else { format!("{} files", self.n) };
+        format!("{:>12} {:>14} B                            {:>6.4}  ({label}{files})\n", len, self.expanded, ratio)
+    }
+}
+
+fn len_line(path: &Path, i: &AudioInfo, r: &LenRow) -> String {
+    format!(
+        "{:>12} {:>14} B   {:>3}   {:>2}   {:>5}    {:<4} {:>6.4}  {}\n",
+        format_length(i.data_len, i.format),
+        i.data_len + 44,
+        r.cdr_flags(),
+        r.wave_flags(),
+        r.problem_flags(),
+        i.kind.name(),
+        i.ratio(),
+        path.display()
+    )
+}
+
+fn len_error(e: &Error) -> String {
+    format!("{:>12}  error: {}\n", "-", e)
+}
+
+/// Render rows the way `shntool len` does.
+pub fn format_len_table(rows: &[(PathBuf, Result<LenRow>)]) -> String {
+    format_len_report(rows, LenReport::Files)
+}
+
+/// Render rows as one of the [`LenReport`]s. Files that couldn't be read
+/// are listed with their error in every report.
+pub fn format_len_report(rows: &[(PathBuf, Result<LenRow>)], report: LenReport) -> String {
+    let mut s = String::from(LEN_HEADER);
+    let mut all = LenTotals::default();
+    match report {
+        LenReport::Files | LenReport::Totals => {
+            for (path, row) in rows {
+                match row {
+                    Ok(r) => {
+                        if report == LenReport::Files {
+                            s.push_str(&len_line(path, &r.info, r));
+                        }
+                        all.add(&r.info);
+                    }
+                    Err(e) => s.push_str(&len_error(e)),
+                }
+            }
+            if all.n > 1 || (report == LenReport::Totals && all.n > 0) {
+                s.push_str(&all.line(""));
+            }
+        }
+        LenReport::ByDisc => {
+            // Discs in number order; files without a disc number last.
+            let mut discs: Vec<(Option<u32>, LenTotals)> = Vec::new();
+            for (path, row) in rows {
+                match row {
+                    Ok(r) => {
+                        let d = disc_number(path);
+                        match discs.iter_mut().find(|(k, _)| *k == d) {
+                            Some((_, t)) => t.add(&r.info),
+                            None => {
+                                let mut t = LenTotals::default();
+                                t.add(&r.info);
+                                discs.push((d, t));
+                            }
+                        }
+                        all.add(&r.info);
+                    }
+                    Err(e) => s.push_str(&len_error(e)),
+                }
+            }
+            discs.sort_by_key(|(d, _)| d.unwrap_or(u32::MAX));
+            for (d, t) in &discs {
+                let label = match d {
+                    Some(d) => format!("disc {d}: "),
+                    None => "no disc number: ".into(),
+                };
+                s.push_str(&t.line(&label));
+            }
+            if discs.len() > 1 {
+                s.push_str(&all.line("total: "));
+            }
+        }
     }
     s
 }
@@ -1091,4 +1188,21 @@ pub fn rename_apply(plan: &[(PathBuf, PathBuf)]) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn disc_numbers_from_track_names() {
+        let d = |s: &str| disc_number(Path::new(s));
+        assert_eq!(d("foobar2003-10-31d1t01.flac"), Some(1));
+        assert_eq!(d("/shows/gd77-05-08d2t03.wav"), Some(2));
+        assert_eq!(d("ph1997-11-22.sbd.d3t12.shn"), Some(3));
+        assert_eq!(d("Dead2003-10-31D10T01.flac"), Some(10));
+        assert_eq!(d("gd77-05-08t03.flac"), None);
+        assert_eq!(d("dt01.flac"), None);
+        assert_eq!(d("drums d1.wav"), None);
+    }
 }
