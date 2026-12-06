@@ -352,6 +352,7 @@ impl App {
         let mut notes = o(&mut p.notes);
         let mut key = o(&mut p.setlistfm_key);
         let mut pnet_key = o(&mut p.phishnet_key);
+        let mut gnudb = o(&mut p.gnudb_email);
         let mut folder_tags = p.folder_tags.join(",");
         egui::Grid::new("prof").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
             field(ui, "Profile name", "profiles.name", &mut p.name);
@@ -370,6 +371,7 @@ impl App {
             ui.add(egui::TextEdit::singleline(&mut pnet_key).password(true).desired_width(f32::INFINITY))
                 .help("profiles.phishnet_key");
             ui.end_row();
+            field(ui, "Email for GnuDB CD lookups", "profiles.gnudb_email", &mut gnudb);
         });
         ui.horizontal(|ui| {
             ui.hyperlink_to("Get a free setlist.fm API key", "https://api.setlist.fm");
@@ -383,6 +385,7 @@ impl App {
         p.notes = opt(&notes);
         p.setlistfm_key = opt(&key);
         p.phishnet_key = opt(&pnet_key);
+        p.gnudb_email = opt(&gnudb);
         p.folder_tags = folder_tags.split(',').map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect();
         ui.horizontal(|ui| {
             if ui.button("Save profile").help("profiles.save").clicked() && !self.profile_edit.name.trim().is_empty() {

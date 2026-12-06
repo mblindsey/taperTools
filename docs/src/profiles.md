@@ -43,3 +43,12 @@ key too. Sign in at [phish.net](https://phish.net), then request a key at
 [api.phish.net/keys](https://api.phish.net/keys). Paste it here and save. Like
 the setlist.fm key, it stays on this computer. phish.net asks that its data
 is credited, which the info file does with a "Setlist from phish.net" line.
+
+## Email for GnuDB CD lookups {#gnudb-email}
+
+[CD lookups](cd-lookup.md) ask MusicBrainz first, which needs no account.
+GnuDB, the successor to freedb, also knows many traded and self-released
+CDs, but it only answers programs that send their user's own email address
+with each lookup (its rule against abuse). Enter yours here to include
+GnuDB; it is sent to GnuDB with CD lookups and nowhere else. Leave it empty
+to use MusicBrainz only.

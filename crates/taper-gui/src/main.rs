@@ -21,6 +21,7 @@ use taper_core::util::{expand_inputs, natural_sort_paths};
 use taper_core::{infofile, OutputFormat};
 
 mod art;
+mod cd;
 mod editor;
 mod glfix;
 mod help;
@@ -102,6 +103,8 @@ enum Msg {
     Poly(PathBuf, String, Vec<PolyChannel>),
     /// Plugins found by a scan.
     Plugins(Vec<taper_core::plugins::PluginInfo>),
+    /// Matches from a CD lookup.
+    Disc(Vec<taper_core::disc::DiscInfo>),
 }
 
 struct Job {
@@ -297,6 +300,7 @@ struct App {
     profile_edit: Profile,
     selected_profile: Option<String>,
     status: String,
+    cd: cd::CdState,
 }
 
 impl App {
@@ -372,6 +376,7 @@ impl App {
             profile_edit,
             selected_profile,
             status: String::new(),
+            cd: Default::default(),
         }
     }
 
@@ -495,6 +500,10 @@ impl App {
                     self.poly.file = Some(f);
                     self.poly.format = fmt;
                     self.poly.channels = rows;
+                }
+                Msg::Disc(found) => {
+                    self.cd.matches = found;
+                    self.cd.chosen = 0;
                 }
                 Msg::Done { ok } => finished = Some(ok),
             }
@@ -1421,7 +1430,7 @@ impl App {
              for example making MP3s from FLACs you made earlier, or checking a download's checksums.",
         );
         egui::ScrollArea::vertical().id_salt("tools").auto_shrink(false).show(ui, |ui| {
-            let sections: [(&str, &str, ToolSection); 8] = [
+            let sections: [(&str, &str, ToolSection); 9] = [
                 ("Convert", "tools.convert", App::convert_section),
                 ("Checksums and checks", "tools.verify", App::verify_section),
                 ("Fix sector boundary errors (SBEs)", "tools.fix", App::fix_section),
@@ -1434,6 +1443,7 @@ impl App {
                     "tools.shntool",
                     App::shntool_section,
                 ),
+                ("CD lookup (MusicBrainz, GnuDB)", "tools.cd_lookup", App::cd_lookup_section),
             ];
             for (title, key, f) in sections {
                 egui::CollapsingHeader::new(egui::RichText::new(title).strong())

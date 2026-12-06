@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Added: CD lookup in MusicBrainz and GnuDB
+- **Tools › CD lookup** works out a CD's MusicBrainz, freedb and
+  AccurateRip disc IDs from its tracks (one file per track, in order) and
+  looks up the artist, album and track names. Choose a match and **Write
+  these tags to the files**.
+- MusicBrainz needs no account. GnuDB is asked too when your profile has
+  an **Email for GnuDB CD lookups** (GnuDB requires the user's own address).
+- **`taper disc id`** and **`taper disc lookup [--tag N] [--titles FILE]`**
+  do the same from the command line, also for a single file with `--cue`.
+
 ### Added: suggested splits between songs
 - **Find gaps** in the Editor now suggests splits instead of adding them:
   dashed lines you hear (P), accept (Enter) or dismiss (X), one at a time

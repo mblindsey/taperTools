@@ -44,6 +44,8 @@
 //! - [`infofile`]: the show's info `.txt` file. [`online`]: setlist.fm and
 //!   archive.org lookups. [`setlists`]: setlists from setlist.fm, phish.net,
 //!   band fan sites and pasted links. [`profile`]: saved taper profiles and settings.
+//! - [`disc`]: audio CD tables of contents, their MusicBrainz, freedb and
+//!   AccurateRip IDs, and MusicBrainz / GnuDB lookups.
 //! - [`util`]: small helpers (natural sorting, safe file names, ...).
 //!
 //! # Untrusted input
@@ -62,6 +64,7 @@ pub mod bands;
 pub mod checksum;
 pub mod clip;
 pub mod cue;
+pub mod disc;
 pub mod dsp;
 pub mod effects;
 pub mod error;

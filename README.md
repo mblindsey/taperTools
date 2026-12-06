@@ -99,6 +99,7 @@ system warns you once:
 | Band abbreviation | `taper abbr "Grateful Dead" [--online] [--set gd]` | Your list, a built-in list, then the Live Music Archive's own item names |
 | Setlist | `taper setlist "Goose" 2023-12-31`, `taper setlist --url LINK`, `taper setlist --sources` | From the band's fan site when TaperTools knows one (phish.net, elgoose.net, jerrybase.com, davematthewsband.com, livefootsteps.org, cure-concerts.de ...), then setlist.fm; or from any show page you link. Saved on your computer once found (setlist.fm answers for 7 days, as its terms ask) |
 | Taper naming | `taper name FOLDER --artist ... --date ... [--rename-folder]` | `gd1977-05-08d1t01.flac` tracks and `gd1977-05-08.sbd.miller.flac16` folders; `--two-digit-year`, `-n` previews |
+| CD lookup | `taper disc id FILES`, `taper disc lookup FILES [--tag N]` | MusicBrainz, freedb and AccurateRip disc IDs of a CD's tracks (or one file with `--cue`), and the artist, album and track names from MusicBrainz and GnuDB (with your email address, which GnuDB requires). `--tag N` writes match N's tags |
 | Info file | `taper infofile FOLDER [--venue ... --city ...] [--checksums] [--write-tags]` | Etree-style .txt from tags, file names, lengths, your profile and the setlist and show notes (`--setlist-url LINK` to pick the page) |
 
 **32-bit float audio** (common from field recorders such as the Zoom F-series
@@ -276,7 +277,7 @@ taper torrent create flac16 -t https://tracker.example/announce --private
    checksums, cue sheet and info file in one pass (also `taper render`);
    Show info holds the tags, album art (drag and drop), profile and setlist;
    Tools has Convert, checksums, Fix SBEs, Edit tags, ReplayGain, resample,
-   rename, torrents and the shntool functions.
+   rename, torrents, CD lookup and the shntool functions.
 5. **Waveform editor** (first version done): track lanes and a mixer dock,
    waveform with zoom, playback with the live mixer, EQ, FX chains (plugins
    open in their own windows on macOS, Windows and Linux) and stereo
@@ -289,9 +290,10 @@ taper torrent create flac16 -t https://tracker.example/announce --private
    pre-upload checks (identifier free, no lossy files, band collection),
    plus copying to a NAS or cloud-synced folder and torrents. Still to come:
    uploads to the Taper's Section.
-7. **CD extraction and desktop integration**: secure ripping,
-   MusicBrainz/GnuDB lookup, right-click menus in Explorer, Finder and Linux
-   file managers.
+7. **CD extraction and desktop integration** (lookup done): disc IDs and
+   MusicBrainz/GnuDB lookup of ripped tracks (`taper disc`, Tools › CD
+   lookup). Still to come: secure ripping, right-click menus in Explorer,
+   Finder and Linux file managers.
 
 ## Building from source
 
@@ -325,6 +327,6 @@ TaperTools is an independent project, not affiliated with or endorsed by the
 authors of xACT, Trader's Little Helper, CD Wave or shntool. It contains none
 of their code, icons, images or text; where it matches shntool's output it
 does so by reimplementing the same behavior. VST® is a registered trademark
-of Steinberg Media Technologies GmbH. setlist.fm, phish.net, the Internet
+of Steinberg Media Technologies GmbH. setlist.fm, phish.net, MusicBrainz, GnuDB, the Internet
 Archive and the cloud storage services named here are trademarks of their
 owners and are named only to say what TaperTools works with.

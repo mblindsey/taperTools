@@ -1223,3 +1223,30 @@ doc = "projects.md#saving-and-opening"
 [project.save_as]
 tip = "Save the project to a new file."
 doc = "projects.md#saving-and-opening"
+[profiles.gnudb_email]
+tip = """Optional. GnuDB only answers CD lookups that carry the user's own email address. Enter yours to look
+CDs up there as well as in MusicBrainz; it is sent to GnuDB with lookups and nowhere else."""
+doc = "profiles.md#gnudb-email"
+
+[tools.cd_lookup]
+tip = """Work out the disc IDs of a CD's tracks (the Files tab's files, in order) and look up the artist, album
+and track names in MusicBrainz and GnuDB."""
+doc = "cd-lookup.md#cd-lookup"
+
+[cd.lookup]
+tip = """Look the disc up. Only its table of contents (the tracks' lengths) is sent to MusicBrainz, and to GnuDB
+with your email address if your profile has one."""
+doc = "cd-lookup.md#looking-up-a-disc"
+
+[cd.gnudb]
+tip = "GnuDB only answers lookups that carry your own email address. Add it to your profile to ask GnuDB too."
+doc = "profiles.md#gnudb-email"
+
+[cd.match]
+tip = "Choose the release that matches your disc. The track names show below; the page link opens it in MusicBrainz."
+doc = "cd-lookup.md#choosing-a-match"
+
+[cd.write_tags]
+tip = """Write the chosen release's artist, album, date, track titles and numbers into the files. Other tags
+(comments, album art, taper fields) are kept."""
+doc = "cd-lookup.md#choosing-a-match"
