@@ -1,14 +1,25 @@
-//! Upload a show folder to the Live Music Archive (archive.org's `etree`
-//! collection) through archive.org's S3-like upload API.
+//! Upload a show folder to archive.org through its S3-like upload API, to
+//! one of two places ([`Destination`]):
+//!
+//! * the **Live Music Archive** (the `etree` collection), for bands that
+//!   have an LMA collection (the band gave the archive permission):
+//!   [`crate::online::lookup_lma_band`] finds it;
+//! * the **Taper's Section** (`taperssection`), the LMA's general
+//!   collection for taper-friendly bands that have no LMA collection of
+//!   their own. The archive's instructions
+//!   (<https://archive.org/details/lmaupload>, "Uploading to Taper's
+//!   Section") have these go to Community Audio (`opensource_audio`) with
+//!   the subject `taperssection`, the band as creator, the show date as
+//!   date and the info file as description; the LMA's admins then move them
+//!   into the Taper's Section once or twice a week. FLAC is preferred, WAV
+//!   and AIFF are allowed, lossy files are not, and an info file is
+//!   expected.
 //!
 //! Each upload makes one archive.org *item*, named by its identifier (the
 //! etree-style folder name, `gd1977-05-08.sbd.miller.flac16`), holding the
 //! folder's files and the show's details as metadata: band, date, venue,
 //! city, source, lineage, taper, setlist and notes, laid out the way LMA
 //! items are.
-//!
-//! Only bands whose LMA collection exists may be uploaded (the band gave
-//! the archive permission): [`crate::online::lookup_lma_band`] finds it.
 //!
 //! Uploads use the person's own archive.org S3 keys
 //! (<https://archive.org/account/s3.php>), sent only to archive.org over
@@ -54,13 +65,55 @@ impl std::fmt::Debug for Keys {
     }
 }
 
-/// The show, as an LMA item describes it.
+/// Where on archive.org a show goes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Destination {
+    /// The Live Music Archive: the band's own LMA collection.
+    #[default]
+    Lma,
+    /// The Taper's Section: taper-friendly bands with no LMA collection.
+    TapersSection,
+}
+
+impl Destination {
+    /// Its name, as the archive writes it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Destination::Lma => "Live Music Archive",
+            Destination::TapersSection => "Taper's Section",
+        }
+    }
+}
+
+/// Community Audio, where Taper's Section uploads go first.
+pub const COMMUNITY_AUDIO: &str = "opensource_audio";
+/// The subject that marks an upload for the Taper's Section.
+pub const TAPERS_SECTION_SUBJECT: &str = "taperssection";
+
+/// What a look-up on the Live Music Archive found for the band, for the
+/// Taper's Section's check that the band has no LMA collection.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum LmaCheck {
+    /// Not looked up yet (or the artist changed since).
+    #[default]
+    NotChecked,
+    /// The band has no LMA collection.
+    NotOnLma,
+    /// The band has this LMA collection: its shows go there instead.
+    OnLma(String),
+}
+
+/// The show, as an archive.org item describes it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Item {
+    /// Live Music Archive or Taper's Section.
+    pub destination: Destination,
     /// The item's name on archive.org (it can't be changed after uploading).
     pub identifier: String,
-    /// The band's LMA collection identifier, e.g. `GratefulDead`.
+    /// The band's LMA collection identifier, e.g. `GratefulDead` (LMA only).
     pub collection: String,
+    /// Whether the band is on the LMA (Taper's Section only).
+    pub lma_check: LmaCheck,
     /// The band, as the archive writes it.
     pub band: String,
     pub date: Option<ShowDate>,
@@ -77,6 +130,8 @@ pub struct Item {
     pub setlist: Vec<String>,
     /// Free-form notes.
     pub notes: String,
+    /// The info file's text: the Taper's Section's description.
+    pub info_text: String,
 }
 
 impl Item {
@@ -93,8 +148,15 @@ impl Item {
     }
 
     /// The item's metadata as (field, value) pairs, in order. Fields may
-    /// repeat (collection); empty ones are left out, as LMA asks.
+    /// repeat (collection, subject); empty ones are left out, as LMA asks.
+    ///
+    /// LMA items are `etree` items in the band's collection with the
+    /// setlist as description. Taper's Section items are `audio` items in
+    /// Community Audio with the subject `taperssection` and the info file
+    /// as description, as the archive's upload instructions ask; the other
+    /// fields are the same.
     pub fn metadata(&self) -> Vec<(String, String)> {
+        let lma = self.destination == Destination::Lma;
         let mut m: Vec<(String, String)> = Vec::new();
         let mut put = |k: &str, v: &str| {
             let v = v.trim();
@@ -102,9 +164,14 @@ impl Item {
                 m.push((k.to_string(), v.to_string()));
             }
         };
-        put("mediatype", "etree");
-        put("collection", &self.collection);
-        put("collection", "etree");
+        if lma {
+            put("mediatype", "etree");
+            put("collection", &self.collection);
+            put("collection", "etree");
+        } else {
+            put("mediatype", "audio");
+            put("collection", COMMUNITY_AUDIO);
+        }
         put("title", &self.title());
         put("creator", &self.band);
         if let Some(d) = self.date {
@@ -118,8 +185,15 @@ impl Item {
         put("taper", &self.taper);
         put("transferer", &self.transferer);
         put("runtime", &self.runtime);
+        if !lma {
+            put("subject", TAPERS_SECTION_SUBJECT);
+        }
         put("subject", "Live concert");
-        put("description", &self.setlist.join("\n"));
+        if lma || self.info_text.trim().is_empty() {
+            put("description", &self.setlist.join("\n"));
+        } else {
+            put("description", &self.info_text);
+        }
         put("notes", &self.notes);
         m
     }
@@ -133,10 +207,26 @@ impl Item {
         if self.identifier.len() < 5 {
             p.push("Identifier: archive.org needs at least 5 characters.".into());
         }
-        if self.collection.trim().is_empty() {
-            p.push("Find the band's LMA collection first (the band must be on the Live Music Archive).".into());
-        } else if !is_identifier(&self.collection) {
-            p.push("The collection name has characters archive.org identifiers don't use.".into());
+        match self.destination {
+            Destination::Lma => {
+                if self.collection.trim().is_empty() {
+                    p.push("Find the band's LMA collection first (the band must be on the Live Music Archive).".into());
+                } else if !is_identifier(&self.collection) {
+                    p.push("The collection name has characters archive.org identifiers don't use.".into());
+                }
+            }
+            Destination::TapersSection => match &self.lma_check {
+                LmaCheck::NotChecked => p.push(
+                    "Click Find the band: the Taper's Section is only for bands without a Live Music Archive \
+                     collection."
+                        .into(),
+                ),
+                LmaCheck::NotOnLma => {}
+                LmaCheck::OnLma(c) => p.push(format!(
+                    "This band has its own Live Music Archive collection ({c}): upload to the Live Music Archive \
+                     instead. The Taper's Section is for bands without one."
+                )),
+            },
         }
         if self.band.trim().is_empty() {
             p.push("Fill in the artist on Show info.".into());
@@ -152,7 +242,7 @@ impl Item {
             p.push("Fill in the source on Show info (\"unknown\" if you don't know it).".into());
         }
         if self.setlist.is_empty() {
-            p.push("Add the setlist on Show info: the Live Music Archive requires one.".into());
+            p.push(format!("Add the setlist on Show info: the {} requires one.", self.destination.name()));
         }
         p
     }
@@ -217,21 +307,30 @@ pub struct Files {
     pub warnings: Vec<String>,
 }
 
-/// Which of `folder`'s files go to the Live Music Archive. Lossless audio,
-/// text, checksums, cue sheets and pictures go; torrents and TaperTools
-/// projects stay. Lossy audio stops the upload (the archive makes its own
-/// MP3s, and refuses MP3s next to lossless files).
-pub fn files(folder: &Path) -> Result<Files> {
+/// Lossless formats the Taper's Section takes: FLAC (preferred), WAV and AIFF.
+const TAPERS_SECTION_AUDIO: &[&str] = &["flac", "wav", "wave", "aif", "aiff", "aifc"];
+
+/// Which of `folder`'s files go to `destination`. Lossless audio, text,
+/// checksums, cue sheets and pictures go; torrents and TaperTools projects
+/// stay. Lossy audio stops the upload (the archive makes its own MP3s, and
+/// refuses MP3s next to lossless files). The Taper's Section also takes
+/// only FLAC, WAV and AIFF, expects an info file (.txt), and asks for FLAC
+/// fingerprints (.ffp) where it can have them.
+pub fn files(folder: &Path, destination: Destination) -> Result<Files> {
+    let place = destination.name();
+    let ts = destination == Destination::TapersSection;
     let mut out = Files::default();
     let mut audio = 0;
+    let (mut flac, mut txt, mut ffp) = (false, false, false);
     let mut odd_names = Vec::new();
+    let mut other_lossless = Vec::new();
     for f in super::folder_files(folder)? {
         let ext = f.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
         let name = f.to_string_lossy().to_string();
         if super::LOSSY_EXTENSIONS.contains(&ext.as_str()) {
             out.problems.push(format!(
-                "{name} is lossy audio: the Live Music Archive takes lossless files only and makes its own MP3s. \
-                 Move it out of the folder."
+                "{name} is lossy audio: the {place} takes lossless files only and archive.org makes its own \
+                 MP3s. Move it out of the folder."
             ));
             continue;
         }
@@ -244,6 +343,15 @@ pub fn files(folder: &Path) -> Result<Files> {
         }
         if crate::audio::AUDIO_EXTENSIONS.contains(&ext.as_str()) {
             audio += 1;
+            if ts && !TAPERS_SECTION_AUDIO.contains(&ext.as_str()) {
+                other_lossless.push(name.clone());
+            }
+        }
+        match ext.as_str() {
+            "flac" => flac = true,
+            "txt" => txt = true,
+            "ffp" => ffp = true,
+            _ => {}
         }
         if name.chars().any(|c| !(c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '/' | '\\'))) {
             odd_names.push(name);
@@ -252,8 +360,9 @@ pub fn files(folder: &Path) -> Result<Files> {
     }
     if !odd_names.is_empty() {
         out.warnings.push(format!(
-            "{} file name{} spaces or other characters archive.org can't rename or delete later ({}). The LMA \
-             prefers etree-style names such as gd1977-05-08t01.flac: you can upload anyway, or rename first.",
+            "{} file name{} spaces or other characters archive.org can't rename or delete later ({}). The \
+             {place} prefers etree-style names such as gd1977-05-08t01.flac: you can upload anyway, or rename \
+             first.",
             odd_names.len(),
             if odd_names.len() == 1 { " has" } else { "s have" },
             odd_names.join(", ")
@@ -261,6 +370,25 @@ pub fn files(folder: &Path) -> Result<Files> {
     }
     if audio == 0 {
         out.problems.push("No lossless audio in this folder: render the show first.".into());
+    }
+    if ts {
+        if !other_lossless.is_empty() {
+            out.problems.push(format!(
+                "The Taper's Section takes FLAC (preferred), WAV or AIFF: convert {} first (Tools › Convert).",
+                other_lossless.join(", ")
+            ));
+        }
+        if audio > 0 && !txt {
+            out.problems
+                .push("No info file (.txt) in this folder: the Taper's Section asks for one. Render writes it.".into());
+        }
+        if flac && !ffp {
+            out.warnings.push(
+                "No FLAC fingerprints (.ffp): the Taper's Section asks for them if possible. Render or Tools › \
+                 Checksums can make one."
+                    .into(),
+            );
+        }
     }
     Ok(out)
 }
@@ -337,7 +465,8 @@ pub enum Event<'a> {
     Waiting(u64),
 }
 
-/// Upload `files` (relative to `folder`) as a new LMA item. The first file
+/// Upload `files` (relative to `folder`) as a new archive.org item, in the
+/// LMA or for the Taper's Section as `item.destination` says. The first file
 /// creates the item with `item`'s metadata; the archive then derives the
 /// MP3s once the last one is in. `progress(done, total)` is in bytes;
 /// returning `false` from `keep_going` stops the upload between blocks
@@ -541,6 +670,7 @@ mod tests {
 
     fn item() -> Item {
         Item {
+            destination: Destination::Lma,
             identifier: "gd1977-05-08.sbd.miller.flac16".into(),
             collection: "GratefulDead".into(),
             band: "Grateful Dead".into(),
@@ -554,7 +684,72 @@ mod tests {
             runtime: "2:41:13".into(),
             setlist: vec!["New Minglewood Blues".into(), "Scarlet Begonias >".into(), "Fire on the Mountain".into()],
             notes: "Café recording\nsecond line".into(),
+            ..Default::default()
         }
+    }
+
+    fn ts_item() -> Item {
+        Item {
+            destination: Destination::TapersSection,
+            identifier: "kings-x-2024-09-20".into(),
+            collection: String::new(),
+            lma_check: LmaCheck::NotOnLma,
+            band: "King's X".into(),
+            date: ShowDate::parse("2024-09-20"),
+            venue: "The Vault".into(),
+            city: "New Bedford, MA".into(),
+            info_text: "King's X\n2024-09-20\nThe Vault\n".into(),
+            ..item()
+        }
+    }
+
+    #[test]
+    fn tapers_section_metadata_follows_the_archives_instructions() {
+        let m = ts_item().metadata();
+        let get = |k: &str| m.iter().filter(|(kk, _)| kk == k).map(|(_, v)| v.as_str()).collect::<Vec<_>>();
+        assert_eq!(get("mediatype"), ["audio"]);
+        assert_eq!(get("collection"), ["opensource_audio"]);
+        assert_eq!(get("subject"), ["taperssection", "Live concert"]);
+        assert_eq!(get("creator"), ["King's X"]);
+        assert_eq!(get("date"), ["2024-09-20"]);
+        assert_eq!(get("title"), ["King's X Live at The Vault on 2024-09-20"]);
+        assert_eq!(get("description"), ["King's X\n2024-09-20\nThe Vault"]);
+        assert!(ts_item().problems().is_empty(), "{:?}", ts_item().problems());
+        let h = meta_headers(&m);
+        assert!(h.contains(&("x-archive-meta01-subject".into(), "taperssection".into())), "{h:?}");
+        // No info file: the setlist stands in.
+        let bare = Item { info_text: String::new(), ..ts_item() };
+        assert!(bare.metadata().iter().any(|(k, v)| k == "description" && v.starts_with("New Minglewood")));
+    }
+
+    #[test]
+    fn tapers_section_is_for_bands_without_an_lma_collection() {
+        let unchecked = Item { lma_check: LmaCheck::NotChecked, ..ts_item() };
+        assert!(unchecked.problems().join("\n").contains("Find the band"));
+        let on = Item { lma_check: LmaCheck::OnLma("KingsX".into()), ..ts_item() };
+        assert!(on.problems().join("\n").contains("(KingsX)"));
+        // The LMA collection field isn't needed there.
+        assert!(!ts_item().problems().join("\n").contains("collection first"));
+    }
+
+    #[test]
+    fn tapers_section_checks_the_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        std::fs::write(dir.join("kx2024-09-20t01.flac"), b"x").unwrap();
+        let ts = Destination::TapersSection;
+        let f = files(dir, ts).unwrap();
+        assert!(f.problems.iter().any(|p| p.contains("info file")), "{:?}", f.problems);
+        assert!(f.warnings.iter().any(|w| w.contains(".ffp")), "{:?}", f.warnings);
+        std::fs::write(dir.join("kx2024-09-20.txt"), b"x").unwrap();
+        std::fs::write(dir.join("kx2024-09-20.ffp"), b"x").unwrap();
+        let f = files(dir, ts).unwrap();
+        assert!(f.problems.is_empty() && f.warnings.is_empty(), "{f:?}");
+        std::fs::write(dir.join("kx2024-09-20t02.shn"), b"x").unwrap();
+        let f = files(dir, ts).unwrap();
+        assert!(f.problems.iter().any(|p| p.contains("kx2024-09-20t02.shn")), "{:?}", f.problems);
+        // The LMA takes SHN, and doesn't ask for an info file.
+        assert!(files(dir, Destination::Lma).unwrap().problems.is_empty());
     }
 
     #[test]
@@ -610,17 +805,17 @@ mod tests {
         std::fs::write(dir.join("gd1977-05-08t01.flac"), b"x").unwrap();
         std::fs::write(dir.join("gd1977-05-08.txt"), b"x").unwrap();
         std::fs::write(dir.join("show.torrent"), b"x").unwrap();
-        let f = files(dir).unwrap();
+        let f = files(dir, Destination::Lma).unwrap();
         assert_eq!(f.upload.len(), 2);
         assert_eq!(f.skipped.len(), 1);
         assert!(f.problems.is_empty());
         std::fs::write(dir.join("gd1977-05-08t01.mp3"), b"x").unwrap();
         std::fs::write(dir.join("Song & Dance.flac"), b"x").unwrap();
-        let f = files(dir).unwrap();
+        let f = files(dir, Destination::Lma).unwrap();
         assert_eq!(f.problems.len(), 1, "{:?}", f.problems);
         assert_eq!(f.warnings.len(), 1, "{:?}", f.warnings);
         let empty = tempfile::tempdir().unwrap();
-        assert!(!files(empty.path()).unwrap().problems.is_empty());
+        assert!(!files(empty.path(), Destination::Lma).unwrap().problems.is_empty());
     }
 
     #[test]

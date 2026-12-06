@@ -15,8 +15,8 @@ There are two programs: `taper`, the command-line tool, and `tapertools`, the
 desktop app. The app follows the taping workflow: **1 Files** (add the
 recording), **2 Editor** (split it into tracks, with fades, a track mixer, EQ
 and VST® 3 plugins), **3 Render** (write the finished tracks with tags,
-checksums and an info file) and **4 Upload** (the Live Music Archive, a
-NAS or cloud folder, or a torrent), plus **Show info** and **Tools** for
+checksums and an info file) and **4 Upload** (the Live Music Archive or its
+Taper's Section, a NAS or cloud folder, or a torrent), plus **Show info** and **Tools** for
 one-off jobs.
 
 ![The TaperTools editor: a four-channel show with track lanes, the mixer along the bottom and the split list on the right](docs/src/images/tapertools-editor.png)
@@ -24,7 +24,7 @@ one-off jobs.
 | | |
 |---|---|
 | ![The Files tab](docs/src/images/files-tab.png) **1 Files**: a recorder's parts, joined into one recording | ![The Render tab](docs/src/images/render-tab.png) **3 Render**: format, tags, checksums and info file in one pass |
-| ![The Upload tab](docs/src/images/upload-lma.png) **4 Upload**: straight to the Live Music Archive | ![Tools › shntool functions](docs/src/images/tools-shntool-len-by-disc.png) **Tools**: shntool's jobs, such as len by disc |
+| ![The Upload tab](docs/src/images/upload-lma.png) **4 Upload**: straight to the Live Music Archive or the Taper's Section | ![Tools › shntool functions](docs/src/images/tools-shntool-len-by-disc.png) **Tools**: shntool's jobs, such as len by disc |
 
 ## User guide
 
@@ -182,8 +182,8 @@ taper process --combine L.wav R.wav -t 1,pan=L80 -t 2,pan=R80 -o show.flac
 The desktop app follows a taping session: **1 Files** (the recording: one
 WAV, the parts a recorder split at the 2 GB limit, or a polywav), **2 Editor**
 (listen, fix the sound, mark the songs), **3 Render** (write the finished
-tracks) and **4 Upload** (share them: the Live Music Archive, a copy to a NAS or
-a Dropbox / Google Drive / Box / OneDrive folder, or a .torrent), with **Show info** for the tags and the info file. Nothing is written
+tracks) and **4 Upload** (share them: the Live Music Archive or its
+Taper's Section, a copy to a NAS or a Dropbox / Google Drive / Box / OneDrive folder, or a .torrent), with **Show info** for the tags and the info file. Nothing is written
 until you render, and your original files are never changed. **Save project**
 keeps all of it in a `.ttproj` file, and Render saves one with the tracks.
 
@@ -285,10 +285,12 @@ taper torrent create flac16 -t https://tracker.example/announce --private
    or dismiss, cue sheet import/export. In progress: lower memory use with
    no stalls on long SHN/APE/TTA recordings. Still to come: fade/trim
    editing on the waveform, recording.
-6. **Archive.org upload** (Live Music Archive done): uploads to the LMA with
-   pre-upload checks (identifier free, no lossy files, band collection),
-   plus copying to a NAS or cloud-synced folder and torrents. Still to come:
-   uploads to the Taper's Section.
+6. **Archive.org upload** (done): uploads to the Live Music Archive and to
+   its Taper's Section (taper-friendly bands without an LMA collection),
+   with pre-upload checks (identifier free, no lossy files, the band's LMA
+   collection or its absence, FLAC/WAV/AIFF and an info file for the
+   Taper's Section), plus copying to a NAS or cloud-synced folder and
+   torrents.
 7. **CD extraction and desktop integration**: secure ripping,
    MusicBrainz/GnuDB lookup, right-click menus in Explorer, Finder and Linux
    file managers.
