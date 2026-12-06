@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Added: suggested splits between songs
+- **Find gaps** in the Editor now suggests splits instead of adding them:
+  dashed lines you hear (P), accept (Enter) or dismiss (X), one at a time
+  or all at once. Nothing changes until you accept.
+- It finds applause, cheering and talk between songs, not just silence: a
+  gap is where the band's bass drops out or everything goes quiet,
+  measured against the show's own level. A **sensitivity** slider (1-10)
+  adapts it to a rowdy headliner crowd or a polite opening set; the
+  shortest gap, the shortest track and the setlist's song count help too.
+  These settings are saved with the project.
+- The show is read in the background the first time; after that, new
+  settings give new suggestions at once.
+- **`taper gaps FILE`** prints the same suggestions as split points to
+  check and pass to `taper split --points`.
+
 ### Faster and lighter with long shows
 - **Shorten, TTA and Monkey's Audio use far less memory.** Reading a SHN or
   TTA file and writing SHN, TTA or APE no longer holds the whole show as

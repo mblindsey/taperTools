@@ -286,17 +286,58 @@ tip = "Put back a change you undid (Shift+Cmd+Z on a Mac, Shift+Ctrl+Z elsewhere
 doc = "editor.md#undo"
 
 [editor.find_gaps]
-tip = """Add a split in the middle of every quiet stretch between songs. Works best on soundboard and
-studio recordings; audience tapes rarely go quiet between songs. Undo takes the splits back."""
+tip = """Suggest splits in the gaps between songs: dashed lines for you to hear, then accept or dismiss.
+Nothing changes until you accept. Finds applause and crowd noise too, not just silence: a gap is where
+the band's bass drops out, or everything goes quiet, compared with the rest of this show. The first
+run reads the whole show in the background; after that, changing the settings and pressing it again
+is instant."""
 doc = "editor.md#finding-gaps"
 
-[editor.gap_level]
-tip = "How quiet a gap must be. Raise it (towards 0) if no gaps are found; lower it if splits land inside songs."
-doc = "editor.md#finding-gaps"
+[editor.gap_sensitivity]
+tip = """How much the music must drop to count as a gap, measured against this show (1: only the
+clearest gaps; 10: the slightest dip). Raise it for a polite crowd or an opening set with light
+applause; lower it if suggestions land inside songs. Saved with the project."""
+doc = "editor.md#gap-sensitivity"
 
 [editor.gap_length]
-tip = "How long a quiet stretch must last to count as a gap between songs."
+tip = "How long the drop must last to count as a gap between songs. Saved with the project."
 doc = "editor.md#finding-gaps"
+
+[editor.gap_track]
+tip = """The shortest track a suggestion may make. When two gaps are closer than this, only the clearer
+one is suggested. Saved with the project."""
+doc = "editor.md#finding-gaps"
+
+[editor.gap_setlist]
+tip = """Suggest only as many splits as the setlist has songs (less the splits already placed), choosing
+the clearest gaps."""
+doc = "editor.md#finding-gaps"
+
+[editor.suggestions]
+tip = """Suggested splits from Find gaps, the dashed lines. Previous and Next step through them; the
+shaded band is the whole gap."""
+doc = "editor.md#suggested-splits"
+
+[editor.hear_suggestion]
+tip = "Play from three seconds before this suggested split (P key)."
+doc = "editor.md#suggested-splits"
+
+[editor.accept_suggestion]
+tip = """Make this suggestion a split (Enter key), then go to the next one. Drag it afterwards to fine-tune
+it; Undo takes it back."""
+doc = "editor.md#suggested-splits"
+
+[editor.dismiss_suggestion]
+tip = "Drop this suggestion (X key) and go to the next one."
+doc = "editor.md#suggested-splits"
+
+[editor.accept_all_suggestions]
+tip = "Make every suggestion left a split, as one change that one Undo takes back."
+doc = "editor.md#suggested-splits"
+
+[editor.dismiss_all_suggestions]
+tip = "Drop every suggestion left. Your splits stay as they are."
+doc = "editor.md#suggested-splits"
 
 [editor.short_track]
 tip = "This track is shorter than 4 seconds, the shortest track an audio CD allows."

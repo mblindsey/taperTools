@@ -207,23 +207,83 @@ middle of the applause or tuning between songs.
 ## Undo {#undo}
 
 **Undo** (Cmd+Z on a Mac, Ctrl+Z elsewhere) takes back the last change to
-the splits: adding, deleting, moving, nudging or importing them, or a
-**Find gaps** run. **Redo** (Shift+Cmd+Z / Shift+Ctrl+Z) puts it back.
+the splits: adding, deleting, moving, nudging or importing them, or
+accepting a [suggested split](#suggested-splits) (or all of them). **Redo** (Shift+Cmd+Z / Shift+Ctrl+Z) puts it back.
 Typing in the title boxes has its own undo while the box is selected.
 
 ## Finding gaps {#finding-gaps}
 
-**Find gaps** adds a split in the middle of every quiet stretch between
-songs. A stretch counts as a gap when it stays quieter than the level you
-set (in dBFS; 0 is the loudest possible, -40 is quiet) for at least the time
-you set.
+**Find gaps** suggests where the songs begin and end. It never adds a split
+by itself: each suggestion is a dashed line you hear, then accept or
+dismiss (see [Suggested splits](#suggested-splits)).
 
-- No gaps found? Raise the level (try -35 or -30) or shorten the time.
-- Splits landing inside quiet songs? Lower the level or lengthen the time.
+Live shows rarely go silent between songs. On an audience tape, or a
+soundboard and audience matrix, the crowd claps and cheers, sometimes as
+loudly as the band played. So Find gaps doesn't look for silence alone. It
+looks for where the **band's bass drops out** (the kick drum and bass guitar
+that carry nearly every song, and that applause, cheering, talking and
+tuning lack), or where **everything goes quiet**. Both are measured against
+this show's own level, not a fixed one, so a loud headliner and a quiet
+opening set both work. Each suggestion sits at the gap's quietest half
+second: usually the lull after the applause, before the count-in.
 
-This works best on soundboard and studio recordings. Audience recordings
-rarely go quiet between songs, because the crowd keeps going, so expect to
-place those splits by hand. Undo takes back a whole Find gaps run.
+- **sensitivity** (1 to 10, 5 to start with) is how far the music must drop
+  to count, compared with the rest of the show.
+  See [Sensitivity](#gap-sensitivity).
+- **gaps of at least** is how long the drop must last (2.5 seconds to start
+  with).
+- **tracks of at least** is the shortest track a suggestion may make (30
+  seconds to start with). When two gaps are closer than this, only the
+  clearer one is suggested. Suggestions keep this distance from the splits
+  you've already placed, too.
+- **as many as the setlist** (shown once there's a setlist) suggests no more
+  splits than the setlist has songs, less the splits already placed,
+  choosing the clearest gaps. Turn it off when the setlist leaves out
+  tuning, banter or an encore break you want as tracks.
+
+The first Find gaps reads the whole show in the background (the editor
+keeps working; the message shows how far it has got). After that, change
+the settings and press Find gaps again: it answers at once. These settings
+are saved with the [project](projects.md), because each show needs its own.
+
+### Sensitivity {#gap-sensitivity}
+
+How much a crowd makes itself heard depends on the artist and the venue. A
+rowdy crowd roars between songs; a reserved one, or a bar that's still
+filling up during the opening set, gives a little polite applause.
+
+- **Too few suggestions** (a polite crowd, a quiet set, songs that run into
+  each other): raise the sensitivity, or shorten the gap.
+- **Suggestions inside songs** (a breakdown with no bass, a quiet intro):
+  lower the sensitivity, or lengthen the gap or the shortest track. Or
+  just dismiss those.
+- Segues (one song running into the next with no break) have no gap to
+  find: add those splits by hand.
+
+### Suggested splits {#suggested-splits}
+
+![Suggested splits: the dashed line with a ? is where the split would go, the shaded band the gap; the bar above steps through them](images/editor-suggested-splits.png)
+
+Suggestions are the dashed cyan lines, with the whole gap shaded behind
+them and a `?` at the top. The one you're on is brighter, and the bar above
+the waveform says where it is and why it was suggested ("the band stopped"
+for applause or talk, "quiet" for silence). Small cyan ticks on the
+overview show them all.
+
+- **Hear** (P key) plays from three seconds before it.
+- **Accept** (Enter key) makes it a split and moves on to the next one.
+  Drag the split afterwards to fine-tune it, as with any split.
+- **Dismiss** (X key) drops it and moves on.
+- **Previous** and **Next** step through them without deciding.
+- **Accept all** makes every suggestion left a split, and **Dismiss all**
+  drops them. Undo takes back each accept, or a whole Accept all.
+
+Opening another recording drops the suggestions. Your splits are never
+moved or removed by Find gaps.
+
+On the command line, `taper gaps FILE` prints the same suggestions as split
+points, with each gap noted, for you to check and edit before
+`taper split FILE --points`.
 
 ## Snap to CD frames {#snap-to-cd-frames}
 

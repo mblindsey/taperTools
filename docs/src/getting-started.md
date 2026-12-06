@@ -46,7 +46,7 @@ mistake and render again.
    setlist**. Fix or type any songs it didn't find.
 3. In the **Editor**, add a short fade in and fade out, normalize the
    loudness if you like, and add a split at the start of each song
-   (press **S** while it plays, or **Find gaps**). **Fill names** names the
+   (press **S** while it plays, or let **Find gaps** suggest them). **Fill names** names the
    splits from the setlist.
 4. On **Render**, choose **FLAC**, 16-bit / 44.1 kHz if it's for CD, tick
    **.ffp**, **.md5** and **Info file**, and press **Render to output
