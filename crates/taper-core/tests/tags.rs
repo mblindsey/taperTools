@@ -95,3 +95,40 @@ fn tags_copy_between_formats() {
         assert!(tags::read(&dst).unwrap().cover.is_some(), "{format}");
     }
 }
+
+#[test]
+fn album_art_in_every_tagged_format() {
+    // The docs (tags.md#album-art) promise art in each of these; keep them in step.
+    let dir = tempfile::tempdir().unwrap();
+    let cover = Cover { mime: "image/png".into(), data: PNG.to_vec() };
+    for format in [
+        OutputFormat::Flac,
+        OutputFormat::WavPack,
+        OutputFormat::Ape,
+        OutputFormat::Mp3,
+        OutputFormat::Ogg,
+        OutputFormat::Opus,
+        OutputFormat::Aiff,
+        OutputFormat::Wav,
+    ] {
+        let f = make(dir.path(), &format!("art-{format}"), format);
+        let t = TagSet { title: Some("Tweezer".into()), cover: Some(cover.clone()), ..Default::default() };
+        tags::write(&f, &t, WriteMode::Replace).unwrap();
+        let got = tags::read(&f).unwrap();
+        assert_eq!(got.cover.as_ref(), Some(&cover), "{format}");
+        // Writing other fields keeps the art; Replace without art removes it.
+        tags::write(&f, &TagSet { artist: Some("Phish".into()), ..Default::default() }, WriteMode::Merge).unwrap();
+        assert_eq!(tags::read(&f).unwrap().cover.as_ref(), Some(&cover), "{format}");
+        tags::write(&f, &TagSet { artist: Some("Phish".into()), ..Default::default() }, WriteMode::Replace).unwrap();
+        assert_eq!(tags::read(&f).unwrap().cover, None, "{format}");
+        // remove_cover takes only the art.
+        let t = TagSet { extra: vec![("VENUE".into(), "Hampton".into())], cover: Some(cover.clone()), ..t };
+        tags::write(&f, &t, WriteMode::Merge).unwrap();
+        tags::remove_cover(&f).unwrap();
+        let got = tags::read(&f).unwrap();
+        assert_eq!(got.cover, None, "{format}");
+        assert_eq!(got.artist.as_deref(), Some("Phish"), "{format}");
+        assert_eq!(got.title.as_deref(), Some("Tweezer"), "{format}");
+        assert_eq!(got.extra, vec![("VENUE".to_string(), "Hampton".to_string())], "{format}");
+    }
+}

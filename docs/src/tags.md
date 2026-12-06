@@ -53,9 +53,46 @@ These are the fields traders use to describe a recording:
 
 ## Album art {#album-art}
 
-**Choose…** picks a JPEG, PNG or GIF picture to embed in every file, such as
-a ticket stub or poster. It's stored in the file's tags (not in WAV or
-AIFF).
+Album art is a picture stored inside each audio file, such as a ticket
+stub, a poster or a photo of the stage. Players, phones and the Live Music
+Archive show it as the cover.
+
+**Drop a picture onto the Album art square** (from Finder or Explorer), or
+click the square to choose one. A preview appears, with **Change…** and
+**Remove** beside it. Pressing **Write tags to N files** copies the picture
+into every file. With the Tools tab showing, a picture dropped anywhere on
+the window lands here; on any other tab it goes to
+[Show info's album art](show-info.md#album-art).
+
+- **Pictures it takes:** JPEG, PNG or GIF. TaperTools checks the file's
+  content, so a renamed WebP or HEIC photo is refused with a message;
+  save it as JPEG first.
+- **Size:** the picture is copied into *every* track, so a 5 MB photo on a
+  20-track show adds 100 MB. A JPEG around 500 to 1000 pixels square and
+  under 500 KB is plenty. The spot warns you over 1 MB.
+- **Leaving it empty** keeps whatever art the files already have. Ticking
+  [Replace all tags](#replace-all-tags) with no picture removes it.
+
+### Which files can hold album art {#album-art-formats}
+
+| Format | Where the picture is stored | Shows up in |
+|---|---|---|
+| FLAC | A `PICTURE` block (type "front cover") | Nearly every player |
+| MP3 | An ID3v2 `APIC` frame | Nearly every player |
+| M4A / MP4 | The `covr` atom | Apple Music, iTunes, most players |
+| Ogg Vorbis, Opus | A `METADATA_BLOCK_PICTURE` comment | Most players |
+| WavPack, APE | The APEv2 item `Cover Art (Front)` | foobar2000, some others |
+| WAV, AIFF | An ID3v2 chunk at the end of the file | Some players; many ignore it |
+| SHN, TTA | Can't hold tags or pictures | - |
+
+Writing art never changes the sound, so `.ffp` and `.st5` checksums stay
+valid; a plain `.md5` of the whole file changes. **Convert** copies art
+along with the other tags, but not into WAV or AIFF, which it keeps plain
+for trading.
+
+From the command line: `taper tags set --cover poster.jpg FILES` adds
+art, `taper tags set --no-cover FILES` removes only the art, and
+`taper tags show FILE` lists it.
 
 ## Track numbers {#track-numbers}
 

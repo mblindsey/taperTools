@@ -257,6 +257,16 @@ fn apply(tag: &mut Tag, t: &TagSet, mode: WriteMode) {
 
 /// Write `t` into the file's main tag (creating one if needed).
 pub fn write(path: &Path, t: &TagSet, mode: WriteMode) -> Result<()> {
+    write_tags(path, t, mode, false)
+}
+
+/// Take the front cover out of the file, keeping every other tag.
+pub fn remove_cover(path: &Path) -> Result<()> {
+    write_tags(path, &TagSet::default(), WriteMode::Merge, true)
+}
+
+/// [`write`], also removing the front cover when `drop_cover` is set.
+fn write_tags(path: &Path, t: &TagSet, mode: WriteMode, drop_cover: bool) -> Result<()> {
     if !supported(path) {
         return Err(Error::format(path, "this format has no tags TaperTools can write"));
     }
@@ -271,7 +281,7 @@ pub fn write(path: &Path, t: &TagSet, mode: WriteMode) -> Result<()> {
             extra.push((k.to_ascii_uppercase(), v));
         }
         t.extra = extra;
-        if t.cover.is_none() {
+        if t.cover.is_none() && !drop_cover {
             t.cover = prior.ape_cover();
         }
     }
@@ -283,8 +293,19 @@ pub fn write(path: &Path, t: &TagSet, mode: WriteMode) -> Result<()> {
     }
     let tag = file.tag_mut(tag_type).expect("tag inserted above");
     apply(tag, t, mode);
+    if drop_cover {
+        tag.remove_picture_type(PictureType::CoverFront);
+    }
     tag.save_to_path(path, WriteOptions::default()).map_err(|e| lofty_err(path, e))?;
-    write_native(path, t, mode)
+    write_native(path, t, mode)?;
+    if drop_cover {
+        let mut native = Native::read(path)?;
+        if matches!(native, Native::Ape(_)) {
+            native.set_ape_cover(None);
+            native.save(path)?;
+        }
+    }
+    Ok(())
 }
 
 /// Free-form fields (and APE cover art) go into the format's native tag; the

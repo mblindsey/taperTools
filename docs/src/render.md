@@ -93,8 +93,10 @@ the rendered files with [Batch rename](tools.md#batch-rename).
 the number of tracks), and the show's artist, album title, date, genre,
 venue, city, source, lineage, taper, notes (as the comment) and album art,
 from the [Show info](show-info.md) tab. Gaps in source, lineage and taper
-are filled from your [profile](profiles.md). Tags are written for FLAC,
-AIFF, APE, WavPack, MP3, Ogg and Opus files.
+are filled from your [profile](profiles.md). Tags, album art included, are
+written for FLAC, WAV, AIFF, APE, WavPack, MP3, Ogg and Opus files
+([where the art goes in each](tags.md#album-art-formats)); SHN and TTA
+can't hold them.
 
 ## Checksums {#checksums}
 

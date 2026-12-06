@@ -558,4 +558,25 @@ fn render_files_and_then_the_project() {
     // A project's splits are its own.
     let (ok, out) = taper_env(&["render", project, "--at", "0:01"], d, &cfg);
     assert!(!ok && out.contains("are for audio files"), "{out}");
+
+#[test]
+fn tags_cover_and_no_cover() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    write_cd_wav(&d.join("t01.wav"), 2352 * 30, 1);
+    let (ok, out) = taper(&["encode", "."], d);
+    assert!(ok, "{out}");
+    // A tiny JPEG (only the start is checked) and a file that isn't a picture.
+    std::fs::write(d.join("poster.jpg"), [0xFF, 0xD8, 0xFF, 0xE0, 0, 0x10, b'J', b'F', b'I', b'F', 0]).unwrap();
+    std::fs::write(d.join("fake.jpg"), b"not a picture").unwrap();
+    let (ok, out) = taper(&["tags", "set", "t01.flac", "--cover", "fake.jpg"], d);
+    assert!(!ok && out.contains("JPEG, PNG or GIF"), "{out}");
+    let (ok, out) = taper(&["tags", "set", "t01.flac", "--artist", "Phish", "--cover", "poster.jpg"], d);
+    assert!(ok, "{out}");
+    let (_, out) = taper(&["tags", "show", "t01.flac"], d);
+    assert!(out.contains("Album art:") && out.contains("image/jpeg"), "{out}");
+    let (ok, out) = taper(&["tags", "set", "t01.flac", "--no-cover"], d);
+    assert!(ok, "{out}");
+    let (_, out) = taper(&["tags", "show", "t01.flac"], d);
+    assert!(!out.contains("Album art:") && out.contains("Phish"), "{out}");
 }

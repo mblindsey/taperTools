@@ -1490,9 +1490,12 @@ struct TagSetArgs {
     /// Any other field, as KEY=VALUE (repeatable)
     #[arg(long = "field", value_name = "KEY=VALUE")]
     fields: Vec<String>,
-    /// Front cover image (JPEG, PNG or GIF)
+    /// Front cover image (JPEG, PNG or GIF), embedded in every file
     #[arg(long)]
     cover: Option<PathBuf>,
+    /// Remove the album art, keeping the other tags
+    #[arg(long, conflicts_with = "cover")]
+    no_cover: bool,
     /// Number the files 1..N in order and set the track total
     #[arg(long)]
     number: bool,
@@ -1638,6 +1641,9 @@ fn tags_set(a: TagSetArgs) -> Result<bool> {
             t.track_total = t.track_total.or(Some(n));
         }
         tags::write(f, &t, mode)?;
+        if a.no_cover {
+            tags::remove_cover(f)?;
+        }
         Ok("tags written".into())
     })
 }
