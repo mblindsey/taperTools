@@ -342,6 +342,8 @@ fn decode(
     ctx: eframe::egui::Context,
 ) {
     const CHUNK: usize = 2048;
+    // Silence pushed past the estimated hold at the end, in case it is low.
+    const DRAIN_SPARE: u64 = 2048;
     let mut pool = PluginPool::default();
     let mut preview = make_preview(&src, &opts, out_rate, &shared, &mut pool);
     let mut input = Vec::new();
@@ -350,8 +352,9 @@ fn decode(
     let mut pending: Vec<f32> = Vec::new();
     // Source frame of the next read.
     let mut at = 0u64;
-    // Whether the end of the recording has been pushed out of the chain.
-    let mut drained = false;
+    // Frames of silence pushed after the end of the recording, to bring
+    // out what the chain still holds.
+    let mut drained = 0u64;
     let ch = src.format.channels.max(1) as usize;
     loop {
         if shared.quit.load(Ordering::Relaxed) {
@@ -367,7 +370,7 @@ fn decode(
                     }
                     pending.clear();
                     at = frame;
-                    drained = false;
+                    drained = 0;
                     shared.channel_peaks.lock().unwrap().clear();
                     if let Err(e) = src.seek(frame) {
                         *shared.warning.lock().unwrap() = Some(e);
@@ -396,15 +399,18 @@ fn decode(
             if input.is_empty() {
                 // The chain holds the last moments back: the plugins'
                 // latency, and the resampler's filter when the device runs
-                // at another rate. Push them out with silence once, so the
-                // end of the recording is heard.
+                // at another rate. Push them out with silence, re-reading
+                // the latency each time and with a block to spare, so the
+                // end of the recording is heard even if an estimate is low.
                 let hold = preview.latency() + if out_rate != src.format.sample_rate { 1024 } else { 0 };
-                if drained || hold == 0 {
+                let want = if hold == 0 { 0 } else { hold + DRAIN_SPARE };
+                if drained >= want {
                     shared.ended.store(true, Ordering::Relaxed);
                     continue;
                 }
-                drained = true;
-                input.resize(hold as usize * ch, 0.0);
+                let n = (want - drained).min(CHUNK as u64);
+                drained += n;
+                input.resize(n as usize * ch, 0.0);
             }
             if let Err(e) = preview.process(&input, &mut out) {
                 *shared.warning.lock().unwrap() = Some(e.to_string());

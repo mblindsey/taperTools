@@ -128,13 +128,18 @@ pub fn publish(tmp: &Path, dest: &Path, replace: bool) -> Result<()> {
         std::fs::rename(tmp, dest)
     } else {
         // A hard link fails when `dest` exists, atomically; then the
-        // temporary name goes. File systems without hard links (FAT/exFAT
-        // drives, some network shares) fall back to a check and a rename.
+        // temporary name goes (if it can't, `dest` is still in place, so
+        // that isn't an error). File systems without hard links (FAT/exFAT
+        // drives, some network shares) claim `dest` by creating it
+        // exclusively, which is just as atomic, and then move the finished
+        // file over that empty claim of ours.
         match std::fs::hard_link(tmp, dest) {
-            Ok(()) => std::fs::remove_file(tmp),
+            Ok(()) => {
+                let _ = std::fs::remove_file(tmp);
+                Ok(())
+            }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(e),
-            Err(_) if dest.exists() => Err(std::io::ErrorKind::AlreadyExists.into()),
-            Err(_) => std::fs::rename(tmp, dest),
+            Err(_) => claim_then_rename(tmp, dest),
         }
     };
     r.map_err(|e| {
@@ -144,6 +149,14 @@ pub fn publish(tmp: &Path, dest: &Path, replace: bool) -> Result<()> {
         } else {
             Error::Io { path: dest.to_path_buf(), source: e }
         }
+    })
+}
+
+/// The no-replace publish where hard links aren't available.
+fn claim_then_rename(tmp: &Path, dest: &Path) -> std::io::Result<()> {
+    std::fs::OpenOptions::new().write(true).create_new(true).open(dest)?;
+    std::fs::rename(tmp, dest).inspect_err(|_| {
+        let _ = std::fs::remove_file(dest);
     })
 }
 
@@ -217,11 +230,14 @@ pub fn check_batch_outputs(pairs: &[(&[PathBuf], PathBuf)]) -> Result<()> {
             )));
         }
         for (j, (inputs, _)) in pairs.iter().enumerate() {
-            if j != i && inputs.iter().any(|p| key(p) == *out) {
+            if j == i {
+                continue;
+            }
+            if let Some(input) = inputs.iter().find(|p| key(p) == *out) {
                 return Err(Error::msg(format!(
                     "{} would be written over {}, which is also being read: use another output folder or format",
                     pairs[i].1.display(),
-                    inputs[0].display()
+                    input.display()
                 )));
             }
         }
@@ -349,9 +365,32 @@ mod tests {
         // One job's output is another's input.
         let e = check_batch_outputs(&[(&a, d.join("out/song.flac")), (&f, d.join("out/song-2.flac"))]).unwrap_err();
         assert!(e.to_string().contains("also being read"), "{e}");
+        // The message names the input that would be lost, not just the first.
+        let multi = [d.join("a/song.wav"), d.join("out/song.flac")];
+        let e = check_batch_outputs(&[(&a, d.join("out/song.flac")), (&multi, d.join("out/x.flac"))]).unwrap_err();
+        assert!(e.to_string().contains("over ") && e.to_string().ends_with("format"), "{e}");
+        assert!(e.to_string().contains(&*d.join("out/song.flac").display().to_string()), "{e}");
+        assert!(!e.to_string().contains("song.wav"), "{e}");
         // Distinct outputs, and in place, are fine.
         check_batch_outputs(&[(&a, d.join("out/a.flac")), (&b, d.join("out/b.flac")), (&f, d.join("out/song.flac"))])
             .unwrap();
+    }
+
+    #[test]
+    fn without_hard_links_an_existing_file_is_still_kept() {
+        // The fallback for FAT/exFAT drives: claiming `dest` fails, atomically,
+        // when anything is already there.
+        let dir = tempfile::tempdir().unwrap();
+        let (tmp, dest) = (dir.path().join("t"), dir.path().join("d"));
+        std::fs::write(&tmp, b"new").unwrap();
+        std::fs::write(&dest, b"theirs").unwrap();
+        let e = claim_then_rename(&tmp, &dest).unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read(&dest).unwrap(), b"theirs");
+        std::fs::remove_file(&dest).unwrap();
+        claim_then_rename(&tmp, &dest).unwrap();
+        assert_eq!(std::fs::read(&dest).unwrap(), b"new");
+        assert!(!tmp.exists());
     }
 
     #[test]
