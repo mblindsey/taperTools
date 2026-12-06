@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.1.5
 
 ### Added: the Upload tab (step 4)
 Share the finished show folder after rendering:
@@ -47,6 +47,19 @@ The tabs are now **1 Files → 2 Editor → 3 Render**, plus **Show info** and
 - **Tools**: Convert, checksums and checks, Fix SBEs, Edit tags, an info
   file for a finished folder, ReplayGain, resample, rename and torrents, for
   one-off jobs on files you already have (say MP3s from your FLACs).
+
+### Security
+- **Projects only load installed plugins.** A plugin is a program, and a
+  project names the plugins it uses, so a `.ttproj` from someone else (in a
+  traded show folder, say) could have named one sitting in the show folder
+  or on a network share. TaperTools now loads only plugins in the usual
+  plugin folders (or folders you name with `-p` or
+  `TAPERTOOLS_PLUGIN_PATH`), and reports any other.
+- **Torrents leave out projects and outside links.** A `.ttproj` holds this
+  computer's folder paths (and so your account name), so torrents no longer
+  include it, as LMA uploads already didn't. A link to a file outside the
+  show folder is left out too, so a link in a downloaded folder can't share
+  a file from elsewhere on the computer.
 
 ### Fixed
 - **Meters in plugins built with DPF** (Dragonfly, the Zam plugins and
