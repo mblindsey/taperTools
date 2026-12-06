@@ -816,6 +816,9 @@ pub struct Vst3Plugin {
     pos: i64,
     in_bufs: Vec<Vec<f32>>,
     out_bufs: Vec<Vec<f32>>,
+    /// Each parameter's unit, read once: `param_text` runs for every slider
+    /// on every frame the settings are shown.
+    units: std::cell::OnceCell<std::collections::HashMap<u32, String>>,
     // Declared last: dropped after the COM objects above.
     _module: Arc<Module>,
 }
@@ -909,6 +912,7 @@ impl Vst3Plugin {
                 pos: 0,
                 in_bufs: Vec::new(),
                 out_bufs: Vec::new(),
+                units: std::cell::OnceCell::new(),
                 _module: module,
             })
         }
@@ -1002,8 +1006,9 @@ impl Plugin for Vst3Plugin {
             let mut s: String128 = [0; 128];
             if c.getParamStringByValue(id, v, &mut s) == kResultOk {
                 let t = wstr(&s);
-                let unit = self.params().into_iter().find(|p| p.id == id).map(|p| p.unit).unwrap_or_default();
-                if unit.is_empty() || t.ends_with(&unit) {
+                let units = self.units.get_or_init(|| self.params().into_iter().map(|p| (p.id, p.unit)).collect());
+                let unit = units.get(&id).map(String::as_str).unwrap_or_default();
+                if unit.is_empty() || t.ends_with(unit) {
                     t
                 } else {
                     format!("{t} {unit}")
