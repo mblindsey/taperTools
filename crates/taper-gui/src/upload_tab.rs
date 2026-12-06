@@ -1,5 +1,6 @@
-//! The Upload tab, step 4: share the folder Render made. Upload it to the
-//! Live Music Archive, copy it to another folder (a NAS, a drive, or a
+//! The Upload tab, step 4: share the folder Render made. Upload it to
+//! archive.org (the Live Music Archive, or the Taper's Section for
+//! taper-friendly bands without an LMA collection), copy it to another folder (a NAS, a drive, or a
 //! Dropbox / Google Drive / Box / OneDrive folder, which their apps then
 //! upload), or make a .torrent of it.
 //!
@@ -10,9 +11,13 @@ use std::sync::mpsc::{channel, Receiver};
 
 use super::*;
 use taper_core::online::LmaBand;
+use taper_core::upload::lma::{Destination, LmaCheck};
 use taper_core::upload::{self, lma, CloudFolder};
 
 type BandLookup = Result<Option<LmaBand>, String>;
+/// A look at a folder's files for a destination: the folder, the
+/// destination, the files sorted, the running time and the format tag.
+type Scan = (PathBuf, Destination, Result<lma::Files, String>, String, String);
 
 #[derive(Default)]
 pub(crate) struct UploadState {
@@ -24,6 +29,8 @@ pub(crate) struct UploadState {
     /// Save the keys in the system keychain when uploading.
     remember: bool,
     keys_note: String,
+    /// Live Music Archive or Taper's Section.
+    destination: Destination,
     /// The item's identifier; follows the show's details until edited.
     identifier: String,
     identifier_edited: bool,
@@ -32,10 +39,16 @@ pub(crate) struct UploadState {
     abbr: String,
     band_note: String,
     band_rx: Option<Receiver<BandLookup>>,
+    /// What the last look-up found, and for which artist: the Taper's
+    /// Section is only for bands without an LMA collection.
+    lma_check: (String, LmaCheck),
     /// The person's confirmation that the band allows it.
     allowed: bool,
-    /// The last look at a folder's files, and its running time and format.
-    scan: Option<(PathBuf, Result<lma::Files, String>, String, String)>,
+    /// The last look at a folder's files (for a destination), and its
+    /// running time and format.
+    scan: Option<Scan>,
+    /// The folder's info file, from that look.
+    info_txt: Option<String>,
     /// Copy: where to, and whether to replace files already there.
     dest: Option<PathBuf>,
     overwrite: bool,
@@ -52,8 +65,8 @@ impl App {
     pub(crate) fn upload_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         help::heading(ui, "Upload", "tab.upload");
         ui.label(
-            "Step 4: share the finished show folder. Upload it to the Live Music Archive, copy it to another folder \
-             (a NAS, a USB drive, or your Dropbox, Google Drive, Box or OneDrive folder), or make a .torrent of it.",
+            "Step 4: share the finished show folder. Upload it to archive.org (the Live Music Archive or the Taper's \
+             Section), copy it to another folder (a NAS, a USB drive, or your Dropbox, Google Drive, Box or OneDrive folder), or make a .torrent of it.",
         );
         let folder = self.upload_folder();
         ui.horizontal(|ui| {
@@ -73,7 +86,7 @@ impl App {
         });
         let Some(folder) = folder else { return };
         self.scan_upload_folder(&folder, false);
-        if let Some((_, Ok(files), runtime, _)) = &self.upload.scan {
+        if let Some((_, _, Ok(files), runtime, _)) = &self.upload.scan {
             ui.weak(format!(
                 "{} files, {}, running time {runtime}",
                 files.upload.len() + files.skipped.len(),
@@ -83,7 +96,7 @@ impl App {
         ui.add_space(4.0);
         egui::ScrollArea::vertical().id_salt("upload").auto_shrink(false).show(ui, |ui| {
             let sections: [(&str, &str, ToolSection); 3] = [
-                ("Live Music Archive (archive.org)", "upload.lma", App::lma_section),
+                ("archive.org: Live Music Archive or Taper's Section", "upload.lma", App::lma_section),
                 ("Copy to a folder, drive or cloud folder", "upload.copy", App::copy_section),
                 ("Torrent", "upload.torrent", App::upload_torrent_section),
             ];
@@ -105,24 +118,46 @@ impl App {
         });
     }
 
-    /// Look at the folder's files (again when `force`, or when it changed).
+    /// Look at the folder's files (again when `force`, or when the folder
+    /// or the destination changed).
     fn scan_upload_folder(&mut self, folder: &Path, force: bool) {
-        if !force && self.upload.scan.as_ref().is_some_and(|(f, ..)| f == folder) {
+        let dest = self.upload.destination;
+        if !force && self.upload.scan.as_ref().is_some_and(|(f, d, ..)| f == folder && *d == dest) {
             return;
         }
-        let files = lma::files(folder).map_err(|e| e.to_string());
+        let files = lma::files(folder, dest).map_err(|e| e.to_string());
         let (runtime, format) = match &files {
             Ok(f) => (lma::runtime(folder, &f.upload), format_tag(folder, &f.upload)),
             Err(_) => (String::new(), String::new()),
         };
-        self.upload.scan = Some((folder.to_path_buf(), files, runtime, format));
+        // The folder's info file (its first .txt), read once per look.
+        self.upload.info_txt = files.as_ref().ok().and_then(|f| {
+            let txt = f.upload.iter().find(|p| taper_core::util::has_ext(p, &["txt"]))?;
+            std::fs::read_to_string(folder.join(txt)).ok()
+        });
+        self.upload.scan = Some((folder.to_path_buf(), dest, files, runtime, format));
     }
 
-    /// The LMA item these details make.
+    /// The archive.org item these details make.
     fn lma_item(&self) -> lma::Item {
         let info = self.show.info(self.current_profile(), &[], None);
-        let runtime = self.upload.scan.as_ref().map(|s| s.2.clone()).unwrap_or_default();
+        let runtime = self.upload.scan.as_ref().map(|s| s.3.clone()).unwrap_or_default();
+        // The LMA check holds only for the artist it was made for.
+        let lma_check = match &self.upload.lma_check {
+            (band, check) if band == self.show.artist.trim() => check.clone(),
+            _ => LmaCheck::NotChecked,
+        };
+        // The info file goes up as the Taper's Section's description: the
+        // folder's own .txt when there is one, else what Render would write.
+        let info_text = if self.upload.destination == Destination::TapersSection {
+            self.upload.info_txt.clone().unwrap_or_else(|| info.render())
+        } else {
+            String::new()
+        };
         lma::Item {
+            destination: self.upload.destination,
+            lma_check,
+            info_text,
             identifier: self.upload.identifier.trim().to_string(),
             collection: self.upload.collection.trim().to_string(),
             band: info.artist.unwrap_or_default(),
@@ -152,7 +187,7 @@ impl App {
         };
         let source = source_tag(info.source.as_deref().unwrap_or(""));
         let taper = info.taper.as_deref().unwrap_or("").split_whitespace().last().unwrap_or("").to_string();
-        let format = self.upload.scan.as_ref().map(|s| s.3.clone()).unwrap_or_default();
+        let format = self.upload.scan.as_ref().map(|s| s.4.clone()).unwrap_or_default();
         lma::suggest_identifier(&abbr, info.date, &[source, &taper, &format])
     }
 
@@ -160,18 +195,32 @@ impl App {
         let Some(rx) = &self.upload.band_rx else { return };
         let Ok(res) = rx.try_recv() else { return };
         self.upload.band_rx = None;
+        let band = self.show.artist.trim().to_string();
         match res {
             Ok(Some(b)) => {
-                self.upload.band_note = format!("Found: {} (collection {}).", b.title, b.collection);
+                let same = same_band(&b.title, &band);
+                self.upload.band_note = if same {
+                    format!("Found on the Live Music Archive: {} (collection {}).", b.title, b.collection)
+                } else {
+                    format!(
+                        "No collection named {band} on the Live Music Archive; the closest is {} (collection {}).",
+                        b.title, b.collection
+                    )
+                };
+                // Only an exact match keeps a band out of the Taper's Section.
+                let check = if same { LmaCheck::OnLma(b.collection.clone()) } else { LmaCheck::NotOnLma };
+                self.upload.lma_check = (band, check);
                 self.upload.collection = b.collection;
                 if let Some(a) = b.abbreviation {
                     self.upload.abbr = a;
                 }
             }
             Ok(None) => {
-                self.upload.band_note = "This band has no Live Music Archive collection, so its shows can't be \
-                                         uploaded there (the band has to give the archive permission first)."
+                self.upload.band_note = "This band has no Live Music Archive collection, so its shows can't go to the \
+                                         LMA itself (the band has to give the archive permission first). If the band \
+                                         is taper-friendly, upload to the Taper's Section."
                     .into();
+                self.upload.lma_check = (band, LmaCheck::NotOnLma);
             }
             Err(e) => self.upload.band_note = format!("Lookup failed: {e}"),
         }
@@ -192,9 +241,21 @@ impl App {
             }
         }
         ui.label(
-            "Makes a new item on archive.org with these files and the show's details from Show info. Only bands that \
-             have given the Live Music Archive permission can be uploaded, and only lossless files.",
+            "Makes a new item on archive.org with these files and the show's details from Show info. Only lossless \
+             files. The Live Music Archive takes bands that have given it permission; the Taper's Section takes \
+             taper-friendly bands without an LMA collection.",
         );
+        ui.horizontal(|ui| {
+            ui.label("Upload to").help("upload.destination");
+            for d in [Destination::Lma, Destination::TapersSection] {
+                ui.radio_value(&mut self.upload.destination, d, d.name()).help("upload.destination");
+            }
+        });
+        let ts = self.upload.destination == Destination::TapersSection;
+        if let Some(folder) = self.upload_folder() {
+            // The file checks differ between the two.
+            self.scan_upload_folder(&folder, false);
+        }
 
         help::section(ui, "Your archive.org keys", "upload.keys");
         egui::Grid::new("lma-keys").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
@@ -224,7 +285,11 @@ impl App {
         }
 
         ui.separator();
-        help::section(ui, "The band on the Live Music Archive", "upload.band");
+        help::section(
+            ui,
+            if ts { "Check the band isn't on the Live Music Archive" } else { "The band on the Live Music Archive" },
+            "upload.band",
+        );
         ui.horizontal(|ui| {
             let band = self.show.artist.trim().to_string();
             let looking = self.upload.band_rx.is_some();
@@ -245,9 +310,11 @@ impl App {
             if looking {
                 ui.spinner();
             }
-            ui.label("Collection").help("upload.collection");
-            ui.add(egui::TextEdit::singleline(&mut self.upload.collection).desired_width(160.0))
-                .help("upload.collection");
+            if !ts {
+                ui.label("Collection").help("upload.collection");
+                ui.add(egui::TextEdit::singleline(&mut self.upload.collection).desired_width(160.0))
+                    .help("upload.collection");
+            }
             ui.label("Abbreviation").help("upload.abbr");
             ui.add(egui::TextEdit::singleline(&mut self.upload.abbr).desired_width(60.0)).help("upload.abbr");
         });
@@ -290,7 +357,7 @@ impl App {
 
         let folder = self.upload_folder();
         let mut problems = item.problems();
-        if let Some((_, files, ..)) = &self.upload.scan {
+        if let Some((_, _, files, ..)) = &self.upload.scan {
             match files {
                 Ok(f) => {
                     problems.extend(f.problems.iter().cloned());
@@ -316,7 +383,11 @@ impl App {
         ui.separator();
         ui.checkbox(
             &mut self.upload.allowed,
-            "The band allows its shows on the Live Music Archive, and these files are lossless and mine to share",
+            if ts {
+                "The band allows taping and sharing its shows, and these files are lossless and mine to share"
+            } else {
+                "The band allows its shows on the Live Music Archive, and these files are lossless and mine to share"
+            },
         )
         .help("upload.allowed");
         for p in &problems {
@@ -336,7 +407,7 @@ impl App {
     }
 
     fn start_lma_upload(&mut self, ctx: &egui::Context) {
-        let (Some(folder), Some((_, Ok(files), ..))) = (self.upload_folder(), &self.upload.scan) else { return };
+        let (Some(folder), Some((_, _, Ok(files), ..))) = (self.upload_folder(), &self.upload.scan) else { return };
         let files = files.upload.clone();
         let keys = self.upload.keys.clone();
         if self.upload.remember {
@@ -382,6 +453,13 @@ impl App {
                          (minutes to hours).",
                         files.len()
                     ));
+                    if item.destination == Destination::TapersSection {
+                        r.line(
+                            "        It starts in Community Audio; the LMA's admins move it into the Taper's Section \
+                             (they go through new uploads once or twice a week)."
+                                .to_string(),
+                        );
+                    }
                     true
                 }
                 Err(e) => {
@@ -465,6 +543,14 @@ impl App {
     }
 }
 
+/// Whether an LMA collection's title names this band (case, spaces and
+/// punctuation aside): the look-up returns the closest collection even when
+/// none is the band's own.
+fn same_band(title: &str, band: &str) -> bool {
+    let norm = |s: &str| s.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect::<String>();
+    !band.trim().is_empty() && norm(title) == norm(band)
+}
+
 /// "sbd", "matrix" or "aud" from the source chain, for the identifier.
 fn source_tag(source: &str) -> &'static str {
     let s = source.to_ascii_lowercase();
@@ -515,5 +601,8 @@ mod tests {
         assert_eq!(source_tag("Matrix of SBD + AUD"), "matrix");
         assert_eq!(source_tag(""), "");
         assert_eq!(human_size(1_500_000_000), "1.50 GB");
+        assert!(same_band("King's X", "kings x"));
+        assert!(!same_band("Grateful Dead", "Dead & Company"));
+        assert!(!same_band("", " "));
     }
 }

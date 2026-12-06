@@ -22,6 +22,18 @@
   tab bar), and closing the window while recording asks first.
 - The macOS app now asks for microphone access (needed for any audio input).
 
+### Added: uploads to the Taper's Section
+- **Upload › archive.org** has an **Upload to** choice: the Live Music
+  Archive, or the **Taper's Section** for taper-friendly bands that have no
+  LMA collection. Following archive.org's instructions, the show goes to
+  Community Audio with the subject `taperssection`, the band as creator,
+  the show date and the info file as description; the LMA's admins then
+  move it into the Taper's Section.
+- Checks before uploading there: **Find the band** must show the band has
+  no LMA collection, the audio must be FLAC, WAV or AIFF (no SHN, APE,
+  WavPack or TTA), and the folder must hold an info file. A folder of FLACs
+  without a `.ffp` gets a reminder.
+
 ### Added: suggested splits between songs
 - **Find gaps** in the Editor now suggests splits instead of adding them:
   dashed lines you hear (P), accept (Enter) or dismiss (X), one at a time
