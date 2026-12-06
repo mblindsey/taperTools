@@ -394,7 +394,8 @@ pub struct StreamInfo {
 /// Decoded audio, per channel, and what was learned on the way.
 #[derive(Clone, Debug, Default)]
 pub struct Decoded {
-    /// Samples of each channel (after any bit shift).
+    /// Samples of each channel (after any bit shift); left empty when only
+    /// a table is being made.
     pub channels: Vec<Vec<i32>>,
     /// Snapshots every [`BLOCKS_PER_ENTRY`] blocks.
     pub entries: Vec<SeekEntry>,
@@ -410,13 +411,19 @@ pub struct Decoded {
 /// with or without an appended table), taking seek snapshots.
 pub fn decode(data: &[u8]) -> std::result::Result<(StreamInfo, Decoded), String> {
     let mut entries = Vec::new();
-    decode_into(data, &mut entries).map(|(info, mut d)| {
+    decode_into(data, &mut entries, true).map(|(info, mut d)| {
         d.entries = entries;
         (info, d)
     })
 }
 
-fn decode_into(data: &[u8], entries: &mut Vec<SeekEntry>) -> std::result::Result<(StreamInfo, Decoded), String> {
+/// [`decode`], keeping the samples only with `keep` (a table needs none of
+/// them, and a long show's would take gigabytes).
+fn decode_into(
+    data: &[u8],
+    entries: &mut Vec<SeekEntry>,
+    keep: bool,
+) -> std::result::Result<(StreamInfo, Decoded), String> {
     // An appended table is not part of the stream (and must not count as
     // the file length in the reader's buffer accounting).
     let data = stream_bytes(data);
@@ -599,7 +606,9 @@ fn decode_into(data: &[u8], entries: &mut Vec<SeekEntry>) -> std::result::Result
                     h.rotate_left(bs);
                     h[n - bs..].copy_from_slice(&buf[..bs]);
                 }
-                out[chan].extend(buf.iter().map(|&v| v.wrapping_shl(bitshift)));
+                if keep {
+                    out[chan].extend(buf.iter().map(|&v| v.wrapping_shl(bitshift)));
+                }
                 chan += 1;
                 if chan == nch {
                     chan = 0;
@@ -616,7 +625,9 @@ fn decode_into(data: &[u8], entries: &mut Vec<SeekEntry>) -> std::result::Result
 
 /// Make the seek table for the Shorten stream in `data`.
 pub fn build_table(data: &[u8]) -> std::result::Result<SeekTable, String> {
-    let (info, d) = decode(data)?;
+    let mut entries = Vec::new();
+    let (info, mut d) = decode_into(data, &mut entries, false)?;
+    d.entries = entries;
     if info.channels > 2 {
         return Err(format!("seek tables hold one or two channels; this file has {}", info.channels));
     }

@@ -2,8 +2,7 @@
 //!
 //! Decoding uses pure-Rust codecs: `oxideav-shorten`, `ape-decoder` and
 //! `oxideav-tta`; encoding uses `oxideav-shorten`, `oxideav-ape` and
-//! `oxideav-tta`. Shorten and TTA are decoded and encoded in memory (the
-//! codecs work on whole buffers); Monkey's Audio decodes frame by frame.
+//! `oxideav-tta`.
 //!
 //! These are older lossless formats still found in live-music archives:
 //! Shorten was the original etree trading format (many 1990s and early 2000s
@@ -12,12 +11,30 @@
 //! converted to FLAC, and writes them for people who need to match an
 //! existing circulation.
 //!
+//! # Memory
+//!
+//! Decoded audio is never held whole, so a two-hour set does not need
+//! gigabytes. Monkey's Audio and TTA are read from the file one frame at a
+//! time. Shorten has no frames (its optional seek tables, see
+//! [`crate::shorten`], are for players) and its decoder reads from a byte
+//! slice, so the compressed file is read into memory (about half the
+//! size of the audio as WAV) and decoded block by block on a helper thread.
+//! Opening a Shorten file decodes it once to count its length (its header
+//! has none), keeping nothing.
+//!
+//! The encoders take audio in pieces and keep only the compressed result
+//! until `finish` writes the file, because Shorten and TTA put the total
+//! length in their header and Monkey's Audio's encoder assembles its file
+//! at the end.
+//!
 //! The guard function below wraps every call into these young codec crates:
 //! see its comment.
 
+use std::collections::VecDeque;
 use std::fs::File;
-use std::io::{BufReader, Write};
+use std::io::{BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{sync_channel, Receiver};
 
 use crate::audio::{PcmRead, PcmWrite};
 use crate::error::{Error, IoContext, Result};
@@ -68,38 +85,6 @@ pub fn bytes_to_samples(data: &[u8], bytes_per_sample: usize) -> Vec<i32> {
         .collect()
 }
 
-/// PCM held in memory.
-/// Decoded PCM kept in memory and handed out by [`PcmRead::read`]. Shorten and
-/// TTA are decoded whole when opened, because their decoders work on whole
-/// buffers; a two-hour 16-bit set takes about 1.3 GB this way.
-pub struct MemoryReader {
-    format: PcmFormat,
-    data: Vec<u8>,
-    pos: usize,
-}
-
-impl MemoryReader {
-    /// Wrap decoded `data` in `format`.
-    pub fn new(format: PcmFormat, data: Vec<u8>) -> Self {
-        MemoryReader { format, data, pos: 0 }
-    }
-}
-
-impl PcmRead for MemoryReader {
-    fn format(&self) -> PcmFormat {
-        self.format
-    }
-    fn data_len(&self) -> u64 {
-        self.data.len() as u64
-    }
-    fn read(&mut self, buf: &mut [u8]) -> Result<usize> {
-        let n = (self.data.len() - self.pos).min(buf.len());
-        buf[..n].copy_from_slice(&self.data[self.pos..self.pos + n]);
-        self.pos += n;
-        Ok(n)
-    }
-}
-
 fn read_file(path: &Path) -> Result<Vec<u8>> {
     std::fs::read(path).at(path)
 }
@@ -127,39 +112,201 @@ fn format_from_wav_header(h: &[u8]) -> Option<PcmFormat> {
     None
 }
 
+/// Bytes of decoded PCM a reader hands over at a time.
+const CHUNK_BYTES: usize = 1 << 16;
+
 // ---------------------------------------------------------------- Shorten
 
-/// Decode a whole Shorten file. Shorten stores no sample rate of its own:
-/// it comes from the copy of the original WAV header Shorten keeps inside
-/// the file, and is assumed to be 44.1 kHz when there is none.
-pub fn open_shn(path: &Path) -> Result<MemoryReader> {
-    let bytes = read_file(path)?;
-    let d = guard(path, "Shorten", || oxideav_shorten::decode_stream(&bytes))?
-        .map_err(|e| Error::format(path, format!("Shorten: {e}")))?;
-    let h = &d.header;
+/// The most verbatim (stored header) bytes kept from a Shorten file. The WAV
+/// header is at the start and is all that is used.
+const SHN_VERBATIM_KEEP: usize = 1 << 20;
+
+/// The most samples one channel may run ahead of the others while decoding.
+/// Blocks arrive one channel at a time; a damaged stream that keeps feeding
+/// one channel must not grow memory without end.
+const SHN_MAX_SKEW: usize = 1 << 24;
+
+/// Decode a Shorten stream block by block, calling `on_frames` with each run
+/// of whole sample frames (interleaved, as the decoder gives them). Stops
+/// early when `on_frames` returns false. Verbatim bytes (the stored WAV
+/// header) are appended to `verbatim`, up to [`SHN_VERBATIM_KEEP`].
+fn shn_walk(
+    bytes: &[u8],
+    verbatim: &mut Vec<u8>,
+    mut on_frames: impl FnMut(&[i32]) -> bool,
+) -> std::result::Result<oxideav_shorten::ShortenStreamHeader, String> {
+    use oxideav_shorten::DecodedBlock;
+    let mut dec = oxideav_shorten::StreamDecoder::new(bytes).map_err(|e| e.to_string())?;
+    let header = *dec.header();
+    let ch = header.channels as usize;
+    if ch == 0 || ch > 64 {
+        return Err(format!("unsupported channel count {ch}"));
+    }
+    let mut queues: Vec<VecDeque<i32>> = vec![VecDeque::new(); ch];
+    let mut inter = Vec::new();
+    while let Some(block) = dec.next_block().map_err(|e| e.to_string())? {
+        match block {
+            DecodedBlock::Verbatim { bytes } => {
+                let room = SHN_VERBATIM_KEEP.saturating_sub(verbatim.len());
+                verbatim.extend_from_slice(&bytes[..bytes.len().min(room)]);
+            }
+            DecodedBlock::Samples { channel, samples } => {
+                let q = queues.get_mut(channel).ok_or("block for a channel the stream doesn't have")?;
+                q.extend(samples);
+                if q.len() > SHN_MAX_SKEW {
+                    return Err("one channel runs far ahead of the others".into());
+                }
+                let n = queues.iter().map(VecDeque::len).min().unwrap_or(0);
+                if n == 0 {
+                    continue;
+                }
+                inter.clear();
+                inter.reserve(n * ch);
+                for _ in 0..n {
+                    for q in &mut queues {
+                        inter.push(q.pop_front().unwrap_or(0));
+                    }
+                }
+                if !on_frames(&inter) {
+                    break;
+                }
+            }
+        }
+    }
+    Ok(header)
+}
+
+/// What a counting pass over a Shorten file found.
+struct ShnScan {
+    format: PcmFormat,
+    /// The stream stores unsigned 8-bit samples as their raw byte value.
+    unsigned8: bool,
+    frames: u64,
+}
+
+/// Decode a whole Shorten file to learn its format and length, keeping
+/// none of the audio. Shorten stores no sample rate of its own: it comes
+/// from the copy of the original WAV header Shorten keeps inside the file,
+/// and is assumed to be 44.1 kHz when there is none.
+fn shn_scan(path: &Path, bytes: &[u8]) -> Result<ShnScan> {
+    let mut verbatim = Vec::new();
+    let mut samples = 0u64;
+    let h = guard(path, "Shorten", || {
+        shn_walk(bytes, &mut verbatim, |f| {
+            samples += f.len() as u64;
+            true
+        })
+    })?
+    .map_err(|e| Error::format(path, format!("Shorten: {e}")))?;
     let bits: u16 = match h.filetype {
         1 | 2 => 8, // s8 / u8
         3..=6 => 16,
         t => return Err(Error::format(path, format!("unsupported Shorten sample type {t}"))),
     };
     let channels = h.channels as u16;
-    let format = match format_from_wav_header(&d.verbatim) {
+    let format = match format_from_wav_header(&verbatim) {
         Some(f) if f.channels == channels && f.bits_per_sample == bits => f,
         // No (or a non-WAV) stored header: Shorten itself stores no sample rate.
         _ => PcmFormat { sample_rate: 44100, channels, bits_per_sample: bits, float: false },
     };
     format.validate().map_err(|m| Error::format(path, m))?;
-    let n = d.channels.iter().map(Vec::len).min().unwrap_or(0);
-    let mut inter = Vec::with_capacity(n * channels as usize);
-    for i in 0..n {
-        for c in &d.channels {
-            // Unsigned 8-bit Shorten streams carry the raw unsigned byte value.
-            inter.push(if h.filetype == 2 { c[i].wrapping_sub(128) } else { c[i] });
-        }
+    Ok(ShnScan { format, unsigned8: h.filetype == 2, frames: samples / channels as u64 })
+}
+
+/// Format and PCM length of a Shorten file. Shorten keeps no length in its
+/// header, so this decodes the file (without keeping the audio).
+pub fn shn_info(path: &Path) -> Result<(PcmFormat, u64)> {
+    let s = shn_scan(path, &read_file(path)?)?;
+    Ok((s.format, s.frames * s.format.block_align() as u64))
+}
+
+/// Streams a Shorten file: a helper thread decodes it block by block and
+/// hands over the PCM a chunk at a time. See the module notes on memory.
+pub struct ShnReader {
+    format: PcmFormat,
+    total: u64,
+    rx: Receiver<Result<Vec<u8>>>,
+    chunk: Vec<u8>,
+    pos: usize,
+    done: bool,
+}
+
+/// Open a Shorten file for reading.
+pub fn open_shn(path: &Path) -> Result<ShnReader> {
+    let bytes = read_file(path)?;
+    let scan = shn_scan(path, &bytes)?;
+    let format = scan.format;
+    // A few chunks of read-ahead; the thread waits when they are full.
+    let (tx, rx) = sync_channel::<Result<Vec<u8>>>(4);
+    let p = path.to_path_buf();
+    std::thread::Builder::new()
+        .name("shn-decode".into())
+        .spawn(move || {
+            let bps = format.bytes_per_sample() as usize;
+            let mut out: Vec<u8> = Vec::with_capacity(CHUNK_BYTES * 2);
+            let mut open = true;
+            let walked = guard(&p, "Shorten", || {
+                shn_walk(&bytes, &mut Vec::new(), |f| {
+                    let mut adjusted;
+                    let f = if scan.unsigned8 {
+                        // Unsigned 8-bit Shorten streams carry the raw unsigned byte value.
+                        adjusted = f.to_vec();
+                        adjusted.iter_mut().for_each(|v| *v = v.wrapping_sub(128));
+                        &adjusted[..]
+                    } else {
+                        f
+                    };
+                    samples_to_bytes(f, bps, &mut out);
+                    if out.len() >= CHUNK_BYTES {
+                        open = tx.send(Ok(std::mem::take(&mut out))).is_ok();
+                    }
+                    open
+                })
+            });
+            let res = match walked {
+                Ok(Ok(_)) => Ok(()),
+                Ok(Err(e)) => Err(Error::format(&p, format!("Shorten: {e}"))),
+                Err(e) => Err(e),
+            };
+            if open && !out.is_empty() {
+                let _ = tx.send(Ok(out));
+            }
+            if let Err(e) = res {
+                let _ = tx.send(Err(e));
+            }
+        })
+        .at(path)?;
+    let total = scan.frames * format.block_align() as u64;
+    Ok(ShnReader { format, total, rx, chunk: Vec::new(), pos: 0, done: false })
+}
+
+impl PcmRead for ShnReader {
+    fn format(&self) -> PcmFormat {
+        self.format
     }
-    let mut data = Vec::new();
-    samples_to_bytes(&inter, format.bytes_per_sample() as usize, &mut data);
-    Ok(MemoryReader::new(format, data))
+    fn data_len(&self) -> u64 {
+        self.total
+    }
+    fn read(&mut self, buf: &mut [u8]) -> Result<usize> {
+        while self.pos == self.chunk.len() {
+            if self.done {
+                return Ok(0);
+            }
+            match self.rx.recv() {
+                Ok(Ok(c)) => (self.chunk, self.pos) = (c, 0),
+                Ok(Err(e)) => {
+                    self.done = true;
+                    return Err(e);
+                }
+                // The thread is finished.
+                Err(_) => self.done = true,
+            }
+        }
+        let n = (self.chunk.len() - self.pos).min(buf.len());
+        buf[..n].copy_from_slice(&self.chunk[self.pos..self.pos + n]);
+        self.pos += n;
+        Ok(n)
+    }
 }
 
 // ---------------------------------------------------------------- Monkey's Audio
@@ -233,28 +380,151 @@ impl PcmRead for ApeReader {
 
 // ---------------------------------------------------------------- TTA
 
-/// Decode a whole TTA (True Audio) file.
-pub fn open_tta(path: &Path) -> Result<MemoryReader> {
-    let bytes = read_file(path)?;
-    let (h, samples) =
-        guard(path, "TTA", || oxideav_tta::decode(&bytes))?.map_err(|e| Error::format(path, format!("TTA: {e}")))?;
-    let format = PcmFormat {
-        sample_rate: h.sample_rate,
-        channels: h.channels,
-        bits_per_sample: h.bits_per_sample,
-        float: false,
-    };
-    format.validate().map_err(|m| Error::format(path, m))?;
-    let mut data = Vec::new();
-    samples_to_bytes(&samples, format.bytes_per_sample() as usize, &mut data);
-    Ok(MemoryReader::new(format, data))
+/// Streams a TTA (True Audio) file one frame at a time. TTA frames are about
+/// a second long and decode on their own, so only the header, the seek
+/// table and one frame are in memory.
+pub struct TtaReader {
+    file: BufReader<File>,
+    path: PathBuf,
+    file_size: u64,
+    /// Where the TTA stream starts (after an ID3v2 tag, if any).
+    base: u64,
+    header: oxideav_tta::StreamHeader,
+    frames: Vec<oxideav_tta::FrameDescriptor>,
+    next: usize,
+    format: PcmFormat,
+    total: u64,
+    raw: Vec<u8>,
+    out: Vec<u8>,
+    pos: usize,
+}
+
+impl TtaReader {
+    /// Open a TTA file and read its header and seek table.
+    pub fn open(path: &Path) -> Result<Self> {
+        let bad = |m: &str| Error::format(path, format!("TTA: {m}"));
+        let mut f = File::open(path).at(path)?;
+        let file_size = f.metadata().at(path)?.len();
+        let mut head = [0u8; 10];
+        let n = read_up_to(&mut f, &mut head).at(path)?;
+        let base = crate::wav::id3v2_len(&head[..n]).unwrap_or(0);
+        f.seek(SeekFrom::Start(base)).at(path)?;
+        let mut h = [0u8; 22];
+        f.read_exact(&mut h).map_err(|_| bad("the header is cut off"))?;
+        if &h[0..4] != b"TTA1" {
+            return Err(bad("not a TTA1 stream"));
+        }
+        // Size the seek table from the header before reading it, so a damaged
+        // header can't ask for more than the file holds.
+        let rate = u32::from_le_bytes([h[10], h[11], h[12], h[13]]) as u64;
+        let total_samples = u32::from_le_bytes([h[14], h[15], h[16], h[17]]) as u64;
+        let regular = rate * 256 / 245;
+        if regular == 0 {
+            return Err(bad(&format!("unsupported sample rate {rate}")));
+        }
+        let table_len = total_samples.div_ceil(regular) * 4 + 4;
+        if base + 22 + table_len > file_size {
+            return Err(bad("the file is cut off (seek table)"));
+        }
+        let mut prefix = h.to_vec();
+        prefix.resize(22 + table_len as usize, 0);
+        f.read_exact(&mut prefix[22..]).at(path)?;
+        let dec = guard(path, "TTA", || oxideav_tta::Decoder::new(&prefix).map(|d| (d.header, d.frames)))?;
+        let (header, frames) = dec.map_err(|e| bad(&e.to_string()))?;
+        let format = PcmFormat {
+            sample_rate: header.sample_rate,
+            channels: header.channels,
+            bits_per_sample: header.bits_per_sample,
+            float: false,
+        };
+        format.validate().map_err(|m| Error::format(path, m))?;
+        let total = header.total_samples as u64 * format.block_align() as u64;
+        Ok(TtaReader {
+            file: BufReader::with_capacity(1 << 16, f),
+            path: path.to_path_buf(),
+            file_size,
+            base,
+            header,
+            frames,
+            next: 0,
+            format,
+            total,
+            raw: Vec::new(),
+            out: Vec::new(),
+            pos: 0,
+        })
+    }
+
+    fn decode_next(&mut self) -> Result<bool> {
+        let Some(&d) = self.frames.get(self.next) else { return Ok(false) };
+        let i = self.next;
+        let bad = |m: String| Error::format(&self.path, format!("TTA frame {i}: {m}"));
+        let off = self.base.saturating_add(d.file_offset);
+        let size = d.disk_size as u64;
+        if off.saturating_add(size) > self.file_size {
+            return Err(bad("the file is cut off".into()));
+        }
+        // A compressed frame is never much bigger than its audio as PCM.
+        let pcm_size = d.sample_count as u64 * self.format.block_align() as u64;
+        if size > pcm_size * 2 + 4096 {
+            return Err(bad("the seek table is damaged".into()));
+        }
+        self.raw.resize(size as usize, 0);
+        self.file.seek(SeekFrom::Start(off)).at(&self.path)?;
+        self.file.read_exact(&mut self.raw).at(&self.path)?;
+        let (header, raw) = (&self.header, &self.raw);
+        let pcm =
+            guard(&self.path, "TTA", || oxideav_tta::decode_frame(header, &d, raw))?.map_err(|e| bad(e.to_string()))?;
+        self.out.clear();
+        samples_to_bytes(&pcm, self.format.bytes_per_sample() as usize, &mut self.out);
+        self.pos = 0;
+        self.next += 1;
+        Ok(true)
+    }
+}
+
+/// Read until `buf` is full or the file ends; returns bytes read.
+fn read_up_to(f: &mut File, buf: &mut [u8]) -> std::io::Result<usize> {
+    let mut got = 0;
+    while got < buf.len() {
+        match f.read(&mut buf[got..])? {
+            0 => break,
+            n => got += n,
+        }
+    }
+    Ok(got)
+}
+
+/// Open a TTA file for reading.
+pub fn open_tta(path: &Path) -> Result<TtaReader> {
+    TtaReader::open(path)
+}
+
+impl PcmRead for TtaReader {
+    fn format(&self) -> PcmFormat {
+        self.format
+    }
+    fn data_len(&self) -> u64 {
+        self.total
+    }
+    fn read(&mut self, buf: &mut [u8]) -> Result<usize> {
+        while self.pos == self.out.len() {
+            if !self.decode_next()? {
+                return Ok(0);
+            }
+        }
+        let n = (self.out.len() - self.pos).min(buf.len());
+        buf[..n].copy_from_slice(&self.out[self.pos..self.pos + n]);
+        self.pos += n;
+        Ok(n)
+    }
 }
 
 // ---------------------------------------------------------------- encoders
 
-/// The formats [`MemoryWriter`] can encode.
+/// The formats [`LegacyWriter`] can encode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MemoryCodec {
+pub enum LegacyCodec {
     /// Shorten.
     Shn,
     /// Monkey's Audio.
@@ -280,102 +550,649 @@ impl Default for LegacyOptions {
     }
 }
 
-/// Collects PCM and encodes it when finished.
-pub struct MemoryWriter {
-    codec: MemoryCodec,
+/// Encodes PCM as it arrives and writes the file at `finish`. Only the
+/// compressed audio is kept in memory (see the module notes).
+pub struct LegacyWriter {
     path: PathBuf,
     format: PcmFormat,
-    data: Vec<u8>,
-    opts: LegacyOptions,
+    /// Bytes of a sample frame split across `write` calls.
+    rem: Vec<u8>,
+    data_len: u64,
+    enc: Encoder,
+    /// Append a Shorten seek table at `finish`.
+    seek_table: bool,
 }
 
-impl MemoryWriter {
+enum Encoder {
+    Shn(Box<ShnEncoder>),
+    Tta(TtaEncoder),
+    Ape(Box<oxideav_ape::ApeEncoder>),
+}
+
+impl LegacyWriter {
     /// Start a file in `codec`. Formats each codec can't hold are refused here,
     /// before any audio is collected.
-    pub fn create(path: &Path, codec: MemoryCodec, format: PcmFormat, opts: &LegacyOptions) -> Result<Self> {
+    pub fn create(path: &Path, codec: LegacyCodec, format: PcmFormat, opts: &LegacyOptions) -> Result<Self> {
         let ok = match codec {
-            MemoryCodec::Shn => matches!(format.bits_per_sample, 8 | 16),
-            MemoryCodec::Ape => matches!(format.bits_per_sample, 8 | 16 | 24) && format.channels <= 2,
-            MemoryCodec::Tta => matches!(format.bits_per_sample, 16 | 24),
+            LegacyCodec::Shn => matches!(format.bits_per_sample, 8 | 16),
+            LegacyCodec::Ape => matches!(format.bits_per_sample, 8 | 16 | 24) && format.channels <= 2,
+            LegacyCodec::Tta => matches!(format.bits_per_sample, 16 | 24) && format.channels <= 6,
         };
         if !ok {
             let name = match codec {
-                MemoryCodec::Shn => "Shorten supports 8- and 16-bit audio only",
-                MemoryCodec::Ape => "Monkey's Audio output supports 8/16/24-bit mono or stereo only",
-                MemoryCodec::Tta => "TTA output supports 16- and 24-bit audio only",
+                LegacyCodec::Shn => "Shorten supports 8- and 16-bit audio only",
+                LegacyCodec::Ape => "Monkey's Audio output supports 8/16/24-bit mono or stereo only",
+                LegacyCodec::Tta => "TTA output supports 16- and 24-bit audio with up to 6 channels only",
             };
             return Err(Error::format(path, format!("{name} (input is {format})")));
         }
-        // Create the file now so path errors show up before any work.
-        File::create(path).at(path)?;
-        Ok(MemoryWriter { codec, path: path.to_path_buf(), format, data: Vec::new(), opts: opts.clone() })
-    }
-}
-
-impl PcmWrite for MemoryWriter {
-    fn write(&mut self, data: &[u8]) -> Result<()> {
-        self.data.extend_from_slice(data);
-        Ok(())
-    }
-
-    fn finish(self: Box<Self>) -> Result<()> {
-        let f = self.format;
-        let block = f.block_align() as usize;
-        if self.data.len() % block != 0 {
-            return Err(Error::format(&self.path, "PCM data ended in the middle of a sample frame"));
-        }
-        let bps = f.bytes_per_sample() as usize;
-        let samples = bytes_to_samples(&self.data, bps);
-        let encoded = match self.codec {
-            MemoryCodec::Shn => {
-                let header = oxideav_shorten::ShortenStreamHeader {
-                    version: 2,
-                    filetype: if bps == 1 { 2 } else { 5 },
-                    channels: f.channels as u32,
-                    blocksize: 256,
-                    maxlpcorder: 0,
-                    meanblocks: 4,
-                    skipbytes: 0,
-                };
-                // Shorten's unsigned 8-bit type stores the raw WAV byte value.
-                let shn_samples: Vec<i32> = if bps == 1 { samples.iter().map(|v| v + 128).collect() } else { samples };
-                let wav = crate::wav::canonical_header(f, self.data.len() as u64)?;
-                let mut shn =
-                    guard(&self.path, "Shorten", || oxideav_shorten::encode_stream(&header, &shn_samples, &wav))?
-                        .map_err(|e| Error::format(&self.path, format!("Shorten: {e}")))?;
-                if self.opts.shn_seek_table && f.channels <= 2 {
-                    let table = guard(&self.path, "Shorten", || crate::shorten::build_table(&shn))?
-                        .map_err(|e| Error::format(&self.path, format!("Shorten seek table: {e}")))?;
-                    shn.extend_from_slice(&table.to_appended_bytes());
-                }
-                shn
-            }
-            MemoryCodec::Tta => guard(&self.path, "TTA", || {
-                oxideav_tta::encode(&samples, f.channels, f.bits_per_sample, f.sample_rate)
-            })?
-            .map_err(|e| Error::format(&self.path, format!("TTA: {e}")))?,
-            MemoryCodec::Ape => {
+        let enc = match codec {
+            LegacyCodec::Shn => Encoder::Shn(Box::new(ShnEncoder::new(format))),
+            LegacyCodec::Tta => Encoder::Tta(TtaEncoder::new(format)),
+            LegacyCodec::Ape => {
                 use oxideav_ape::header::CompressionLevel as L;
-                let level = match self.opts.ape_level {
+                let level = match opts.ape_level {
                     0 | 1 => L::Fast,
                     2 => L::Normal,
                     3 => L::High,
                     4 => L::ExtraHigh,
                     _ => L::Insane,
                 };
-                let ch = f.channels as usize;
-                let mut planes = vec![Vec::with_capacity(samples.len() / ch); ch];
-                for (i, v) in samples.iter().enumerate() {
-                    planes[i % ch].push(*v);
-                }
-                let cfg = oxideav_ape::EncoderConfig::new(level, f.channels, f.sample_rate, f.bits_per_sample);
-                guard(&self.path, "Monkey's Audio", || oxideav_ape::encode_pcm(cfg, &planes))?
-                    .map_err(|e| Error::format(&self.path, format!("Monkey's Audio: {e}")))?
+                let cfg =
+                    oxideav_ape::EncoderConfig::new(level, format.channels, format.sample_rate, format.bits_per_sample);
+                let enc = guard(path, "Monkey's Audio", || oxideav_ape::ApeEncoder::new(cfg))?
+                    .map_err(|e| Error::format(path, format!("Monkey's Audio: {e}")))?;
+                Encoder::Ape(Box::new(enc))
             }
         };
-        let mut out = File::create(&self.path).at(&self.path)?;
-        out.write_all(&encoded).at(&self.path)?;
-        out.flush().at(&self.path)?;
+        // Create the file now so path errors show up before any work.
+        File::create(path).at(path)?;
+        let seek_table = codec == LegacyCodec::Shn && opts.shn_seek_table && format.channels <= 2;
+        Ok(LegacyWriter { path: path.to_path_buf(), format, rem: Vec::new(), data_len: 0, enc, seek_table })
+    }
+
+    /// Encode whole sample frames.
+    fn push(&mut self, data: &[u8]) -> Result<()> {
+        let samples = bytes_to_samples(data, self.format.bytes_per_sample() as usize);
+        let path = &self.path;
+        match &mut self.enc {
+            Encoder::Shn(e) => guard(path, "Shorten", || e.push(&samples))?,
+            Encoder::Tta(e) => guard(path, "TTA", || e.push(&samples))?,
+            Encoder::Ape(e) => guard(path, "Monkey's Audio", || {
+                let planes = deinterleave(&samples, self.format.channels as usize);
+                let refs: Vec<&[i32]> = planes.iter().map(Vec::as_slice).collect();
+                e.push_samples(&refs).map_err(|e| e.to_string())
+            })?,
+        }
+        .map_err(|e| Error::format(path, format!("{}: {e}", self.enc.name())))
+    }
+}
+
+impl Encoder {
+    fn name(&self) -> &'static str {
+        match self {
+            Encoder::Shn(_) => "Shorten",
+            Encoder::Tta(_) => "TTA",
+            Encoder::Ape(_) => "Monkey's Audio",
+        }
+    }
+}
+
+/// Interleaved samples to one vector per channel.
+fn deinterleave(samples: &[i32], ch: usize) -> Vec<Vec<i32>> {
+    let mut planes = vec![Vec::with_capacity(samples.len() / ch); ch];
+    for (i, v) in samples.iter().enumerate() {
+        planes[i % ch].push(*v);
+    }
+    planes
+}
+
+impl PcmWrite for LegacyWriter {
+    fn write(&mut self, data: &[u8]) -> Result<()> {
+        self.data_len += data.len() as u64;
+        let block = self.format.block_align() as usize;
+        if self.rem.is_empty() {
+            let whole = data.len() / block * block;
+            self.push(&data[..whole])?;
+            self.rem.extend_from_slice(&data[whole..]);
+        } else {
+            let mut buf = std::mem::take(&mut self.rem);
+            buf.extend_from_slice(data);
+            let whole = buf.len() / block * block;
+            self.push(&buf[..whole])?;
+            buf.drain(..whole);
+            self.rem = buf;
+        }
         Ok(())
+    }
+
+    fn finish(self: Box<Self>) -> Result<()> {
+        let LegacyWriter { path, format, rem, data_len, enc, seek_table } = *self;
+        if !rem.is_empty() {
+            return Err(Error::format(&path, "PCM data ended in the middle of a sample frame"));
+        }
+        let name = enc.name();
+        let pieces = match enc {
+            Encoder::Shn(e) => {
+                let wav = crate::wav::canonical_header(format, data_len)?;
+                guard(&path, name, || e.finish(&wav))?
+            }
+            Encoder::Tta(e) => guard(&path, name, || e.finish())?,
+            Encoder::Ape(e) => {
+                guard(&path, name, || e.finish().map(|f| vec![Piece::bytes(f)]).map_err(|e| e.to_string()))?
+            }
+        }
+        .map_err(|e| Error::format(&path, format!("{name}: {e}")))?;
+        // Written piece by piece, so the file is not copied whole once more.
+        let mut out = BitSink::new(std::io::BufWriter::with_capacity(1 << 16, File::create(&path).at(&path)?));
+        for p in &pieces {
+            out.push(&p.data, p.bits).at(&path)?;
+        }
+        out.finish().at(&path)?.flush().at(&path)?;
+        if seek_table {
+            // Made from the finished stream, which is read back for it (the
+            // pieces above are bit strings, not yet bytes).
+            let shn = read_file(&path)?;
+            let table = guard(&path, "Shorten", || crate::shorten::build_table(&shn))?
+                .map_err(|e| Error::format(&path, format!("Shorten seek table: {e}")))?;
+            let mut f = std::fs::OpenOptions::new().append(true).open(&path).at(&path)?;
+            f.write_all(&table.to_appended_bytes()).at(&path)?;
+        }
+        Ok(())
+    }
+}
+
+/// Shorten, encoded a round of blocks at a time. This is the loop of
+/// `oxideav_shorten::encode_stream` taken apart so it can run as audio
+/// arrives; it produces the same bytes (a test checks).
+struct ShnEncoder {
+    header: oxideav_shorten::ShortenStreamHeader,
+    unsigned8: bool,
+    /// Samples per channel not yet in a block.
+    planes: Vec<Vec<i32>>,
+    carries: Vec<oxideav_shorten::ChannelCarry>,
+    means: Vec<oxideav_shorten::MeanEstimator>,
+    /// The encoded blocks. The stream header goes in front at the end, when
+    /// the length for the stored WAV header is known.
+    body: oxideav_shorten::BitWriter,
+}
+
+impl ShnEncoder {
+    fn new(f: PcmFormat) -> Self {
+        let unsigned8 = f.bytes_per_sample() == 1;
+        let header = oxideav_shorten::ShortenStreamHeader {
+            version: 2,
+            filetype: if unsigned8 { 2 } else { 5 },
+            channels: f.channels as u32,
+            blocksize: 256,
+            maxlpcorder: 0,
+            meanblocks: 4,
+            skipbytes: 0,
+        };
+        let ch = f.channels as usize;
+        let carry_len = header.sample_history_carry_len() as usize;
+        ShnEncoder {
+            header,
+            unsigned8,
+            planes: vec![Vec::new(); ch],
+            carries: (0..ch).map(|_| oxideav_shorten::ChannelCarry::new(carry_len)).collect(),
+            means: (0..ch).map(|_| oxideav_shorten::MeanEstimator::new(header.meanblocks)).collect(),
+            body: oxideav_shorten::BitWriter::new(),
+        }
+    }
+
+    fn push(&mut self, samples: &[i32]) -> std::result::Result<(), String> {
+        let ch = self.planes.len();
+        for (i, &v) in samples.iter().enumerate() {
+            // Shorten's unsigned 8-bit type stores the raw WAV byte value.
+            self.planes[i % ch].push(if self.unsigned8 { v + 128 } else { v });
+        }
+        let bs = self.header.blocksize as usize;
+        let full = self.planes[0].len() / bs;
+        for b in 0..full {
+            for c in 0..ch {
+                self.emit(c, b * bs, bs)?;
+            }
+        }
+        for p in &mut self.planes {
+            p.drain(..full * bs);
+        }
+        Ok(())
+    }
+
+    /// Encode `len` samples of channel `c` from `start` as one block.
+    fn emit(&mut self, c: usize, start: usize, len: usize) -> std::result::Result<(), String> {
+        let block = &self.planes[c][start..start + len];
+        let (carry, mean) = (&mut self.carries[c], &mut self.means[c]);
+        let mu = mean.mu_chan();
+        let choice = oxideav_shorten::select_predictor_auto(block, mu, carry, self.header.maxlpcorder)
+            .ok_or("no predictor fits a block")?;
+        oxideav_shorten::write_selected_block(&mut self.body, &choice, block, mu, carry).map_err(|e| e.to_string())?;
+        carry.update_after_block(block);
+        mean.record_block(block);
+        Ok(())
+    }
+
+    /// The tail blocks, then the whole file with `wav` stored as its header.
+    fn finish(mut self, wav: &[u8]) -> std::result::Result<Vec<Piece>, String> {
+        use oxideav_shorten as shn;
+        let tail = self.planes[0].len();
+        if tail > 0 {
+            shn::write_blocksize_command(&mut self.body, tail as u32).map_err(|e| e.to_string())?;
+            for c in 0..self.planes.len() {
+                self.emit(c, 0, tail)?;
+            }
+        }
+        shn::write_quit_command(&mut self.body);
+        let mut out = Vec::new();
+        shn::write_byte_aligned_prefix(&mut out, self.header.version).map_err(|e| e.to_string())?;
+        let mut head = shn::BitWriter::new();
+        shn::write_parameter_block(&mut head, &self.header);
+        shn::write_verbatim_block(&mut head, wav).map_err(|e| e.to_string())?;
+        let (head_bits, body_bits) = (head.bits_written(), self.body.bits_written());
+        Ok(vec![
+            Piece::bytes(out),
+            Piece { data: head.into_bytes(), bits: head_bits },
+            Piece { data: self.body.into_bytes(), bits: body_bits },
+        ])
+    }
+}
+
+/// Part of an encoded file: `bits` bits, MSB first, in `data` (zero-padded
+/// to a byte). Shorten's stream header and body are bit strings that don't
+/// end on a byte boundary.
+struct Piece {
+    data: Vec<u8>,
+    bits: u64,
+}
+
+impl Piece {
+    fn bytes(data: Vec<u8>) -> Piece {
+        let bits = data.len() as u64 * 8;
+        Piece { data, bits }
+    }
+}
+
+/// Writes bit strings end to end; the end is zero-padded to a byte.
+struct BitSink<W: Write> {
+    w: W,
+    /// Bits not yet written, at the top of `last`.
+    last: u8,
+    held: u32,
+    buf: Vec<u8>,
+}
+
+impl<W: Write> BitSink<W> {
+    fn new(w: W) -> Self {
+        BitSink { w, last: 0, held: 0, buf: Vec::new() }
+    }
+
+    fn push(&mut self, data: &[u8], bits: u64) -> std::io::Result<()> {
+        let full = (bits / 8) as usize;
+        let rest = (bits % 8) as u32;
+        let k = self.held;
+        if k == 0 {
+            self.w.write_all(&data[..full])?;
+        } else {
+            for chunk in data[..full].chunks(1 << 16) {
+                self.buf.clear();
+                for &x in chunk {
+                    self.buf.push(self.last | (x >> k));
+                    self.last = x << (8 - k);
+                }
+                self.w.write_all(&self.buf)?;
+            }
+        }
+        if rest > 0 {
+            let x = data[full];
+            if k + rest >= 8 {
+                self.w.write_all(&[self.last | (x >> k)])?;
+                // k > 0 here, since rest < 8.
+                self.last = x << (8 - k);
+                self.held = k + rest - 8;
+            } else {
+                self.last |= x >> k;
+                self.held = k + rest;
+            }
+        }
+        if self.held == 0 {
+            self.last = 0;
+        }
+        Ok(())
+    }
+
+    fn finish(mut self) -> std::io::Result<W> {
+        if self.held > 0 {
+            self.w.write_all(&[self.last])?;
+        }
+        Ok(self.w)
+    }
+}
+
+/// TTA, encoded a frame at a time. TTA frames are independent, so each is
+/// encoded as a one-frame file and its frame bytes kept; `finish` adds the
+/// header and seek table. The result is the same as encoding the whole
+/// buffer at once (a test checks).
+struct TtaEncoder {
+    format: PcmFormat,
+    /// Samples per channel in a frame.
+    regular: usize,
+    pending: Vec<i32>,
+    frames: Vec<u8>,
+    sizes: Vec<u32>,
+    total: u64,
+}
+
+impl TtaEncoder {
+    fn new(format: PcmFormat) -> Self {
+        let regular = (format.sample_rate as u64 * 256 / 245).max(1) as usize;
+        TtaEncoder { format, regular, pending: Vec::new(), frames: Vec::new(), sizes: Vec::new(), total: 0 }
+    }
+
+    fn push(&mut self, samples: &[i32]) -> std::result::Result<(), String> {
+        self.pending.extend_from_slice(samples);
+        let per = self.regular * self.format.channels as usize;
+        let mut start = 0;
+        while self.pending.len() - start >= per {
+            let frame = self.pending[start..start + per].to_vec();
+            self.frame(&frame)?;
+            start += per;
+        }
+        self.pending.drain(..start);
+        Ok(())
+    }
+
+    fn frame(&mut self, pcm: &[i32]) -> std::result::Result<(), String> {
+        let f = self.format;
+        let file = oxideav_tta::encode(pcm, f.channels, f.bits_per_sample, f.sample_rate).map_err(|e| e.to_string())?;
+        // 22-byte header, a one-entry seek table and its CRC, then the frame.
+        let size = file.get(22..26).map(|s| u32::from_le_bytes([s[0], s[1], s[2], s[3]]));
+        match (size, file.get(30..)) {
+            (Some(size), Some(blob)) if size as usize == blob.len() => {
+                self.sizes.push(size);
+                self.frames.extend_from_slice(blob);
+                self.total += (pcm.len() / f.channels as usize) as u64;
+                Ok(())
+            }
+            _ => Err("unexpected output from the encoder".into()),
+        }
+    }
+
+    fn finish(mut self) -> std::result::Result<Vec<Piece>, String> {
+        if !self.pending.is_empty() {
+            let last = std::mem::take(&mut self.pending);
+            self.frame(&last)?;
+        }
+        let total = u32::try_from(self.total).map_err(|_| "too long for a TTA file")?;
+        let f = self.format;
+        let mut file = Vec::with_capacity(30 + self.sizes.len() * 4);
+        file.extend_from_slice(b"TTA1");
+        file.extend_from_slice(&1u16.to_le_bytes());
+        file.extend_from_slice(&f.channels.to_le_bytes());
+        file.extend_from_slice(&f.bits_per_sample.to_le_bytes());
+        file.extend_from_slice(&f.sample_rate.to_le_bytes());
+        file.extend_from_slice(&total.to_le_bytes());
+        let crc = crc32(&file);
+        file.extend_from_slice(&crc.to_le_bytes());
+        let table = file.len();
+        for s in &self.sizes {
+            file.extend_from_slice(&s.to_le_bytes());
+        }
+        let crc = crc32(&file[table..]);
+        file.extend_from_slice(&crc.to_le_bytes());
+        Ok(vec![Piece::bytes(file), Piece::bytes(self.frames)])
+    }
+}
+
+/// CRC-32 (IEEE 802.3), as TTA uses for its header and seek table.
+fn crc32(data: &[u8]) -> u32 {
+    let mut crc = !0u32;
+    for &b in data {
+        crc ^= b as u32;
+        for _ in 0..8 {
+            crc = if crc & 1 != 0 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+        }
+    }
+    !crc
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A test signal: a slow sine plus a little noise, in range for `bits`.
+    fn signal(frames: usize, ch: usize, bits: u16) -> Vec<i32> {
+        let amp = ((1i64 << (bits - 1)) - 1) as f64 * 0.6;
+        let mut seed = 0x1234_5678u32;
+        (0..frames * ch)
+            .map(|i| {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let noise = (seed >> 24) as f64 / 255.0 - 0.5;
+                let t = (i / ch) as f64;
+                ((t * 0.01 * (1 + i % ch) as f64).sin() * amp + noise * amp * 0.05) as i32
+            })
+            .collect()
+    }
+
+    fn fmt(ch: u16, bits: u16) -> PcmFormat {
+        PcmFormat { sample_rate: 44100, channels: ch, bits_per_sample: bits, float: false }
+    }
+
+    /// Encode `samples` with LegacyWriter, writing in pieces that split sample
+    /// frames, and return the file's bytes.
+    fn encode(dir: &Path, codec: LegacyCodec, f: PcmFormat, samples: &[i32]) -> Vec<u8> {
+        let path = dir.join("out");
+        let mut pcm = Vec::new();
+        samples_to_bytes(samples, f.bytes_per_sample() as usize, &mut pcm);
+        let mut w = Box::new(LegacyWriter::create(&path, codec, f, &LegacyOptions::default()).unwrap());
+        for piece in pcm.chunks(1001) {
+            w.write(piece).unwrap();
+        }
+        w.finish().unwrap();
+        std::fs::read(&path).unwrap()
+    }
+
+    fn read_all(mut r: impl PcmRead) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut buf = vec![0u8; 3000];
+        loop {
+            let n = r.read(&mut buf).unwrap();
+            if n == 0 {
+                return out;
+            }
+            out.extend_from_slice(&buf[..n]);
+        }
+    }
+
+    // Lengths around the block (256) and frame (46080 at 44.1 kHz) sizes.
+    const LENGTHS: [usize; 6] = [0, 1, 255, 256 * 3, 46080, 46080 * 2 + 777];
+
+    #[test]
+    fn shorten_streamed_matches_whole_buffer_encoder() {
+        let dir = tempfile::tempdir().unwrap();
+        for (ch, bits) in [(1, 16), (2, 16), (2, 8), (3, 16)] {
+            for frames in LENGTHS {
+                let f = fmt(ch, bits);
+                let s = signal(frames, ch as usize, bits);
+                let header = oxideav_shorten::ShortenStreamHeader {
+                    version: 2,
+                    filetype: if bits == 8 { 2 } else { 5 },
+                    channels: ch as u32,
+                    blocksize: 256,
+                    maxlpcorder: 0,
+                    meanblocks: 4,
+                    skipbytes: 0,
+                };
+                let raw: Vec<i32> = if bits == 8 { s.iter().map(|v| v + 128).collect() } else { s.clone() };
+                let len = (s.len() * f.bytes_per_sample() as usize) as u64;
+                let wav = crate::wav::canonical_header(f, len).unwrap();
+                let want = oxideav_shorten::encode_stream(&header, &raw, &wav).unwrap();
+                let got = encode(dir.path(), LegacyCodec::Shn, f, &s);
+                let what = format!("{ch} ch {bits}-bit, {frames} frames");
+                // Mono and stereo files end with a seek table, made from the stream.
+                let stream = match crate::shorten::appended(&got) {
+                    Some((at, table)) => {
+                        assert!(ch <= 2, "{what}: table on a {ch}-channel file");
+                        assert_eq!(table, crate::shorten::build_table(&want).unwrap(), "{what}");
+                        &got[..at]
+                    }
+                    None => {
+                        assert!(ch > 2, "{what}: no seek table");
+                        &got[..]
+                    }
+                };
+                assert_eq!(stream, &want[..], "{what}");
+            }
+        }
+    }
+
+    #[test]
+    fn tta_streamed_matches_whole_buffer_encoder() {
+        let dir = tempfile::tempdir().unwrap();
+        for (ch, bits) in [(1, 16), (2, 16), (2, 24), (6, 24)] {
+            for frames in LENGTHS {
+                let s = signal(frames, ch as usize, bits);
+                let want = oxideav_tta::encode(&s, ch, bits, 44100).unwrap();
+                assert_eq!(
+                    encode(dir.path(), LegacyCodec::Tta, fmt(ch, bits), &s),
+                    want,
+                    "{ch} ch {bits}-bit, {frames} frames"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn ape_streamed_matches_whole_buffer_encoder() {
+        let dir = tempfile::tempdir().unwrap();
+        for (ch, bits) in [(1, 16), (2, 16), (2, 24), (2, 8)] {
+            for frames in [0, 1, 73728 + 5] {
+                let s = signal(frames, ch as usize, bits);
+                let cfg =
+                    oxideav_ape::EncoderConfig::new(oxideav_ape::header::CompressionLevel::Normal, ch, 44100, bits);
+                let want = oxideav_ape::encode_pcm(cfg, &deinterleave(&s, ch as usize)).unwrap();
+                assert_eq!(
+                    encode(dir.path(), LegacyCodec::Ape, fmt(ch, bits), &s),
+                    want,
+                    "{ch} ch {bits}-bit, {frames} frames"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn shorten_reader_streams_what_the_whole_decoder_gives() {
+        let dir = tempfile::tempdir().unwrap();
+        for (ch, bits) in [(1, 16), (2, 16), (2, 8)] {
+            for frames in [0, 300, 46080 + 3] {
+                let f = fmt(ch, bits);
+                let s = signal(frames, ch as usize, bits);
+                let path = dir.path().join("a.shn");
+                std::fs::write(&path, encode(dir.path(), LegacyCodec::Shn, f, &s)).unwrap();
+                let mut want = Vec::new();
+                samples_to_bytes(&s, f.bytes_per_sample() as usize, &mut want);
+                let r = open_shn(&path).unwrap();
+                assert_eq!(r.format(), f);
+                assert_eq!(r.data_len(), want.len() as u64);
+                assert_eq!(read_all(r), want, "{ch} ch {bits}-bit, {frames} frames");
+                assert_eq!(shn_info(&path).unwrap(), (f, want.len() as u64));
+            }
+        }
+    }
+
+    #[test]
+    fn tta_reader_reads_frame_by_frame() {
+        let dir = tempfile::tempdir().unwrap();
+        for (ch, bits) in [(1, 16), (2, 24)] {
+            for frames in [0, 300, 46080, 46080 * 3 + 11] {
+                let f = fmt(ch, bits);
+                let s = signal(frames, ch as usize, bits);
+                let path = dir.path().join("a.tta");
+                let bytes = encode(dir.path(), LegacyCodec::Tta, f, &s);
+                // With an ID3v2 tag in front, as some taggers add.
+                for id3 in [false, true] {
+                    let mut file = Vec::new();
+                    if id3 {
+                        file.extend_from_slice(b"ID3\x03\x00\x00\x00\x00\x00\x05abcde");
+                    }
+                    file.extend_from_slice(&bytes);
+                    std::fs::write(&path, &file).unwrap();
+                    let mut want = Vec::new();
+                    samples_to_bytes(&s, f.bytes_per_sample() as usize, &mut want);
+                    let r = open_tta(&path).unwrap();
+                    assert_eq!((r.format(), r.data_len()), (f, want.len() as u64));
+                    assert_eq!(read_all(r), want, "{ch} ch {bits}-bit, {frames} frames");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn cut_off_files_are_errors() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = signal(46080 * 2, 2, 16);
+        for (codec, name) in [(LegacyCodec::Shn, "a.shn"), (LegacyCodec::Tta, "a.tta")] {
+            let bytes = encode(dir.path(), codec, fmt(2, 16), &s);
+            let path = dir.path().join(name);
+            std::fs::write(&path, &bytes[..bytes.len() * 2 / 3]).unwrap();
+            let r = crate::audio::open(&path).and_then(|mut r| {
+                let mut buf = vec![0u8; 1 << 16];
+                while r.read(&mut buf)? > 0 {}
+                Ok(())
+            });
+            assert!(r.is_err(), "{name}");
+        }
+    }
+
+    #[test]
+    fn dropping_a_shorten_reader_early_is_fine() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.shn");
+        std::fs::write(&path, encode(dir.path(), LegacyCodec::Shn, fmt(2, 16), &signal(500_000, 2, 16))).unwrap();
+        let mut r = open_shn(&path).unwrap();
+        let mut buf = [0u8; 100];
+        assert_eq!(r.read(&mut buf).unwrap(), 100);
+        drop(r);
+    }
+
+    fn join(pieces: &[(&[u8], u64)]) -> Vec<u8> {
+        let mut s = BitSink::new(Vec::new());
+        for (d, bits) in pieces {
+            s.push(d, *bits).unwrap();
+        }
+        s.finish().unwrap()
+    }
+
+    #[test]
+    fn bit_strings_join() {
+        // 3 bits "101" then 10 bits "1100110011".
+        assert_eq!(join(&[(&[0b1010_0000], 3), (&[0b1100_1100, 0b1100_0000], 10)]), [0b1011_1001, 0b1001_1000]);
+        // Byte-aligned first.
+        assert_eq!(join(&[(&[0xAB], 8), (&[0xC0], 4)]), [0xAB, 0xC0]);
+        assert_eq!(join(&[(&[0x80], 1), (&[], 0)]), [0x80]);
+        // Partial bytes that add up to whole ones, then more.
+        assert_eq!(join(&[(&[0xE0], 3), (&[0xF8], 5), (&[0x12, 0x34], 16)]), [0xFF, 0x12, 0x34]);
+        assert_eq!(join(&[(&[0xC0], 2), (&[0xFC], 7), (&[0x80], 1)]), [0xFF, 0x40]);
+        // The same as one long string, for every split of 40 random bits.
+        let all = [0x9Au8, 0x5C, 0x33, 0xE1, 0x7F];
+        let bit = |i: usize| (all[i / 8] >> (7 - i % 8)) & 1;
+        let take = |from: usize, n: usize| {
+            let mut v = vec![0u8; n.div_ceil(8)];
+            for i in 0..n {
+                v[i / 8] |= bit(from + i) << (7 - i % 8);
+            }
+            v
+        };
+        for a in 0..=40 {
+            for b in a..=40 {
+                let (x, y, z) = (take(0, a), take(a, b - a), take(b, 40 - b));
+                assert_eq!(join(&[(&x, a as u64), (&y, (b - a) as u64), (&z, (40 - b) as u64)]), all, "{a} {b}");
+            }
+        }
+    }
+
+    #[test]
+    fn crc32_check_value() {
+        assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
     }
 }
