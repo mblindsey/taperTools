@@ -17,6 +17,18 @@
 - **`taper gaps FILE`** prints the same suggestions as split points to
   check and pass to `taper split --points`.
 
+### Faster and lighter with long shows
+- **Shorten, TTA and Monkey's Audio use far less memory.** Reading a SHN or
+  TTA file and writing SHN, TTA or APE no longer holds the whole show as
+  raw samples: converting a 20-minute SHN to FLAC went from 1.1 GB to
+  136 MB, and writing APE from 1.5 GB to 166 MB. The files written are byte
+  for byte the same as before.
+- **The window no longer stalls on file details.** The Files list reads
+  lengths and formats in the background (and again after a job only for
+  files that changed); the Editor opens a recording, and the player its
+  audio, in the background too. Opening a project is quick even on a
+  network share.
+
 ## 0.1.6
 
 ### Fixed: findings from independent code reviews

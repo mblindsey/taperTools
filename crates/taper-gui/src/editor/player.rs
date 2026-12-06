@@ -83,8 +83,18 @@ impl Drop for Player {
 }
 
 impl Player {
-    pub fn new(rec: &super::Recording, opts: ProcessOptions, ctx: eframe::egui::Context) -> Result<Player, String> {
-        let src = super::open_recording(rec)?;
+    /// Start a player for `rec`, whose sample rate and length are already
+    /// known (from opening it for the Editor). The recording is opened again
+    /// on the player's own thread, not here: that can take a while (a slow
+    /// share, or a Shorten file, which is decoded once to count it). If it
+    /// fails, [`warning`](Player::warning) says why.
+    pub fn new(
+        rec: &super::Recording,
+        src_rate: u32,
+        frames: u64,
+        opts: ProcessOptions,
+        ctx: eframe::egui::Context,
+    ) -> Result<Player, String> {
         let host = cpal::default_host();
         let device = host.default_output_device().ok_or("no audio output device")?;
         let name = device.description().map(|d| d.name().to_string()).unwrap_or_else(|_| "audio output".into());
@@ -118,10 +128,17 @@ impl Player {
         }?;
         stream.play().map_err(|e| e.to_string())?;
         let (tx, rx) = channel();
-        let src_rate = src.format.sample_rate;
-        let frames = src.frames;
         let sh = shared.clone();
-        std::thread::spawn(move || decode(src, opts, out_rate, prod, rx, sh, ctx));
+        let rec = rec.clone();
+        std::thread::spawn(move || match super::open_recording(&rec) {
+            Ok(src) => decode(src, opts, out_rate, prod, rx, sh, ctx),
+            Err(e) => {
+                *sh.warning.lock().unwrap_or_else(|e| e.into_inner()) = Some(format!("can't play: {e}"));
+                sh.ended.store(true, Ordering::Relaxed);
+                sh.playing.store(false, Ordering::Relaxed);
+                ctx.request_repaint();
+            }
+        });
         Ok(Player { _stream: stream, shared, cmd: tx, src_rate, out_rate, frames, device: name })
     }
 
