@@ -117,7 +117,7 @@ Common output options: `-d DIR` (output folder, default: next to the input),
 ### Mastering a set
 
 TaperTools isn't a full audio workstation, but `taper process` (and the
-desktop app's Process tab) does the common finishing steps. The files given are
+desktop app's Editor tab) does the common finishing steps. The files given are
 one set, in order:
 
 - **Fades**: `--fade-in S` on the start of the first file and `--fade-out S` on
@@ -256,13 +256,40 @@ taper torrent create flac16 -t https://tracker.example/announce --private
 
 ## Roadmap
 
-1. **Command-line core** (done): WAV, AIFF and FLAC; checksums; all shntool functions; torrents.
-2. **More formats and tags** (done): SHN, APE, WavPack, TTA; MP3, Opus, Vorbis; tag editing with album art; ReplayGain, de-emphasis, resampling, batch rename, MP3-source detection; fades, EQ, LUFS/true-peak normalization, dither, polywav ISO tracks. Still to come: SHN seek tables (.skt), ALAC.
-3. **Info files and naming** (command line done): etree-style info .txt generation, taper file naming, band abbreviation lookup, setlist lookup, saved taper profiles (name, email, gear).
-4. **Desktop GUI** (first version done): tabbed window with drag and drop and a job queue; Process and Polywav tabs for fades, EQ, a track mixer (per-channel EQ, gain, pan, mute, solo), stereo width, combining files, normalization, dither and ISO tracks.
-5. **Waveform editor** (first version done): track lanes and a mixer dock, waveform with zoom, playback with the live mixer, EQ, FX chains and stereo recentering, split markers, cue sheet import/export, splitting to tracks. Still to come: auto-split on silence, fade/trim editing, recording.
-6. **CD extraction and desktop integration**: secure ripping, MusicBrainz/GnuDB lookup, right-click menus.
-7. **Archive.org upload**: Live Music Archive and Taper's Section uploads with pre-upload checks.
+1. **Command-line core** (done): WAV, AIFF and FLAC; checksums; all shntool
+   functions (`len` with `--totals` and `--by-disc`); torrents.
+2. **More formats and tags** (done): SHN, APE, WavPack, TTA; MP3, Opus,
+   Vorbis; 32- and 64-bit float; tag editing with album art; ReplayGain,
+   de-emphasis, resampling, batch rename, MP3-source detection; fades, EQ,
+   LUFS/true-peak normalization, dither, polywav ISO tracks; VST3 plugins.
+   Still to come: SHN seek tables (.skt), ALAC, CLAP and Audio Unit plugins.
+3. **Info files and naming** (done, command line and app): etree-style info
+   .txt generation, taper file naming, band abbreviation lookup, setlist
+   lookup from setlist.fm and band fan sites (phish.net, elgoose.net,
+   jerrybase.com and more), saved taper profiles (name, email, gear).
+4. **Desktop app** (done): tabs that follow the taping workflow (1 Files,
+   2 Editor, 3 Render, 4 Upload, plus Show info and Tools) with drag and
+   drop, a job queue, tooltips with Learn more links into the user guide,
+   and projects (`.ttproj`) that save the whole show. Files joins a
+   recorder's 2 GB parts and handles polywavs; Render writes tracks, tags,
+   checksums, cue sheet and info file in one pass (also `taper render`);
+   Show info holds the tags, album art (drag and drop), profile and setlist;
+   Tools has Convert, checksums, Fix SBEs, Edit tags, ReplayGain, resample,
+   rename, torrents and the shntool functions.
+5. **Waveform editor** (first version done): track lanes and a mixer dock,
+   waveform with zoom, playback with the live mixer, EQ, FX chains (plugins
+   open in their own windows on macOS, Windows and Linux) and stereo
+   recentering, peak meters and clip finding, split markers, cue sheet
+   import/export. In progress: auto-split on silence, and lower memory use
+   with no stalls on long SHN/APE/TTA recordings. Still to come: fade/trim
+   editing on the waveform, recording.
+6. **Archive.org upload** (Live Music Archive done): uploads to the LMA with
+   pre-upload checks (identifier free, no lossy files, band collection),
+   plus copying to a NAS or cloud-synced folder and torrents. Still to come:
+   uploads to the Taper's Section.
+7. **CD extraction and desktop integration**: secure ripping,
+   MusicBrainz/GnuDB lookup, right-click menus in Explorer, Finder and Linux
+   file managers.
 
 ## Building from source
 
