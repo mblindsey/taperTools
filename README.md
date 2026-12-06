@@ -55,7 +55,7 @@ system warns you once:
 
 | Task | Command | Notes |
 | --- | --- | --- |
-| Show lengths and problems | `taper len FILES` | Same columns as `shntool len`: SBEs, short tracks, non-canonical headers, extra chunks, truncation |
+| Show lengths and problems | `taper len FILES` | Same columns as `shntool len`: SBEs, short tracks, non-canonical headers, extra chunks, truncation. `--totals` shows only the total, `--by-disc` a subtotal per disc (`d1t01` names) |
 | Show details | `taper info FILES` | Includes the FLAC MD5 (ffp) |
 | Encode to FLAC | `taper encode FILES [-l 0-8] [--ffp] [--md5]` | Verifies while encoding; `--ffp`/`--md5` write checksum files per folder |
 | Decode to WAV | `taper decode FILES` | |

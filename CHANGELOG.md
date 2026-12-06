@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Added: shntool functions in Tools
+**Tools › shntool functions** runs the classic shntool jobs one at a time on
+the Files tab's files, as xACT's shntool tab did: len, info, join, split,
+cmp, cue, trim, pad and strip. `len` has xACT's three reports: normal, the
+whole set's total only, and a subtotal per disc from `d1t01`-style names.
+`taper len` gets the same as `--totals` and `--by-disc`.
+
 ### Changed: the app follows the taping workflow
 The tabs are now **1 Files → 2 Editor → 3 Render**, plus **Show info** and
 **Tools**.
