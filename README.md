@@ -99,6 +99,7 @@ system warns you once:
 | Band abbreviation | `taper abbr "Grateful Dead" [--online] [--set gd]` | Your list, a built-in list, then the Live Music Archive's own item names |
 | Setlist | `taper setlist "Goose" 2023-12-31`, `taper setlist --url LINK`, `taper setlist --sources` | From the band's fan site when TaperTools knows one (phish.net, elgoose.net, jerrybase.com, davematthewsband.com, livefootsteps.org, cure-concerts.de ...), then setlist.fm; or from any show page you link. Saved on your computer once found (setlist.fm answers for 7 days, as its terms ask) |
 | Taper naming | `taper name FOLDER --artist ... --date ... [--rename-folder]` | `gd1977-05-08d1t01.flac` tracks and `gd1977-05-08.sbd.miller.flac16` folders; `--two-digit-year`, `-n` previews |
+| Right-click menus | `taper integrate install\|uninstall\|status [--app PATH]` | Adds TaperTools to Finder (Quick Actions), Explorer and Linux file managers: open, lengths, test, verify checksums, encode to FLAC, make .ffp/.md5. Also in the app under Tools. See [the guide](https://mblindsey.github.io/taperTools/right-click.html) |
 | Info file | `taper infofile FOLDER [--venue ... --city ...] [--checksums] [--write-tags]` | Etree-style .txt from tags, file names, lengths, your profile and the setlist and show notes (`--setlist-url LINK` to pick the page) |
 
 **32-bit float audio** (common from field recorders such as the Zoom F-series
@@ -276,7 +277,8 @@ taper torrent create flac16 -t https://tracker.example/announce --private
    checksums, cue sheet and info file in one pass (also `taper render`);
    Show info holds the tags, album art (drag and drop), profile and setlist;
    Tools has Convert, checksums, Fix SBEs, Edit tags, ReplayGain, resample,
-   rename, torrents and the shntool functions.
+   rename, torrents and the shntool functions, and adds right-click menus
+   to Finder, Explorer and Linux file managers.
 5. **Waveform editor** (first version done): track lanes and a mixer dock,
    waveform with zoom, playback with the live mixer, EQ, FX chains (plugins
    open in their own windows on macOS, Windows and Linux) and stereo
@@ -289,9 +291,10 @@ taper torrent create flac16 -t https://tracker.example/announce --private
    pre-upload checks (identifier free, no lossy files, band collection),
    plus copying to a NAS or cloud-synced folder and torrents. Still to come:
    uploads to the Taper's Section.
-7. **CD extraction and desktop integration**: secure ripping,
-   MusicBrainz/GnuDB lookup, right-click menus in Explorer, Finder and Linux
-   file managers.
+7. **CD extraction and desktop integration** (right-click menus done):
+   right-click menus in Finder (Quick Actions), Explorer and Linux file
+   managers (GNOME Files, Caja, Nemo, Dolphin) for the everyday checks.
+   Still to come: secure ripping, MusicBrainz/GnuDB lookup.
 
 ## Building from source
 

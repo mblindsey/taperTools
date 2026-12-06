@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Added: right-click menus in Finder, Explorer and Linux file managers
+- **Tools › Right-click menus** adds a TaperTools menu for audio files,
+  checksum files and folders: Open in TaperTools, Show lengths and
+  problems, Test audio files, Verify checksums, Encode to FLAC (with .ffp)
+  and Make .ffp and .md5. Each opens the app and runs the job, with the
+  results in the log; many files chosen at once give one window.
+- macOS: Finder Quick Actions. Windows: a TaperTools submenu (under Show
+  more options on Windows 11). Linux: GNOME Files and Caja scripts, Nemo
+  actions and a Dolphin service menu. For your user only; **Remove** takes
+  it all out again.
+- **`taper integrate install|uninstall|status`** does the same from the
+  command line.
+
 ### Added: suggested splits between songs
 - **Find gaps** in the Editor now suggests splits instead of adding them:
   dashed lines you hear (P), accept (Enter) or dismiss (X), one at a time

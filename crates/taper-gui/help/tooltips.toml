@@ -1223,3 +1223,20 @@ doc = "projects.md#saving-and-opening"
 [project.save_as]
 tip = "Save the project to a new file."
 doc = "projects.md#saving-and-opening"
+[tools.menus]
+tip = """Add a TaperTools menu to your file manager's right-click menu (Finder, Explorer, or GNOME Files,
+Nemo, Caja and Dolphin on Linux) for checking, testing and encoding files without opening the app first."""
+doc = "right-click.md#right-click-menus"
+
+[tools.menus_status]
+tip = "Whether the right-click menus are installed for your user, and which copy of TaperTools they start."
+doc = "right-click.md#adding-the-menus"
+
+[tools.menus_install]
+tip = """Add (or refresh) the right-click menus, pointing at this copy of TaperTools. Only your own user
+account is changed. Click it again if you move TaperTools to another folder."""
+doc = "right-click.md#adding-the-menus"
+
+[tools.menus_remove]
+tip = "Take the TaperTools items out of the right-click menus again."
+doc = "right-click.md#removing-the-menus"

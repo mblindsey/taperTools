@@ -288,6 +288,9 @@ enum Cmd {
     /// Show, write, copy or remove metadata tags
     #[command(subcommand)]
     Tags(TagsCmd),
+    /// Add or remove TaperTools' right-click menus in Finder, Explorer or Linux file managers
+    #[command(subcommand)]
+    Integrate(IntegrateCmd),
     /// Show TaperTools' license and the notices of the code it includes
     Licenses,
 }
@@ -731,6 +734,20 @@ enum ChecksumCmd {
 }
 
 #[derive(Subcommand)]
+enum IntegrateCmd {
+    /// Add the menus (for your user only). They start the desktop app on the chosen files
+    Install {
+        /// The desktop app (default: next to this program, or TaperTools.app in Applications)
+        #[arg(long)]
+        app: Option<PathBuf>,
+    },
+    /// Remove the menus again
+    Uninstall,
+    /// Say whether the menus are installed, and list their items
+    Status,
+}
+
+#[derive(Subcommand)]
 enum TorrentCmd {
     /// Create a .torrent for a file or folder
     Create {
@@ -1091,6 +1108,46 @@ fn run(cmd: Cmd) -> Result<bool> {
         Cmd::Fix(a) => fix_cmd(a),
         Cmd::Torrent(t) => torrent_cmd(t),
         Cmd::Tags(t) => tags_cmd(t),
+        Cmd::Integrate(c) => integrate_cmd(c),
+    }
+}
+
+fn integrate_cmd(c: IntegrateCmd) -> Result<bool> {
+    use taper_core::integrate;
+    match c {
+        IntegrateCmd::Install { app } => {
+            let app = match app.or_else(integrate::find_app) {
+                Some(a) => a,
+                None => bail!(
+                    "couldn't find the TaperTools desktop app (tapertools); name it with --app, \
+                     or use Tools > Right-click menus in the app"
+                ),
+            };
+            let app = app.canonicalize().with_context(|| app.display().to_string())?;
+            for line in integrate::install(&app)? {
+                println!("wrote {line}");
+            }
+            println!("Right-click menus added; they start {}.", app.display());
+            Ok(true)
+        }
+        IntegrateCmd::Uninstall => {
+            integrate::uninstall()?;
+            println!("Right-click menus removed.");
+            Ok(true)
+        }
+        IntegrateCmd::Status => {
+            match integrate::status() {
+                integrate::Status::NotInstalled => println!("Right-click menus: not installed"),
+                integrate::Status::Installed(Some(app)) => {
+                    println!("Right-click menus: installed, starting {}", app.display())
+                }
+                integrate::Status::Installed(None) => println!("Right-click menus: installed"),
+            }
+            for a in integrate::ACTIONS {
+                println!("  {:<28} {}", a.label, a.help);
+            }
+            Ok(true)
+        }
     }
 }
 

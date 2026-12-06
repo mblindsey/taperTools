@@ -18,6 +18,7 @@
   - [Fix SBEs](fix-sbes.md)
   - [Edit tags](tags.md)
   - [Info file for a finished folder](info-file.md)
+  - [Right-click menus](right-click.md)
 
 ---
 
