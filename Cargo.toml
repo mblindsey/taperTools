@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/taper-gui","crates/taper-core", "crates/taper-cli"]
+    "crates/taper-gui","crates/taper-core", "crates/taper-cli", "crates/alac-encoder"]
 # Built on demand by the plugin tests, not part of the workspace.
 exclude = ["crates/test-plugin"]
 

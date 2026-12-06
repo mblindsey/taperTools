@@ -53,6 +53,8 @@ pub enum AudioKind {
     Shn,
     /// True Audio.
     Tta,
+    /// Apple Lossless (ALAC) in an MPEG-4 file.
+    Alac,
 }
 
 impl AudioKind {
@@ -66,19 +68,27 @@ impl AudioKind {
             AudioKind::Ape => "ape",
             AudioKind::Shn => "shn",
             AudioKind::Tta => "tta",
+            AudioKind::Alac => "m4a",
         }
     }
 }
 
 /// Extensions TaperTools treats as audio when expanding folders.
-pub const AUDIO_EXTENSIONS: &[&str] = &["wav", "wave", "aif", "aiff", "aifc", "flac", "wv", "ape", "shn", "tta"];
+pub const AUDIO_EXTENSIONS: &[&str] = &["wav", "wave", "aif", "aiff", "aifc", "flac", "wv", "ape", "shn", "tta", "m4a"];
 
 /// Identify a file by its contents.
+///
+/// An MPEG-4 file (`ftyp` at byte 4) is only accepted when it holds Apple
+/// Lossless; for one holding AAC the error says it is lossy.
 pub fn detect(path: &Path) -> Result<AudioKind> {
     let mut f = File::open(path).at(path)?;
     let mut head = [0u8; 12];
     let n = f.read(&mut head).at(path)?;
     let head = &head[..n];
+    if head.len() >= 8 && &head[4..8] == b"ftyp" {
+        crate::alac::header(path)?;
+        return Ok(AudioKind::Alac);
+    }
     let skip = wav::id3v2_len(head);
     if let Some(len) = skip {
         // FLAC (and occasionally WAV) files can carry a leading ID3v2 tag.
@@ -125,6 +135,7 @@ pub fn open(path: &Path) -> Result<Box<dyn PcmRead>> {
         AudioKind::Ape => Box::new(legacy::ApeReader::open(path)?),
         AudioKind::Shn => Box::new(legacy::open_shn(path)?),
         AudioKind::Tta => Box::new(legacy::open_tta(path)?),
+        AudioKind::Alac => Box::new(crate::alac::AlacReader::open(path)?),
     })
 }
 
@@ -161,7 +172,7 @@ pub fn create(
             path,
             format!(
                 "{} can't store floating-point audio; use WAV, AIFF or WavPack, or `taper resample -b 24` first",
-                out.extension().to_uppercase()
+                out.label()
             ),
         ));
     }
@@ -173,6 +184,7 @@ pub fn create(
         OutputFormat::Ape => Box::new(MemoryWriter::create(path, MemoryCodec::Ape, format, &opts.legacy)?),
         OutputFormat::Shn => Box::new(MemoryWriter::create(path, MemoryCodec::Shn, format, &opts.legacy)?),
         OutputFormat::Tta => Box::new(MemoryWriter::create(path, MemoryCodec::Tta, format, &opts.legacy)?),
+        OutputFormat::Alac => Box::new(crate::alac::AlacWriter::create(path, format)?),
         OutputFormat::Mp3 => Box::new(crate::lossy::Mp3Writer::create(path, format, &opts.lossy)?),
         OutputFormat::Ogg => Box::new(crate::lossy::VorbisWriter::create(path, format, &opts.lossy)?),
         OutputFormat::Opus => Box::new(crate::lossy::OpusWriter::create(path, format, &opts.lossy)?),
@@ -291,6 +303,7 @@ pub fn info(path: &Path) -> Result<AudioInfo> {
             let file_size = std::fs::metadata(path).at(path)?.len();
             let (format, data_len) = match kind {
                 AudioKind::Tta => tta_header(path)?,
+                AudioKind::Alac => crate::alac::header(path)?,
                 _ => {
                     let r = open(path)?;
                     (r.format(), r.data_len())
@@ -381,8 +394,8 @@ pub fn read_full(r: &mut dyn PcmRead, buf: &mut [u8]) -> Result<usize> {
 /// Test a file's integrity the way each format allows:
 /// FLAC and WavPack decode fully and compare the stored audio MD5;
 /// Monkey's Audio checks its file MD5 and every frame's CRC; TTA checks frame
-/// CRCs; Shorten (which has no checksum) and WAV/AIFF are checked for a clean
-/// decode and a complete header.
+/// CRCs; Shorten and ALAC (which have no checksum) and WAV/AIFF are checked
+/// for a clean decode, a length matching the header, and a complete header.
 pub fn test_file(path: &Path) -> Result<flac::VerifyOutcome> {
     use flac::VerifyOutcome;
     let drain = |r: &mut dyn PcmRead| -> Result<u64> {
@@ -412,6 +425,16 @@ pub fn test_file(path: &Path) -> Result<flac::VerifyOutcome> {
         AudioKind::Tta | AudioKind::Shn => {
             let mut r = open(path)?;
             drain(r.as_mut())?;
+            Ok(VerifyOutcome::NoMd5)
+        }
+        AudioKind::Alac => {
+            // Each packet is checked against the index as it decodes.
+            let mut r = open(path)?;
+            let expect = r.data_len();
+            let got = drain(r.as_mut())?;
+            if got != expect {
+                return Err(Error::format(path, format!("decoded {got} bytes, expected {expect}")));
+            }
             Ok(VerifyOutcome::NoMd5)
         }
         AudioKind::Wav | AudioKind::Aiff => {

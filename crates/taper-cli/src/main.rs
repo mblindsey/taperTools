@@ -1807,6 +1807,7 @@ fn spec_like_input(out: &OutArgs, f: &Path) -> Result<OutputSpec> {
         audio::AudioKind::Ape => OutputFormat::Ape,
         audio::AudioKind::Shn => OutputFormat::Shn,
         audio::AudioKind::Tta => OutputFormat::Tta,
+        audio::AudioKind::Alac => OutputFormat::Alac,
     };
     Ok(out.spec(fmt))
 }

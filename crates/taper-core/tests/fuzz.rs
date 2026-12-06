@@ -187,6 +187,42 @@ fn damaged_ape() {
     fuzz_format(OutputFormat::Ape, 0x4150_4507);
 }
 
+#[test]
+fn damaged_alac() {
+    fuzz_format(OutputFormat::Alac, 0x414c_4108);
+}
+
+/// ALAC keeps its index (`moov`) at the end of the file, out of reach of
+/// most of the damage above: damage the last few hundred bytes too.
+#[test]
+fn damaged_alac_index() {
+    let dir = tempfile::tempdir().unwrap();
+    let orig = std::fs::read(sample_file(dir.path(), OutputFormat::Alac)).unwrap();
+    let mut rng = Rng(0x6d6f_6f76);
+    let mut failures = Vec::new();
+    for case in 0..cases() {
+        let mut v = orig.clone();
+        let tail = v.len().min(600);
+        for _ in 0..1 + rng.below(4) {
+            let i = v.len() - 1 - rng.below(tail);
+            if rng.below(3) == 0 && i + 4 <= v.len() {
+                let val: u32 = [0, 1, 0x7FFF_FFFF, 0xFFFF_FFFF][rng.below(4)];
+                v[i..i + 4].copy_from_slice(&val.to_be_bytes());
+            } else {
+                v[i] = rng.next() as u8;
+            }
+        }
+        let path = dir.path().join(format!("case{case}.m4a"));
+        std::fs::write(&path, &v).unwrap();
+        let p = path.clone();
+        if let Err(e) = guarded(format!("alac index case {case}"), move || read_everything(&p)) {
+            failures.push(e);
+        }
+        let _ = std::fs::remove_file(&path);
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
 /// Text formats: cue sheets, checksum lists, torrents, setlist JSON, web
 /// pages and file names. Same idea, on the parsers that take text or bytes directly.
 #[test]

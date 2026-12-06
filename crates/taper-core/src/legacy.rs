@@ -31,7 +31,7 @@ use crate::format::PcmFormat;
 /// hostile file can make them hit an out-of-range index or an arithmetic
 /// overflow. Reading one bad file must report that file, not take the whole
 /// program down (in the GUI that would lose the user's other work).
-fn guard<T>(path: &Path, codec: &str, f: impl FnOnce() -> T) -> Result<T> {
+pub(crate) fn guard<T>(path: &Path, codec: &str, f: impl FnOnce() -> T) -> Result<T> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(f))
         .map_err(|_| Error::format(path, format!("{codec}: the file is damaged (the decoder gave up)")))
 }
