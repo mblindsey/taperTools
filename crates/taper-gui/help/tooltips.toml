@@ -482,7 +482,7 @@ tip = "Anything else worth noting."
 doc = "tags.md#the-fields"
 
 [tags.cover]
-tip = "A picture (JPEG, PNG or GIF) to embed in each file as album art."
+tip = "Drop a JPEG, PNG or GIF here (or click to choose) to embed it as album art in every file. Goes into FLAC, MP3, M4A, Ogg, Opus, WavPack, APE, WAV and AIFF; SHN and TTA can't hold it."
 doc = "tags.md#album-art"
 
 [tags.number]
@@ -1049,7 +1049,7 @@ tip = "Anything else to say about the recording, such as problems, patches or th
 doc = "show-info.md#show-details"
 
 [show.cover]
-tip = "A picture (JPEG, PNG or GIF) to embed in each track as album art."
+tip = "Drop a JPEG, PNG or GIF here (or click to choose). Render embeds it as album art in every track: FLAC, MP3, Ogg, Opus, WavPack, APE, WAV and AIFF. SHN and TTA can't hold it."
 doc = "show-info.md#album-art"
 
 [show.setlist]

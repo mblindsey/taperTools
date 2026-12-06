@@ -36,8 +36,18 @@ them here: see [Taper profiles](profiles.md).
 
 ## Album art {#album-art}
 
-A picture (JPEG, PNG or GIF) for every track's tags. Players show it as the
-cover. **Remove** takes it off.
+A picture (JPEG, PNG or GIF) for every track's tags, such as a ticket stub
+or poster. Players show it as the cover. **Drop it onto the Album art
+square** or click the square to choose a file; a preview shows what you
+picked, and **Remove** takes it off. A picture dropped anywhere on the
+window, except on the Tools tab, lands here.
+
+Nothing is written yet: [Render](render.md#tags) embeds the picture in each
+track when **Write tags from Show info** is ticked. FLAC, MP3, Ogg, Opus,
+WavPack, APE, WAV and AIFF tracks all get it; see
+[which files can hold album art](tags.md#album-art-formats) for where it's
+stored in each and which players show it. Keep it under about 500 KB,
+because every track carries its own copy.
 
 ## Setlist {#setlist}
 
