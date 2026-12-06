@@ -159,9 +159,14 @@ pub fn copy_folder(
         if let Some(parent) = dst.parent() {
             std::fs::create_dir_all(parent).at(parent)?;
         }
+        // Checked again now the folders are made, in case a link appeared
+        // in the destination while earlier files were copying.
+        refuse_links(&canon(dest), &Path::new(name).join(f))?;
         // Copied to a temporary file beside it, checked, then moved into
-        // place: stopping or a failure leaves an earlier copy as it was.
+        // place: stopping, a failure or a panic leaves an earlier copy as
+        // it was and no temporary file.
         let tmp = crate::util::reserve_temp(&dst)?;
+        let guard = crate::util::TempGuard::new(&tmp);
         let copied = (|| -> Result<()> {
             let mut input = File::open(&src).at(&src)?;
             let mut output = std::fs::OpenOptions::new().write(true).truncate(true).open(&tmp).at(&tmp)?;
@@ -184,11 +189,9 @@ pub fn copy_folder(
             }
             Ok(())
         })();
-        if let Err(e) = copied {
-            let _ = std::fs::remove_file(&tmp);
-            return Err(e);
-        }
+        copied?;
         crate::util::publish(&tmp, &dst, overwrite)?;
+        guard.keep();
     }
     Ok(target)
 }

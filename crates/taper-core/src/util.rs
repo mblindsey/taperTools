@@ -120,39 +120,155 @@ pub fn reserve_temp(dest: &Path) -> Result<PathBuf> {
     Err(Error::msg(format!("couldn't make a temporary file next to {}", dest.display())))
 }
 
+/// Removes a temporary file when dropped (on an error return or a panic)
+/// unless [`TempGuard::keep`] was called after it was moved into place.
+pub struct TempGuard<'a>(Option<&'a Path>);
+
+impl<'a> TempGuard<'a> {
+    pub fn new(tmp: &'a Path) -> TempGuard<'a> {
+        TempGuard(Some(tmp))
+    }
+    /// The file has been published: leave its old name alone.
+    pub fn keep(mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for TempGuard<'_> {
+    fn drop(&mut self) {
+        if let Some(p) = self.0 {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+}
+
 /// Move the finished temporary file `tmp` onto `dest`. With `replace`
 /// false, an existing `dest` is never replaced, even one that appeared
 /// while the file was being written: the move fails instead.
+///
+/// `tmp` should already be on disk ([`sync_file`]): the move is made
+/// durable here, so a crash right after can't leave `dest` gone or empty.
 pub fn publish(tmp: &Path, dest: &Path, replace: bool) -> Result<()> {
+    use std::io::ErrorKind;
     let r = if replace {
         std::fs::rename(tmp, dest)
     } else {
-        // A hard link fails when `dest` exists, atomically; then the
+        // A move that refuses to replace, where the system has one (Linux,
+        // macOS, Windows; FAT/exFAT drives included). Otherwise a hard link,
+        // which also fails when `dest` exists, atomically; then the
         // temporary name goes (if it can't, `dest` is still in place, so
-        // that isn't an error). File systems without hard links (FAT/exFAT
-        // drives, some network shares) claim `dest` by creating it
-        // exclusively, which is just as atomic, and then move the finished
-        // file over that empty claim of ours.
-        match std::fs::hard_link(tmp, dest) {
-            Ok(()) => {
-                let _ = std::fs::remove_file(tmp);
-                Ok(())
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(e),
-            Err(_) => claim_then_rename(tmp, dest),
+        // that isn't an error). Last, for file systems with neither (some
+        // network shares): claim `dest` by creating it exclusively and move
+        // the finished file over that empty claim of ours.
+        match rename_noreplace(tmp, dest) {
+            Err(e) if e.kind() == ErrorKind::Unsupported => match std::fs::hard_link(tmp, dest) {
+                Ok(()) => {
+                    let _ = std::fs::remove_file(tmp);
+                    Ok(())
+                }
+                Err(e) if e.kind() == ErrorKind::AlreadyExists => Err(e),
+                Err(_) => claim_then_rename(tmp, dest),
+            },
+            r => r,
         }
     };
-    r.map_err(|e| {
-        let _ = std::fs::remove_file(tmp);
-        if e.kind() == std::io::ErrorKind::AlreadyExists {
-            Error::msg(format!("{} already exists", dest.display()))
-        } else {
-            Error::Io { path: dest.to_path_buf(), source: e }
+    match r {
+        Ok(()) => {
+            sync_dir(dest);
+            Ok(())
         }
-    })
+        Err(e) => {
+            let _ = std::fs::remove_file(tmp);
+            if e.kind() == ErrorKind::AlreadyExists {
+                Err(Error::msg(format!("{} already exists", dest.display())))
+            } else {
+                Err(Error::Io { path: dest.to_path_buf(), source: e })
+            }
+        }
+    }
 }
 
-/// The no-replace publish where hard links aren't available.
+/// Put a finished file's contents on disk before it is moved into place.
+pub fn sync_file(path: &Path) -> Result<()> {
+    // Windows can flush only a file opened for writing.
+    std::fs::OpenOptions::new().write(true).open(path).and_then(|f| f.sync_all()).at(path)
+}
+
+/// Make a move in `path`'s folder durable (Unix; Windows has no equivalent
+/// and doesn't need one). Best effort.
+fn sync_dir(path: &Path) {
+    #[cfg(unix)]
+    if let Some(dir) = path.parent() {
+        let dir = if dir.as_os_str().is_empty() { Path::new(".") } else { dir };
+        if let Ok(d) = std::fs::File::open(dir) {
+            let _ = d.sync_all();
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+}
+
+/// Move `tmp` to `dest` unless `dest` exists, in one step. Fails with
+/// `Unsupported` where the system or the file system can't.
+fn rename_noreplace(tmp: &Path, dest: &Path) -> std::io::Result<()> {
+    use std::io::{Error as IoError, ErrorKind};
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let c = |p: &Path| {
+            std::ffi::CString::new(p.as_os_str().as_bytes()).map_err(|_| IoError::from(ErrorKind::InvalidInput))
+        };
+        let (from, to) = (c(tmp)?, c(dest)?);
+        #[cfg(target_os = "linux")]
+        // SAFETY: renameat2 reads the two NUL-terminated paths only.
+        let r = unsafe {
+            libc::syscall(libc::SYS_renameat2, libc::AT_FDCWD, from.as_ptr(), libc::AT_FDCWD, to.as_ptr(), 1u32) as i32
+        };
+        #[cfg(target_os = "macos")]
+        let r = {
+            extern "C" {
+                fn renamex_np(from: *const std::ffi::c_char, to: *const std::ffi::c_char, flags: u32) -> i32;
+            }
+            const RENAME_EXCL: u32 = 0x4;
+            // SAFETY: renamex_np reads the two NUL-terminated paths only.
+            unsafe { renamex_np(from.as_ptr(), to.as_ptr(), RENAME_EXCL) }
+        };
+        if r == 0 {
+            return Ok(());
+        }
+        let e = IoError::last_os_error();
+        return match e.raw_os_error() {
+            Some(libc::EINVAL | libc::ENOSYS | libc::ENOTSUP) => Err(ErrorKind::Unsupported.into()),
+            #[allow(unreachable_patterns)]
+            Some(libc::EOPNOTSUPP) => Err(ErrorKind::Unsupported.into()),
+            _ => Err(e),
+        };
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn MoveFileExW(from: *const u16, to: *const u16, flags: u32) -> i32;
+        }
+        let w = |p: &Path| p.as_os_str().encode_wide().chain(Some(0)).collect::<Vec<u16>>();
+        let (from, to) = (w(tmp), w(dest));
+        // Without MOVEFILE_REPLACE_EXISTING the move fails if `dest` exists.
+        // SAFETY: both are NUL-terminated wide strings that outlive the call.
+        if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), 0) } != 0 {
+            return Ok(());
+        }
+        return Err(IoError::last_os_error());
+    }
+    #[allow(unreachable_code)]
+    {
+        let _ = (tmp, dest);
+        Err(ErrorKind::Unsupported.into())
+    }
+}
+
+/// The no-replace publish where neither a no-replace move nor hard links
+/// are available. A crash between the two steps leaves an empty `dest`.
 fn claim_then_rename(tmp: &Path, dest: &Path) -> std::io::Result<()> {
     std::fs::OpenOptions::new().write(true).create_new(true).open(dest)?;
     std::fs::rename(tmp, dest).inspect_err(|_| {
@@ -171,18 +287,15 @@ pub fn write_replacing<T>(dest: &Path, f: impl FnOnce(&Path) -> Result<T>) -> Re
 /// left alone and the write fails (see [`publish`]).
 pub fn write_new_or_replacing<T>(dest: &Path, replace: bool, f: impl FnOnce(&Path) -> Result<T>) -> Result<T> {
     let tmp = reserve_temp(dest)?;
-    match f(&tmp) {
-        Ok(v) => {
-            // On Windows this fails when another program has `dest` open (a
-            // player, say); the hidden temporary file goes either way.
-            publish(&tmp, dest, replace)?;
-            Ok(v)
-        }
-        Err(e) => {
-            let _ = std::fs::remove_file(&tmp);
-            Err(e)
-        }
-    }
+    // The temporary file goes on any error, or if `f` panics.
+    let guard = TempGuard::new(&tmp);
+    let v = f(&tmp)?;
+    sync_file(&tmp)?;
+    // On Windows this fails when another program has `dest` open (a
+    // player, say).
+    publish(&tmp, dest, replace)?;
+    guard.keep();
+    Ok(v)
 }
 
 /// Write `bytes` to `dest` through a temporary file, so the previous `dest`
@@ -204,15 +317,34 @@ pub fn write_file_replacing(dest: &Path, bytes: &[u8]) -> Result<()> {
 /// is left to the operation, which may allow it (fixing in place).
 ///
 /// Paths are compared as the file system sees them: through links, and
-/// ignoring letter case on Windows and macOS.
+/// ignoring letter case where the volume does (see `ignores_case`).
 pub fn check_batch_outputs(pairs: &[(&[PathBuf], PathBuf)]) -> Result<()> {
     let key = |p: &Path| -> PathBuf {
-        let real = std::fs::canonicalize(p).unwrap_or_else(|_| match (p.parent(), p.file_name()) {
-            (Some(d), Some(n)) => std::fs::canonicalize(if d.as_os_str().is_empty() { Path::new(".") } else { d })
-                .unwrap_or_else(|_| d.to_path_buf())
-                .join(n),
-            _ => p.to_path_buf(),
-        });
+        // Resolve as much of the path as exists (through links), so outputs
+        // in folders not made yet still compare by where they will land.
+        // Past the first missing part nothing can be a link, so `..` there
+        // simply goes up.
+        let mut real = std::env::current_dir().unwrap_or_default();
+        let mut resolved = true;
+        for c in p.components() {
+            use std::path::Component;
+            match c {
+                Component::CurDir => {}
+                Component::ParentDir if !resolved => {
+                    real.pop();
+                }
+                Component::Prefix(_) | Component::RootDir => real.push(c),
+                _ => {
+                    real.push(c);
+                    if resolved {
+                        match std::fs::canonicalize(&real) {
+                            Ok(r) => real = r,
+                            Err(_) => resolved = false,
+                        }
+                    }
+                }
+            }
+        }
         // Folders that ignore case (the default on Windows and macOS, but
         // either can be set up the other way) compare names without it.
         if real.parent().is_some_and(ignores_case) {
@@ -248,38 +380,50 @@ pub fn check_batch_outputs(pairs: &[(&[PathBuf], PathBuf)]) -> Result<()> {
 }
 
 /// Whether the file system holding the folder `dir` treats names that
-/// differ only in case as the same: tried by looking up the folder (or the
-/// nearest one above with a letter in its name) under its name in other
-/// case. When it can't be told, the platform's usual answer.
+/// differ only in case as the same: tried by looking up the nearest
+/// existing folder (with a letter in its name, on the same volume) under
+/// its name in other case. When that can't tell, it is taken to ignore
+/// case, the careful answer: a false match only stops a batch, a missed
+/// one could let two outputs land on one file.
 fn ignores_case(dir: &Path) -> bool {
+    #[cfg(unix)]
+    let mut volume = None;
     let mut d = dir;
-    while let Some(name) = d.file_name().and_then(|n| n.to_str()) {
-        let flipped: String = name
-            .chars()
-            .map(|c| if c.is_lowercase() { c.to_ascii_uppercase() } else { c.to_ascii_lowercase() })
-            .collect();
-        if flipped != name {
-            let other = d.with_file_name(flipped);
+    loop {
+        if let Ok(m) = std::fs::metadata(d) {
             #[cfg(unix)]
             {
                 use std::os::unix::fs::MetadataExt;
-                let same = |a: &std::fs::Metadata, b: &std::fs::Metadata| a.dev() == b.dev() && a.ino() == b.ino();
-                if let Ok(m) = std::fs::metadata(d) {
-                    return std::fs::metadata(&other).is_ok_and(|o| same(&m, &o));
+                let v = *volume.get_or_insert(m.dev());
+                if v != m.dev() {
+                    break;
                 }
             }
             #[cfg(not(unix))]
-            if d.exists() {
-                return other.exists();
+            let _ = &m;
+            if let Some(name) = d.file_name().and_then(|n| n.to_str()) {
+                let flipped: String = name
+                    .chars()
+                    .map(|c| if c.is_lowercase() { c.to_ascii_uppercase() } else { c.to_ascii_lowercase() })
+                    .collect();
+                if flipped != name {
+                    let other = d.with_file_name(flipped);
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::MetadataExt;
+                        return std::fs::metadata(&other).is_ok_and(|o| o.dev() == m.dev() && o.ino() == m.ino());
+                    }
+                    #[cfg(not(unix))]
+                    return other.exists();
+                }
             }
-            break;
         }
         match d.parent() {
-            Some(p) => d = p,
-            None => break,
+            Some(p) if !p.as_os_str().is_empty() => d = p,
+            _ => break,
         }
     }
-    cfg!(any(windows, target_os = "macos"))
+    true
 }
 
 /// `path` relative to `base`, using forward slashes (the convention in
@@ -413,9 +557,49 @@ mod tests {
         let (x, y) = (d.join("out/Track.flac"), d.join("out/track.flac"));
         let r = check_batch_outputs(&[(&a, x), (&b, y)]);
         assert_eq!(r.is_err(), ignores_case(&d.join("out")), "{r:?}");
+        // Folders not made yet still compare by where they will land.
+        let e = check_batch_outputs(&[(&a, d.join("out/new/x.flac")), (&b, d.join("out/new/../new/x.flac"))]);
+        assert!(e.is_err(), "{e:?}");
         // Distinct outputs, and in place, are fine.
         check_batch_outputs(&[(&a, d.join("out/a.flac")), (&b, d.join("out/b.flac")), (&f, d.join("out/song.flac"))])
             .unwrap();
+    }
+
+    #[test]
+    fn publishing_never_replaces_unless_asked() {
+        let dir = tempfile::tempdir().unwrap();
+        let (tmp, dest) = (dir.path().join("t"), dir.path().join("d"));
+        std::fs::write(&tmp, b"new").unwrap();
+        std::fs::write(&dest, b"theirs").unwrap();
+        // The one-step no-replace move, where the system has it.
+        match rename_noreplace(&tmp, &dest) {
+            Err(e) if e.kind() == std::io::ErrorKind::Unsupported => {}
+            r => assert_eq!(r.unwrap_err().kind(), std::io::ErrorKind::AlreadyExists),
+        }
+        assert_eq!(std::fs::read(&dest).unwrap(), b"theirs");
+        let e = publish(&tmp, &dest, false).unwrap_err();
+        assert!(e.to_string().ends_with("already exists"), "{e}");
+        assert_eq!(std::fs::read(&dest).unwrap(), b"theirs");
+        assert!(!tmp.exists(), "the temporary file goes");
+        std::fs::write(&tmp, b"new").unwrap();
+        std::fs::remove_file(&dest).unwrap();
+        publish(&tmp, &dest, false).unwrap();
+        assert_eq!(std::fs::read(&dest).unwrap(), b"new");
+        assert!(!tmp.exists());
+    }
+
+    #[test]
+    fn a_panicking_write_leaves_no_temporary_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("out.wav");
+        let r = std::panic::catch_unwind(|| {
+            let _ = write_new_or_replacing(&dest, false, |tmp| -> Result<()> {
+                std::fs::write(tmp, b"half").unwrap();
+                panic!("writer broke");
+            });
+        });
+        assert!(r.is_err());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0, "nothing left behind");
     }
 
     #[test]
