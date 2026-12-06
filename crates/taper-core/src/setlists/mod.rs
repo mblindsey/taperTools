@@ -12,8 +12,10 @@
 //! - a link that no longer answers is looked up in the Internet Archive's
 //!   Wayback Machine ([`fetch::wayback`]).
 //!
-//! Sites with an API are read through it. Only the generic reader reads web
-//! pages, and it first checks the site's `robots.txt`.
+//! Sites with an API are read through it. Fan sites with only web pages
+//! have a [reader each](pages) that knows the site's layout; any other page
+//! goes to the generic reader. Every page reader first checks the site's
+//! `robots.txt`.
 //!
 //! Nothing here runs unless the user asks for a lookup. Sites that need an
 //! API key (setlist.fm, phish.net) use the user's own free key.
@@ -21,6 +23,7 @@
 pub mod cache;
 pub mod fetch;
 pub mod generic;
+pub mod pages;
 pub mod songfish;
 
 use crate::error::{Error, Result};
@@ -85,6 +88,8 @@ pub enum Kind {
     Songfish,
     /// phish.net's API (Songfish's older sibling; needs a key).
     PhishNet,
+    /// A fan site with no API, read from its show pages ([`pages`]).
+    Page,
 }
 
 /// One setlist site.
@@ -117,6 +122,15 @@ pub fn sources() -> &'static [Source] {
         hosts: &'static [&'static str],
     ) -> Source {
         Source { id, name, site, artists, hosts, kind: Kind::Songfish, key: None }
+    }
+    const fn page(
+        id: &'static str,
+        name: &'static str,
+        site: &'static str,
+        artists: &'static [&'static str],
+        hosts: &'static [&'static str],
+    ) -> Source {
+        Source { id, name, site, artists, hosts, kind: Kind::Page, key: None }
     }
     static SOURCES: &[Source] = &[
         Source {
@@ -156,6 +170,69 @@ pub fn sources() -> &'static [Source] {
             "https://stoopidheads.com",
             &["Slightly Stoopid"],
             &["stoopidheads.com", "www.stoopidheads.com"],
+        ),
+        page(
+            "jerrybase",
+            "JerryBase",
+            "https://jerrybase.com",
+            &[
+                "Grateful Dead",
+                "Jerry Garcia Band",
+                "JGB",
+                "Jerry Garcia",
+                "Jerry Garcia and Merl Saunders",
+                "Jerry Garcia and Friends",
+                "Legion of Mary",
+                "Reconstruction",
+                "Old and In the Way",
+                "Jerry Garcia Acoustic Band",
+                "Jerry Garcia and David Grisman",
+                "Jerry Garcia and John Kahn",
+                "New Riders of the Purple Sage",
+            ],
+            &["jerrybase.com", "www.jerrybase.com"],
+        ),
+        page(
+            "setlistsnet",
+            "setlists.net",
+            "https://www.setlists.net",
+            &["Grateful Dead"],
+            &["setlists.net", "www.setlists.net"],
+        ),
+        page(
+            "deadandco",
+            "Dead & Company DB",
+            "http://www.deadandcodb.com",
+            &["Dead & Company", "Dead and Company", "Dead & Co"],
+            &["deadandcodb.com", "www.deadandcodb.com"],
+        ),
+        page(
+            "dmb",
+            "davematthewsband.com",
+            "https://davematthewsband.com",
+            &["Dave Matthews Band", "DMB", "Dave Matthews & Tim Reynolds", "Dave Matthews", "Dave & Tim"],
+            &["davematthewsband.com", "www.davematthewsband.com"],
+        ),
+        page(
+            "livefootsteps",
+            "LiveFootsteps",
+            "https://livefootsteps.org",
+            &["Pearl Jam", "Eddie Vedder"],
+            &["livefootsteps.org", "www.livefootsteps.org"],
+        ),
+        page(
+            "cure",
+            "cure-concerts.de",
+            "https://www.cure-concerts.de",
+            &["The Cure"],
+            &["cure-concerts.de", "www.cure-concerts.de"],
+        ),
+        page(
+            "billybase",
+            "BillyBase",
+            "https://billybase.net",
+            &["Billy Strings"],
+            &["billybase.net", "www.billybase.net"],
         ),
         Source {
             id: "setlistfm",
@@ -203,6 +280,7 @@ impl Source {
         let mut v = match self.kind {
             Kind::SetlistFm => crate::online::fetch_setlist(self.need_key(keys)?, artist, date)?,
             Kind::Songfish | Kind::PhishNet => songfish::fetch_date(self, keys, date)?,
+            Kind::Page => pages::find(self, date)?,
         };
         // Sites list side projects and guests on the same date too: put the
         // artist asked for first.
@@ -218,6 +296,7 @@ impl Source {
                     .ok_or_else(|| Error::msg("that setlist.fm link isn't a setlist page"))?;
                 crate::online::fetch_setlist_by_id(self.need_key(keys)?, &id)
             }
+            Kind::Page => pages::read_url(self, url),
             Kind::Songfish | Kind::PhishNet => {
                 let date = date_in_text(url).ok_or_else(|| {
                     Error::msg(format!("can't see a show date in that {} link; look the show up by date", self.name))
@@ -329,7 +408,10 @@ pub fn from_url(opts: &Options, url: &str) -> Result<(Setlist, Report)> {
     }
     let found = match sources().iter().find(|s| s.handles_url(url)) {
         Some(s) => {
-            report.lines.push(format!("reading it through the {} API", s.name));
+            report.lines.push(match s.kind {
+                Kind::Page => format!("reading {}'s show page", s.name),
+                _ => format!("reading it through the {} API", s.name),
+            });
             s.read_url(&opts.keys, url)?
         }
         None => {
@@ -354,7 +436,7 @@ pub fn from_url(opts: &Options, url: &str) -> Result<(Setlist, Report)> {
     Ok((first, report))
 }
 
-const MONTHS: [&str; 12] = [
+pub(crate) const MONTHS: [&str; 12] = [
     "january",
     "february",
     "march",
@@ -478,6 +560,13 @@ mod tests {
         assert!(source("phish.net").is_some());
         assert!(source("elgoose").unwrap().handles_url("https://elgoose.net/setlists/goose-december-31-2023.html"));
         assert!(!source("elgoose").unwrap().handles_url("https://notelgoose.net/x"));
+        assert!(source("jerrybase").unwrap().covers("Jerry Garcia Band"));
+        assert!(source("dmb").unwrap().covers("Dave Matthews Band"));
+        assert!(source("cure").unwrap().covers("Cure"));
+        assert!(source("livefootsteps").unwrap().handles_url("https://livefootsteps.org/setlist/?show_id=1148"));
+        // JerryBase is asked before setlists.net for the Dead.
+        let dead: Vec<&str> = sources().iter().filter(|s| s.covers("Grateful Dead")).map(|s| s.id).collect();
+        assert_eq!(dead, ["jerrybase", "setlistsnet", "setlistfm"]);
         // Fan sites are tried before setlist.fm.
         assert_eq!(sources().last().unwrap().id, "setlistfm");
     }

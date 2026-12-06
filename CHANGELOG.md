@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Added: shntool functions in Tools
+**Tools › shntool functions** runs the classic shntool jobs one at a time on
+the Files tab's files, as xACT's shntool tab did: len, info, join, split,
+cmp, cue, trim, pad and strip. `len` has xACT's three reports: normal, the
+whole set's total only, and a subtotal per disc from `d1t01`-style names.
+`taper len` gets the same as `--totals` and `--by-disc`.
+
 ### Changed: the app follows the taping workflow
 The tabs are now **1 Files → 2 Editor → 3 Render**, plus **Show info** and
 **Tools**.
@@ -27,6 +34,12 @@ The tabs are now **1 Files → 2 Editor → 3 Render**, plus **Show info** and
   file for a finished folder, ReplayGain, resample, rename and torrents, for
   one-off jobs on files you already have (say MP3s from your FLACs).
 
+### Fixed
+- **Meters in plugins built with DPF** (Dragonfly, the Zam plugins and
+  others) stayed still, and the plugins logged an error on every block:
+  TaperTools gave them nowhere to report their meters. It now does, and
+  passes the values on to the plugin's window.
+
 ### New
 - **Plugins' own windows on Windows and Linux**, as on a Mac: each VST3
   plugin opens in a window of its own showing its real interface, which can
@@ -35,6 +48,13 @@ The tabs are now **1 Files → 2 Editor → 3 Render**, plus **Show info** and
   TaperTools'; on Linux it's an X11 window (through XWayland under
   Wayland), with the run loop Linux plugins need for their drawing and
   timers.
+- **More setlist sites**: JerryBase (Grateful Dead, Jerry Garcia Band and
+  Jerry's other bands), setlists.net (Grateful Dead), Dead & Company DB,
+  davematthewsband.com, LiveFootsteps (Pearl Jam, Eddie Vedder),
+  cure-concerts.de and BillyBase (Billy Strings, by pasted link). Each has a
+  reader that knows its pages, so their song notes, guests, segues and
+  tours come through, not a best guess. As with any page, each site's
+  robots.txt is honored.
 - **Projects**: **Save project** keeps the recording, splits, processing
   (plugin settings included), show details and render settings in a
   .ttproj file, and Render saves one with the tracks. Open it later to fix

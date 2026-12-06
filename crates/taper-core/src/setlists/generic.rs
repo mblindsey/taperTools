@@ -50,6 +50,23 @@ pub fn decode_entities(s: &str) -> String {
                     "ouml" => 'ö',
                     "auml" => 'ä',
                     "szlig" => 'ß',
+                    "aacute" => 'á',
+                    "agrave" => 'à',
+                    "acirc" => 'â',
+                    "atilde" => 'ã',
+                    "aring" => 'å',
+                    "ccedil" => 'ç',
+                    "ecirc" => 'ê',
+                    "iacute" => 'í',
+                    "ntilde" => 'ñ',
+                    "oacute" => 'ó',
+                    "otilde" => 'õ',
+                    "oslash" => 'ø',
+                    "uacute" => 'ú',
+                    "Auml" => 'Ä',
+                    "Ouml" => 'Ö',
+                    "Uuml" => 'Ü',
+                    "thinsp" | "ensp" | "emsp" | "puncsp" => ' ',
                     _ => return None,
                 })
             };
@@ -202,7 +219,7 @@ pub fn html_to_text(html: &str) -> String {
 
 /// "Set 1", "Set II", "Second Set", "Encore", "E:" ... as a set name, and
 /// what follows it on the line.
-fn set_heading(line: &str) -> Option<(String, String)> {
+pub(crate) fn set_heading(line: &str) -> Option<(String, String)> {
     let (head, rest) = match line.find(':') {
         Some(i) => (&line[..i], line[i + 1..].trim()),
         None => (line, ""),

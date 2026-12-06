@@ -42,6 +42,12 @@ enum Cmd {
     Len {
         #[arg(required = true)]
         files: Vec<PathBuf>,
+        /// Only show the total for the whole set (like `shntool len -t`)
+        #[arg(short = 't', long, conflicts_with = "by_disc")]
+        totals: bool,
+        /// Show a subtotal per disc; names must say the disc, e.g. foobar2003-10-31d1t01
+        #[arg(long)]
+        by_disc: bool,
     },
     /// Show detailed properties of audio files (like `shntool info`)
     Info {
@@ -788,10 +794,17 @@ fn parallel<T: Sync>(
 
 fn run(cmd: Cmd) -> Result<bool> {
     match cmd {
-        Cmd::Len { files } => {
+        Cmd::Len { files, totals, by_disc } => {
             let files = audio_inputs(&files)?;
             let rows = ops::len_rows(&files);
-            print!("{}", ops::format_len_table(&rows));
+            let report = if totals {
+                ops::LenReport::Totals
+            } else if by_disc {
+                ops::LenReport::ByDisc
+            } else {
+                ops::LenReport::Files
+            };
+            print!("{}", ops::format_len_report(&rows, report));
             Ok(rows.iter().all(|(_, r)| r.is_ok()))
         }
         Cmd::Info { files } => {

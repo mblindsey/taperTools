@@ -130,20 +130,60 @@ pub struct Page {
     pub wayback: Option<String>,
 }
 
+/// Refuse a page the site's `robots.txt` asks programs not to read. Each
+/// site's `robots.txt` is read once per run.
+fn check_robots(url: &str) -> Result<()> {
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+    static ROBOTS: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
+    let h = host(url).ok_or_else(|| Error::msg("that doesn't look like a web link"))?;
+    let scheme = if url.starts_with("http://") { "http" } else { "https" };
+    let key = format!("{scheme}://{h}");
+    let known = ROBOTS.lock().unwrap().get_or_insert_with(HashMap::new).get(&key).cloned();
+    let rules = match known {
+        Some(r) => r,
+        None => {
+            // A robots.txt we can't read allows everything (RFC 9309 says 4xx
+            // means no rules; a site that is down is handled by the Wayback
+            // fallback).
+            let r = match get(&format!("{key}/robots.txt"), &[]) {
+                Ok(r) if r.status == 200 => r.text,
+                _ => String::new(),
+            };
+            ROBOTS.lock().unwrap().get_or_insert_with(HashMap::new).insert(key, r.clone());
+            r
+        }
+    };
+    if robots_allows(&rules, &path_of(url)) {
+        Ok(())
+    } else {
+        Err(Error::msg(format!(
+            "{h} asks programs not to read that page (robots.txt); open it in a browser and copy the setlist instead"
+        )))
+    }
+}
+
+/// Read one of a known site's pages while looking a show up: `None` when
+/// the page doesn't exist (404/410), so the caller can try the next one.
+/// `robots.txt` is honored; there's no Wayback fallback, because a missing
+/// page here usually means there's no such show.
+pub fn site_page(url: &str, site: &str) -> Result<Option<String>> {
+    check_robots(url)?;
+    let a = get(url, &[])?;
+    match a.status {
+        200..=299 => Ok(Some(a.text)),
+        404 | 410 => Ok(None),
+        403 => Err(Error::msg(format!("{site} refused the request (HTTP 403)"))),
+        429 => Err(Error::msg(format!("{site} asks us to slow down; try again in a minute"))),
+        s => Err(Error::msg(format!("{site} answered HTTP {s}"))),
+    }
+}
+
 /// Read a web page: check `robots.txt`, then fetch it; when the site is gone
 /// (no answer, or 404/410/5xx) use the Wayback Machine's latest copy.
 pub fn page(url: &str) -> Result<Page> {
     let h = host(url).ok_or_else(|| Error::msg("that doesn't look like a web link"))?;
-    let scheme = if url.starts_with("http://") { "http" } else { "https" };
-    // A robots.txt we can't read allows everything (RFC 9309 says 4xx means
-    // no rules; a site that is down is handled by the Wayback fallback).
-    if let Ok(r) = get(&format!("{scheme}://{h}/robots.txt"), &[]) {
-        if r.status == 200 && !robots_allows(&r.text, &path_of(url)) {
-            return Err(Error::msg(format!(
-                "{h} asks programs not to read that page (robots.txt); open it in a browser and copy the setlist instead"
-            )));
-        }
-    }
+    check_robots(url)?;
     let gone = match get(url, &[]) {
         Ok(a) if (200..300).contains(&a.status) => return Ok(Page { text: a.text, wayback: None }),
         Ok(a) if matches!(a.status, 404 | 410) || a.status >= 500 => format!("HTTP {}", a.status),
