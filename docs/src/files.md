@@ -42,6 +42,11 @@ of channels. See [sample rate](glossary.md#sample-rate) and
 lossy files show as "lossy (tags only)": you can tag them, but the audio
 tools need lossless files.
 
+The details are read in the background, so a long list or a slow network
+share never holds up the window: a row shows "reading…" until its file has
+been looked at. After a job, only files whose size or time changed are read
+again.
+
 ## Problems {#problems}
 
 The **Problems** column warns about things traders care about:

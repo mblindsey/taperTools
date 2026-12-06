@@ -272,6 +272,7 @@ impl App {
 
     fn apply_project(&mut self, p: Project) {
         self.files.clear();
+        self.files_removed();
         let existing: Vec<PathBuf> = p.files.iter().filter(|f| f.exists()).cloned().collect();
         self.add_paths(existing);
         self.arrange = p.arrange;
@@ -342,5 +343,70 @@ mod tests {
         assert_eq!(back.show.songs(), ["Intro", "Scarlet Begonias >"]);
         assert_eq!(back.render.format, OutputFormat::Mp3);
         assert_eq!(back.render.dither, Dither::Shaped);
+    }
+
+    /// A short stereo WAV of silence.
+    fn wav(dir: &Path, name: &str) -> PathBuf {
+        let p = dir.join(name);
+        let fmt = taper_core::PcmFormat { sample_rate: 44100, channels: 2, bits_per_sample: 16, float: false };
+        let mut w = Box::new(taper_core::wav::WavWriter::create(&p, fmt).unwrap());
+        taper_core::audio::PcmWrite::write(w.as_mut(), &vec![0u8; 44100 * 4]).unwrap();
+        taper_core::audio::PcmWrite::finish(w).unwrap();
+        p
+    }
+
+    /// Call `step` until `done` holds (or give up after ten seconds).
+    fn wait(mut step: impl FnMut() -> bool) -> bool {
+        for _ in 0..1000 {
+            if step() {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        false
+    }
+
+    #[test]
+    fn the_files_list_is_filled_in_the_background() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = wav(dir.path(), "a.wav");
+        let mut app = App::new();
+        let ctx = egui::Context::default();
+        app.add_paths(vec![a.clone()]);
+        // The row is there at once; its details follow.
+        assert_eq!(app.files.len(), 1);
+        assert!(wait(|| {
+            app.poll_meta(&ctx);
+            app.files[0].meta.is_some()
+        }));
+        let m = app.files[0].meta.clone().unwrap();
+        assert_eq!(m.kind, Some(taper_core::audio::AudioKind::Wav));
+        assert!(m.summary.starts_with("0:01"), "{}", m.summary);
+        assert_eq!(app.lossless_targets(), vec![a.clone()]);
+        assert_eq!(app.file_groups(), vec![vec![a]]);
+    }
+
+    #[test]
+    fn the_editor_opens_a_recording_in_the_background() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = wav(dir.path(), "a.wav");
+        let mut app = App::new();
+        let ctx = egui::Context::default();
+        app.editor.set_recording(Recording { layout: vec![vec![a]], channels: None });
+        app.ensure_recording(&ctx);
+        assert!(app.editor.is_opening() || app.editor.source_format().is_some());
+        assert!(wait(|| {
+            app.ensure_recording(&ctx);
+            app.editor.source_format().is_some()
+        }));
+        assert!(!app.editor.is_opening());
+        assert_eq!(app.editor.source_format().unwrap().channels, 2);
+
+        // A recording that can't be opened says so, once.
+        app.editor.set_recording(Recording { layout: vec![vec![dir.path().join("gone.wav")]], channels: None });
+        assert!(wait(|| {
+            app.ensure_recording(&ctx);
+            !app.editor.is_opening() && app.editor.source_format().is_none()
+        }));
     }
 }
