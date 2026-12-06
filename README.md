@@ -169,8 +169,9 @@ taper process --combine L.wav R.wav -t 1,pan=L80 -t 2,pan=R80 -o show.flac
 
 The desktop app follows a taping session: **1 Files** (the recording: one
 WAV, the parts a recorder split at the 2 GB limit, or a polywav), **2 Editor**
-(listen, fix the sound, mark the songs) and **3 Render** (write the finished
-tracks), with **Show info** for the tags and the info file. Nothing is written
+(listen, fix the sound, mark the songs), **3 Render** (write the finished
+tracks) and **4 Upload** (share them: the Live Music Archive, a copy to a NAS or
+a Dropbox / Google Drive / Box / OneDrive folder, or a .torrent), with **Show info** for the tags and the info file. Nothing is written
 until you render, and your original files are never changed. **Save project**
 keeps all of it in a `.ttproj` file, and Render saves one with the tracks.
 

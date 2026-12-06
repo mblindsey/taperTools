@@ -1,0 +1,729 @@
+//! Upload a show folder to the Live Music Archive (archive.org's `etree`
+//! collection) through archive.org's S3-like upload API.
+//!
+//! Each upload makes one archive.org *item*, named by its identifier (the
+//! etree-style folder name, `gd1977-05-08.sbd.miller.flac16`), holding the
+//! folder's files and the show's details as metadata: band, date, venue,
+//! city, source, lineage, taper, setlist and notes, laid out the way LMA
+//! items are.
+//!
+//! Only bands whose LMA collection exists may be uploaded (the band gave
+//! the archive permission): [`crate::online::lookup_lma_band`] finds it.
+//!
+//! Uploads use the person's own archive.org S3 keys
+//! (<https://archive.org/account/s3.php>), sent only to archive.org over
+//! HTTPS, in the `authorization` header. [`Keys`] never prints the secret,
+//! and nothing here writes the keys anywhere.
+
+use std::fs::File;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use crate::error::{Error, IoContext, Result};
+use crate::naming::ShowDate;
+use crate::online::{net_err, percent_encode};
+
+/// Where uploads go.
+const S3: &str = "https://s3.us.archive.org";
+
+/// An archive.org account's S3 keys.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct Keys {
+    /// The access key (not secret on its own).
+    pub access: String,
+    /// The secret key.
+    pub secret: String,
+}
+
+impl Keys {
+    /// Whether both keys are filled in.
+    pub fn complete(&self) -> bool {
+        !self.access.trim().is_empty() && !self.secret.trim().is_empty()
+    }
+
+    fn header(&self) -> String {
+        format!("LOW {}:{}", self.access.trim(), self.secret.trim())
+    }
+}
+
+/// Never shows the secret, so keys can't leak into a log by accident.
+impl std::fmt::Debug for Keys {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Keys").field("access", &self.access).field("secret", &"<hidden>").finish()
+    }
+}
+
+/// The show, as an LMA item describes it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Item {
+    /// The item's name on archive.org (it can't be changed after uploading).
+    pub identifier: String,
+    /// The band's LMA collection identifier, e.g. `GratefulDead`.
+    pub collection: String,
+    /// The band, as the archive writes it.
+    pub band: String,
+    pub date: Option<ShowDate>,
+    pub venue: String,
+    /// "City, ST" or "City, Country".
+    pub city: String,
+    pub source: String,
+    pub lineage: String,
+    pub taper: String,
+    pub transferer: String,
+    /// Total running time, `h:mm:ss`.
+    pub runtime: String,
+    /// The songs, in order.
+    pub setlist: Vec<String>,
+    /// Free-form notes.
+    pub notes: String,
+}
+
+impl Item {
+    /// "Band Live at Venue on yyyy-mm-dd", as LMA titles are.
+    pub fn title(&self) -> String {
+        let mut t = format!("{} Live", self.band.trim());
+        if !self.venue.trim().is_empty() {
+            t.push_str(&format!(" at {}", self.venue.trim()));
+        }
+        if let Some(d) = self.date {
+            t.push_str(&format!(" on {}", d.long()));
+        }
+        t
+    }
+
+    /// The item's metadata as (field, value) pairs, in order. Fields may
+    /// repeat (collection); empty ones are left out, as LMA asks.
+    pub fn metadata(&self) -> Vec<(String, String)> {
+        let mut m: Vec<(String, String)> = Vec::new();
+        let mut put = |k: &str, v: &str| {
+            let v = v.trim();
+            if !v.is_empty() {
+                m.push((k.to_string(), v.to_string()));
+            }
+        };
+        put("mediatype", "etree");
+        put("collection", &self.collection);
+        put("collection", "etree");
+        put("title", &self.title());
+        put("creator", &self.band);
+        if let Some(d) = self.date {
+            put("date", &d.long());
+            put("year", &d.year.to_string());
+        }
+        put("venue", &self.venue);
+        put("coverage", &self.city);
+        put("source", &self.source);
+        put("lineage", &self.lineage);
+        put("taper", &self.taper);
+        put("transferer", &self.transferer);
+        put("runtime", &self.runtime);
+        put("subject", "Live concert");
+        put("description", &self.setlist.join("\n"));
+        put("notes", &self.notes);
+        m
+    }
+
+    /// What must be fixed before uploading. Empty means ready.
+    pub fn problems(&self) -> Vec<String> {
+        let mut p = Vec::new();
+        for issue in crate::naming::check_identifier(&self.identifier) {
+            p.push(format!("Identifier: {issue}."));
+        }
+        if self.identifier.len() < 5 {
+            p.push("Identifier: archive.org needs at least 5 characters.".into());
+        }
+        if self.collection.trim().is_empty() {
+            p.push("Find the band's LMA collection first (the band must be on the Live Music Archive).".into());
+        } else if !is_identifier(&self.collection) {
+            p.push("The collection name has characters archive.org identifiers don't use.".into());
+        }
+        if self.band.trim().is_empty() {
+            p.push("Fill in the artist on Show info.".into());
+        }
+        if self.date.is_none() {
+            p.push("Fill in the show date on Show info.".into());
+        }
+        // LMA requires these; "unknown" is the accepted answer.
+        if self.venue.trim().is_empty() {
+            p.push("Fill in the venue on Show info (\"unknown\" if you don't know it).".into());
+        }
+        if self.source.trim().is_empty() {
+            p.push("Fill in the source on Show info (\"unknown\" if you don't know it).".into());
+        }
+        if self.setlist.is_empty() {
+            p.push("Add the setlist on Show info: the Live Music Archive requires one.".into());
+        }
+        p
+    }
+}
+
+fn is_identifier(s: &str) -> bool {
+    !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
+/// The usual LMA identifier: `abbrdate.source.taper.format`, e.g.
+/// `gd1977-05-08.sbd.miller.flac16`. Empty parts are left out.
+pub fn suggest_identifier(abbr: &str, date: Option<ShowDate>, parts: &[&str]) -> String {
+    crate::naming::ShowName {
+        abbr: abbr.to_string(),
+        date,
+        tags: parts.iter().map(|s| s.to_string()).collect(),
+        ..Default::default()
+    }
+    .folder()
+}
+
+/// One header value: plain when it's printable ASCII, otherwise in
+/// archive.org's `uri(...)` form (percent-encoded UTF-8), which also keeps
+/// line breaks.
+pub fn header_value(v: &str) -> String {
+    if v.bytes().all(|b| (0x20..0x7f).contains(&b)) && !v.starts_with("uri(") {
+        v.to_string()
+    } else {
+        format!("uri({})", percent_encode(v))
+    }
+}
+
+/// The `x-archive-meta…` headers for `metadata`. A field that repeats is
+/// numbered (`x-archive-meta01-collection`, `…02-…`); "_" in a name is
+/// written "--", as HTTP header names can't hold underscores.
+pub fn meta_headers(metadata: &[(String, String)]) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for (i, (k, v)) in metadata.iter().enumerate() {
+        let name = k.replace('_', "--");
+        let count = metadata.iter().filter(|(kk, _)| kk == k).count();
+        let header = if count > 1 {
+            let n = metadata[..=i].iter().filter(|(kk, _)| kk == k).count();
+            format!("x-archive-meta{n:02}-{name}")
+        } else {
+            format!("x-archive-meta-{name}")
+        };
+        out.push((header, header_value(v)));
+    }
+    out
+}
+
+/// The folder's files sorted into those to upload and those left out.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Files {
+    /// Relative to the folder.
+    pub upload: Vec<PathBuf>,
+    /// Left out, with why.
+    pub skipped: Vec<(PathBuf, String)>,
+    /// Problems that stop the upload.
+    pub problems: Vec<String>,
+    /// Advice that doesn't stop it.
+    pub warnings: Vec<String>,
+}
+
+/// Which of `folder`'s files go to the Live Music Archive. Lossless audio,
+/// text, checksums, cue sheets and pictures go; torrents and TaperTools
+/// projects stay. Lossy audio stops the upload (the archive makes its own
+/// MP3s, and refuses MP3s next to lossless files).
+pub fn files(folder: &Path) -> Result<Files> {
+    let mut out = Files::default();
+    let mut audio = 0;
+    let mut odd_names = Vec::new();
+    for f in super::folder_files(folder)? {
+        let ext = f.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+        let name = f.to_string_lossy().to_string();
+        if super::LOSSY_EXTENSIONS.contains(&ext.as_str()) {
+            out.problems.push(format!(
+                "{name} is lossy audio: the Live Music Archive takes lossless files only and makes its own MP3s. \
+                 Move it out of the folder."
+            ));
+            continue;
+        }
+        match ext.as_str() {
+            "torrent" | crate::project::EXT => {
+                out.skipped.push((f, "not part of the show".into()));
+                continue;
+            }
+            _ => {}
+        }
+        if crate::audio::AUDIO_EXTENSIONS.contains(&ext.as_str()) {
+            audio += 1;
+        }
+        if name.chars().any(|c| !(c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '/' | '\\'))) {
+            odd_names.push(name);
+        }
+        out.upload.push(f);
+    }
+    if !odd_names.is_empty() {
+        out.warnings.push(format!(
+            "{} file name{} spaces or other characters archive.org can't rename or delete later ({}). The LMA \
+             prefers etree-style names such as gd1977-05-08t01.flac: you can upload anyway, or rename first.",
+            odd_names.len(),
+            if odd_names.len() == 1 { " has" } else { "s have" },
+            odd_names.join(", ")
+        ));
+    }
+    if audio == 0 {
+        out.problems.push("No lossless audio in this folder: render the show first.".into());
+    }
+    Ok(out)
+}
+
+/// The total running time of the folder's lossless audio, as `h:mm:ss`.
+pub fn runtime(folder: &Path, files: &[PathBuf]) -> String {
+    let secs: f64 = files
+        .iter()
+        .filter(|f| crate::util::has_ext(f, crate::audio::AUDIO_EXTENSIONS))
+        .filter_map(|f| crate::audio::info(&folder.join(f)).ok())
+        .map(|i| i.data_len as f64 / i.format.bytes_per_sec().max(1) as f64)
+        .sum();
+    let s = secs.round() as u64;
+    format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
+}
+
+fn agent(timeout: Option<Duration>) -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .timeout_connect(Some(Duration::from_secs(30)))
+        .timeout_global(timeout)
+        // Long uploads: give up only when the connection stalls.
+        .timeout_per_write(Some(Duration::from_secs(120)))
+        .timeout_recv_response(Some(Duration::from_secs(600)))
+        .user_agent(concat!("TaperTools/", env!("CARGO_PKG_VERSION"), " (+https://github.com/mblindsey/taperTools)"))
+        // Redirects are followed by hand, only to archive.org (the keys
+        // must never go anywhere else).
+        .max_redirects(0)
+        .http_status_as_error(false)
+        .build()
+        .into()
+}
+
+/// Whether an identifier is already taken on archive.org.
+pub fn identifier_taken(identifier: &str) -> Result<bool> {
+    if !is_identifier(identifier) {
+        return Err(Error::msg(format!("{identifier:?} isn't a valid archive.org identifier")));
+    }
+    let url = format!("https://archive.org/metadata/{identifier}");
+    let mut resp = agent(Some(Duration::from_secs(20))).get(&url).call().map_err(|e| net_err("archive.org", e))?;
+    if resp.status() != 200 {
+        return Err(Error::msg(format!("archive.org answered {}", resp.status())));
+    }
+    let body = resp.body_mut().read_to_string().map_err(|e| net_err("archive.org", e))?;
+    Ok(taken_from_metadata(&body))
+}
+
+/// A missing item's metadata is `{}` (or an `error`); an existing one has
+/// `metadata` or `created`.
+fn taken_from_metadata(json: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(json)
+        .ok()
+        .is_some_and(|v| v.get("metadata").is_some() || v.get("created").is_some())
+}
+
+/// Whether archive.org's upload queue is too busy for this account now.
+fn over_limit(keys: &Keys, identifier: &str) -> bool {
+    let url = format!("{S3}/?check_limit=1&accesskey={}&bucket={identifier}", percent_encode(keys.access.trim()));
+    let Ok(mut resp) = agent(Some(Duration::from_secs(20))).get(&url).call() else { return false };
+    let body = resp.body_mut().read_to_string().unwrap_or_default();
+    serde_json::from_str::<serde_json::Value>(&body).ok().and_then(|v| v.get("over_limit")?.as_i64()) == Some(1)
+}
+
+/// The upload URL of `file` (relative to the folder) in the item.
+pub fn file_url(identifier: &str, file: &Path) -> String {
+    let parts: Vec<String> = file.components().map(|c| percent_encode(&c.as_os_str().to_string_lossy())).collect();
+    format!("{S3}/{identifier}/{}", parts.join("/"))
+}
+
+/// What happens during an upload, for the log.
+pub enum Event<'a> {
+    /// Starting this file.
+    File(&'a Path),
+    /// The archive is busy; waiting this many seconds before trying again.
+    Waiting(u64),
+}
+
+/// Upload `files` (relative to `folder`) as a new LMA item. The first file
+/// creates the item with `item`'s metadata; the archive then derives the
+/// MP3s once the last one is in. `progress(done, total)` is in bytes;
+/// returning `false` from `keep_going` stops the upload between blocks
+/// (files already sent stay on archive.org). Returns the item's page.
+pub fn upload(
+    keys: &Keys,
+    item: &Item,
+    folder: &Path,
+    files: &[PathBuf],
+    note: impl FnMut(Event),
+    progress: impl FnMut(u64, u64),
+    keep_going: impl Fn() -> bool,
+) -> Result<String> {
+    put_files(S3, keys, item, folder, files, note, progress, keep_going)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn put_files(
+    base: &str,
+    keys: &Keys,
+    item: &Item,
+    folder: &Path,
+    files: &[PathBuf],
+    mut note: impl FnMut(Event),
+    mut progress: impl FnMut(u64, u64),
+    keep_going: impl Fn() -> bool,
+) -> Result<String> {
+    if !keys.complete() {
+        return Err(Error::msg("Enter your archive.org S3 keys first."));
+    }
+    if let Some(p) = item.problems().first() {
+        return Err(Error::msg(p.clone()));
+    }
+    if files.is_empty() {
+        return Err(Error::msg("Nothing to upload."));
+    }
+    let total = super::total_size(folder, files);
+    let meta = meta_headers(&item.metadata());
+    let agent = agent(None);
+    let mut done = 0u64;
+    for (i, f) in files.iter().enumerate() {
+        note(Event::File(f));
+        let path = folder.join(f);
+        let len = std::fs::metadata(&path).at(&path)?.len();
+        let last = i + 1 == files.len();
+        let mut headers: Vec<(String, String)> = vec![
+            ("authorization".into(), keys.header()),
+            ("x-archive-auto-make-bucket".into(), "1".into()),
+            ("x-archive-size-hint".into(), total.to_string()),
+            // Make the MP3s once, after the last file.
+            ("x-archive-queue-derive".into(), if last { "1" } else { "0" }.into()),
+            ("content-length".into(), len.to_string()),
+        ];
+        headers.extend(meta.iter().cloned());
+        let mut url = format!("{base}{}", &file_url(&item.identifier, f)[S3.len()..]);
+        let mut attempt = 0u32;
+        loop {
+            if !keep_going() {
+                return Err(Error::msg("stopped"));
+            }
+            let start = done;
+            let mut reader =
+                Counting { inner: File::open(&path).at(&path)?, sent: 0, on: &mut |n| progress(start + n, total) };
+            let mut req = agent.put(&url);
+            for (k, v) in &headers {
+                req = req.header(k.as_str(), v.as_str());
+            }
+            let stop = &keep_going;
+            let mut guarded = Guarded { inner: &mut reader, keep_going: stop };
+            let result = req.send(ureq::SendBody::from_reader(&mut guarded));
+            if !keep_going() {
+                return Err(Error::msg("stopped"));
+            }
+            let mut resp = match result {
+                Ok(r) => r,
+                Err(_) if attempt < 4 => {
+                    // A dropped connection: try this file again.
+                    attempt += 1;
+                    let wait = 15 * attempt as u64;
+                    note(Event::Waiting(wait));
+                    sleep_unless_stopped(wait, &keep_going);
+                    continue;
+                }
+                Err(e) => return Err(net_err("archive.org", e)),
+            };
+            let status = resp.status().as_u16();
+            match status {
+                200..=299 => break,
+                301 | 302 | 303 | 307 | 308 => {
+                    let to = resp.headers().get("location").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+                    if !archive_org_https(&to) || attempt >= 4 {
+                        return Err(Error::msg(format!("archive.org sent the upload somewhere unexpected ({to})")));
+                    }
+                    attempt += 1;
+                    url = to;
+                }
+                503 | 500 | 502 | 504 if attempt < 6 => {
+                    attempt += 1;
+                    // SlowDown: the archive's queue is busy. Wait longer each time.
+                    let wait = 30 * attempt as u64;
+                    note(Event::Waiting(wait));
+                    sleep_unless_stopped(wait, &keep_going);
+                    while base == S3 && over_limit(keys, &item.identifier) && keep_going() {
+                        note(Event::Waiting(60));
+                        sleep_unless_stopped(60, &keep_going);
+                    }
+                }
+                _ => {
+                    let body = resp.body_mut().read_to_string().unwrap_or_default();
+                    return Err(Error::msg(explain(status, &body, f)));
+                }
+            }
+        }
+        done += len;
+        progress(done, total);
+    }
+    Ok(format!("https://archive.org/details/{}", item.identifier))
+}
+
+/// An archive.org error in plain words.
+fn explain(status: u16, body: &str, file: &Path) -> String {
+    let code = between(body, "<Code>", "</Code>").unwrap_or_default();
+    let message = between(body, "<Message>", "</Message>").unwrap_or_default();
+    let why = match (status, code.as_str()) {
+        (403, "InvalidAccessKeyId") | (403, "SignatureDoesNotMatch") | (401, _) => {
+            "archive.org didn't accept the S3 keys: copy them again from archive.org/account/s3.php".to_string()
+        }
+        (403, "AccessDenied") => "archive.org refused: this account can't add to that item or collection (is the \
+             identifier someone else's, or the band's collection closed to uploads?)"
+            .to_string(),
+        (403, _) => "archive.org refused the upload (permission denied)".to_string(),
+        _ => format!("archive.org answered {status}"),
+    };
+    let detail = if message.is_empty() { String::new() } else { format!(" ({message})") };
+    format!("{}: {why}{detail}", file.display())
+}
+
+fn between(s: &str, a: &str, b: &str) -> Option<String> {
+    let start = s.find(a)? + a.len();
+    let end = s[start..].find(b)? + start;
+    Some(s[start..end].trim().chars().take(300).collect())
+}
+
+/// Only https URLs on archive.org itself may receive the keys.
+fn archive_org_https(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://") else { return false };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host = host.rsplit('@').next().unwrap_or(host);
+    let host = host.split(':').next().unwrap_or(host).to_ascii_lowercase();
+    host == "archive.org" || host.ends_with(".archive.org")
+}
+
+fn sleep_unless_stopped(secs: u64, keep_going: &impl Fn() -> bool) {
+    for _ in 0..secs * 4 {
+        if !keep_going() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+}
+
+/// Counts the bytes read, for progress.
+struct Counting<'a, R> {
+    inner: R,
+    sent: u64,
+    on: &'a mut dyn FnMut(u64),
+}
+
+impl<R: Read> Read for Counting<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        self.sent += n as u64;
+        (self.on)(self.sent);
+        Ok(n)
+    }
+}
+
+/// Ends the request with an error when the person presses Stop.
+struct Guarded<'a, R, F> {
+    inner: &'a mut R,
+    keep_going: &'a F,
+}
+
+impl<R: Read, F: Fn() -> bool> Read for Guarded<'_, R, F> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if !(self.keep_going)() {
+            return Err(std::io::Error::new(std::io::ErrorKind::Interrupted, "stopped"));
+        }
+        self.inner.read(buf)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item() -> Item {
+        Item {
+            identifier: "gd1977-05-08.sbd.miller.flac16".into(),
+            collection: "GratefulDead".into(),
+            band: "Grateful Dead".into(),
+            date: ShowDate::parse("1977-05-08"),
+            venue: "Barton Hall, Cornell University".into(),
+            city: "Ithaca, NY".into(),
+            source: "SBD > Reel > DAT".into(),
+            lineage: "DAT > Wavelab > FLAC".into(),
+            taper: "Betty Cantor-Jackson".into(),
+            transferer: String::new(),
+            runtime: "2:41:13".into(),
+            setlist: vec!["New Minglewood Blues".into(), "Scarlet Begonias >".into(), "Fire on the Mountain".into()],
+            notes: "Café recording\nsecond line".into(),
+        }
+    }
+
+    #[test]
+    fn metadata_matches_lma_items() {
+        let m = item().metadata();
+        let get = |k: &str| m.iter().filter(|(kk, _)| kk == k).map(|(_, v)| v.as_str()).collect::<Vec<_>>();
+        assert_eq!(get("mediatype"), ["etree"]);
+        assert_eq!(get("collection"), ["GratefulDead", "etree"]);
+        assert_eq!(get("title"), ["Grateful Dead Live at Barton Hall, Cornell University on 1977-05-08"]);
+        assert_eq!(get("year"), ["1977"]);
+        assert_eq!(get("coverage"), ["Ithaca, NY"]);
+        assert!(get("transferer").is_empty(), "empty fields are left out");
+        assert_eq!(get("description"), ["New Minglewood Blues\nScarlet Begonias >\nFire on the Mountain"]);
+        assert!(item().problems().is_empty());
+    }
+
+    #[test]
+    fn headers_number_repeats_and_encode_text() {
+        let h = meta_headers(&item().metadata());
+        let get = |k: &str| h.iter().find(|(kk, _)| kk == k).map(|(_, v)| v.as_str());
+        assert_eq!(get("x-archive-meta-mediatype"), Some("etree"));
+        assert_eq!(get("x-archive-meta01-collection"), Some("GratefulDead"));
+        assert_eq!(get("x-archive-meta02-collection"), Some("etree"));
+        assert_eq!(get("x-archive-meta-notes"), Some("uri(Caf%C3%A9%20recording%0Asecond%20line)"));
+        assert_eq!(get("x-archive-meta-source"), Some("SBD > Reel > DAT"));
+        assert_eq!(meta_headers(&[("my_field".into(), "x".into())])[0].0, "x-archive-meta-my--field");
+        // A value that looks encoded is encoded again, so it stays as typed.
+        assert_eq!(header_value("uri(x)"), "uri(uri%28x%29)");
+    }
+
+    #[test]
+    fn problems_name_what_is_missing() {
+        let mut it = item();
+        it.collection.clear();
+        it.setlist.clear();
+        it.identifier = "gd 77!".into();
+        let p = it.problems().join("\n");
+        assert!(p.contains("collection"), "{p}");
+        assert!(p.contains("setlist"), "{p}");
+        assert!(p.contains("not allowed"), "{p}");
+    }
+
+    #[test]
+    fn suggests_identifiers() {
+        let d = ShowDate::parse("1977-05-08");
+        assert_eq!(suggest_identifier("GD", d, &["sbd", "Miller", "", "flac16"]), "gd1977-05-08.sbd.miller.flac16");
+    }
+
+    #[test]
+    fn sorts_folder_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        std::fs::write(dir.join("gd1977-05-08t01.flac"), b"x").unwrap();
+        std::fs::write(dir.join("gd1977-05-08.txt"), b"x").unwrap();
+        std::fs::write(dir.join("show.torrent"), b"x").unwrap();
+        let f = files(dir).unwrap();
+        assert_eq!(f.upload.len(), 2);
+        assert_eq!(f.skipped.len(), 1);
+        assert!(f.problems.is_empty());
+        std::fs::write(dir.join("gd1977-05-08t01.mp3"), b"x").unwrap();
+        std::fs::write(dir.join("Song & Dance.flac"), b"x").unwrap();
+        let f = files(dir).unwrap();
+        assert_eq!(f.problems.len(), 1, "{:?}", f.problems);
+        assert_eq!(f.warnings.len(), 1, "{:?}", f.warnings);
+        let empty = tempfile::tempdir().unwrap();
+        assert!(!files(empty.path()).unwrap().problems.is_empty());
+    }
+
+    #[test]
+    fn keys_stay_on_archive_org() {
+        assert!(archive_org_https("https://ia800000.us.archive.org/x"));
+        assert!(archive_org_https("https://s3.us.archive.org/x"));
+        assert!(!archive_org_https("http://s3.us.archive.org/x"));
+        assert!(!archive_org_https("https://archive.org.evil.com/x"));
+        assert!(!archive_org_https("https://evil.com/?archive.org"));
+        assert!(!archive_org_https("https://archive.org@evil.com/"));
+        assert!(!archive_org_https("https://evilarchive.org/"));
+        assert!(!format!("{:?}", Keys { access: "a".into(), secret: "s3cret".into() }).contains("s3cret"));
+    }
+
+    /// A one-shot fake archive.org: answers each request with the next of
+    /// `answers` and hands back what it received.
+    fn fake_archive(answers: Vec<&'static str>) -> (String, std::thread::JoinHandle<Vec<String>>) {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let handle = std::thread::spawn(move || {
+            let mut seen = Vec::new();
+            for answer in answers {
+                let (stream, _) = listener.accept().unwrap();
+                let mut r = BufReader::new(stream.try_clone().unwrap());
+                let mut head = String::new();
+                let mut len = 0usize;
+                loop {
+                    let mut line = String::new();
+                    r.read_line(&mut line).unwrap();
+                    if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        len = v.trim().parse().unwrap();
+                    }
+                    if line == "\r\n" || line.is_empty() {
+                        break;
+                    }
+                    head.push_str(&line);
+                }
+                let mut body = vec![0u8; len];
+                r.read_exact(&mut body).unwrap();
+                head.push_str(&String::from_utf8_lossy(&body));
+                seen.push(head);
+                let mut w = stream;
+                w.write_all(answer.as_bytes()).unwrap();
+            }
+            seen
+        });
+        (base, handle)
+    }
+
+    #[test]
+    fn uploads_each_file_with_metadata() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("t01.flac"), b"first").unwrap();
+        std::fs::write(tmp.path().join("info.txt"), b"second!").unwrap();
+        let ok = "HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n";
+        let (base, server) = fake_archive(vec![ok, ok]);
+        let keys = Keys { access: "AK".into(), secret: "SK".into() };
+        let files = [PathBuf::from("t01.flac"), PathBuf::from("info.txt")];
+        let mut last = (0, 0);
+        let page = put_files(&base, &keys, &item(), tmp.path(), &files, |_| {}, |d, t| last = (d, t), || true).unwrap();
+        assert_eq!(page, "https://archive.org/details/gd1977-05-08.sbd.miller.flac16");
+        assert_eq!(last, (12, 12));
+        let seen = server.join().unwrap();
+        let first = seen[0].to_ascii_lowercase();
+        assert!(first.starts_with("put /gd1977-05-08.sbd.miller.flac16/t01.flac "), "{first}");
+        assert!(first.contains("authorization: low ak:sk"));
+        assert!(first.contains("x-archive-meta01-collection: gratefuldead"));
+        assert!(first.contains("x-archive-queue-derive: 0"));
+        assert!(first.ends_with("first"));
+        assert!(seen[1].contains("x-archive-queue-derive: 1"));
+    }
+
+    #[test]
+    fn refuses_redirects_away_from_archive_org() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("t01.flac"), b"x").unwrap();
+        let away = "HTTP/1.1 307 Temporary Redirect\r\nlocation: https://evil.example/steal\r\ncontent-length: 0\r\nconnection: close\r\n\r\n";
+        let (base, server) = fake_archive(vec![away]);
+        let keys = Keys { access: "AK".into(), secret: "SK".into() };
+        let e = put_files(&base, &keys, &item(), tmp.path(), &[PathBuf::from("t01.flac")], |_| {}, |_, _| {}, || true)
+            .unwrap_err();
+        assert!(e.to_string().contains("unexpected"), "{e}");
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn reports_refused_keys() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("t01.flac"), b"x").unwrap();
+        let no = "HTTP/1.1 403 Forbidden\r\ncontent-length: 69\r\nconnection: close\r\n\r\n<Error><Code>InvalidAccessKeyId</Code><Message>nope</Message></Error>";
+        let (base, server) = fake_archive(vec![no]);
+        let keys = Keys { access: "AK".into(), secret: "SK".into() };
+        let e = put_files(&base, &keys, &item(), tmp.path(), &[PathBuf::from("t01.flac")], |_| {}, |_, _| {}, || true)
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("S3 keys") && !e.contains("SK"), "{e}");
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn reads_archive_answers() {
+        assert!(!taken_from_metadata("{}"));
+        assert!(!taken_from_metadata(r#"{"error":"Couldn't locate item"}"#));
+        assert!(taken_from_metadata(r#"{"created":1,"metadata":{"identifier":"x"}}"#));
+        let body = "<Error><Code>InvalidAccessKeyId</Code><Message>bad key</Message></Error>";
+        let e = explain(403, body, Path::new("t01.flac"));
+        assert!(e.contains("S3 keys") && e.contains("bad key"), "{e}");
+        assert_eq!(file_url("id1", Path::new("art/cover 1.jpg")), "https://s3.us.archive.org/id1/art/cover%201.jpg");
+    }
+}

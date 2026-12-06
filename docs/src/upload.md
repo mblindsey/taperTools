@@ -1,0 +1,142 @@
+# Upload {#upload-tab}
+
+Upload is step 4: once [Render](render.md) has written the finished show
+folder, this tab shares it. You can:
+
+- **upload it to the Live Music Archive** on archive.org, with the show's
+  details from [Show info](show-info.md);
+- **copy it to another folder**: a NAS, a USB drive, or the folder that
+  Dropbox, Google Drive, Box or OneDrive keeps in sync, so that service's
+  app uploads it for you;
+- **make a .torrent** of it for a tracker such as etree's.
+
+Nothing on this tab changes the show folder: it's only read.
+
+## The show folder {#show-folder}
+
+The tab starts with the folder Render wrote the tracks to. To share another
+one (a show you rendered last week, say), click **Choose…**; **Use the folder
+Render made** goes back.
+
+Under the folder's name you'll see how many files it holds, their size and
+the show's running time. If you add or remove files afterwards, click
+**Check folder again**.
+
+## Live Music Archive {#live-music-archive}
+
+The [Live Music Archive](https://archive.org/details/etree) (LMA) keeps
+live recordings of bands that allow taping and trading, free for anyone to
+stream and download. Uploading makes a new archive.org *item*: a page for
+the show, holding your files and its details (band, date, venue, city,
+source, lineage, taper, setlist and notes). archive.org then makes MP3 and
+Ogg copies for streaming by itself.
+
+The LMA's rules, in short:
+
+- **The band must allow it.** Only bands that have given the archive
+  permission have an LMA collection, and some limit what may go up (no
+  soundboards, say). Check the band's notes on its LMA page first.
+- **Lossless only.** FLAC, WAV, AIFF or SHN, made from lossless masters.
+  Don't put MP3s in the folder: TaperTools refuses to upload a folder that
+  has them. No stream rips or commercial releases.
+- **Venue, source and the setlist are required.** Write "unknown" for a
+  venue or source you don't know.
+
+### Your archive.org keys {#archive-keys}
+
+TaperTools uploads as you with your archive.org **S3 keys**, a pair of
+codes that work like a password for uploads only:
+
+1. Sign in to [archive.org](https://archive.org) (make a free account if
+   you have none).
+2. Open [archive.org/account/s3.php](https://archive.org/account/s3.php).
+3. Copy the **access key** and the **secret key** into the two boxes.
+
+Tick **Remember them in the system keychain** and TaperTools keeps them in
+your computer's own password store: the Keychain on a Mac, the Credential
+Manager on Windows, or GNOME Keyring / KWallet on Linux. They are never
+saved in a project or settings file, never written to the log, and only
+ever sent to archive.org, over an encrypted connection. **Forget saved
+keys** removes them. If someone else might have seen your secret key, make
+new keys on the same archive.org page; the old ones stop working.
+
+### The band's collection {#band-collection}
+
+Click **Find the band** to look the artist from Show info up on the LMA.
+It fills in the band's **Collection** (its identifier on archive.org, such
+as `GratefulDead`) and the **Abbreviation** its shows use (`gd`). If the
+band has no collection, its shows can't be uploaded there.
+
+### The identifier {#identifier}
+
+Every archive.org item has an **identifier**: its name, and the end of its
+web address. TaperTools suggests one in the usual LMA style:
+
+```
+gd1977-05-08.sbd.miller.flac16
+│ │          │   │      └ format and bit depth
+│ │          │   └ taper's last name
+│ │          └ sbd, aud or matrix, from the source
+│ └ date
+└ band abbreviation
+```
+
+You can change it; **Suggest** puts the suggestion back. Use letters,
+digits, `.`, `-` and `_` only. **It can't be changed after uploading**, and
+it must not be taken already: TaperTools checks that before it starts.
+
+**Details sent with the files** shows exactly what the item's page will say.
+To change something, change it on Show info.
+
+### Before uploading {#before-uploading}
+
+Red lines under the details say what's missing. When there are none, tick
+the box to confirm the band allows it and the files are lossless and yours
+to share. Uploading publishes the show for everyone.
+
+### Uploading {#uploading}
+
+Click **Upload to archive.org**. The log shows each file as it goes; a
+show of a few gigabytes can take an hour or more on a home connection. If
+archive.org is busy it asks TaperTools to wait, and the upload carries on
+by itself after a pause.
+
+When it's done, the log gives the item's address. The page appears once
+archive.org has processed the files, which takes from minutes to a few
+hours. **Stop** halts the upload; files already sent stay on archive.org.
+To finish later, upload again with the same identifier from your own
+archive.org account page, or ask the LMA (`LMA@archive.org`) for help.
+
+## Copy to a folder, drive or cloud folder {#copy}
+
+Pick a folder with **Choose…** and click **Copy the show folder**. The
+show folder is copied inside it under its own name, and every copied file
+is read back and checked against the original. If files with the same
+names are already there, the copy stops, unless you tick **Replace files
+already there**.
+
+### Dropbox, Google Drive, Box and OneDrive {#cloud-folders}
+
+The desktop apps of Dropbox, Google Drive, Box, OneDrive and iCloud Drive
+keep a folder on your computer in sync with your account: anything copied
+in is uploaded by the app. TaperTools looks for those folders where the
+apps put them and shows a button for each one it finds. Click one, then
+**Copy the show folder**. Share the folder from the service's website once
+its app has finished uploading.
+
+No button for your service? Install its desktop app and sign in, or pick
+its folder with **Choose…**. TaperTools never asks for your password for
+these services: their own apps do the uploading.
+
+## Torrent {#torrent}
+
+**Make .torrent** saves a `.torrent` of the show folder next to it, named
+after it. The trackers and the **private** setting are the same as in
+[Tools › Torrents](tools.md#torrents): list your tracker's announce
+address (one per line), and tick **private** for private trackers.
+
+## Other services {#other-services}
+
+**WeTransfer** closed its public interface for apps, so TaperTools can't
+send to it directly. Open [wetransfer.com](https://wetransfer.com/) and drop
+the show folder (or a .zip of it) on the page.

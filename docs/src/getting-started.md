@@ -14,6 +14,9 @@ set of tracks. The main tabs are numbered in that order:
 3. **[Render](render.md)**: write the finished tracks, usually as FLAC, with
    the bit depth and sample rate you want, their tags, checksums and the
    info file.
+4. **[Upload](upload.md)**: share the finished folder. Upload it to the
+   Live Music Archive, copy it to a NAS or your Dropbox / Google Drive /
+   Box / OneDrive folder, or make a .torrent.
 
 Alongside those:
 
@@ -48,7 +51,8 @@ mistake and render again.
 4. On **Render**, choose **FLAC**, 16-bit / 44.1 kHz if it's for CD, tick
    **.ffp**, **.md5** and **Info file**, and press **Render to output
    files**.
-5. On **Tools**, make a torrent of the new folder.
+5. On **Upload**, make a torrent of the new folder, or upload it to the
+   Live Music Archive.
 
 ## The log {#the-log}
 

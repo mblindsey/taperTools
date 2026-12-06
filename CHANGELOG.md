@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Added: the Upload tab (step 4)
+Share the finished show folder after rendering:
+- **Live Music Archive**: upload the folder to archive.org as a new LMA item,
+  with the band's collection (found online), an etree-style identifier and
+  the details from Show info (venue, city, source, lineage, taper, setlist,
+  notes, running time). TaperTools checks the identifier is free, refuses
+  lossy files, waits and retries when archive.org is busy, and lets archive.org
+  make the MP3s after the last file. Your archive.org S3 keys can be kept in
+  the system keychain; they're never saved in a file or shown in the log.
+- **Copy** the folder to a NAS, a drive, or the Dropbox, Google Drive, Box,
+  OneDrive or iCloud Drive folder their apps keep in sync (found
+  automatically), checking every file afterwards.
+- **Torrent**: make a .torrent of the folder, as on Tools.
+
 ### Changed: the app follows the taping workflow
 The tabs are now **1 Files → 2 Editor → 3 Render**, plus **Show info** and
 **Tools**.

@@ -27,7 +27,9 @@ mod mixer;
 mod processing;
 mod project;
 mod render_tab;
+mod secrets;
 mod show;
+mod upload_tab;
 use help::HelpExt;
 use processing::{PolyChannel, PolyState, ProcessState};
 use render_tab::RenderState;
@@ -164,6 +166,7 @@ enum Tab {
     Files,
     Editor,
     Render,
+    Upload,
     Show,
     Tools,
 }
@@ -175,6 +178,7 @@ impl Tab {
             Tab::Files => "tab.files",
             Tab::Editor => "tab.editor",
             Tab::Render => "tab.render",
+            Tab::Upload => "tab.upload",
             Tab::Show => "tab.show",
             Tab::Tools => "tab.tools",
         }
@@ -254,6 +258,7 @@ struct App {
     editor: editor::EditorState,
     show: ShowState,
     render: RenderState,
+    upload: upload_tab::UploadState,
     arrange: Arrange,
     /// The Files list's files grouped into recordings (2 GB parts joined),
     /// for the list they were worked out from.
@@ -277,6 +282,7 @@ impl App {
         let tab = match std::env::var("TAPERTOOLS_TAB").unwrap_or_default().to_ascii_lowercase().as_str() {
             "editor" => Tab::Editor,
             "render" => Tab::Render,
+            "upload" => Tab::Upload,
             "show" => Tab::Show,
             "tools" => Tab::Tools,
             _ => Tab::Files,
@@ -328,6 +334,7 @@ impl App {
             editor: editor::EditorState::default(),
             show: ShowState::default(),
             render: RenderState::default(),
+            upload: Default::default(),
             arrange: Arrange::Auto,
             groups: (Vec::new(), Vec::new()),
             project_path: None,
@@ -495,6 +502,7 @@ impl eframe::App for App {
                     (Tab::Files, "1 Files"),
                     (Tab::Editor, "2 Editor"),
                     (Tab::Render, "3 Render"),
+                    (Tab::Upload, "4 Upload"),
                     (Tab::Show, "Show info"),
                     (Tab::Tools, "Tools"),
                 ] {
@@ -560,6 +568,7 @@ impl eframe::App for App {
             Tab::Files => self.files_tab(ui, &ctx),
             Tab::Editor => self.editor_tab(ui, &ctx),
             Tab::Render => self.render_tab(ui, &ctx),
+            Tab::Upload => self.upload_tab(ui, &ctx),
             Tab::Show => self.show_tab(ui, &ctx),
             Tab::Tools => self.tools_tab(ui, &ctx),
         });
@@ -1467,41 +1476,40 @@ impl App {
             .help("tools.trackers");
         if ui.add_enabled(!busy, egui::Button::new("Create torrent of a folder…")).help("tools.torrent").clicked() {
             if let Some(dir) = rfd::FileDialog::new().pick_folder() {
-                let opts = taper_core::torrent::CreateOptions {
-                    trackers: self
-                        .tools
-                        .trackers
-                        .lines()
-                        .map(str::trim)
-                        .filter(|l| !l.is_empty())
-                        .map(String::from)
-                        .collect(),
-                    private: self.tools.private,
-                    comment: None,
-                    source: None,
-                    piece_length: None,
-                    creation_date: std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .ok()
-                        .map(|d| d.as_secs() as i64),
-                };
-                self.start(ctx, "Torrent", move |r| {
-                    let out = dir.with_extension("torrent");
-                    match taper_core::torrent::create(&dir, &opts, |d, t| r.progress(d as usize, t as usize)).and_then(
-                        |b| std::fs::write(&out, b).map_err(|e| taper_core::Error::Io { path: out.clone(), source: e }),
-                    ) {
-                        Ok(()) => {
-                            r.line(format!("OK      wrote {}", out.display()));
-                            true
-                        }
-                        Err(e) => {
-                            r.line(format!("FAILED  {e}"));
-                            false
-                        }
-                    }
-                });
+                self.start_torrent(dir, ctx);
             }
         }
+    }
+
+    /// Make a .torrent of `dir` in the background, saved next to it, with
+    /// the trackers and "private" setting from Tools.
+    pub(crate) fn start_torrent(&mut self, dir: PathBuf, ctx: &egui::Context) {
+        let opts = taper_core::torrent::CreateOptions {
+            trackers: self.tools.trackers.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect(),
+            private: self.tools.private,
+            comment: None,
+            source: None,
+            piece_length: None,
+            creation_date: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .ok()
+                .map(|d| d.as_secs() as i64),
+        };
+        self.start(ctx, "Torrent", move |r| {
+            let out = dir.with_extension("torrent");
+            match taper_core::torrent::create(&dir, &opts, |d, t| r.progress(d as usize, t as usize)).and_then(|b| {
+                std::fs::write(&out, b).map_err(|e| taper_core::Error::Io { path: out.clone(), source: e })
+            }) {
+                Ok(()) => {
+                    r.line(format!("OK      wrote {}", out.display()));
+                    true
+                }
+                Err(e) => {
+                    r.line(format!("FAILED  {e}"));
+                    false
+                }
+            }
+        });
     }
 
     /// Output spec that keeps each input's own format.
