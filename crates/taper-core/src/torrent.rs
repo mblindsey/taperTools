@@ -118,6 +118,15 @@ pub fn decode(data: &[u8]) -> std::result::Result<(Value, usize), String> {
             Some(b'i') => {
                 let end = d[i..].iter().position(|&c| c == b'e').ok_or("unterminated integer")? + i;
                 let s = std::str::from_utf8(&d[i + 1..end]).map_err(|_| "bad integer")?;
+                // Canonical form only (BEP 3): no "+", no leading zeros, no "-0".
+                let digits = s.strip_prefix('-').unwrap_or(s);
+                if digits.is_empty()
+                    || !digits.bytes().all(|c| c.is_ascii_digit())
+                    || (digits.len() > 1 && digits.starts_with('0'))
+                    || s == "-0"
+                {
+                    return Err("bad integer".into());
+                }
                 Ok((Value::Int(s.parse().map_err(|_| "bad integer")?), end + 1))
             }
             Some(b'l') => {
@@ -154,8 +163,13 @@ pub fn decode(data: &[u8]) -> std::result::Result<(Value, usize), String> {
             }
             Some(c) if c.is_ascii_digit() => {
                 let colon = d[i..].iter().position(|&c| c == b':').ok_or("bad string length")? + i;
+                let digits = &d[i..colon];
+                // Canonical form only: digits, without leading zeros.
+                if !digits.iter().all(u8::is_ascii_digit) || (digits.len() > 1 && digits[0] == b'0') {
+                    return Err("bad string length".into());
+                }
                 let n: usize =
-                    std::str::from_utf8(&d[i..colon]).ok().and_then(|s| s.parse().ok()).ok_or("bad string length")?;
+                    std::str::from_utf8(digits).ok().and_then(|s| s.parse().ok()).ok_or("bad string length")?;
                 let start = colon + 1;
                 let end = start.checked_add(n).filter(|&e| e <= d.len()).ok_or("string runs past end of data")?;
                 Ok((Value::Bytes(d[start..end].to_vec()), end))
@@ -497,7 +511,11 @@ pub fn create(root: &Path, opts: &CreateOptions, mut progress: impl FnMut(u64, u
                 pieces.extend_from_slice(&hasher.finalize_reset());
                 in_piece = 0;
             }
-            progress(done, total);
+            // Every 4 MiB, not every read, so a big folder doesn't flood
+            // the app with updates.
+            if done % (4 << 20) < n as u64 || done == total {
+                progress(done, total);
+            }
         }
     }
     if in_piece > 0 {
@@ -596,17 +614,24 @@ pub fn verify(t: &Torrent, data_dir: &Path, mut progress: impl FnMut(u64, u64)) 
     let mut damaged: Vec<String> = Vec::new();
     let mut buf = vec![0u8; 1 << 16];
     let mut done = 0u64;
+    // The file being read, kept open from one piece to the next (a big
+    // file spans hundreds of pieces).
+    let mut open: Option<(usize, File)> = None;
     for (i, expected) in t.pieces.iter().enumerate() {
         let start = i as u64 * t.piece_length;
         let end = (start + t.piece_length).min(total);
         let mut h = Sha1::new();
         let mut readable = true;
-        for (fs, fe, _, p) in spans.iter().filter(|(fs, fe, _, _)| *fe > start && *fs < end) {
+        for (k, (fs, fe, _, p)) in spans.iter().enumerate().filter(|(_, (fs, fe, _, _))| *fe > start && *fs < end) {
             let from = start.max(*fs) - fs;
             let to = end.min(*fe) - fs;
             let res = (|| -> std::io::Result<()> {
                 use std::io::{Seek, SeekFrom};
-                let mut f = File::open(p)?;
+                if open.as_ref().map(|(j, _)| *j) != Some(k) {
+                    open = None;
+                    open = Some((k, File::open(p)?));
+                }
+                let f = &mut open.as_mut().unwrap().1;
                 f.seek(SeekFrom::Start(from))?;
                 let mut left = to - from;
                 while left > 0 {
@@ -703,6 +728,11 @@ mod tests {
         assert!(parse(&t.to_bytes()).is_err());
         // A key given twice.
         assert!(decode(b"d4:infoi1e4:infoi2ee").unwrap_err().contains("twice"));
+        // Non-canonical bencode.
+        for bad in [&b"05:hello"[..], b"i+5e", b"i-0e", b"i03e", b"ie"] {
+            assert!(decode(bad).is_err(), "{}", String::from_utf8_lossy(bad));
+        }
+        assert!(decode(b"i-3e").is_ok() && decode(b"i0e").is_ok() && decode(b"0:").is_ok());
         // A single-file torrent of 10 bytes with no hashes (the reviewer's
         // example) never verifies as complete: it doesn't parse.
         let single = b"d4:infod6:lengthi10e4:name1:x12:piece lengthi16384e6:pieces0:ee";

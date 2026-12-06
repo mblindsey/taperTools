@@ -145,8 +145,14 @@ pub fn parse_layout(path: &Path) -> Result<WavLayout> {
         chunk_ids.push(id);
         match &id {
             b"ds64" => {
-                let mut b = [0u8; 28];
-                r.read_exact(&mut b).at(path)?;
+                // riffSize and dataSize are the first 16 bytes; a shorter
+                // chunk is damage, and reading past it would take bytes from
+                // the next chunk.
+                if size < 16 {
+                    return Err(Error::format(path, "ds64 chunk too short"));
+                }
+                let mut b = [0u8; 16];
+                r.read_exact(&mut b).map_err(|_| Error::format(path, "truncated ds64 chunk"))?;
                 ds64_data = Some(u64le(&b[8..16]));
             }
             b"fmt " => {
@@ -206,8 +212,16 @@ pub fn parse_layout(path: &Path) -> Result<WavLayout> {
             }
             _ => {}
         }
-        pos = body.saturating_add(size).saturating_add(size & 1);
-        parsed_end = pos.min(file_size);
+        let end = body.saturating_add(size).saturating_add(size & 1);
+        if end > file_size {
+            // A chunk (other than the audio) that claims to run past the end
+            // of the file is damage: it and what follows count as trailing
+            // bytes, so the damage is reported instead of hidden.
+            parsed_end = pos;
+            break;
+        }
+        pos = end;
+        parsed_end = pos;
     }
 
     let (format, extensible, fmt_size) = fmt.ok_or_else(|| Error::format(path, "no fmt chunk"))?;
@@ -339,5 +353,61 @@ impl crate::audio::PcmWrite for WavWriter {
         self.out.write_all(&header).at(&path)?;
         self.out.flush().at(&path)?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A canonical 16-bit stereo WAV header for `data` bytes of audio.
+    fn wav_bytes(data: &[u8]) -> Vec<u8> {
+        let mut v = Vec::new();
+        v.extend_from_slice(b"RIFF");
+        v.extend_from_slice(&(36 + data.len() as u32).to_le_bytes());
+        v.extend_from_slice(b"WAVEfmt ");
+        v.extend_from_slice(&16u32.to_le_bytes());
+        v.extend_from_slice(&1u16.to_le_bytes());
+        v.extend_from_slice(&2u16.to_le_bytes());
+        v.extend_from_slice(&44100u32.to_le_bytes());
+        v.extend_from_slice(&176_400u32.to_le_bytes());
+        v.extend_from_slice(&4u16.to_le_bytes());
+        v.extend_from_slice(&16u16.to_le_bytes());
+        v.extend_from_slice(b"data");
+        v.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        v.extend_from_slice(data);
+        v
+    }
+
+    #[test]
+    fn a_chunk_running_past_the_end_is_reported() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("a.wav");
+        let mut v = wav_bytes(&[0u8; 400]);
+        // A LIST chunk claiming 4 GB, then 10 bytes of something.
+        v.extend_from_slice(b"LIST");
+        v.extend_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
+        v.extend_from_slice(&[7u8; 10]);
+        std::fs::write(&p, &v).unwrap();
+        let l = parse_layout(&p).unwrap();
+        assert_eq!(l.data_len, 400);
+        assert_eq!(l.trailing_bytes, 18, "{l:?}");
+        assert!(!l.canonical);
+    }
+
+    #[test]
+    fn a_short_ds64_chunk_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("a.wav");
+        let mut v = Vec::new();
+        v.extend_from_slice(b"RF64");
+        v.extend_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
+        v.extend_from_slice(b"WAVEds64");
+        v.extend_from_slice(&8u32.to_le_bytes());
+        v.extend_from_slice(&[0u8; 8]);
+        v.extend_from_slice(&wav_bytes(&[0u8; 40])[12..]);
+        std::fs::write(&p, &v).unwrap();
+        let e = parse_layout(&p).unwrap_err().to_string();
+        assert!(e.contains("ds64"), "{e}");
     }
 }

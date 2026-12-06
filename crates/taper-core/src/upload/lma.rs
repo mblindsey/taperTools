@@ -399,8 +399,13 @@ fn put_files(
                 return Err(Error::msg("stopped"));
             }
             let start = done;
-            let mut reader =
-                Counting { inner: File::open(&path).at(&path)?, sent: 0, on: &mut |n| progress(start + n, total) };
+            // Exactly the length in the content-length header, even if the
+            // file grows meanwhile (a shrinking file fails the upload).
+            let mut reader = Counting {
+                inner: File::open(&path).at(&path)?.take(len),
+                sent: 0,
+                on: &mut |n| progress(start + n, total),
+            };
             let mut req = agent.put(&url);
             for (k, v) in &headers {
                 req = req.header(k.as_str(), v.as_str());
