@@ -134,6 +134,8 @@ these services: their own apps do the uploading.
 after it. The trackers and the **private** setting are the same as in
 [Tools › Torrents](tools.md#torrents): list your tracker's announce
 address (one per line), and tick **private** for private trackers.
+The torrent leaves out the folder's `.ttproj` project (it holds this
+computer's folder paths) and any link to a file outside the folder.
 
 ## Other services {#other-services}
 

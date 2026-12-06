@@ -135,8 +135,11 @@ one set, in order:
 - **Plugins** (`--plugin`, repeatable, in order): VST3 effect plugins from the
   standard folders (or `TAPERTOOLS_PLUGIN_PATH`), as `"NAME|PARAM=VALUE|..."`
   with values from 0 to 1. `taper plugins params NAME` lists a plugin's
-  parameters. In the app, plugins get a slider per parameter (their own
-  editor windows aren't shown yet). Each file goes through the plugins on its
+  parameters. In the app, each plugin opens in its own window with its real
+  interface (macOS, Windows and Linux), with sliders as a fallback. Only
+  plugins in the standard folders, `TAPERTOOLS_PLUGIN_PATH`, or a bundle or
+  folder you name (`-p`) are loaded, never one a project file points at
+  elsewhere. Each file goes through the plugins on its
   own, so a reverb tail doesn't carry from one track into the next; join
   first if you need that. VST2 isn't supported (its SDK is no longer
   licensed); CLAP and Audio Units are planned. The Linux command-line build

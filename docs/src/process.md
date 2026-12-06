@@ -154,6 +154,14 @@ can add them to the processing chain. They run after the EQ.
 - macOS: `/Library/Audio/Plug-Ins/VST3` and `~/Library/Audio/Plug-Ins/VST3`
 - Linux: `~/.vst3`, `/usr/lib/vst3` and `/usr/local/lib/vst3`
 
+Plugins elsewhere can be added to the list by naming their folder in the
+`TAPERTOOLS_PLUGIN_PATH` environment variable (several folders separated
+as in `PATH`).
+TaperTools loads plugins only from these folders: a project that names a
+plugin anywhere else (say, one from someone else pointing into the show
+folder) gets a message instead, so opening a project can't run a program
+you didn't install. See [Projects](projects.md).
+
 Each plugin is tested in a separate process first, so a broken plugin is
 skipped (and listed in the log) instead of crashing TaperTools. Choose one
 from the list and press **Add**. **Rescan** looks again after you install
