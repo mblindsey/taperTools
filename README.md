@@ -12,11 +12,19 @@ into the binary (libFLAC, WavPack, LAME, libvorbis, libopus and pure-Rust
 Monkey's Audio, Shorten and TTA), so there is nothing else to install.
 
 There are two programs: `taper`, the command-line tool, and `tapertools`, the
-desktop app (file list with drag and drop, and tabs for converting, verifying,
-fixing SBEs, tags, info files, processing, polywav ISO tracks, tools and taper
-profiles, plus a waveform editor for splitting a recording into tracks).
+desktop app. The app follows the taping workflow: **1 Files** (add the
+recording), **2 Editor** (split it into tracks, with fades, a track mixer, EQ
+and VST3 plugins), **3 Render** (write the finished tracks with tags,
+checksums and an info file) and **4 Upload** (the Live Music Archive, a
+NAS or cloud folder, or a torrent), plus **Show info** and **Tools** for
+one-off jobs.
 
 ![The TaperTools editor: a four-channel show with track lanes, the mixer along the bottom and the split list on the right](docs/src/images/tapertools-editor.png)
+
+| | |
+|---|---|
+| ![The Files tab](docs/src/images/files-tab.png) **1 Files**: a recorder's parts, joined into one recording | ![The Render tab](docs/src/images/render-tab.png) **3 Render**: format, tags, checksums and info file in one pass |
+| ![The Upload tab](docs/src/images/upload-lma.png) **4 Upload**: straight to the Live Music Archive | ![Tools › shntool functions](docs/src/images/tools-shntool-len-by-disc.png) **Tools**: shntool's jobs, such as len by disc |
 
 ## User guide
 

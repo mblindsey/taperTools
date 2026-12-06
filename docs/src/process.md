@@ -184,6 +184,8 @@ off (bypass) while keeping it in the chain, to compare with and without.
 Each track of the mixer can have its own chain too: press its **FX** button
 here or in the Editor's mixer. See [FX chains](editor.md#fx-chains).
 
+![A plugin's own window on Linux (Dragonfly Room Reverb), opened from the FX chain](images/plugin-window-linux.png)
+
 ### Plugin settings {#plugin-settings}
 
 A plugin opens in **its own window** when you add it, looking

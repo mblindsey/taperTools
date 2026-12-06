@@ -121,6 +121,8 @@ truncated file and `j` for junk after the audio. Three reports:
   (`taper len --by-disc`). The disc comes from the file names, which must
   say it like `foobar2003-10-31d1t01`.
 
+![Tools › shntool functions: len by disc, with a subtotal for each disc and the total in the log](images/tools-shntool-len-by-disc.png)
+
 ### info {#shntool-info}
 
 Everything TaperTools knows about each file: format, length, header

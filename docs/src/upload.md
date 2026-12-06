@@ -42,6 +42,8 @@ The LMA's rules, in short:
 - **Venue, source and the setlist are required.** Write "unknown" for a
   venue or source you don't know.
 
+![The Upload tab's Live Music Archive section: keys, the band's collection, the identifier and the details sent with the files](images/upload-lma.png)
+
 ### Your archive.org keys {#archive-keys}
 
 TaperTools uploads as you with your archive.org **S3 keys**, a pair of

@@ -4,6 +4,8 @@ The Files tab is where every show starts: the list of files that came off
 your recorder. From here you open the recording in the
 [Editor](editor.md). The [Tools](tools.md) tab works on this list too.
 
+![The Files tab: a recorder's two parts, to be joined into one recording](images/files-tab.png)
+
 ## Adding files {#adding-files}
 
 - Drag files or folders from Finder or Explorer **anywhere onto the window**.
