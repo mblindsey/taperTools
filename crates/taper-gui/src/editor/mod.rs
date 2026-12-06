@@ -53,6 +53,20 @@ struct DragFile {
     index: usize,
 }
 
+/// What opening a recording in the background found.
+struct Opened {
+    format: PcmFormat,
+    frames: u64,
+    joins: Vec<u64>,
+}
+
+/// Open `rec` and measure it (on a background thread: see [`EditorState::load`]).
+fn open_and_measure(rec: &Recording) -> Result<Opened, String> {
+    let src = open_recording(rec)?;
+    let joins = rec.layout.iter().flat_map(|t| taper_core::layout::part_starts(t).unwrap_or_default()).collect();
+    Ok(Opened { format: src.format, frames: src.frames, joins })
+}
+
 struct Loaded {
     rec: Recording,
     format: PcmFormat,
@@ -225,6 +239,8 @@ pub(crate) struct EditorState {
     /// The recording to show (what is open is `file`, when it opened).
     rec: Recording,
     file: Option<Loaded>,
+    /// The recording being opened in the background, and where the answer comes.
+    opening: Option<(Recording, Receiver<Result<Opened, String>>)>,
     /// A recording just opened: its first file, for Show info to fill in
     /// empty details from its tags.
     pub(crate) opened: Option<PathBuf>,
@@ -313,6 +329,7 @@ impl Default for EditorState {
             detail: None,
             detail_rx: None,
             detail_want: None,
+            opening: None,
             message: String::new(),
             last_width: 800.0,
             undo: Vec::new(),
@@ -647,6 +664,7 @@ impl EditorState {
         let related = rec.files().any(|f| self.rec.files().any(|g| g == f));
         self.rec = rec;
         self.file = None;
+        self.opening = None;
         self.player = None;
         self.message = String::new();
         self.clear_suggestions();
@@ -658,23 +676,50 @@ impl EditorState {
         }
     }
 
-    /// Open the recording in the background readers.
+    /// Open the recording. Opening reads every file's header (and decodes a
+    /// Shorten file to count it), which can take a while on a slow share, so
+    /// it happens on a background thread; [`poll_open`](Self::poll_open)
+    /// takes the answer.
     fn load(&mut self, ctx: &egui::Context) {
         self.player = None;
         self.detail = None;
         self.detail_rx = None;
         self.detail_want = None;
         self.selected = None;
+        self.file = None;
         let rec = self.rec.clone();
-        match open_recording(&rec) {
-            Ok(src) => {
-                let joins =
-                    rec.layout.iter().flat_map(|t| taper_core::layout::part_starts(t).unwrap_or_default()).collect();
-                let peaks = PeakJob::start(rec.clone(), src.format.channels as usize, src.frames, ctx.clone());
+        let (tx, rx) = channel();
+        let (r, c) = (rec.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let _ = tx.send(open_and_measure(&r));
+            c.request_repaint();
+        });
+        self.opening = Some((rec, rx));
+    }
+
+    /// Whether the recording is being opened.
+    pub(crate) fn is_opening(&self) -> bool {
+        self.opening.is_some()
+    }
+
+    /// Take the result of [`load`](Self::load) when it is ready.
+    pub(crate) fn poll_open(&mut self, ctx: &egui::Context) {
+        let Some((rec, rx)) = &self.opening else { return };
+        let res = match rx.try_recv() {
+            Ok(res) => res,
+            Err(std::sync::mpsc::TryRecvError::Empty) => return,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => Err("the recording could not be opened".into()),
+        };
+        let rec = rec.clone();
+        self.opening = None;
+        if rec != self.rec {
+            return;
+        }
+        match res {
+            Ok(Opened { format, frames, joins }) => {
+                let peaks = PeakJob::start(rec.clone(), format.channels as usize, frames, ctx.clone());
                 let clips = ClipJob::start(rec.clone(), ctx.clone());
-                let frames = src.frames;
-                self.file =
-                    Some(Loaded { rec: rec.clone(), format: src.format, frames, peaks, clips, joins, levels: None });
+                self.file = Some(Loaded { rec: rec.clone(), format, frames, peaks, clips, joins, levels: None });
                 self.clear_suggestions();
                 self.meter.reset();
                 self.fit(self.last_width);
@@ -1022,7 +1067,12 @@ impl App {
             let rec = self.recording_from_files();
             self.editor.set_recording(rec);
         }
-        if self.editor.file.is_none() && self.editor.message.is_empty() && !self.editor.rec.is_empty() {
+        self.editor.poll_open(ctx);
+        if self.editor.file.is_none()
+            && !self.editor.is_opening()
+            && self.editor.message.is_empty()
+            && !self.editor.rec.is_empty()
+        {
             self.editor.load(ctx);
         }
         if let Some(first) = self.editor.opened.take() {
@@ -1177,7 +1227,9 @@ impl App {
 
         let Some(rate) = ed.file.as_ref().map(|f| f.format.sample_rate) else {
             ui.add_space(20.0);
-            ui.label(if ed.message.is_empty() {
+            ui.label(if ed.opening.is_some() {
+                "Opening the recording…"
+            } else if ed.message.is_empty() {
                 "Add the recording on the Files tab, or press Open…, to edit it here."
             } else {
                 &ed.message
@@ -2139,7 +2191,7 @@ impl App {
 fn toggle_play(ed: &mut EditorState, opts: &ProcessOptions, key: &str, ctx: &egui::Context) {
     if ed.player.is_none() {
         let Some(f) = &ed.file else { return };
-        match Player::new(&f.rec, opts.clone(), ctx.clone()) {
+        match Player::new(&f.rec, f.format.sample_rate, f.frames, opts.clone(), ctx.clone()) {
             Ok(p) => {
                 ed.options_key = key.to_string();
                 ed.player = Some(p);
@@ -2170,7 +2222,7 @@ fn toggle_play(ed: &mut EditorState, opts: &ProcessOptions, key: &str, ctx: &egu
 fn play_from(ed: &mut EditorState, frame: u64, opts: &ProcessOptions, key: &str, ctx: &egui::Context) {
     if ed.player.is_none() {
         let Some(f) = &ed.file else { return };
-        match Player::new(&f.rec, opts.clone(), ctx.clone()) {
+        match Player::new(&f.rec, f.format.sample_rate, f.frames, opts.clone(), ctx.clone()) {
             Ok(p) => {
                 ed.options_key = key.to_string();
                 ed.player = Some(p);

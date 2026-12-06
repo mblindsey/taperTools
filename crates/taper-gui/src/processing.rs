@@ -151,6 +151,8 @@ pub(crate) struct PolyState {
     pub iso_dir: Option<PathBuf>,
     candidates: Vec<PathBuf>,
     seen: Vec<PathBuf>,
+    /// The Files list's details as of `seen` (see `App::meta_gen`).
+    seen_gen: u64,
 }
 
 impl PolyState {
@@ -404,17 +406,21 @@ impl App {
     /// Files with more than two channels in the Files list (polywavs from
     /// multitrack recorders).
     pub(crate) fn polywav_files(&mut self) -> Vec<PathBuf> {
-        // Opening files every frame would be slow: refresh the list when the file list changes.
+        // Worked out again when the list, or what is known about its files, changes.
         let key: Vec<PathBuf> = self.files.iter().map(|f| f.path.clone()).collect();
-        if key != self.poly.seen {
-            self.poly.candidates = key
+        if key != self.poly.seen || self.poly.seen_gen != self.meta_gen {
+            // From the details read in the background, without opening files here.
+            self.poly.candidates = self
+                .files
                 .iter()
-                .filter(|p| {
-                    matches!(audio::detect(p), Ok(audio::AudioKind::Wav))
-                        && audio::open(p).is_ok_and(|r| r.format().channels > 2)
+                .filter(|f| {
+                    f.meta.as_ref().is_some_and(|m| {
+                        m.kind == Some(audio::AudioKind::Wav) && m.format.is_some_and(|f| f.channels > 2)
+                    })
                 })
-                .cloned()
+                .map(|f| f.path.clone())
                 .collect();
+            self.poly.seen_gen = self.meta_gen;
             self.poly.seen = key;
             if !self.poly.file.as_ref().is_some_and(|f| self.poly.candidates.contains(f)) {
                 self.poly.file = self.poly.candidates.first().cloned();
@@ -529,8 +535,7 @@ impl App {
                 .clicked()
             {
                 // The file with any parts it was split into, from the Files list.
-                let layout =
-                    taper_core::layout::group_parts(&self.files.iter().map(|f| f.path.clone()).collect::<Vec<_>>());
+                let layout = self.group_parts(&self.files.iter().map(|f| f.path.clone()).collect::<Vec<_>>());
                 let track = layout.into_iter().find(|t| t.contains(&file)).unwrap_or_else(|| vec![file.clone()]);
                 self.editor
                     .set_recording(crate::editor::Recording { layout: vec![track], channels: Some(chosen.clone()) });
