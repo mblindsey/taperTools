@@ -559,3 +559,26 @@ fn render_files_and_then_the_project() {
     let (ok, out) = taper_env(&["render", project, "--at", "0:01"], d, &cfg);
     assert!(!ok && out.contains("are for audio files"), "{out}");
 }
+
+#[test]
+fn len_totals_and_by_disc() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    // One second each: 176400 bytes.
+    write_cd_wav(&d.join("foobar2003-10-31d1t01.wav"), 176400, 1);
+    write_cd_wav(&d.join("foobar2003-10-31d1t02.wav"), 176400, 2);
+    write_cd_wav(&d.join("foobar2003-10-31d2t01.wav"), 176400, 3);
+
+    let (ok, out) = taper(&["len", "."], d);
+    assert!(ok, "{out}");
+    assert!(out.contains("d1t02.wav") && out.contains("(3 files)"), "{out}");
+
+    let (ok, out) = taper(&["len", "--totals", "."], d);
+    assert!(ok, "{out}");
+    assert!(!out.contains("d1t02.wav") && out.contains("0:03.00") && out.contains("(3 files)"), "{out}");
+
+    let (ok, out) = taper(&["len", "--by-disc", "."], d);
+    assert!(ok, "{out}");
+    assert!(out.contains("(disc 1: 2 files)") && out.contains("(disc 2: 1 file)"), "{out}");
+    assert!(out.contains("(total: 3 files)") && !out.contains("d1t02.wav"), "{out}");
+}

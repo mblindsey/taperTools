@@ -14,6 +14,8 @@ files, or all of them). Open a section by clicking its name:
 - [Info file for a finished folder](info-file.md)
 - **ReplayGain, de-emphasis, resample, rename** (below)
 - **Torrent** (below)
+- **shntool functions** (below): len, info, join, split, cmp, cue, trim,
+  pad and strip
 
 Some of these overlap with what [Render](render.md) does for a show; here
 they work on files that already exist.
@@ -91,3 +93,73 @@ Make a `.torrent` file for a show folder to share it on a tracker.
 **Create torrent of a folder…** asks for the show folder and saves
 `foldername.torrent` next to it. Make the torrent last, after every other
 change: changing any file afterwards breaks it.
+
+## shntool functions {#shntool-functions}
+
+The jobs shntool (and xACT's shntool tab) did one at a time are all here,
+for when you want just one of them. Pick a function, set its options and
+press **Run**. Each works on the ticked files on the Files tab (or all of
+them), and prints its results in the log. Nothing changes the original
+files: new files are written next to them, or in the **Output folder** you
+choose, in the same format as the original unless noted. The `taper`
+command of the same name does the same job.
+
+### len {#shntool-len}
+
+Each file's length, size and problems, as `shntool len` shows them: `b`
+for a sector boundary error, `s` for a CD track shorter than 4 seconds,
+`h` for a non-canonical WAV header, `e` for extra chunks, `t` for a
+truncated file and `j` for junk after the audio. Three reports:
+
+- **normal len output**: a line per file, then the total.
+- **len for the whole set**: only the total (`taper len --totals`).
+- **len by disc**: a subtotal for each disc, to check each fits on a CD
+  (`taper len --by-disc`). The disc comes from the file names, which must
+  say it like `foobar2003-10-31d1t01`.
+
+### info {#shntool-info}
+
+Everything TaperTools knows about each file: format, length, header
+details, extra chunks and problems.
+
+### join {#shntool-join}
+
+Joins the files, in list order, into one file (they must share a format).
+CD-quality audio is padded with silence to fill the last sector, at the
+end by default; choose **beginning** or **don't pad** instead.
+
+### split {#shntool-split}
+
+Splits one file. Give the split times (`4:32`, `9:10.50` with CD frames,
+`15:02.250` with milliseconds, or byte offsets), or choose a cue sheet.
+**Names** can use `%n` (track number), `%t` (title) and `%p` (performer).
+
+### cmp {#shntool-cmp}
+
+Compares the audio in two files, whatever their formats, so a FLAC can be
+checked against the WAV it was made from. It says where they first differ.
+
+### cue {#shntool-cue}
+
+Writes a cue sheet for burning CD-quality tracks as one disc: either for
+one joined WAV (join the tracks with **join**, with the same name), or with
+one FILE entry per track.
+
+### trim {#shntool-trim}
+
+Cuts digital silence (samples that are exactly zero) from the start and/or
+end, and writes `-trimmed` copies. **Whole CD sectors only** keeps CD audio
+free of sector boundary errors.
+
+### pad {#shntool-pad}
+
+Adds silence to CD-quality files so they end on a sector boundary, and
+writes `-padded` copies. To fix SBEs in a set of tracks that play into each
+other, use [Fix sector boundary errors](fix-sbes.md) instead, which moves
+the breaks rather than adding silence.
+
+### strip {#shntool-strip}
+
+Rewrites WAVs with a plain 44-byte header and without extra chunks (such as
+broadcast WAV or recorder metadata), as `-stripped` WAV copies. Some old
+burning and trading tools only accept plain WAVs.

@@ -28,11 +28,13 @@ mod processing;
 mod project;
 mod render_tab;
 mod secrets;
+mod shntool;
 mod show;
 mod upload_tab;
 use help::HelpExt;
 use processing::{PolyChannel, PolyState, ProcessState};
 use render_tab::RenderState;
+use shntool::ShnState;
 use show::ShowState;
 
 fn main() -> eframe::Result {
@@ -253,6 +255,7 @@ struct App {
     tags: TagState,
     info: InfoState,
     tools: ToolState,
+    shn: ShnState,
     process: ProcessState,
     poly: PolyState,
     editor: editor::EditorState,
@@ -329,6 +332,7 @@ impl App {
                 trackers: String::new(),
                 private: false,
             },
+            shn: ShnState::default(),
             process: ProcessState::default(),
             poly: PolyState::with_flac(),
             editor: editor::EditorState::default(),
@@ -1357,7 +1361,7 @@ impl App {
              for example making MP3s from FLACs you made earlier, or checking a download's checksums.",
         );
         egui::ScrollArea::vertical().id_salt("tools").auto_shrink(false).show(ui, |ui| {
-            let sections: [(&str, &str, ToolSection); 7] = [
+            let sections: [(&str, &str, ToolSection); 8] = [
                 ("Convert", "tools.convert", App::convert_section),
                 ("Checksums and checks", "tools.verify", App::verify_section),
                 ("Fix sector boundary errors (SBEs)", "tools.fix", App::fix_section),
@@ -1365,6 +1369,11 @@ impl App {
                 ("Info file for a finished folder", "tools.info", App::info_section),
                 ("ReplayGain, de-emphasis, resample, rename", "tools.misc", App::misc_section),
                 ("Torrent", "tools.torrent_section", App::torrent_section),
+                (
+                    "shntool functions (len, info, join, split, cmp, cue, trim, pad, strip)",
+                    "tools.shntool",
+                    App::shntool_section,
+                ),
             ];
             for (title, key, f) in sections {
                 egui::CollapsingHeader::new(egui::RichText::new(title).strong())

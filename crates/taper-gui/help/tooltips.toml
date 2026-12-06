@@ -961,6 +961,69 @@ doc = "tools.md#torrents"
 tip = "Pick a show folder and make a .torrent file for it, saved next to the folder."
 doc = "tools.md#torrents"
 
+[tools.shntool]
+tip = "The classic shntool jobs one at a time: len, info, join, split, cmp, cue, trim, pad and strip."
+doc = "tools.md#shntool-functions"
+
+[shntool.op]
+tip = "Which shntool job to run. The line underneath says what it does."
+doc = "tools.md#shntool-functions"
+
+[shntool.len]
+tip = """Normal: a line per file, then the total. Whole set: only the total. By disc: a subtotal per disc,
+worked out from names such as foobar2003-10-31d1t01, to check each disc fits on a CD."""
+doc = "tools.md#shntool-len"
+
+[shntool.join_name]
+tip = "The joined file's name. It gets the first file's format and extension."
+doc = "tools.md#shntool-join"
+
+[shntool.join_pad]
+tip = """CD-quality audio must fill whole CD sectors. Join adds the few silent samples needed at the end
+(shntool's default) or the beginning, unless you choose not to pad."""
+doc = "tools.md#shntool-join"
+
+[shntool.split_points]
+tip = """Where to cut, in order: m:ss, m:ss.ff (CD frames), m:ss.nnn (milliseconds) or a byte offset,
+separated by spaces or commas. Not used when a cue sheet is chosen."""
+doc = "tools.md#shntool-split"
+
+[shntool.split_cue]
+tip = "Split at the tracks of a cue sheet instead. Track titles are used in the names when it has them."
+doc = "tools.md#shntool-split"
+
+[shntool.split_names]
+tip = "Names for the pieces: %n track number, %t title, %p performer. Leave empty for split-track01, or \"01 Title\" with a cue sheet."
+doc = "tools.md#shntool-split"
+
+[shntool.cue_per_file]
+tip = "Write one FILE entry per track, for burning the tracks as they are, instead of a sheet for one joined file."
+doc = "tools.md#shntool-cue"
+
+[shntool.cue_name]
+tip = "The name of the joined WAV the cue sheet refers to. The sheet is saved with the same name."
+doc = "tools.md#shntool-cue"
+
+[shntool.trim]
+tip = "Cut digital silence (samples that are exactly zero) from the start, the end or both."
+doc = "tools.md#shntool-trim"
+
+[shntool.trim_sector]
+tip = "For CD audio, only remove whole silent sectors, so trimming doesn't create sector boundary errors."
+doc = "tools.md#shntool-trim"
+
+[shntool.pad_begin]
+tip = "Put the silence that fills the last sector before the audio instead of after it."
+doc = "tools.md#shntool-pad"
+
+[shntool.out_dir]
+tip = "Where new files go. By default, next to each file (split and join: next to the first file)."
+doc = "tools.md#shntool-functions"
+
+[shntool.run]
+tip = "Run the chosen job on the ticked files (or all). The originals are never changed."
+doc = "tools.md#shntool-functions"
+
 # ------------------------------------------------------------------ Show info: taper profiles
 
 [profiles.pick]
