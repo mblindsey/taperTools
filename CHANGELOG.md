@@ -27,6 +27,12 @@ The tabs are now **1 Files → 2 Editor → 3 Render**, plus **Show info** and
   file for a finished folder, ReplayGain, resample, rename and torrents, for
   one-off jobs on files you already have (say MP3s from your FLACs).
 
+### Fixed
+- **Meters in plugins built with DPF** (Dragonfly, the Zam plugins and
+  others) stayed still, and the plugins logged an error on every block:
+  TaperTools gave them nowhere to report their meters. It now does, and
+  passes the values on to the plugin's window.
+
 ### New
 - **Plugins' own windows on Windows and Linux**, as on a Mac: each VST3
   plugin opens in a window of its own showing its real interface, which can

@@ -673,6 +673,113 @@ impl IParameterChangesTrait for Changes {
     }
 }
 
+/// Where the plugin reports its output parameters for a block, meters
+/// above all (`outputParameterChanges`). Kept from block to block, so
+/// processing doesn't allocate once every parameter has been seen.
+#[derive(Default)]
+struct OutChanges {
+    queues: RefCell<Vec<ComWrapper<OutQueue>>>,
+    used: Cell<usize>,
+}
+
+#[derive(Default)]
+struct OutQueue {
+    id: Cell<u32>,
+    points: RefCell<Vec<(i32, f64)>>,
+}
+
+impl Class for OutQueue {
+    type Interfaces = (IParamValueQueue,);
+}
+
+impl IParamValueQueueTrait for OutQueue {
+    unsafe fn getParameterId(&self) -> u32 {
+        self.id.get()
+    }
+    unsafe fn getPointCount(&self) -> i32 {
+        self.points.borrow().len() as i32
+    }
+    unsafe fn getPoint(&self, index: i32, offset: *mut i32, value: *mut f64) -> tresult {
+        let points = self.points.borrow();
+        let (Some(&(o, v)), false, false) = (points.get(index as usize), offset.is_null(), value.is_null()) else {
+            return kResultFalse;
+        };
+        *offset = o;
+        *value = v;
+        kResultTrue
+    }
+    unsafe fn addPoint(&self, offset: i32, value: f64, index: *mut i32) -> tresult {
+        let mut points = self.points.borrow_mut();
+        if !index.is_null() {
+            *index = points.len() as i32;
+        }
+        points.push((offset, value));
+        kResultTrue
+    }
+}
+
+impl Class for OutChanges {
+    type Interfaces = (IParameterChanges,);
+}
+
+impl OutChanges {
+    /// Empty, for the next block.
+    fn clear(&self) {
+        for q in self.queues.borrow().iter().take(self.used.get()) {
+            q.points.borrow_mut().clear();
+        }
+        self.used.set(0);
+    }
+
+    /// Each parameter's last value in the block.
+    fn last_values(&self, out: &mut Vec<(u32, f64)>) {
+        for q in self.queues.borrow().iter().take(self.used.get()) {
+            if let Some(&(_, v)) = q.points.borrow().last() {
+                out.push((q.id.get(), v));
+            }
+        }
+    }
+}
+
+impl IParameterChangesTrait for OutChanges {
+    unsafe fn getParameterCount(&self) -> i32 {
+        self.used.get() as i32
+    }
+    unsafe fn getParameterData(&self, index: i32) -> *mut IParamValueQueue {
+        if index < 0 || index as usize >= self.used.get() {
+            return std::ptr::null_mut();
+        }
+        self.queues.borrow()[index as usize]
+            .as_com_ref::<IParamValueQueue>()
+            .map_or(std::ptr::null_mut(), |r| r.as_ptr())
+    }
+    unsafe fn addParameterData(&self, id: *const u32, index: *mut i32) -> *mut IParamValueQueue {
+        if id.is_null() {
+            return std::ptr::null_mut();
+        }
+        let id = *id;
+        let mut queues = self.queues.borrow_mut();
+        let used = self.used.get();
+        let i = match queues.iter().take(used).position(|q| q.id.get() == id) {
+            Some(i) => i,
+            None => {
+                if used == queues.len() {
+                    queues.push(ComWrapper::new(OutQueue::default()));
+                }
+                queues[used].id.set(id);
+                queues[used].points.borrow_mut().clear();
+                self.used.set(used + 1);
+                used
+            }
+        };
+        if !index.is_null() {
+            *index = i as i32;
+        }
+        // The queue is boxed by its wrapper: the pointer outlives the borrow.
+        queues[i].as_com_ref::<IParamValueQueue>().map_or(std::ptr::null_mut(), |r| r.as_ptr())
+    }
+}
+
 // ---------------------------------------------------------------- instance
 
 /// A loaded instance of a VST3 effect.
@@ -694,6 +801,9 @@ pub struct Vst3Plugin {
     _handler: ComWrapper<EditHandler>,
     ui: Arc<UiShared>,
     pending: Vec<(u32, f64)>,
+    /// What the plugin reports each block (meters), passed on to its window.
+    out_changes: ComWrapper<OutChanges>,
+    out_values: Vec<(u32, f64)>,
     /// Process in real-time mode (live playback) instead of offline.
     realtime: bool,
     active: bool,
@@ -782,9 +892,12 @@ impl Vst3Plugin {
                     separate,
                     edits: handler.edits.clone(),
                     editor: std::sync::Mutex::new(None),
+                    outputs: std::sync::Mutex::new(Vec::new()),
                 }),
                 _handler: handler,
                 pending: Vec::new(),
+                out_changes: ComWrapper::new(OutChanges::default()),
+                out_values: Vec::new(),
                 realtime: false,
                 active: false,
                 in_ch: 0,
@@ -1018,12 +1131,21 @@ impl Plugin for Vst3Plugin {
                 .as_ref()
                 .and_then(|c| c.as_com_ref::<IParameterChanges>())
                 .map_or(std::ptr::null_mut(), |r| r.as_ptr()),
-            outputParameterChanges: std::ptr::null_mut(),
+            outputParameterChanges: self
+                .out_changes
+                .as_com_ref::<IParameterChanges>()
+                .map_or(std::ptr::null_mut(), |r| r.as_ptr()),
             inputEvents: std::ptr::null_mut(),
             outputEvents: std::ptr::null_mut(),
             processContext: &mut ctx,
         };
+        self.out_changes.clear();
         let r = unsafe { self.processor.process(&mut data) };
+        self.out_values.clear();
+        self.out_changes.last_values(&mut self.out_values);
+        if !self.out_values.is_empty() {
+            self.ui.report_outputs(&self.out_values);
+        }
         if r != kResultOk {
             return Err(Error::msg(format!("{}: processing failed ({r})", self.info.name)));
         }
@@ -2187,6 +2309,36 @@ struct UiShared {
     separate: bool,
     edits: Arc<std::sync::Mutex<Vec<(u32, f64)>>>,
     editor: std::sync::Mutex<Option<Editor>>,
+    /// Output parameters (meters) the plugin reported while processing,
+    /// latest value of each, for its window's controller.
+    outputs: std::sync::Mutex<Vec<(u32, f64)>>,
+}
+
+impl UiShared {
+    /// From the processing thread: never waits, so a block whose values
+    /// can't be handed over just skips them (the next block has newer ones).
+    fn report_outputs(&self, values: &[(u32, f64)]) {
+        let Ok(mut out) = self.outputs.try_lock() else { return };
+        for &(id, v) in values {
+            match out.iter_mut().find(|(i, _)| *i == id) {
+                Some(slot) => slot.1 = v,
+                None => out.push((id, v)),
+            }
+        }
+    }
+
+    /// On the main thread, while the window shows: tell the controller, which
+    /// draws the meters, what the processor reported.
+    fn apply_outputs(&self) {
+        let Some(c) = &self.controller else { return };
+        let values = match self.outputs.lock() {
+            Ok(mut out) => std::mem::take(&mut *out),
+            Err(_) => return,
+        };
+        for (id, v) in values {
+            unsafe { c.setParamNormalized(id, v) };
+        }
+    }
 }
 
 // The COM objects are only used as VST3 allows across threads: the window
@@ -2209,6 +2361,7 @@ impl PluginUi for UiShared {
     fn poll(&self) -> Option<bool> {
         let mut ed = self.editor.lock().unwrap_or_else(|e| e.into_inner());
         let e = ed.as_ref()?;
+        self.apply_outputs();
         e.pump();
         let open = e.visible();
         if !open {
