@@ -37,7 +37,7 @@ pub fn parse_cue_time(s: &str) -> Option<u64> {
     if sec >= 60 || f >= CD_FRAMES_PER_SEC {
         return None;
     }
-    Some((m * 60 + sec) * CD_FRAMES_PER_SEC + f)
+    m.checked_mul(60)?.checked_add(sec)?.checked_mul(CD_FRAMES_PER_SEC)?.checked_add(f)
 }
 
 /// Parse one split point into a byte offset, using shntool's rules:
@@ -64,7 +64,12 @@ pub fn parse_split_point(s: &str, fmt: PcmFormat) -> Result<u64, String> {
     if sec >= 60 {
         return Err(format!("seconds must be below 60 in '{s}'"));
     }
-    let whole = (min * 60 + sec) * fmt.bytes_per_sec();
+    let too_far = || format!("'{s}' is too far into the recording");
+    let whole = min
+        .checked_mul(60)
+        .and_then(|m| m.checked_add(sec))
+        .and_then(|t| t.checked_mul(fmt.bytes_per_sec()))
+        .ok_or_else(too_far)?;
     let extra = match frac {
         None => 0,
         Some(f) if f.len() == 2 => {
@@ -83,13 +88,21 @@ pub fn parse_split_point(s: &str, fmt: PcmFormat) -> Result<u64, String> {
         }
         Some(_) => return Err(format!("'{s}': use m:ss, m:ss.ff or m:ss.nnn")),
     };
-    let b = whole + extra;
+    let b = whole.checked_add(extra).ok_or_else(too_far)?;
     Ok(b - b % block)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn huge_times_are_refused_not_wrapped() {
+        assert_eq!(parse_cue_time("99999999999999999:00:00"), None);
+        let e = parse_split_point("9999999999999999:00", PcmFormat::CD).unwrap_err();
+        assert!(e.contains("too far"), "{e}");
+        assert_eq!(parse_split_point("1:00", PcmFormat::CD).unwrap(), 60 * 176_400);
+    }
 
     #[test]
     fn lengths() {

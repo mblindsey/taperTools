@@ -488,7 +488,7 @@ pub fn livefootsteps_links(list: &str, d: ShowDate) -> Vec<String> {
         let mut w = shown.split_whitespace();
         let month = w.next().and_then(|m| {
             let m = m.to_lowercase();
-            super::MONTHS.iter().position(|x| m.len() >= 3 && x.starts_with(&m[..3]))
+            super::MONTHS.iter().position(|x| m.get(..3).is_some_and(|m| x.starts_with(m)))
         });
         let day = w.next().and_then(|x| x.parse::<u8>().ok());
         if let (Some(m), Some(day)) = (month, day) {
@@ -658,7 +658,14 @@ pub fn billybase(html: &str, url: &str) -> Option<Setlist> {
     // The value is the first line of text before the next heading.
     let field = |label: &str| -> Option<String> {
         let r = after(html, &format!(">{label}</h2>"))?;
-        let r = &r[..r.find("post-small-title").unwrap_or(r.len().min(4000))];
+        let r = &r[..r.find("post-small-title").unwrap_or_else(|| {
+            // At most 4000 bytes, cut on a character boundary.
+            let mut n = r.len().min(4000);
+            while !r.is_char_boundary(n) {
+                n -= 1;
+            }
+            n
+        })];
         html_to_text(r).lines().map(str::trim).find(|l| !l.is_empty()).map(str::to_string)
     };
     let date = ShowDate::parse(&field("SHOW DATE")?)?;
@@ -889,6 +896,14 @@ mod tests {
             [("Set 1", 12), ("Set 2", 7), ("Encore", 1)]
         );
         assert_eq!(s.info, None, "fans' comments aren't notes");
+    }
+
+    #[test]
+    fn multibyte_text_never_splits_a_character() {
+        // After the heading: "<p>" and 3996 x's, so "é" (2 bytes) spans
+        // bytes 3999-4000 and a cut at 4000 would split it.
+        let page = format!("<h2>SHOW DATE</h2><p>{}é</p><h2>SHOW VENUE</h2>", "x".repeat(3996));
+        let _ = billybase(&page, "https://billybase.net/x");
     }
 
     #[test]
