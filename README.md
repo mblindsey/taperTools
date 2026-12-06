@@ -14,7 +14,7 @@ Monkey's Audio, Shorten and TTA), so there is nothing else to install.
 There are two programs: `taper`, the command-line tool, and `tapertools`, the
 desktop app. The app follows the taping workflow: **1 Files** (add the
 recording), **2 Editor** (split it into tracks, with fades, a track mixer, EQ
-and VST® 3 plugins), **3 Render** (write the finished tracks with tags,
+and VST® 3, CLAP and Audio Unit plugins), **3 Render** (write the finished tracks with tags,
 checksums and an info file) and **4 Upload** (the Live Music Archive, a
 NAS or cloud folder, or a torrent), plus **Show info** and **Tools** for
 one-off jobs.
@@ -88,7 +88,7 @@ system warns you once:
 | Resample | `taper resample FILES -r 44100 -b 16 [--dither shaped]` | High-quality sinc resampler; dither `none`, `rpdf`, `tpdf` (default) or `shaped` (noise-shaped) |
 | Render a show | `taper render show.ttproj`, `taper render PARTS... --at 4:12 9:30 --titles songs.txt` | The app's Render in one command: joins a recorder's 2 GB parts, applies the processing, cuts the tracks and writes them with tags, `.ffp`, info file and a project file. See [Rendering a show](#rendering-a-show) |
 | Fades, EQ, normalize | `taper process FILES --fade-in 3 --fade-out 8 --eq highpass:40 --normalize lufs:-16 --true-peak -1` | See [Mastering a set](#mastering-a-set) |
-| VST3 plugins | `taper plugins list`, `taper plugins params NAME`, `taper process FILES --plugin "NAME\|PARAM=0.5"` | Effect plugins in the processing chain, with latency compensated |
+| VST3, CLAP and Audio Unit plugins | `taper plugins list`, `taper plugins params NAME`, `taper process FILES --plugin "NAME\|PARAM=0.5"` | Effect plugins in the processing chain, with latency compensated |
 | Loudness and peaks | `taper levels FILES [-c 7,8]` | Integrated LUFS, sample peak and true peak (dBTP) per file and for the set |
 | Clipping | `taper clips FILES [--list]` | Clips (3+ samples in a row at full scale), sample and true peak, and inter-sample overs per channel; `--list` gives each clip's time. Exits 1 if any file clips |
 | Polywav ISO tracks | `taper polywav info FILE`, `taper polywav split FILE [-c 1,2] [-g 7,8]` | Channel names from iXML, levels per channel; mono ISO files or stereo pairs |
@@ -141,18 +141,21 @@ one set, in order:
 - **Combine files** (`--combine`): reads the inputs side by side as one
   recording, for example separate left and right mic files, with their channels
   numbered one after another for `-t`. `-o show.flac` names the output.
-- **Plugins** (`--plugin`, repeatable, in order): VST3 effect plugins from the
-  standard folders (or `TAPERTOOLS_PLUGIN_PATH`), as `"NAME|PARAM=VALUE|..."`
-  with values from 0 to 1. `taper plugins params NAME` lists a plugin's
-  parameters. In the app, each plugin opens in its own window with its real
-  interface (macOS, Windows and Linux), with sliders as a fallback. Only
-  plugins in the standard folders, `TAPERTOOLS_PLUGIN_PATH`, or a bundle or
-  folder you name (`-p`) are loaded, never one a project file points at
-  elsewhere. Each file goes through the plugins on its
-  own, so a reverb tail doesn't carry from one track into the next; join
-  first if you need that. VST2 isn't supported (its SDK is no longer
-  licensed); CLAP and Audio Units are planned. The Linux command-line build
-  is fully static and can't load plugins: use the desktop app there.
+- **Plugins** (`--plugin`, repeatable, in order): VST3 and CLAP effect
+  plugins from the standard folders (or `TAPERTOOLS_PLUGIN_PATH`, `VST3_PATH`,
+  `CLAP_PATH`), and on macOS the installed Audio Units, as
+  `"NAME|PARAM=VALUE|..."` with values from 0 to 1. `taper plugins params
+  NAME` lists a plugin's parameters. In the app, each plugin opens in its own
+  window with its real interface (macOS, Windows and Linux; an Audio Unit
+  without one of its own gets Apple's generic view), with sliders as a
+  fallback. Only VST3 and CLAP plugins in the standard folders,
+  `TAPERTOOLS_PLUGIN_PATH`, or a bundle or folder you name (`-p`) are loaded,
+  never one a project file points at elsewhere; Audio Units are only ever
+  taken from macOS's own list of installed ones. Each file goes through the
+  plugins on its own, so a reverb tail doesn't carry from one track into the
+  next; join first if you need that. VST2 isn't supported (its SDK is no
+  longer licensed). The Linux command-line build is fully static and can't
+  load plugins: use the desktop app there.
 - **Stereo width** (`-w`): 0 is mono, 1 as recorded, above 1 wider (mid/side).
 - **Recenter** (`--recenter[=PERCENT]`): automatically pulls an off-center
   stereo image back to the middle, following a lean that drifts. Only each
@@ -220,7 +223,7 @@ mixer dock along the bottom (a strip per track plus the master), the
 processing panel (fades, EQ, plugins, level) on the left, and the split list on
 the right. Scroll to zoom, scroll sideways (or drag the overview strip) to
 move, click to place the playhead and press Space to play. While it plays, the
-mixer, every track's and the master's **FX chain** (VST3 plugins, switched on
+mixer, every track's and the master's **FX chain** (VST3, CLAP and Audio Unit plugins, switched on
 and off live), stereo width, EQ and extra gain are heard live. **Recenter
 stereo** fixes a recording that leans to one side, live while it plays, with a
 gauge showing the lean.
@@ -262,8 +265,8 @@ taper torrent create flac16 -t https://tracker.example/announce --private
 2. **More formats and tags** (done): SHN, APE, WavPack, TTA; MP3, Opus,
    Vorbis; 32- and 64-bit float; tag editing with album art; ReplayGain,
    de-emphasis, resampling, batch rename, MP3-source detection; fades, EQ,
-   LUFS/true-peak normalization, dither, polywav ISO tracks; VST3 plugins.
-   Still to come: SHN seek tables (.skt), ALAC, CLAP and Audio Unit plugins.
+   LUFS/true-peak normalization, dither, polywav ISO tracks; VST3, CLAP and Audio Unit
+   plugins. Still to come: SHN seek tables (.skt), ALAC.
 3. **Info files and naming** (done, command line and app): etree-style info
    .txt generation, taper file naming, band abbreviation lookup, setlist
    lookup from setlist.fm and band fan sites (phish.net, elgoose.net,
@@ -312,7 +315,7 @@ allow this: libFLAC, libogg, libvorbis (aoTuV), libopus and WavPack (BSD),
 LAME (LGPL), Rust codecs for Monkey's Audio, Shorten and TTA (MIT /
 Apache-2.0; the Monkey's Audio decoder is based on Matthew T. Ashland's
 BSD-licensed SDK), VST 3 bindings made from Steinberg's MIT-licensed VST 3
-SDK, the egui toolkit and its fonts, and several hundred Rust crates.
+SDK, CLAP bindings made from the MIT-licensed CLAP headers, the egui toolkit and its fonts, and several hundred Rust crates.
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists them with their
 copyright notices, the [licenses](licenses/) folder holds the license texts
 of the C libraries and fonts, and

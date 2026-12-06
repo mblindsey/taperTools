@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Added: CLAP and Audio Unit plugins
+- **CLAP plugins** on every system, beside VST3: found in the standard CLAP
+  folders (and `CLAP_PATH`), in the processing chain, every track's FX
+  chain and the master's, with their settings saved in projects, their
+  latency made up for, and their own windows (embedded, or the plugin's own
+  floating one when that's all it has).
+- **Audio Units** on macOS, including the effects that come with macOS:
+  listed from macOS's own list of installed components and loaded by ID,
+  never from a file a project names. Each opens in its own window (its own
+  view, or Apple's generic one).
+- Both are tried in a separate test copy before first use and listed in
+  helper processes, as VST3 plugins are, so a broken one can't crash
+  TaperTools. `taper plugins list` shows each plugin's format.
+
 ### Added: suggested splits between songs
 - **Find gaps** in the Editor now suggests splits instead of adding them:
   dashed lines you hear (P), accept (Enter) or dismiss (X), one at a time
