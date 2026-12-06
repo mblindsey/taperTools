@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Added: trims and fades on the waveform
+- **Trim** the tape that ran before and after the show: drag the brackets
+  at the ends of the Editor's waveform, or press **Trim start** ([) and
+  **Trim end** (]) at the playhead. The trimmed parts are darkened, and
+  Render leaves them out; the first and last tracks start and end there.
+- **Fades by dragging**: squares just inside the trims set the show's fade
+  in and out (the processing panel's, which follow along), and squares
+  beside each split fade the track before it out and the track after it
+  in. Fades are drawn as curves over the lanes; hover to see a fade's
+  length, double-click to clear it.
+- Undo takes back trims and fades as well as splits, and projects save
+  them. Renders with only trims still copy the samples bit for bit.
+- **`taper render --start TIME --end TIME`** trims from the command line.
+
 ### Added: suggested splits between songs
 - **Find gaps** in the Editor now suggests splits instead of adding them:
   dashed lines you hear (P), accept (Enter) or dismiss (X), one at a time

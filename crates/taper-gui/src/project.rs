@@ -187,6 +187,7 @@ impl App {
             arrange: self.arrange,
             recording: self.editor.recording().clone(),
             splits: self.editor.marks.clone(),
+            trim: self.editor.trim,
             snap: self.editor.snap,
             processing: SavedProcessing::from(&self.process),
             recenter: SavedRecenter::from(&self.editor),
@@ -279,6 +280,7 @@ impl App {
         self.editor = editor::EditorState::default();
         self.editor.set_recording(p.recording.clone());
         self.editor.marks = p.marks();
+        self.editor.trim = p.trim;
         self.editor.snap = p.snap;
         let r = p.recenter;
         (
@@ -319,9 +321,16 @@ mod tests {
             channels: Some(vec![0, 1]),
         });
         app.editor.marks = vec![
-            Mark { frame: 0, title: "Intro".into(), performer: String::new() },
-            Mark { frame: 44100 * 90, title: "Scarlet Begonias >".into(), performer: String::new() },
+            Mark { frame: 0, title: "Intro".into(), performer: String::new(), ..Default::default() },
+            Mark {
+                frame: 44100 * 90,
+                title: "Scarlet Begonias >".into(),
+                performer: String::new(),
+                fade_in: 1.5,
+                fade_out: 0.0,
+            },
         ];
+        app.editor.trim = taper_core::project::Trim { start: 44100 * 12, end: Some(44100 * 600) };
         app.process.eq.push(EqBand::new(taper_core::effects::EqKind::HighPass, 40.0, 0.0));
         app.process.fade_out_on = true;
         app.process.norm = NormKind::Lufs;
@@ -343,6 +352,8 @@ mod tests {
         back.apply_project(Project::parse(&text).unwrap());
         assert_eq!(back.editor.recording(), app.editor.recording());
         assert_eq!(back.editor.marks, app.editor.marks);
+        assert_eq!(back.editor.marks[1].fade_in, 1.5);
+        assert_eq!(back.editor.trim, app.editor.trim);
         assert_eq!(back.process.eq, app.process.eq);
         assert!(back.process.fade_out_on);
         assert!(back.process.norm == NormKind::Lufs && back.process.lufs == -18.0);

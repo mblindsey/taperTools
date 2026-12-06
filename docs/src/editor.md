@@ -3,8 +3,9 @@
 The Editor is step 2: where the show is made to sound right and cut into
 tracks. It shows the waveform (a picture of the sound: tall where it's loud,
 flat where it's quiet), lets you listen, set up the
-[processing](process.md) (fades, the track mixer, EQ, plugins and level)
-and mark where each track starts.
+[processing](process.md) (fades, the track mixer, EQ, plugins and level),
+mark where each track starts, and [trim and fade](#trims) the ends of the
+show and of single tracks.
 
 **Nothing here changes a file.** Everything you do is a plan that
 [Render](render.md) carries out, writing new files; your recording stays as
@@ -60,7 +61,8 @@ The Editor is laid out like a recording program's main window:
 - the **processing** panel on the left: [fades, the track mixer, EQ,
   plugins and level](process.md);
 - the **track lanes** in the middle: one horizontal lane per channel of the
-  recording, with its controls at the left end and its waveform to the right;
+  recording, with its controls at the left end and its waveform to the right
+  (with the [trims and fades](#trims) drawn over it);
 - the **mixer** docked along the bottom, with a strip for each track and one
   for the master (the mix that goes into your files);
 - the **split list** on the right (the tracks Render will write).
@@ -204,11 +206,70 @@ the beginning of the file.
 Good places to split are just before the first note of a song, or in the
 middle of the applause or tuning between songs.
 
+## Trims and fades {#trims}
+
+![Trims and fades: the show's head and tail trimmed behind white brackets, fades drawn as yellow curves, and the squares that drag them](images/editor-fades-and-trims.png)
+
+Most recordings start a little before the band and run on after it: the
+tape rolling while you set up, the walk-out music, the house lights. You
+can cut those off and fade the ends here, by dragging on the waveform. As
+with everything in the Editor, your recording isn't changed:
+[Render](render.md) leaves the trimmed parts out of the tracks it writes.
+
+### Trimming the head and tail
+
+The white **brackets** at each end of the waveform are where the show
+starts and ends. Drag the one at the start to the right to trim off the
+head, and the one at the end to the left to trim off the tail. The part
+that's left out is darkened, on the waveform and on the overview above it.
+Or put the playhead where the show should start and press **Trim start**
+([ key), or where it should end and press **Trim end** (] key).
+
+The first track then starts at the trimmed start, and the last ends at the
+trimmed end; the split list's start times and lengths show it. A trim
+can't pass a split: move or delete the split first. Double-click a bracket,
+or press **Clear trims**, to put the head or tail back. With **Snap to CD
+frames** on, trims land on a CD frame, like splits.
+
+### The show's fades
+
+The squares just inside the brackets are the show's
+[fade in and fade out](process.md#fades). Drag the one at the start to the
+right to fade in over longer, and the one at the end to the left to fade
+out over longer; drag it back to the bracket for no fade. The fade is drawn
+over the lanes as a curve, with the part it turns down shaded. These are
+the same fades as the processing panel's **Fade in over** and **Fade out
+over**: change one and the other follows, and the panel's **curve** sets
+the shape.
+
+### Track fades {#track-fades}
+
+Each split has two small squares beside it, just under its number: the one
+on the left fades out the track before the split, and the one on the right
+fades in the track after it. Drag one away from the split to fade over
+longer. An empty square means no fade; a filled one has a fade. Hover over
+a square (or drag it) to see how long the fade is, and double-click it to
+take the fade off.
+
+Use them when a track should stand on its own: a soundcheck jam you're
+keeping as a bonus, an encore taken from another night, or a cut in a tape
+flip you'd rather fade than leave abrupt. For a show that runs on from one
+track to the next, leave them off, so the tracks play gaplessly.
+
+A track's fades stay inside it, and use the processing panel's fade curve.
+Deleting a split hands its track's fade out to the track before it, which
+now ends where the deleted one did. Track fades, like the show's, are
+applied when you render, not while you play.
+
+On the command line, `taper render --start TIME --end TIME` trims a show
+the same way, and a project's trims and fades are rendered as saved.
+
 ## Undo {#undo}
 
 **Undo** (Cmd+Z on a Mac, Ctrl+Z elsewhere) takes back the last change to
-the splits: adding, deleting, moving, nudging or importing them, or
-accepting a [suggested split](#suggested-splits) (or all of them). **Redo** (Shift+Cmd+Z / Shift+Ctrl+Z) puts it back.
+the splits, trims and fades: adding, deleting, moving, nudging or importing
+splits, accepting a [suggested split](#suggested-splits) (or all of them),
+or dragging, setting or clearing a trim or a fade. **Redo** (Shift+Cmd+Z / Shift+Ctrl+Z) puts it back.
 Typing in the title boxes has its own undo while the box is selected.
 
 ## Finding gaps {#finding-gaps}
@@ -299,8 +360,8 @@ It does no harm on others.
 With **Hear the processing** on, playback goes through the
 [processing](process.md): the track mixer (mute, solo, pan, gain, EQ, FX),
 stereo width, EQ, master FX and extra gain, so you hear your changes before
-anything is written. Fades and loudness normalization are worked out when
-you [render](render.md), not while playing. Turn it off to hear the
+anything is written. Trims, fades and loudness normalization are worked out
+when you [render](render.md), not while playing. Turn it off to hear the
 recording as it was made.
 
 ## Recenter stereo {#recenter}
@@ -377,7 +438,8 @@ and what it's called. It's a common way to share track splits.
   next to a one-file recording, with the same name, is loaded when it opens.
 - **Export cue…** saves your splits and titles as a cue sheet for the
   recording's own file, to use in other programs (such as CD burning
-  software). It needs a one-file recording; [Render](render.md#cue-sheet) can
+  software). It's for the recording as it is, so it ignores the
+  [trims](#trims). It needs a one-file recording; [Render](render.md#cue-sheet) can
   write a cue sheet for the finished tracks. To keep your work, save a
   [project](projects.md): it keeps much more than a cue sheet.
 

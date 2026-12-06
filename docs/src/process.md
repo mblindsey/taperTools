@@ -19,10 +19,16 @@ after the EQ and fades, so the level it picks is what you get.
 A **fade in** brings the sound up from silence at the start; a **fade out**
 takes it down to silence at the end. They soften an abrupt start or trim
 off the crowd noise and walk-out music at the end of a show. Tick **Fade in
-over** and/or **Fade out over**, and set how many seconds each takes. They
-go on the very start and end of the show (the first and last tracks), and
-are applied when you render, not while you play. 2 to 5 seconds is typical for a fade in, 5 to 15 for a
-fade out.
+over** and/or **Fade out over**, and set how many seconds each takes, or
+drag the squares just inside the ends of the Editor's waveform (see
+[Trims and fades](editor.md#trims)). They go on the start and end of the
+show (the first and last tracks); if you [trimmed](editor.md#trims) the
+head or tail, they start and end at the trims. They are applied when you
+render, not while you play. 2 to 5 seconds is typical for a fade in, 5 to
+15 for a fade out.
+
+A single track can also fade in or out on its own, at its splits: see
+[Track fades](editor.md#track-fades). Those use the same curve.
 
 ### Fade curve {#fade-curve}
 
