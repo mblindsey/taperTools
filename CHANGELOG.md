@@ -1,6 +1,39 @@
 # Changes
 
-## Unreleased
+## 0.1.6
+
+### Fixed: findings from independent code reviews
+0.1.5 was tagged before these landed; 0.1.6 has them all.
+- **Safer writing**: temporary files get unique names and are created
+  exclusively; without "Replace files already there" (`--force`) an output
+  is never replaced, even one that appears while writing, including on
+  FAT/exFAT drives. Files are flushed to disk before being moved into
+  place, and a crash or Stop leaves no half file or temporary file.
+- **Batches check their outputs first**: no two jobs may write the same
+  file, and no job may write over another's input.
+- **Render** checks its checksum file, cue sheet and info file before
+  writing anything; projects, cue sheets, info and checksum files are saved
+  through a temporary file.
+- **Upload › Copy** copies to a temporary file, checks it, then moves it
+  into place; links in the destination are refused.
+- **Exact splits**: a render with no processing copies the samples, so
+  32-bit integer and 64-bit float recordings split bit for bit.
+- **Album gain** is measured across the whole show in one pass, so moving
+  splits doesn't change it.
+- **MP3 56 kbps** is refused instead of being written at 320 kbps.
+- **Torrents** must hash exactly their data; malformed or non-canonical
+  torrents, duplicate keys and duplicate paths are refused. Verifying is
+  faster.
+- **WAV/RF64**: damaged chunk sizes and short ds64 chunks are reported.
+- **Plugins**: helper processes end with everything they started, their
+  output is bounded, and a plugin crash in one thread no longer takes the
+  scan down. Plugin settings redraw faster. The docs describe how channels
+  are mapped through plugins.
+- **Playback** plays the very end of the recording through plugins with
+  latency.
+- Cue sheets, torrents, projects, checksum lists and pictures over a size
+  limit are refused; huge times and multibyte text can't crash parsing.
+- `--wv-mode` refuses an unknown mode.
 
 ### Licenses and notices
 - Releases now include LICENSE, THIRD_PARTY_NOTICES.md, every Rust crate's
