@@ -350,6 +350,8 @@ fn decode(
     let mut pending: Vec<f32> = Vec::new();
     // Source frame of the next read.
     let mut at = 0u64;
+    // Whether the end of the recording has been pushed out of the chain.
+    let mut drained = false;
     let ch = src.format.channels.max(1) as usize;
     loop {
         if shared.quit.load(Ordering::Relaxed) {
@@ -365,6 +367,7 @@ fn decode(
                     }
                     pending.clear();
                     at = frame;
+                    drained = false;
                     shared.channel_peaks.lock().unwrap().clear();
                     if let Err(e) = src.seek(frame) {
                         *shared.warning.lock().unwrap() = Some(e);
@@ -391,8 +394,17 @@ fn decode(
                 continue;
             }
             if input.is_empty() {
-                shared.ended.store(true, Ordering::Relaxed);
-                continue;
+                // The chain holds the last moments back: the plugins'
+                // latency, and the resampler's filter when the device runs
+                // at another rate. Push them out with silence once, so the
+                // end of the recording is heard.
+                let hold = preview.latency() + if out_rate != src.format.sample_rate { 1024 } else { 0 };
+                if drained || hold == 0 {
+                    shared.ended.store(true, Ordering::Relaxed);
+                    continue;
+                }
+                drained = true;
+                input.resize(hold as usize * ch, 0.0);
             }
             if let Err(e) = preview.process(&input, &mut out) {
                 *shared.warning.lock().unwrap() = Some(e.to_string());
