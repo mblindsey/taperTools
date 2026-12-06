@@ -148,11 +148,11 @@ impl Module {
     /// Open a module once per program run; later calls share it.
     fn open(bundle: &Path) -> Result<Arc<Module>> {
         static CACHE: std::sync::Mutex<Vec<(PathBuf, Arc<Module>)>> = std::sync::Mutex::new(Vec::new());
-        if let Some((_, m)) = CACHE.lock().unwrap().iter().find(|(p, _)| p == bundle) {
+        if let Some((_, m)) = CACHE.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(p, _)| p == bundle) {
             return Ok(m.clone());
         }
         let m = Module::open_uncached(bundle)?;
-        CACHE.lock().unwrap().push((bundle.to_path_buf(), m.clone()));
+        CACHE.lock().unwrap_or_else(|e| e.into_inner()).push((bundle.to_path_buf(), m.clone()));
         Ok(m)
     }
 
@@ -304,7 +304,9 @@ impl IHostApplicationTrait for HostApp {
         let n: Vec<u16> = "TaperTools".encode_utf16().collect();
         let dst = &mut *name;
         dst.fill(0);
-        dst[..n.len()].copy_from_slice(&n);
+        // Leave room for the terminating zero, however long the name gets.
+        let len = n.len().min(dst.len() - 1);
+        dst[..len].copy_from_slice(&n[..len]);
         kResultOk
     }
 
@@ -814,6 +816,9 @@ pub struct Vst3Plugin {
     pos: i64,
     in_bufs: Vec<Vec<f32>>,
     out_bufs: Vec<Vec<f32>>,
+    /// Each parameter's unit, read once: `param_text` runs for every slider
+    /// on every frame the settings are shown.
+    units: std::cell::OnceCell<std::collections::HashMap<u32, String>>,
     // Declared last: dropped after the COM objects above.
     _module: Arc<Module>,
 }
@@ -907,6 +912,7 @@ impl Vst3Plugin {
                 pos: 0,
                 in_bufs: Vec::new(),
                 out_bufs: Vec::new(),
+                units: std::cell::OnceCell::new(),
                 _module: module,
             })
         }
@@ -1000,8 +1006,9 @@ impl Plugin for Vst3Plugin {
             let mut s: String128 = [0; 128];
             if c.getParamStringByValue(id, v, &mut s) == kResultOk {
                 let t = wstr(&s);
-                let unit = self.params().into_iter().find(|p| p.id == id).map(|p| p.unit).unwrap_or_default();
-                if unit.is_empty() || t.ends_with(&unit) {
+                let units = self.units.get_or_init(|| self.params().into_iter().map(|p| (p.id, p.unit)).collect());
+                let unit = units.get(&id).map(String::as_str).unwrap_or_default();
+                if unit.is_empty() || t.ends_with(unit) {
                     t
                 } else {
                     format!("{t} {unit}")

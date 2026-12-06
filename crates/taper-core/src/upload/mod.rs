@@ -146,6 +146,11 @@ pub fn copy_folder(
             )));
         }
     }
+    // Nothing is written through a link already in the destination: it
+    // could lead outside the folder picked, or back into the show folder.
+    for f in &files {
+        refuse_links(&canon(dest), &Path::new(name).join(f))?;
+    }
     let total = total_size(folder, &files);
     let mut done = 0u64;
     let mut buf = vec![0u8; 1 << 20];
@@ -154,29 +159,61 @@ pub fn copy_folder(
         if let Some(parent) = dst.parent() {
             std::fs::create_dir_all(parent).at(parent)?;
         }
-        let mut input = File::open(&src).at(&src)?;
-        let mut output = File::create(&dst).at(&dst)?;
-        loop {
-            if !keep_going() {
-                drop(output);
-                let _ = std::fs::remove_file(&dst);
-                return Err(Error::msg("stopped"));
+        // Checked again now the folders are made, in case a link appeared
+        // in the destination while earlier files were copying.
+        refuse_links(&canon(dest), &Path::new(name).join(f))?;
+        // Copied to a temporary file beside it, checked, then moved into
+        // place: stopping, a failure or a panic leaves an earlier copy as
+        // it was and no temporary file.
+        let tmp = crate::util::reserve_temp(&dst)?;
+        let guard = crate::util::TempGuard::new(&tmp);
+        let copied = (|| -> Result<()> {
+            let mut input = File::open(&src).at(&src)?;
+            let mut output = std::fs::OpenOptions::new().write(true).truncate(true).open(&tmp).at(&tmp)?;
+            loop {
+                if !keep_going() {
+                    return Err(Error::msg("stopped"));
+                }
+                let n = input.read(&mut buf).at(&src)?;
+                if n == 0 {
+                    break;
+                }
+                output.write_all(&buf[..n]).at(&tmp)?;
+                done += n as u64;
+                progress(done, total);
             }
-            let n = input.read(&mut buf).at(&src)?;
-            if n == 0 {
-                break;
+            output.sync_all().at(&tmp)?;
+            drop(output);
+            if !same_contents(&src, &tmp)? {
+                return Err(Error::msg(format!("{} doesn't match the original after copying", dst.display())));
             }
-            output.write_all(&buf[..n]).at(&dst)?;
-            done += n as u64;
-            progress(done, total);
-        }
-        output.sync_all().at(&dst)?;
-        drop(output);
-        if !same_contents(&src, &dst)? {
-            return Err(Error::msg(format!("{} doesn't match the original after copying", dst.display())));
-        }
+            Ok(())
+        })();
+        copied?;
+        crate::util::publish(&tmp, &dst, overwrite)?;
+        guard.keep();
     }
     Ok(target)
+}
+
+/// Fail if any part of `root/rel` that already exists is a link.
+fn refuse_links(root: &Path, rel: &Path) -> Result<()> {
+    let mut p = root.to_path_buf();
+    for c in rel.components() {
+        p.push(c);
+        match std::fs::symlink_metadata(&p) {
+            Ok(m) if m.file_type().is_symlink() => {
+                return Err(Error::msg(format!(
+                    "{} in the destination is a link; TaperTools doesn't copy through links. Pick another destination.",
+                    p.display()
+                )))
+            }
+            Ok(_) => {}
+            // Nothing there yet: nothing below it either.
+            Err(_) => return Ok(()),
+        }
+    }
+    Ok(())
 }
 
 /// Whether two files hold the same bytes.
@@ -244,6 +281,39 @@ mod tests {
         std::fs::create_dir(&other).unwrap();
         assert!(copy_folder(&show, &other, false, |_, _| {}, || false).is_err());
         assert!(!other.join("gd1977-05-08.sbd.flac16/artwork/cover.jpg").exists());
+        // Stopping a replacing copy keeps the earlier copy whole.
+        let earlier = std::fs::read(out.join("gd1977-05-08t02.flac")).unwrap();
+        std::fs::write(show.join("gd1977-05-08t02.flac"), vec![9u8; 3 << 20]).unwrap();
+        let calls = std::cell::Cell::new(0);
+        let stop_midway = || {
+            calls.set(calls.get() + 1);
+            calls.get() < 3
+        };
+        assert!(copy_folder(&show, &dest, true, |_, _| {}, stop_midway).is_err());
+        assert_eq!(std::fs::read(out.join("gd1977-05-08t02.flac")).unwrap(), earlier);
+        let leftovers: Vec<_> = std::fs::read_dir(&out)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".taper-tmp"))
+            .collect();
+        assert!(leftovers.is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn never_copies_through_links_in_the_destination() {
+        let tmp = tempfile::tempdir().unwrap();
+        let show = tmp.path().join("show");
+        std::fs::create_dir_all(show.join("artwork")).unwrap();
+        std::fs::write(show.join("artwork/cover.jpg"), b"jpg").unwrap();
+        let outside = tmp.path().join("outside");
+        std::fs::create_dir(&outside).unwrap();
+        let dest = tmp.path().join("nas");
+        std::fs::create_dir_all(dest.join("show")).unwrap();
+        std::os::unix::fs::symlink(&outside, dest.join("show/artwork")).unwrap();
+        let e = copy_folder(&show, &dest, true, |_, _| {}, || true).unwrap_err().to_string();
+        assert!(e.contains("is a link"), "{e}");
+        assert!(!outside.join("cover.jpg").exists());
     }
 
     #[test]

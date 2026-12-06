@@ -46,8 +46,9 @@ impl std::str::FromStr for Mp3Mode {
     }
 }
 
-// The bitrates MPEG-1 Layer III allows.
-const CBR_RATES: [u16; 14] = [32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320];
+// The bitrates MPEG-1 Layer III allows, less 56 kbps, which the LAME
+// binding can't set (it used to fall through to 320 silently).
+const CBR_RATES: [u16; 13] = [32, 40, 48, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320];
 
 /// Quality settings for the lossy encoders.
 #[derive(Clone, Copy, Debug)]
@@ -157,7 +158,8 @@ impl Mp3Writer {
                     192 => Bitrate::Kbps192,
                     224 => Bitrate::Kbps224,
                     256 => Bitrate::Kbps256,
-                    _ => Bitrate::Kbps320,
+                    320 => Bitrate::Kbps320,
+                    k => return Err(Error::msg(format!("MP3 CBR bitrate {k} kbps isn't supported"))),
                 };
                 b.set_vbr_mode(VbrMode::Off).map_err(|x| e("cbr", x))?;
                 b.set_brate(rate).map_err(|x| e("bitrate", x))?;

@@ -118,6 +118,15 @@ pub fn decode(data: &[u8]) -> std::result::Result<(Value, usize), String> {
             Some(b'i') => {
                 let end = d[i..].iter().position(|&c| c == b'e').ok_or("unterminated integer")? + i;
                 let s = std::str::from_utf8(&d[i + 1..end]).map_err(|_| "bad integer")?;
+                // Canonical form only (BEP 3): no "+", no leading zeros, no "-0".
+                let digits = s.strip_prefix('-').unwrap_or(s);
+                if digits.is_empty()
+                    || !digits.bytes().all(|c| c.is_ascii_digit())
+                    || (digits.len() > 1 && digits.starts_with('0'))
+                    || s == "-0"
+                {
+                    return Err("bad integer".into());
+                }
                 Ok((Value::Int(s.parse().map_err(|_| "bad integer")?), end + 1))
             }
             Some(b'l') => {
@@ -143,15 +152,24 @@ pub fn decode(data: &[u8]) -> std::result::Result<(Value, usize), String> {
                     let (k, nj) = go(d, j, depth + 1)?;
                     let Value::Bytes(k) = k else { return Err("dictionary key is not a string".into()) };
                     let (v, nj2) = go(d, nj, depth + 1)?;
-                    m.insert(k, v);
+                    // A key given twice would let two readers see two
+                    // different torrents (and info hashes): refused.
+                    if m.insert(k, v).is_some() {
+                        return Err("dictionary has a key twice".into());
+                    }
                     j = nj2;
                 }
                 Ok((Value::Dict(m), j + 1))
             }
             Some(c) if c.is_ascii_digit() => {
                 let colon = d[i..].iter().position(|&c| c == b':').ok_or("bad string length")? + i;
+                let digits = &d[i..colon];
+                // Canonical form only: digits, without leading zeros.
+                if !digits.iter().all(u8::is_ascii_digit) || (digits.len() > 1 && digits[0] == b'0') {
+                    return Err("bad string length".into());
+                }
                 let n: usize =
-                    std::str::from_utf8(&d[i..colon]).ok().and_then(|s| s.parse().ok()).ok_or("bad string length")?;
+                    std::str::from_utf8(digits).ok().and_then(|s| s.parse().ok()).ok_or("bad string length")?;
                 let start = colon + 1;
                 let end = start.checked_add(n).filter(|&e| e <= d.len()).ok_or("string runs past end of data")?;
                 Ok((Value::Bytes(d[start..end].to_vec()), end))
@@ -292,13 +310,17 @@ pub fn parse(data: &[u8]) -> std::result::Result<Torrent, String> {
             None => Err("file without length".into()),
         }
     };
+    if info.get("length").is_some() == info.get("files").is_some() {
+        return Err("a torrent must have either one file (length) or a file list (files), not both or neither".into());
+    }
     let single_file_length = match info.get("length") {
         Some(v) => Some(length_of(v.as_int())?),
         None => None,
     };
     let mut files = Vec::new();
     let mut total = single_file_length.unwrap_or(0);
-    if let Some(list) = info.get("files").and_then(Value::as_list) {
+    if let Some(files_value) = info.get("files") {
+        let list = files_value.as_list().ok_or("files is not a list")?;
         for f in list {
             let length = length_of(f.get("length").and_then(Value::as_int))?;
             total = total.checked_add(length).ok_or("file lengths add up to more than 16 EiB")?;
@@ -307,16 +329,25 @@ pub fn parse(data: &[u8]) -> std::result::Result<Torrent, String> {
                 .and_then(Value::as_list)
                 .ok_or("file without path")?
                 .iter()
-                .filter_map(Value::as_str)
-                .collect();
+                .map(|c| c.as_str().ok_or("a file path holds something other than names"))
+                .collect::<std::result::Result<_, _>>()?;
             if path.is_empty() {
                 return Err("file with an empty path".into());
             }
             if let Some(bad) = path.iter().find(|c| !safe_component(c)) {
                 return Err(format!("unsafe file name {bad:?} in {}", path.join("/")));
             }
+            if files.iter().any(|f: &TorrentFile| f.path == path) {
+                return Err(format!("{} is listed twice", path.join("/")));
+            }
             files.push(TorrentFile { path, length });
         }
+    }
+    // One hash for every piece of the data, no more and no fewer: with
+    // fewer, part of the data would never be checked.
+    let want = total.div_ceil(piece_length);
+    if pieces_raw.len() as u64 / 20 != want {
+        return Err(format!("the torrent has {} piece hashes but its files need {want}", pieces_raw.len() / 20));
     }
     // Every piece index times the piece length must fit in a u64 (verify
     // computes piece offsets that way).
@@ -350,7 +381,7 @@ pub fn parse(data: &[u8]) -> std::result::Result<Torrent, String> {
 
 /// Read and parse the `.torrent` file at `path`.
 pub fn read(path: &Path) -> Result<Torrent> {
-    let data = std::fs::read(path).at(path)?;
+    let data = crate::util::read_capped(path, 64 << 20)?;
     parse(&data).map_err(|m| Error::format(path, m))
 }
 
@@ -480,7 +511,11 @@ pub fn create(root: &Path, opts: &CreateOptions, mut progress: impl FnMut(u64, u
                 pieces.extend_from_slice(&hasher.finalize_reset());
                 in_piece = 0;
             }
-            progress(done, total);
+            // Every 4 MiB, not every read, so a big folder doesn't flood
+            // the app with updates.
+            if done % (4 << 20) < n as u64 || done == total {
+                progress(done, total);
+            }
         }
     }
     if in_piece > 0 {
@@ -579,17 +614,24 @@ pub fn verify(t: &Torrent, data_dir: &Path, mut progress: impl FnMut(u64, u64)) 
     let mut damaged: Vec<String> = Vec::new();
     let mut buf = vec![0u8; 1 << 16];
     let mut done = 0u64;
+    // The file being read, kept open from one piece to the next (a big
+    // file spans hundreds of pieces).
+    let mut open: Option<(usize, File)> = None;
     for (i, expected) in t.pieces.iter().enumerate() {
         let start = i as u64 * t.piece_length;
         let end = (start + t.piece_length).min(total);
         let mut h = Sha1::new();
         let mut readable = true;
-        for (fs, fe, _, p) in spans.iter().filter(|(fs, fe, _, _)| *fe > start && *fs < end) {
+        for (k, (fs, fe, _, p)) in spans.iter().enumerate().filter(|(_, (fs, fe, _, _))| *fe > start && *fs < end) {
             let from = start.max(*fs) - fs;
             let to = end.min(*fe) - fs;
             let res = (|| -> std::io::Result<()> {
                 use std::io::{Seek, SeekFrom};
-                let mut f = File::open(p)?;
+                if open.as_ref().map(|(j, _)| *j) != Some(k) {
+                    open = None;
+                    open = Some((k, File::open(p)?));
+                }
+                let f = &mut open.as_mut().unwrap().1;
                 f.seek(SeekFrom::Start(from))?;
                 let mut left = to - from;
                 while left > 0 {
@@ -663,6 +705,38 @@ mod tests {
         assert!(parse(&make("show", &["x"], -1, 16384)).is_err());
         assert!(parse(&make("show", &["x"], 10, 0)).is_err());
         assert!(parse(&make("show", &["x"], 10, -16384)).is_err());
+        // One hash for 10 bytes in 16 KiB pieces: right. None, or two: refused.
+        let with_pieces = |n: usize| {
+            let mut t = decode(&make("show", &["x"], 10, 16384)).unwrap().0;
+            if let Value::Dict(root) = &mut t {
+                if let Some(Value::Dict(info)) = root.get_mut(b"info".as_slice()) {
+                    info.insert(b"pieces".to_vec(), Value::Bytes(vec![0; 20 * n]));
+                }
+            }
+            t.to_bytes()
+        };
+        assert!(parse(&with_pieces(1)).is_ok());
+        assert!(parse(&with_pieces(0)).unwrap_err().contains("piece hashes"));
+        assert!(parse(&with_pieces(2)).is_err());
+        // Both file models at once.
+        let mut t = decode(&make("show", &["x"], 10, 16384)).unwrap().0;
+        if let Value::Dict(root) = &mut t {
+            if let Some(Value::Dict(info)) = root.get_mut(b"info".as_slice()) {
+                info.insert(b"length".to_vec(), Value::Int(10));
+            }
+        }
+        assert!(parse(&t.to_bytes()).is_err());
+        // A key given twice.
+        assert!(decode(b"d4:infoi1e4:infoi2ee").unwrap_err().contains("twice"));
+        // Non-canonical bencode.
+        for bad in [&b"05:hello"[..], b"i+5e", b"i-0e", b"i03e", b"ie"] {
+            assert!(decode(bad).is_err(), "{}", String::from_utf8_lossy(bad));
+        }
+        assert!(decode(b"i-3e").is_ok() && decode(b"i0e").is_ok() && decode(b"0:").is_ok());
+        // A single-file torrent of 10 bytes with no hashes (the reviewer's
+        // example) never verifies as complete: it doesn't parse.
+        let single = b"d4:infod6:lengthi10e4:name1:x12:piece lengthi16384e6:pieces0:ee";
+        assert!(parse(single).is_err());
     }
 
     #[test]

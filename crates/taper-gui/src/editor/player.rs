@@ -169,7 +169,7 @@ impl Player {
 
     /// What recentering sees and does, while it's on.
     pub fn recenter_status(&self) -> Option<taper_core::recenter::Status> {
-        *self.shared.recenter.lock().unwrap()
+        *self.shared.recenter.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// Peak level (linear) of each of the file's channels for the audio
@@ -183,7 +183,7 @@ impl Player {
         if !self.is_playing() {
             return (out, heard);
         }
-        let mut q = self.shared.channel_peaks.lock().unwrap();
+        let mut q = self.shared.channel_peaks.lock().unwrap_or_else(|e| e.into_inner());
         while q.front().is_some_and(|(start, _, _)| *start <= pos) {
             let (_, peaks, post) = q.pop_front().unwrap();
             heard = post;
@@ -195,7 +195,7 @@ impl Player {
     }
 
     pub fn warning(&self) -> Option<String> {
-        self.shared.warning.lock().unwrap().clone()
+        self.shared.warning.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 }
 
@@ -306,11 +306,11 @@ fn make_preview(
 ) -> Preview {
     let p = match Preview::new_live(src.format, opts, out_rate, pool) {
         Ok(p) => {
-            *shared.warning.lock().unwrap() = None;
+            *shared.warning.lock().unwrap_or_else(|e| e.into_inner()) = None;
             p
         }
         Err(e) => {
-            *shared.warning.lock().unwrap() = Some(format!("playing as recorded: {e}"));
+            *shared.warning.lock().unwrap_or_else(|e| e.into_inner()) = Some(format!("playing as recorded: {e}"));
             Preview::new(src.format, &ProcessOptions::default(), out_rate).expect("plain preview")
         }
     };
@@ -342,6 +342,8 @@ fn decode(
     ctx: eframe::egui::Context,
 ) {
     const CHUNK: usize = 2048;
+    // Silence pushed past the estimated hold at the end, in case it is low.
+    const DRAIN_SPARE: u64 = 2048;
     let mut pool = PluginPool::default();
     let mut preview = make_preview(&src, &opts, out_rate, &shared, &mut pool);
     let mut input = Vec::new();
@@ -350,6 +352,9 @@ fn decode(
     let mut pending: Vec<f32> = Vec::new();
     // Source frame of the next read.
     let mut at = 0u64;
+    // Frames of silence pushed after the end of the recording, to bring
+    // out what the chain still holds.
+    let mut drained = 0u64;
     let ch = src.format.channels.max(1) as usize;
     loop {
         if shared.quit.load(Ordering::Relaxed) {
@@ -365,9 +370,10 @@ fn decode(
                     }
                     pending.clear();
                     at = frame;
-                    shared.channel_peaks.lock().unwrap().clear();
+                    drained = 0;
+                    shared.channel_peaks.lock().unwrap_or_else(|e| e.into_inner()).clear();
                     if let Err(e) = src.seek(frame) {
-                        *shared.warning.lock().unwrap() = Some(e);
+                        *shared.warning.lock().unwrap_or_else(|e| e.into_inner()) = Some(e);
                     }
                     shared.base.store(frame, Ordering::Relaxed);
                     shared.played.store(0, Ordering::Relaxed);
@@ -377,7 +383,7 @@ fn decode(
                 Ok(Cmd::Options(o)) => {
                     opts = *o;
                     rebuild(&mut preview, &src, &opts, out_rate, &shared, &mut pool);
-                    *shared.recenter.lock().unwrap() = preview.recenter_status();
+                    *shared.recenter.lock().unwrap_or_else(|e| e.into_inner()) = preview.recenter_status();
                     ctx.request_repaint();
                 }
                 Err(TryRecvError::Empty) => break,
@@ -386,16 +392,28 @@ fn decode(
         }
         if pending.is_empty() && !shared.ended.load(Ordering::Relaxed) {
             if let Err(e) = src.read(CHUNK, &mut input) {
-                *shared.warning.lock().unwrap() = Some(e);
+                *shared.warning.lock().unwrap_or_else(|e| e.into_inner()) = Some(e);
                 shared.ended.store(true, Ordering::Relaxed);
                 continue;
             }
             if input.is_empty() {
-                shared.ended.store(true, Ordering::Relaxed);
-                continue;
+                // The chain holds the last moments back: the plugins'
+                // latency, and the resampler's filter when the device runs
+                // at another rate. Push them out with silence, re-reading
+                // the latency each time and with a block to spare, so the
+                // end of the recording is heard even if an estimate is low.
+                let hold = preview.latency() + if out_rate != src.format.sample_rate { 1024 } else { 0 };
+                let want = if hold == 0 { 0 } else { hold + DRAIN_SPARE };
+                if drained >= want {
+                    shared.ended.store(true, Ordering::Relaxed);
+                    continue;
+                }
+                let n = (want - drained).min(CHUNK as u64);
+                drained += n;
+                input.resize(n as usize * ch, 0.0);
             }
             if let Err(e) = preview.process(&input, &mut out) {
-                *shared.warning.lock().unwrap() = Some(e.to_string());
+                *shared.warning.lock().unwrap_or_else(|e| e.into_inner()) = Some(e.to_string());
             }
             // The tracks' levels as heard, or failing that the channels as recorded.
             let entry = match preview.take_track_peaks() {
@@ -412,7 +430,7 @@ fn decode(
                 }
             };
             {
-                let mut q = shared.channel_peaks.lock().unwrap();
+                let mut q = shared.channel_peaks.lock().unwrap_or_else(|e| e.into_inner());
                 // Far more than the ring holds; only a stalled GUI gets here.
                 if q.len() > 512 {
                     q.pop_front();
@@ -420,7 +438,7 @@ fn decode(
                 q.push_back(entry);
             }
             at += (input.len() / ch) as u64;
-            *shared.recenter.lock().unwrap() = preview.recenter_status();
+            *shared.recenter.lock().unwrap_or_else(|e| e.into_inner()) = preview.recenter_status();
             if preview.out_channels() == 1 {
                 pending.extend(out.iter().flat_map(|&s| [s, s]));
             } else {

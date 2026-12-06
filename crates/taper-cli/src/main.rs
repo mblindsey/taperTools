@@ -548,7 +548,7 @@ struct OutArgs {
     #[arg(long, default_value_t = 1)]
     flac_threads: u32,
     /// WavPack mode: fast, normal, high or very-high
-    #[arg(long, default_value = "high")]
+    #[arg(long, default_value = "high", value_parser = ["fast", "f", "normal", "n", "high", "h", "very-high", "veryhigh", "hh"], ignore_case = true)]
     wv_mode: String,
     /// WavPack extra processing, 0-6
     #[arg(long, default_value_t = 0, value_parser = clap::value_parser!(u8).range(0..=6))]
@@ -577,6 +577,7 @@ impl OutArgs {
             "fast" | "f" => WavpackMode::Fast,
             "normal" | "n" => WavpackMode::Normal,
             "very-high" | "veryhigh" | "hh" => WavpackMode::VeryHigh,
+            // "high" or "h": anything else was refused when reading the arguments.
             _ => WavpackMode::High,
         };
         OutputSpec {
@@ -778,7 +779,7 @@ fn parallel<T: Sync>(
                 let i = next.fetch_add(1, Ordering::SeqCst);
                 let Some(item) = items.get(i) else { break };
                 let res = f(item);
-                let _g = out.lock().unwrap();
+                let _g = out.lock().unwrap_or_else(|e| e.into_inner());
                 match res {
                     Ok(msg) => println!("{msg}"),
                     Err(e) => {
@@ -908,58 +909,78 @@ fn run(cmd: Cmd) -> Result<bool> {
                 cue::generate_joined(&name, &lens, &[])
             };
             match output {
-                Some(o) => std::fs::write(&o, text).with_context(|| o.display().to_string())?,
+                Some(o) => taper_core::util::write_file_replacing(&o, text.as_bytes())?,
                 None => print!("{text}"),
             }
             Ok(true)
         }
         Cmd::Trim { files, begin_only, end_only, sector_aligned, suffix, out } => {
             let spec = out.spec(OutputFormat::Wav);
-            each_file(&files, |f| {
-                let dest = spec.path_for(f, &suffix);
-                let (s, e) = ops::trim(f, &dest, !end_only, !begin_only, sector_aligned, &spec)?;
-                let fmt = audio::info(&dest)?.format;
-                Ok(format!(
-                    "trimmed {} from start, kept {}  -> {}",
-                    format_length(s, fmt),
-                    format_length(e - s, fmt),
-                    dest.display()
-                ))
-            })
+            each_file_to(
+                &files,
+                |f| Ok(Some(spec.path_for(f, &suffix))),
+                |f| {
+                    let dest = spec.path_for(f, &suffix);
+                    let (s, e) = ops::trim(f, &dest, !end_only, !begin_only, sector_aligned, &spec)?;
+                    let fmt = audio::info(&dest)?.format;
+                    Ok(format!(
+                        "trimmed {} from start, kept {}  -> {}",
+                        format_length(s, fmt),
+                        format_length(e - s, fmt),
+                        dest.display()
+                    ))
+                },
+            )
         }
         Cmd::Pad { files, begin, suffix, out } => {
             let spec = out.spec(OutputFormat::Wav);
-            each_file(&files, |f| {
-                let dest = spec.path_for(f, &suffix);
-                let n = ops::pad(f, &dest, begin, &spec)?;
-                Ok(format!("added {n} bytes of silence  -> {}", dest.display()))
-            })
+            each_file_to(
+                &files,
+                |f| Ok(Some(spec.path_for(f, &suffix))),
+                |f| {
+                    let dest = spec.path_for(f, &suffix);
+                    let n = ops::pad(f, &dest, begin, &spec)?;
+                    Ok(format!("added {n} bytes of silence  -> {}", dest.display()))
+                },
+            )
         }
         Cmd::Strip { files, suffix, out } => {
             let spec = out.spec(OutputFormat::Wav);
-            each_file(&files, |f| {
-                let dest = spec.path_for(f, &suffix);
-                ops::convert(f, &dest, &spec)?;
-                Ok(format!("-> {}", dest.display()))
-            })
+            each_file_to(
+                &files,
+                |f| Ok(Some(spec.path_for(f, &suffix))),
+                |f| {
+                    let dest = spec.path_for(f, &suffix);
+                    ops::convert(f, &dest, &spec)?;
+                    Ok(format!("-> {}", dest.display()))
+                },
+            )
         }
         Cmd::Resample { files, rate, bits, dither, suffix, out } => {
             if rate.is_none() && bits.is_none() {
                 bail!("give --rate and/or --bits");
             }
-            each_file(&files, |f| {
+            each_file_to(
+                &files,
+                |f| Ok(Some(spec_like_input(&out, f)?.path_for(f, &suffix))),
+                |f| {
+                    let spec = spec_like_input(&out, f)?;
+                    let dest = spec.path_for(f, &suffix);
+                    ops::resample_dithered(f, &dest, rate, bits, dither, &spec)?;
+                    Ok(format!("-> {}", dest.display()))
+                },
+            )
+        }
+        Cmd::Deemph { files, suffix, out } => each_file_to(
+            &files,
+            |f| Ok(Some(spec_like_input(&out, f)?.path_for(f, &suffix))),
+            |f| {
                 let spec = spec_like_input(&out, f)?;
                 let dest = spec.path_for(f, &suffix);
-                ops::resample_dithered(f, &dest, rate, bits, dither, &spec)?;
+                ops::deemphasize(f, &dest, &spec)?;
                 Ok(format!("-> {}", dest.display()))
-            })
-        }
-        Cmd::Deemph { files, suffix, out } => each_file(&files, |f| {
-            let spec = spec_like_input(&out, f)?;
-            let dest = spec.path_for(f, &suffix);
-            ops::deemphasize(f, &dest, &spec)?;
-            Ok(format!("-> {}", dest.display()))
-        }),
+            },
+        ),
         Cmd::Process(a) => process_cmd(*a),
         Cmd::Render(a) => render_cmd(*a),
         Cmd::Levels { files, channels } => levels_cmd(&files, channels.as_ref().map(|c| c.0.as_slice())),
@@ -1033,8 +1054,27 @@ fn run(cmd: Cmd) -> Result<bool> {
 }
 
 fn each_file(files: &[PathBuf], f: impl Fn(&Path) -> Result<String>) -> Result<bool> {
+    each_file_to(files, |_| Ok(None), f)
+}
+
+/// [`each_file`] for jobs that write one output per file: `dest` names it,
+/// and the whole batch's outputs are checked first (see
+/// `util::check_batch_outputs`), before anything is written.
+fn each_file_to(
+    files: &[PathBuf],
+    dest: impl Fn(&Path) -> Result<Option<PathBuf>>,
+    f: impl Fn(&Path) -> Result<String>,
+) -> Result<bool> {
+    let inputs = audio_inputs(files)?;
+    let mut pairs = Vec::new();
+    for p in &inputs {
+        if let Some(d) = dest(p)? {
+            pairs.push((std::slice::from_ref(p), d));
+        }
+    }
+    taper_core::util::check_batch_outputs(&pairs)?;
     let mut ok = true;
-    for p in audio_inputs(files)? {
+    for p in inputs {
         match f(&p) {
             Ok(m) => println!("{}: {m}", p.display()),
             Err(e) => {
@@ -1068,6 +1108,9 @@ fn convert(a: ConvertArgs, forced: Option<OutputFormat>) -> Result<bool> {
         }
         spec.format = f;
     }
+    let pairs: Vec<(&[PathBuf], PathBuf)> =
+        files.iter().map(|f| (std::slice::from_ref(f), spec.path_for(f, ""))).collect();
+    taper_core::util::check_batch_outputs(&pairs)?;
     let written: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
     let ok = parallel(
         &files,
@@ -1088,7 +1131,7 @@ fn convert(a: ConvertArgs, forced: Option<OutputFormat>) -> Result<bool> {
             if a.delete_source {
                 std::fs::remove_file(f).with_context(|| format!("could not delete {}", f.display()))?;
             }
-            written.lock().unwrap().push(dest.clone());
+            written.lock().unwrap_or_else(|e| e.into_inner()).push(dest.clone());
             Ok(format!("OK      {} -> {}", f.display(), dest.display()))
         },
         |f| f.display().to_string(),
@@ -1124,7 +1167,7 @@ fn write_checksums_per_folder(kind: ChecksumKind, files: &[PathBuf]) -> Result<(
     for (dir, list) in by_dir {
         let out = default_checksum_path(&dir, kind);
         let text = checksum::create(kind, &list, &out, |_| {})?;
-        std::fs::write(&out, text).with_context(|| out.display().to_string())?;
+        taper_core::util::write_file_replacing(&out, text.as_bytes())?;
         println!("Wrote {}", out.display());
     }
     Ok(())
@@ -1174,7 +1217,7 @@ fn checksum_cmd(c: ChecksumCmd) -> Result<bool> {
                 bail!("{} already exists (use --force to replace it)", out.display());
             }
             let text = checksum::create(kind, &list, &out, |p| eprintln!("  {}", p.display()))?;
-            std::fs::write(&out, text).with_context(|| out.display().to_string())?;
+            taper_core::util::write_file_new_or_replacing(&out, force, text.as_bytes())?;
             println!("Wrote {} ({} files)", out.display(), list.len());
             Ok(true)
         }
@@ -1373,7 +1416,7 @@ fn torrent_cmd(t: TorrentCmd) -> Result<bool> {
             }
             let abs = std::fs::canonicalize(&path)?;
             let bytes = torrent::create(&abs, &opts, |_, _| {})?;
-            std::fs::write(&out, &bytes).with_context(|| out.display().to_string())?;
+            taper_core::util::write_file_new_or_replacing(&out, force, &bytes)?;
             let t = torrent::parse(&bytes).map_err(|e| anyhow!(e))?;
             println!(
                 "Wrote {} ({} files, {} pieces of {} KiB, info hash {})",
@@ -2670,7 +2713,7 @@ fn infofile_cmd(a: InfoArgs) -> Result<bool> {
     if out.exists() && !a.force {
         bail!("{} already exists (use --force to replace it)", out.display());
     }
-    std::fs::write(&out, text).with_context(|| format!("writing {}", out.display()))?;
+    taper_core::util::write_file_new_or_replacing(&out, a.force, text.as_bytes())?;
     println!("Wrote {}", out.display());
     Ok(true)
 }

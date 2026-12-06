@@ -161,7 +161,7 @@ impl PeakJob {
         std::thread::spawn(move || {
             let res = scan(&src, &peaks, &done, &cancel, &ctx);
             if let Err(e) = res {
-                *error.lock().unwrap() = Some(e);
+                *error.lock().unwrap_or_else(|e| e.into_inner()) = Some(e);
             }
             finished.store(true, Ordering::Relaxed);
             ctx.request_repaint();
@@ -179,7 +179,7 @@ fn scan(
 ) -> Result<(), String> {
     let mut src = super::open_recording(rec)?;
     let ch = src.format.channels as usize;
-    let bucket = peaks.lock().unwrap().finest_bucket() as usize;
+    let bucket = peaks.lock().unwrap_or_else(|e| e.into_inner()).finest_bucket() as usize;
     // Read many buckets at a time, then hand them over under one lock.
     let per_read = bucket * (65536 / bucket).max(1);
     let mut buf = Vec::new();
@@ -210,7 +210,7 @@ fn scan(
         }
         total += (buf.len() / ch) as u64;
         {
-            let mut p = peaks.lock().unwrap();
+            let mut p = peaks.lock().unwrap_or_else(|e| e.into_inner());
             for b in ready.chunks_exact(ch) {
                 p.push(b);
             }
@@ -222,7 +222,7 @@ fn scan(
             last_paint = std::time::Instant::now();
         }
     }
-    let mut p = peaks.lock().unwrap();
+    let mut p = peaks.lock().unwrap_or_else(|e| e.into_inner());
     if in_bucket > 0 {
         p.push(&acc);
     }
@@ -245,7 +245,7 @@ mod tests {
         let t = std::time::Instant::now();
         let ctx = eframe::egui::Context::default();
         scan(&super::Recording::file(&path), &peaks, &AtomicU64::new(0), &AtomicBool::new(false), &ctx).unwrap();
-        let p = peaks.lock().unwrap();
+        let p = peaks.lock().unwrap_or_else(|e| e.into_inner());
         let pairs: usize = p.levels.iter().map(|l| l.data.len()).sum();
         println!(
             "{:.1} min of audio scanned in {:.2?}; {} levels, {:.1} MB of peaks",

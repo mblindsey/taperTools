@@ -30,6 +30,9 @@ ureq = { version = "3.5", features = ["json"] }
 vst3 = "0.3.0"
 libloading = "0.9"
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [build-dependencies]
 cc = "1"
 

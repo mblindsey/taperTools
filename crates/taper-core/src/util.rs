@@ -94,29 +94,362 @@ pub fn has_ext(p: &Path, exts: &[&str]) -> bool {
     p.extension().and_then(|e| e.to_str()).map(|e| exts.iter().any(|x| x.eq_ignore_ascii_case(e))).unwrap_or(false)
 }
 
-/// Write to a temporary file next to `dest`, then move it into place, so an
-/// output can safely replace its own input and a failure leaves no half file.
-pub fn write_replacing<T>(dest: &Path, f: impl FnOnce(&Path) -> Result<T>) -> Result<T> {
+/// Read a whole file that should be small (a cue sheet, torrent, project,
+/// checksum list, picture), refusing one over `max` bytes: these often come
+/// from someone else, and a huge one would only use up memory.
+pub fn read_capped(path: &Path, max: u64) -> Result<Vec<u8>> {
+    use std::io::Read;
+    let f = std::fs::File::open(path).at(path)?;
+    let mut bytes = Vec::new();
+    f.take(max + 1).read_to_end(&mut bytes).at(path)?;
+    if bytes.len() as u64 > max {
+        return Err(Error::format(path, format!("too large (over {} MiB) for this kind of file", max >> 20)));
+    }
+    Ok(bytes)
+}
+
+/// [`read_capped`] as UTF-8 text.
+pub fn read_text_capped(path: &Path, max: u64) -> Result<String> {
+    String::from_utf8(read_capped(path, max)?).map_err(|_| Error::format(path, "not UTF-8 text"))
+}
+
+/// Reserve a new, empty temporary file next to `dest` and return its path.
+///
+/// The name is hidden (`.NAME.PID-N.taper-tmp`), unique to this process and
+/// call, and the file is created exclusively: an existing file or link of
+/// that name (a leftover, or one planted to point elsewhere) is never
+/// opened or followed, so writing the temporary file can't truncate some
+/// other file, and two writers never share one.
+pub fn reserve_temp(dest: &Path) -> Result<PathBuf> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
     let name = dest.file_name().ok_or_else(|| Error::msg(format!("bad output path {}", dest.display())))?;
-    let mut tmp_name = std::ffi::OsString::from(".");
-    tmp_name.push(name);
-    tmp_name.push(".taper-tmp");
-    let tmp = dest.with_file_name(tmp_name);
-    match f(&tmp) {
-        Ok(v) => {
-            // On Windows this fails when another program has `dest` open (a
-            // player, say); don't leave the hidden temporary file behind.
-            if let Err(e) = std::fs::rename(&tmp, dest) {
-                let _ = std::fs::remove_file(&tmp);
-                return Err(Error::Io { path: dest.to_path_buf(), source: e });
-            }
-            Ok(v)
-        }
-        Err(e) => {
-            let _ = std::fs::remove_file(&tmp);
-            Err(e)
+    for _ in 0..100 {
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let mut tmp_name = std::ffi::OsString::from(".");
+        tmp_name.push(name);
+        tmp_name.push(format!(".{}-{n}.taper-tmp", std::process::id()));
+        let tmp = dest.with_file_name(tmp_name);
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp) {
+            Ok(_) => return Ok(tmp),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(Error::Io { path: tmp, source: e }),
         }
     }
+    Err(Error::msg(format!("couldn't make a temporary file next to {}", dest.display())))
+}
+
+/// Removes a temporary file when dropped (on an error return or a panic)
+/// unless [`TempGuard::keep`] was called after it was moved into place.
+pub struct TempGuard<'a>(Option<&'a Path>);
+
+impl<'a> TempGuard<'a> {
+    pub fn new(tmp: &'a Path) -> TempGuard<'a> {
+        TempGuard(Some(tmp))
+    }
+    /// The file has been published: leave its old name alone.
+    pub fn keep(mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for TempGuard<'_> {
+    fn drop(&mut self) {
+        if let Some(p) = self.0 {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+}
+
+/// Move the finished temporary file `tmp` onto `dest`. With `replace`
+/// false, an existing `dest` is never replaced, even one that appeared
+/// while the file was being written: the move fails instead.
+///
+/// `tmp` should already be on disk ([`sync_file`]): the move is made
+/// durable here, so a crash right after can't leave `dest` gone or empty.
+pub fn publish(tmp: &Path, dest: &Path, replace: bool) -> Result<()> {
+    use std::io::ErrorKind;
+    let r = if replace {
+        std::fs::rename(tmp, dest)
+    } else {
+        // A move that refuses to replace, where the system has one (Linux,
+        // macOS, Windows; FAT/exFAT drives included). Otherwise a hard link,
+        // which also fails when `dest` exists, atomically; then the
+        // temporary name goes (if it can't, `dest` is still in place, so
+        // that isn't an error). Last, for file systems with neither (some
+        // network shares): claim `dest` by creating it exclusively and move
+        // the finished file over that empty claim of ours.
+        match rename_noreplace(tmp, dest) {
+            Err(e) if e.kind() == ErrorKind::Unsupported => match std::fs::hard_link(tmp, dest) {
+                Ok(()) => {
+                    let _ = std::fs::remove_file(tmp);
+                    Ok(())
+                }
+                Err(e) if e.kind() == ErrorKind::AlreadyExists => Err(e),
+                Err(_) => claim_then_rename(tmp, dest),
+            },
+            r => r,
+        }
+    };
+    match r {
+        Ok(()) => {
+            sync_dir(dest);
+            Ok(())
+        }
+        Err(e) => {
+            let _ = std::fs::remove_file(tmp);
+            if e.kind() == ErrorKind::AlreadyExists {
+                Err(Error::msg(format!("{} already exists", dest.display())))
+            } else {
+                Err(Error::Io { path: dest.to_path_buf(), source: e })
+            }
+        }
+    }
+}
+
+/// Put a finished file's contents on disk before it is moved into place.
+pub fn sync_file(path: &Path) -> Result<()> {
+    // Windows can flush only a file opened for writing.
+    std::fs::OpenOptions::new().write(true).open(path).and_then(|f| f.sync_all()).at(path)
+}
+
+/// Make a move in `path`'s folder durable (Unix; Windows has no equivalent
+/// and doesn't need one). Best effort.
+fn sync_dir(path: &Path) {
+    #[cfg(unix)]
+    if let Some(dir) = path.parent() {
+        let dir = if dir.as_os_str().is_empty() { Path::new(".") } else { dir };
+        if let Ok(d) = std::fs::File::open(dir) {
+            let _ = d.sync_all();
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+}
+
+/// Move `tmp` to `dest` unless `dest` exists, in one step. Fails with
+/// `Unsupported` where the system or the file system can't.
+fn rename_noreplace(tmp: &Path, dest: &Path) -> std::io::Result<()> {
+    use std::io::{Error as IoError, ErrorKind};
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let c = |p: &Path| {
+            std::ffi::CString::new(p.as_os_str().as_bytes()).map_err(|_| IoError::from(ErrorKind::InvalidInput))
+        };
+        let (from, to) = (c(tmp)?, c(dest)?);
+        #[cfg(target_os = "linux")]
+        // SAFETY: renameat2 reads the two NUL-terminated paths only.
+        let r = unsafe {
+            libc::syscall(libc::SYS_renameat2, libc::AT_FDCWD, from.as_ptr(), libc::AT_FDCWD, to.as_ptr(), 1u32) as i32
+        };
+        #[cfg(target_os = "macos")]
+        let r = {
+            extern "C" {
+                fn renamex_np(from: *const std::ffi::c_char, to: *const std::ffi::c_char, flags: u32) -> i32;
+            }
+            const RENAME_EXCL: u32 = 0x4;
+            // SAFETY: renamex_np reads the two NUL-terminated paths only.
+            unsafe { renamex_np(from.as_ptr(), to.as_ptr(), RENAME_EXCL) }
+        };
+        if r == 0 {
+            return Ok(());
+        }
+        let e = IoError::last_os_error();
+        return match e.raw_os_error() {
+            Some(libc::EINVAL | libc::ENOSYS | libc::ENOTSUP) => Err(ErrorKind::Unsupported.into()),
+            #[allow(unreachable_patterns)]
+            Some(libc::EOPNOTSUPP) => Err(ErrorKind::Unsupported.into()),
+            _ => Err(e),
+        };
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn MoveFileExW(from: *const u16, to: *const u16, flags: u32) -> i32;
+        }
+        let w = |p: &Path| p.as_os_str().encode_wide().chain(Some(0)).collect::<Vec<u16>>();
+        let (from, to) = (w(tmp), w(dest));
+        // Without MOVEFILE_REPLACE_EXISTING the move fails if `dest` exists.
+        // SAFETY: both are NUL-terminated wide strings that outlive the call.
+        if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), 0) } != 0 {
+            return Ok(());
+        }
+        return Err(IoError::last_os_error());
+    }
+    #[allow(unreachable_code)]
+    {
+        let _ = (tmp, dest);
+        Err(ErrorKind::Unsupported.into())
+    }
+}
+
+/// The no-replace publish where neither a no-replace move nor hard links
+/// are available. A crash between the two steps leaves an empty `dest`.
+fn claim_then_rename(tmp: &Path, dest: &Path) -> std::io::Result<()> {
+    std::fs::OpenOptions::new().write(true).create_new(true).open(dest)?;
+    std::fs::rename(tmp, dest).inspect_err(|_| {
+        let _ = std::fs::remove_file(dest);
+    })
+}
+
+/// Write to a new temporary file next to `dest` (see [`reserve_temp`]),
+/// then move it into place, so an output can safely replace its own input
+/// and a failure leaves no half file and the old `dest` untouched.
+pub fn write_replacing<T>(dest: &Path, f: impl FnOnce(&Path) -> Result<T>) -> Result<T> {
+    write_new_or_replacing(dest, true, f)
+}
+
+/// [`write_replacing`], but with `replace` false an existing `dest` is
+/// left alone and the write fails (see [`publish`]).
+pub fn write_new_or_replacing<T>(dest: &Path, replace: bool, f: impl FnOnce(&Path) -> Result<T>) -> Result<T> {
+    let tmp = reserve_temp(dest)?;
+    // The temporary file goes on any error, or if `f` panics.
+    let guard = TempGuard::new(&tmp);
+    let v = f(&tmp)?;
+    sync_file(&tmp)?;
+    // On Windows this fails when another program has `dest` open (a
+    // player, say).
+    publish(&tmp, dest, replace)?;
+    guard.keep();
+    Ok(v)
+}
+
+/// Write `bytes` to `dest` through a temporary file, so the previous `dest`
+/// (a project, settings) survives a failed or interrupted write.
+pub fn write_file_replacing(dest: &Path, bytes: &[u8]) -> Result<()> {
+    write_file_new_or_replacing(dest, true, bytes)
+}
+
+/// [`write_file_replacing`], but with `replace` false an existing `dest`
+/// (even one that appears meanwhile) is left alone and the write fails
+/// with "… already exists".
+pub fn write_file_new_or_replacing(dest: &Path, replace: bool, bytes: &[u8]) -> Result<()> {
+    write_new_or_replacing(dest, replace, |tmp| {
+        use std::io::Write;
+        let mut f = std::fs::OpenOptions::new().write(true).truncate(true).open(tmp).at(tmp)?;
+        f.write_all(bytes).at(tmp)?;
+        f.sync_all().at(tmp)?;
+        Ok(())
+    })
+}
+
+/// Check a whole batch's outputs before anything is written: no two
+/// outputs may be the same file, and no output may be another job's input
+/// (converting `a/song.wav` and `b/song.wav` into one folder, or writing
+/// over a file that is still to be read). An output that is its own input
+/// is left to the operation, which may allow it (fixing in place).
+///
+/// Paths are compared as the file system sees them: through links, and
+/// ignoring letter case where the volume does (see `ignores_case`).
+pub fn check_batch_outputs(pairs: &[(&[PathBuf], PathBuf)]) -> Result<()> {
+    let key = |p: &Path| -> PathBuf {
+        // Resolve as much of the path as exists (through links), so outputs
+        // in folders not made yet still compare by where they will land.
+        // Past the first missing part nothing can be a link, so `..` there
+        // simply goes up.
+        let mut real = std::env::current_dir().unwrap_or_default();
+        let mut resolved = true;
+        for c in p.components() {
+            use std::path::Component;
+            match c {
+                Component::CurDir => {}
+                Component::ParentDir if !resolved => {
+                    real.pop();
+                }
+                Component::Prefix(_) | Component::RootDir => real.push(c),
+                _ => {
+                    real.push(c);
+                    if resolved {
+                        match std::fs::canonicalize(&real) {
+                            Ok(r) => real = r,
+                            Err(_) => resolved = false,
+                        }
+                    }
+                }
+            }
+        }
+        // Folders that ignore case (the default on Windows and macOS, but
+        // either can be set up the other way) compare names without it.
+        if real.parent().is_some_and(ignores_case) {
+            PathBuf::from(real.to_string_lossy().to_lowercase())
+        } else {
+            real
+        }
+    };
+    let outs: Vec<PathBuf> = pairs.iter().map(|(_, d)| key(d)).collect();
+    for (i, out) in outs.iter().enumerate() {
+        if let Some(j) = outs[..i].iter().position(|o| o == out) {
+            return Err(Error::msg(format!(
+                "{} and {} would both be written to {}: rename one, or use another output folder",
+                pairs[j].0.first().map(|p| p.display().to_string()).unwrap_or_default(),
+                pairs[i].0.first().map(|p| p.display().to_string()).unwrap_or_default(),
+                pairs[i].1.display()
+            )));
+        }
+        for (j, (inputs, _)) in pairs.iter().enumerate() {
+            if j == i {
+                continue;
+            }
+            if let Some(input) = inputs.iter().find(|p| key(p) == *out) {
+                return Err(Error::msg(format!(
+                    "{} would be written over {}, which is also being read: use another output folder or format",
+                    pairs[i].1.display(),
+                    input.display()
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Whether the file system holding the folder `dir` treats names that
+/// differ only in case as the same: tried by looking up the nearest
+/// existing folder (with a letter in its name, on the same volume) under
+/// its name in other case. When that can't tell, it is taken to ignore
+/// case, the careful answer: a false match only stops a batch, a missed
+/// one could let two outputs land on one file.
+fn ignores_case(dir: &Path) -> bool {
+    #[cfg(unix)]
+    let mut volume = None;
+    let mut d = dir;
+    loop {
+        if let Ok(m) = std::fs::metadata(d) {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                let v = *volume.get_or_insert(m.dev());
+                if v != m.dev() {
+                    break;
+                }
+            }
+            #[cfg(not(unix))]
+            let _ = &m;
+            if let Some(name) = d.file_name().and_then(|n| n.to_str()) {
+                let flipped: String = name
+                    .chars()
+                    .map(|c| if c.is_lowercase() { c.to_ascii_uppercase() } else { c.to_ascii_lowercase() })
+                    .collect();
+                if flipped != name {
+                    let other = d.with_file_name(flipped);
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::MetadataExt;
+                        return std::fs::metadata(&other).is_ok_and(|o| o.dev() == m.dev() && o.ino() == m.ino());
+                    }
+                    #[cfg(not(unix))]
+                    return other.exists();
+                }
+            }
+        }
+        match d.parent() {
+            Some(p) if !p.as_os_str().is_empty() => d = p,
+            _ => break,
+        }
+    }
+    true
 }
 
 /// `path` relative to `base`, using forward slashes (the convention in
@@ -221,6 +554,138 @@ pub fn output_path(input: &Path, dir: Option<&Path>, suffix: &str, ext: &str) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn batch_outputs_never_collide() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        for n in ["a", "b", "out"] {
+            std::fs::create_dir(d.join(n)).unwrap();
+        }
+        std::fs::write(d.join("a/song.wav"), b"1").unwrap();
+        std::fs::write(d.join("b/song.wav"), b"2").unwrap();
+        std::fs::write(d.join("out/song.flac"), b"3").unwrap();
+        let (a, b, f) = ([d.join("a/song.wav")], [d.join("b/song.wav")], [d.join("out/song.flac")]);
+        // Same stem from two folders into one.
+        let e = check_batch_outputs(&[(&a, d.join("out/song.flac")), (&b, d.join("out/./song.flac"))]).unwrap_err();
+        assert!(e.to_string().contains("both be written"), "{e}");
+        // One job's output is another's input.
+        let e = check_batch_outputs(&[(&a, d.join("out/song.flac")), (&f, d.join("out/song-2.flac"))]).unwrap_err();
+        assert!(e.to_string().contains("also being read"), "{e}");
+        // The message names the input that would be lost, not just the first.
+        let multi = [d.join("a/song.wav"), d.join("out/song.flac")];
+        let e = check_batch_outputs(&[(&a, d.join("out/song.flac")), (&multi, d.join("out/x.flac"))]).unwrap_err();
+        assert!(e.to_string().contains("over ") && e.to_string().ends_with("format"), "{e}");
+        assert!(e.to_string().contains(&*d.join("out/song.flac").display().to_string()), "{e}");
+        assert!(!e.to_string().contains("song.wav"), "{e}");
+        // Names that differ only in case collide only where the folder
+        // ignores case.
+        let (x, y) = (d.join("out/Track.flac"), d.join("out/track.flac"));
+        let r = check_batch_outputs(&[(&a, x), (&b, y)]);
+        assert_eq!(r.is_err(), ignores_case(&d.join("out")), "{r:?}");
+        // Folders not made yet still compare by where they will land.
+        let e = check_batch_outputs(&[(&a, d.join("out/new/x.flac")), (&b, d.join("out/new/../new/x.flac"))]);
+        assert!(e.is_err(), "{e:?}");
+        // Distinct outputs, and in place, are fine.
+        check_batch_outputs(&[(&a, d.join("out/a.flac")), (&b, d.join("out/b.flac")), (&f, d.join("out/song.flac"))])
+            .unwrap();
+    }
+
+    #[test]
+    fn publishing_never_replaces_unless_asked() {
+        let dir = tempfile::tempdir().unwrap();
+        let (tmp, dest) = (dir.path().join("t"), dir.path().join("d"));
+        std::fs::write(&tmp, b"new").unwrap();
+        std::fs::write(&dest, b"theirs").unwrap();
+        // The one-step no-replace move, where the system has it.
+        match rename_noreplace(&tmp, &dest) {
+            Err(e) if e.kind() == std::io::ErrorKind::Unsupported => {}
+            r => assert_eq!(r.unwrap_err().kind(), std::io::ErrorKind::AlreadyExists),
+        }
+        assert_eq!(std::fs::read(&dest).unwrap(), b"theirs");
+        let e = publish(&tmp, &dest, false).unwrap_err();
+        assert!(e.to_string().ends_with("already exists"), "{e}");
+        assert_eq!(std::fs::read(&dest).unwrap(), b"theirs");
+        assert!(!tmp.exists(), "the temporary file goes");
+        std::fs::write(&tmp, b"new").unwrap();
+        std::fs::remove_file(&dest).unwrap();
+        publish(&tmp, &dest, false).unwrap();
+        assert_eq!(std::fs::read(&dest).unwrap(), b"new");
+        assert!(!tmp.exists());
+    }
+
+    #[test]
+    fn a_panicking_write_leaves_no_temporary_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("out.wav");
+        let r = std::panic::catch_unwind(|| {
+            let _ = write_new_or_replacing(&dest, false, |tmp| -> Result<()> {
+                std::fs::write(tmp, b"half").unwrap();
+                panic!("writer broke");
+            });
+        });
+        assert!(r.is_err());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0, "nothing left behind");
+    }
+
+    #[test]
+    fn without_hard_links_an_existing_file_is_still_kept() {
+        // The fallback for FAT/exFAT drives: claiming `dest` fails, atomically,
+        // when anything is already there.
+        let dir = tempfile::tempdir().unwrap();
+        let (tmp, dest) = (dir.path().join("t"), dir.path().join("d"));
+        std::fs::write(&tmp, b"new").unwrap();
+        std::fs::write(&dest, b"theirs").unwrap();
+        let e = claim_then_rename(&tmp, &dest).unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read(&dest).unwrap(), b"theirs");
+        std::fs::remove_file(&dest).unwrap();
+        claim_then_rename(&tmp, &dest).unwrap();
+        assert_eq!(std::fs::read(&dest).unwrap(), b"new");
+        assert!(!tmp.exists());
+    }
+
+    #[test]
+    fn temporary_files_are_new_and_private_to_each_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("out.wav");
+        // A leftover or planted file under the old fixed temporary name is
+        // never opened, let alone followed.
+        let victim = dir.path().join("victim.txt");
+        std::fs::write(&victim, b"keep me").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&victim, dir.path().join(".out.wav.taper-tmp")).unwrap();
+        let (a, b) = (reserve_temp(&dest).unwrap(), reserve_temp(&dest).unwrap());
+        assert_ne!(a, b);
+        assert_eq!(std::fs::read(&a).unwrap(), b"");
+        std::fs::remove_file(&a).unwrap();
+        std::fs::remove_file(&b).unwrap();
+        write_replacing(&dest, |t| std::fs::write(t, b"new audio").at(t)).unwrap();
+        assert_eq!(std::fs::read(&victim).unwrap(), b"keep me");
+        assert_eq!(std::fs::read(&dest).unwrap(), b"new audio");
+
+        // A failed write leaves the old file and no temporary file behind.
+        let r: Result<()> = write_replacing(&dest, |t| {
+            std::fs::write(t, b"half").at(t)?;
+            Err(Error::msg("encoder failed"))
+        });
+        assert!(r.is_err());
+        assert_eq!(std::fs::read(&dest).unwrap(), b"new audio");
+        let names: Vec<String> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert!(!names.iter().any(|n| n.ends_with(".taper-tmp") && n != ".out.wav.taper-tmp"), "{names:?}");
+
+        // Not replacing: a file that appeared meanwhile is kept.
+        let r = write_new_or_replacing(&dest, false, |t| std::fs::write(t, b"other").at(t));
+        assert!(r.unwrap_err().to_string().contains("already exists"));
+        assert_eq!(std::fs::read(&dest).unwrap(), b"new audio");
+        let fresh = dir.path().join("fresh.wav");
+        write_new_or_replacing(&fresh, false, |t| std::fs::write(t, b"x").at(t)).unwrap();
+        assert_eq!(std::fs::read(&fresh).unwrap(), b"x");
+    }
 
     #[test]
     fn natural_order() {

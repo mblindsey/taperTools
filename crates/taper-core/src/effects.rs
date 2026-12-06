@@ -1218,6 +1218,13 @@ pub fn process_items(
     }
     let name = |item: &[PathBuf]| item.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(" + ");
     let last = items.len() - 1;
+    // Every output named before anything is read or written: no two may
+    // collide, and none may land on another item's input.
+    let mut pairs = Vec::new();
+    for item in &items {
+        pairs.push((&item[..], dest(&item[0], &spec_for(&item[0])?)));
+    }
+    crate::util::check_batch_outputs(&pairs)?;
     let measure = opts.normalize.is_some() || opts.true_peak_ceiling.is_some();
     // Pass 1: measure.
     let mut analyses = Vec::new();

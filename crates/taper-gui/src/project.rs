@@ -205,7 +205,8 @@ impl App {
     fn write_project(&mut self, path: &Path) {
         self.capture_plugin_states();
         let text = self.project(path.parent()).to_text();
-        match std::fs::write(path, text) {
+        // Through a temporary file: a failed save keeps the last good one.
+        match taper_core::util::write_file_replacing(path, text.as_bytes()) {
             Ok(()) => {
                 self.status = format!("Saved the project {}", path.display());
                 self.project_path = Some(path.to_path_buf());
@@ -242,7 +243,7 @@ impl App {
     /// Open a project file: its files, recording, processing, splits, show
     /// details and render settings replace what is set up now.
     pub(crate) fn open_project(&mut self, path: &Path, _ctx: &egui::Context) {
-        let text = match std::fs::read_to_string(path) {
+        let text = match taper_core::util::read_text_capped(path, 64 << 20) {
             Ok(t) => t,
             Err(e) => {
                 self.status = format!("Can't open {}: {e}", path.display());

@@ -109,7 +109,6 @@ pub fn compute(kind: ChecksumKind, path: &Path) -> Result<String> {
     }
 }
 
-/// One line of a checksum file.
 /// One line of a checksum file, in the layout the usual tools write.
 pub fn format_line(kind: ChecksumKind, name: &str, value: &str) -> String {
     match kind {
@@ -242,7 +241,15 @@ pub struct VerifyLine {
 pub fn verify(path: &Path, mut progress: impl FnMut(&VerifyLine)) -> Result<Vec<VerifyLine>> {
     let kind = ChecksumKind::from_extension(path)
         .ok_or_else(|| Error::format(path, "unknown checksum file type (expected .md5, .ffp, .st5 or .sfv)"))?;
-    let bytes = std::fs::read(path).at(path)?;
+    // A real checksum file is a few KB (a line per file); one far larger
+    // is refused rather than read into memory.
+    const MAX: u64 = 16 << 20;
+    if std::fs::metadata(path).at(path)?.len() > MAX {
+        return Err(Error::format(path, "too large for a checksum file"));
+    }
+    let mut bytes = Vec::new();
+    std::io::Read::read_to_end(&mut std::io::Read::take(std::fs::File::open(path).at(path)?, MAX), &mut bytes)
+        .at(path)?;
     let text = match String::from_utf8(bytes) {
         Ok(s) => s,
         Err(e) => e.into_bytes().iter().map(|&b| b as char).collect(),

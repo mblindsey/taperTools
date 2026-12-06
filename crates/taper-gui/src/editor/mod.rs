@@ -521,7 +521,7 @@ impl EditorState {
         let rate = f.format.sample_rate;
         let frames = f.frames;
         let (runs, bucket) = {
-            let p = f.peaks.peaks.lock().unwrap();
+            let p = f.peaks.peaks.lock().unwrap_or_else(|e| e.into_inner());
             let bucket = p.finest_bucket();
             let min = ((self.gap_secs * rate as f64) / bucket as f64).ceil().max(1.0) as usize;
             (p.quiet_runs(10f64.powf(self.gap_db / 20.0) as f32, min), bucket)
@@ -585,7 +585,7 @@ impl EditorState {
         let pos = self.position();
         let Some(f) = &self.file else { return };
         let target = {
-            let res = f.clips.result.lock().unwrap();
+            let res = f.clips.result.lock().unwrap_or_else(|e| e.into_inner());
             let Some(Ok(r)) = res.as_ref() else { return };
             if forward { r.next_clip(pos + 1) } else { r.prev_clip(pos) }.map(|e| e.start)
         };
@@ -601,7 +601,7 @@ impl EditorState {
     /// Ask for samples around the view when zoomed in past the overview's detail.
     fn want_detail(&mut self, width: f32) {
         let Some(f) = &self.file else { return };
-        let bucket = f.peaks.peaks.lock().unwrap().finest_bucket() as f64;
+        let bucket = f.peaks.peaks.lock().unwrap_or_else(|e| e.into_inner()).finest_bucket() as f64;
         if self.fpp >= bucket {
             return;
         }
@@ -836,7 +836,7 @@ impl App {
                 ui.add(egui::ProgressBar::new(done).desired_width(160.0).text("reading"));
                 ctx.request_repaint_after(std::time::Duration::from_millis(100));
             }
-            if let Some(e) = f.peaks.error.lock().unwrap().as_ref() {
+            if let Some(e) = f.peaks.error.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
                 ui.colored_label(Color32::LIGHT_RED, e);
             }
         }
@@ -1011,7 +1011,7 @@ impl App {
                 ui.separator();
             }
             let Some(f) = ed.file.as_ref() else { return };
-            let res = f.clips.result.lock().unwrap();
+            let res = f.clips.result.lock().unwrap_or_else(|e| e.into_inner());
             match res.as_ref() {
                 None => {
                     let done = f.clips.done.load(Ordering::Relaxed) as f32 / f.frames.max(1) as f32;
@@ -1131,7 +1131,7 @@ impl App {
                         d = d.set_directory(dir);
                     }
                     if let Some(p) = d.save_file() {
-                        ed.message = match std::fs::write(&p, sheet.to_text(&name)) {
+                        ed.message = match taper_core::util::write_file_replacing(&p, sheet.to_text(&name).as_bytes()) {
                             Ok(()) => format!("Wrote {}", p.display()),
                             Err(e) => format!("Can't write {}: {e}", p.display()),
                         };
@@ -1771,7 +1771,7 @@ fn draw_joins(ed: &EditorState, painter: &egui::Painter, rect: Rect) {
 fn draw_overview(ed: &EditorState, painter: &egui::Painter, rect: Rect, total: u64, pos: u64) {
     let Some(f) = &ed.file else { return };
     painter.rect_filled(rect, 2.0, Color32::from_gray(24));
-    let peaks = f.peaks.peaks.lock().unwrap();
+    let peaks = f.peaks.peaks.lock().unwrap_or_else(|e| e.into_inner());
     let w = rect.width().max(1.0);
     let per = total as f64 / w as f64;
     let mid = rect.center().y;
@@ -1795,7 +1795,7 @@ fn draw_overview(ed: &EditorState, painter: &egui::Painter, rect: Rect, total: u
     drop(peaks);
     let fx = |frame: f64| rect.left() + (frame / total.max(1) as f64 * w as f64) as f32;
     // Clips: red ticks along the top.
-    if let Some(Ok(r)) = f.clips.result.lock().unwrap().as_ref() {
+    if let Some(Ok(r)) = f.clips.result.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
         let mut last = f32::NEG_INFINITY;
         for e in &r.events {
             let x = fx(e.start as f64).floor() + 0.5;
@@ -1889,7 +1889,7 @@ fn draw_wave(ed: &EditorState, painter: &egui::Painter, rect: Rect, rate: u32, p
     }
 
     // Channels, one lane each.
-    let peaks = f.peaks.peaks.lock().unwrap();
+    let peaks = f.peaks.peaks.lock().unwrap_or_else(|e| e.into_inner());
     let ch = peaks.channels.max(1);
     let lane_h = wave.height() / ch as f32;
     let detail = ed.detail.as_ref().filter(|_| ed.fpp < peaks.finest_bucket() as f64);
@@ -1957,7 +1957,7 @@ fn draw_wave(ed: &EditorState, painter: &egui::Painter, rect: Rect, rate: u32, p
 
     // Clips: a red band over the channel, with its edges marked, where the
     // waveform is cut off at full scale.
-    if let Some(Ok(r)) = f.clips.result.lock().unwrap().as_ref() {
+    if let Some(Ok(r)) = f.clips.result.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
         let vs = ed.view_start;
         let ve = vs + ed.fpp * wave.width() as f64;
         // Clips are short; start a little before the view for one that runs into it.

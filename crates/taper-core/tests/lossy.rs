@@ -60,3 +60,26 @@ fn lossy_formats_reject_what_they_cannot_hold() {
     let out = dir.path().join("s.ogg");
     ops::convert(&src, &out, &OutputSpec { format: OutputFormat::Ogg, ..Default::default() }).unwrap();
 }
+
+/// Every CBR bitrate TaperTools accepts is the one in the MP3's frame
+/// file (56 kbps used to be accepted and silently written at 320).
+#[test]
+fn mp3_cbr_bitrates_are_what_was_asked() {
+    use taper_core::lossy::Mp3Mode;
+    assert!("56".parse::<Mp3Mode>().is_err());
+    let dir = tempfile::tempdir().unwrap();
+    let fmt = PcmFormat { sample_rate: 44100, channels: 2, bits_per_sample: 16, float: false };
+    let src = dir.path().join("t.wav");
+    let mut w: Box<dyn PcmWrite> = Box::new(WavWriter::create(&src, fmt).unwrap());
+    w.write(&tone(fmt, 0.5)).unwrap();
+    w.finish().unwrap();
+    for k in [32u16, 40, 48, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320] {
+        let mode: Mp3Mode = k.to_string().parse().unwrap();
+        let mut spec = OutputSpec { format: OutputFormat::Mp3, overwrite: true, ..Default::default() };
+        spec.write.lossy.mp3 = mode;
+        let out = dir.path().join(format!("t{k}.mp3"));
+        ops::convert(&src, &out, &spec).unwrap();
+        let got = lofty::read_from_path(&out).unwrap().properties().audio_bitrate().unwrap();
+        assert!((got as f64 / k as f64 - 1.0).abs() < 0.15, "asked for {k} kbps, got {got}");
+    }
+}

@@ -920,6 +920,12 @@ impl App {
             let spec = self.spec();
             let (ffp, md5) = (self.convert.ffp && spec.format == OutputFormat::Flac, self.convert.md5);
             self.start(ctx, "Convert", move |r| {
+                let pairs: Vec<(&[PathBuf], PathBuf)> =
+                    files.iter().map(|f| (std::slice::from_ref(f), spec.path_for(f, ""))).collect();
+                if let Err(e) = taper_core::util::check_batch_outputs(&pairs) {
+                    r.line(format!("FAILED  {e}"));
+                    return false;
+                }
                 let mut written = Vec::new();
                 let ok = each(&r, &files, |f| {
                     let dest = spec.path_for(f, "");
@@ -1320,7 +1326,7 @@ impl App {
                                 .collect();
                             natural_sort_paths(&mut found);
                             for p in found {
-                                if let Ok(t) = std::fs::read_to_string(&p) {
+                                if let Ok(t) = taper_core::util::read_text_capped(&p, 16 << 20) {
                                     info.checksums
                                         .push((p.file_name().unwrap_or_default().to_string_lossy().into_owned(), t));
                                 }
@@ -1359,7 +1365,7 @@ impl App {
                 .clicked()
             {
                 let path = infofile::default_path(folder.as_ref().unwrap());
-                match std::fs::write(&path, &self.info.preview) {
+                match taper_core::util::write_file_replacing(&path, self.info.preview.as_bytes()) {
                     Ok(()) => self.status = format!("Saved {}", path.display()),
                     Err(e) => self.status = format!("Could not save {}: {e}", path.display()),
                 }
@@ -1528,9 +1534,9 @@ impl App {
         };
         self.start(ctx, "Torrent", move |r| {
             let out = dir.with_extension("torrent");
-            match taper_core::torrent::create(&dir, &opts, |d, t| r.progress(d as usize, t as usize)).and_then(|b| {
-                std::fs::write(&out, b).map_err(|e| taper_core::Error::Io { path: out.clone(), source: e })
-            }) {
+            match taper_core::torrent::create(&dir, &opts, |d, t| r.progress(d as usize, t as usize))
+                .and_then(|b| taper_core::util::write_file_replacing(&out, &b))
+            {
                 Ok(()) => {
                     r.line(format!("OK      wrote {}", out.display()));
                     true
@@ -1607,7 +1613,7 @@ fn write_folder_checksums_kind(r: &Reporter, files: &[PathBuf], kind: ChecksumKi
         let out = dir.join(format!("{name}.{ext}"));
         match checksum::create(kind, &group, &out, |_| {}) {
             Ok(text) => {
-                if let Err(e) = std::fs::write(&out, text) {
+                if let Err(e) = taper_core::util::write_file_replacing(&out, text.as_bytes()) {
                     ok = false;
                     r.line(format!("FAILED  {}: {e}", out.display()));
                 } else {

@@ -64,10 +64,7 @@ pub fn save(key: &std::path::Path, v: &[Setlist]) -> Result<()> {
     }
     let text = serde_json::to_string_pretty(v).map_err(|e| crate::error::Error::msg(e.to_string()))?;
     // Write then rename, so a crash never leaves half a file.
-    let tmp = path.with_extension("json.part");
-    std::fs::write(&tmp, text).at(&tmp)?;
-    std::fs::rename(&tmp, &path).at(&path)?;
-    Ok(())
+    crate::util::write_file_replacing(&path, text.as_bytes())
 }
 
 #[cfg(test)]

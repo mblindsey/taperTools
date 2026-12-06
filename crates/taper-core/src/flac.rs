@@ -357,7 +357,7 @@ impl FlacReader {
             unsafe { ffi::FLAC__stream_decoder_flush(self.dec) };
             return Err(Error::format(&self.path, err.unwrap_or_else(|| format!("can't seek to sample {frame}"))));
         }
-        self.produced = frame * self.info.format.block_align() as u64;
+        self.produced = frame.saturating_mul(self.info.format.block_align() as u64);
         Ok(())
     }
 
