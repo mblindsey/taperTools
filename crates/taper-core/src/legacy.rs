@@ -1,6 +1,7 @@
 //! Shorten (.shn), Monkey's Audio (.ape) and True Audio (.tta).
 //!
-//! Decoding uses pure-Rust codecs: `oxideav-shorten`, `ape-decoder` and
+//! Decoding uses pure-Rust codecs: TaperTools' own Shorten decoder (in
+//! [`crate::shorten`], which also makes seek tables), `ape-decoder` and
 //! `oxideav-tta`; encoding uses `oxideav-shorten`, `oxideav-ape` and
 //! `oxideav-tta`.
 //!
@@ -134,46 +135,47 @@ fn shn_walk(
     bytes: &[u8],
     verbatim: &mut Vec<u8>,
     mut on_frames: impl FnMut(&[i32]) -> bool,
-) -> std::result::Result<oxideav_shorten::ShortenStreamHeader, String> {
-    use oxideav_shorten::DecodedBlock;
-    let mut dec = oxideav_shorten::StreamDecoder::new(bytes).map_err(|e| e.to_string())?;
-    let header = *dec.header();
-    let ch = header.channels as usize;
-    if ch == 0 || ch > 64 {
-        return Err(format!("unsupported channel count {ch}"));
-    }
-    let mut queues: Vec<VecDeque<i32>> = vec![VecDeque::new(); ch];
+) -> std::result::Result<crate::shorten::StreamInfo, String> {
+    use crate::shorten::Event;
+    let mut queues: Vec<VecDeque<i32>> = Vec::new();
     let mut inter = Vec::new();
-    while let Some(block) = dec.next_block().map_err(|e| e.to_string())? {
-        match block {
-            DecodedBlock::Verbatim { bytes } => {
-                let room = SHN_VERBATIM_KEEP.saturating_sub(verbatim.len());
-                verbatim.extend_from_slice(&bytes[..bytes.len().min(room)]);
-            }
-            DecodedBlock::Samples { channel, samples } => {
-                let q = queues.get_mut(channel).ok_or("block for a channel the stream doesn't have")?;
-                q.extend(samples);
-                if q.len() > SHN_MAX_SKEW {
-                    return Err("one channel runs far ahead of the others".into());
-                }
-                let n = queues.iter().map(VecDeque::len).min().unwrap_or(0);
-                if n == 0 {
-                    continue;
-                }
-                inter.clear();
-                inter.reserve(n * ch);
-                for _ in 0..n {
-                    for q in &mut queues {
-                        inter.push(q.pop_front().unwrap_or(0));
-                    }
-                }
-                if !on_frames(&inter) {
-                    break;
-                }
-            }
+    let mut failed = None;
+    let (info, _) = crate::shorten::walk(bytes, None, |ev| match ev {
+        Event::Header(h) => {
+            queues = vec![VecDeque::new(); h.channels as usize];
+            true
         }
+        Event::Verbatim(b) => {
+            let room = SHN_VERBATIM_KEEP.saturating_sub(verbatim.len());
+            verbatim.extend_from_slice(&b[..b.len().min(room)]);
+            true
+        }
+        Event::Block { channel, samples } => {
+            let q = &mut queues[channel];
+            q.extend(samples);
+            if q.len() > SHN_MAX_SKEW {
+                failed = Some("one channel runs far ahead of the others");
+                return false;
+            }
+            // Blocks come channel by channel: a frame is whole once the
+            // last channel's block is in.
+            let Some(n) = queues.iter().map(VecDeque::len).min().filter(|_| channel + 1 == queues.len()) else {
+                return true;
+            };
+            inter.clear();
+            inter.reserve(n * queues.len());
+            for _ in 0..n {
+                for q in &mut queues {
+                    inter.push(q.pop_front().unwrap_or(0));
+                }
+            }
+            on_frames(&inter)
+        }
+    })?;
+    if let Some(m) = failed {
+        return Err(m.into());
     }
-    Ok(header)
+    Ok(info)
 }
 
 /// What a counting pass over a Shorten file found.

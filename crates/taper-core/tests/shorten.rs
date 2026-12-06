@@ -1,5 +1,5 @@
-//! Shorten seek tables: the decoder in `taper_core::shorten` against
-//! `oxideav-shorten`, and table files made by `shorten` 3.6.1.
+//! Shorten decoding and seek tables (`taper_core::shorten`), against the
+//! audio they were made from, FFmpeg, and files made by `shorten` 3.6.1.
 
 use std::path::Path;
 
@@ -98,23 +98,25 @@ fn tables_match_shorten_byte_for_byte() {
     assert_eq!(shorten::build_table(&b1024[..at]).unwrap(), table);
 }
 
+/// The program reads Shorten with the decoder in `taper_core::shorten`.
+/// Its PCM must be what FFmpeg decodes from the same files (the MD5s below
+/// are FFmpeg's, `ffmpeg -i X.shn -f s16le - | md5sum`). `tone` and `mono`
+/// hold residuals with very long Rice prefixes, which `oxideav-shorten`
+/// refuses: these files are why the program no longer reads with it.
 #[test]
-fn decoder_agrees_with_oxideav_on_shorten_files() {
+fn decoder_matches_ffmpeg_on_shorten_files() {
     let dir = tempfile::tempdir().unwrap();
-    for x in ["tone", "noise", "mono", "noise-b1024"] {
-        let bytes = data(&format!("{x}.shn"));
+    for (x, md5) in [
+        ("tone", "b3d8887f0debbdecc460614a28311c2e"),
+        ("noise", "fd265d9eccdbfdab635a5ea995bde881"),
+        ("mono", "31ab2d04a2ecf6df072b22cfcc515664"),
+        ("noise-b1024", "fd265d9eccdbfdab635a5ea995bde881"),
+        ("tone-plain", "b3d8887f0debbdecc460614a28311c2e"),
+    ] {
         let path = dir.path().join(format!("{x}.shn"));
-        std::fs::write(&path, &bytes).unwrap();
-        let (info, d) = shorten::decode(&bytes).unwrap();
-        let mut r = audio::open(&path).unwrap();
-        let mut pcm = vec![0u8; r.data_len() as usize];
-        audio::read_full(r.as_mut(), &mut pcm).unwrap();
-        let ch = info.channels as usize;
-        let mine: Vec<u8> = (0..d.channels[0].len())
-            .flat_map(|i| (0..ch).map(move |c| (i, c)))
-            .flat_map(|(i, c)| (d.channels[c][i] as i16).to_le_bytes())
-            .collect();
-        assert_eq!(mine, pcm, "{x}");
+        std::fs::write(&path, data(&format!("{x}.shn"))).unwrap();
+        let got = taper_core::util::hex(&taper_core::ops::pcm_md5(&path).unwrap());
+        assert_eq!(got, md5, "{x}");
     }
 }
 

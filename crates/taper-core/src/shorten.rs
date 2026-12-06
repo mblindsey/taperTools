@@ -37,15 +37,15 @@
 //!
 //! # The decoder
 //!
-//! [`decode`] is a complete Shorten (versions 2 and 3) decoder written for
-//! this module, because the snapshots need the reader's inner state. Making
-//! a table means decoding the whole file and taking a snapshot every 100
-//! blocks; checking a table means doing the same and comparing. It keeps
-//! `shorten`'s reader accounting, so the tables it makes are the ones
-//! `shorten` 3.6.1 makes, byte for byte: `tests/shorten.rs` checks that
-//! against tables `shorten` made (`tests/data/shorten`), and checks that
-//! this decoder and `oxideav-shorten`, which does the program's normal
-//! Shorten reading (see [`crate::legacy`]), agree.
+//! [`walk`] is a complete Shorten (versions 2 and 3) decoder, written here
+//! because the snapshots need the reader's inner state; it is also the
+//! program's Shorten decoder for reading audio (see [`crate::legacy`]).
+//! Making a table means decoding the whole file and taking a snapshot every
+//! 100 blocks; checking a table means doing the same and comparing. It
+//! keeps `shorten`'s reader accounting, so the tables it makes are the ones
+//! `shorten` 3.6.1 makes, byte for byte. `tests/shorten.rs` checks that
+//! against files `shorten` 3.6.1 made from synthetic signals
+//! (`tests/data/shorten`), and checks the decoded audio against FFmpeg's.
 //!
 //! Only mono and stereo streams get tables: an entry has room for two
 //! channels, which is all `shorten` supports here.
@@ -408,22 +408,52 @@ pub struct Decoded {
 }
 
 /// Decode a whole Shorten stream held in `data` (a `.shn` file's bytes,
-/// with or without an appended table), taking seek snapshots.
+/// with or without an appended table), keeping every sample and taking
+/// seek snapshots. For long files, [`walk`] hands the audio over a block
+/// at a time instead.
 pub fn decode(data: &[u8]) -> std::result::Result<(StreamInfo, Decoded), String> {
-    let mut entries = Vec::new();
-    decode_into(data, &mut entries, true).map(|(info, mut d)| {
-        d.entries = entries;
-        (info, d)
-    })
+    let mut d = Decoded::default();
+    let mut channels: Vec<Vec<i32>> = Vec::new();
+    let mut verbatim = Vec::new();
+    let (info, stream_len) = walk(data, Some(&mut d.entries), |ev| {
+        match ev {
+            Event::Header(h) => channels = vec![Vec::new(); h.channels as usize],
+            Event::Verbatim(b) => verbatim.extend_from_slice(b),
+            Event::Block { channel, samples } => channels[channel].extend_from_slice(samples),
+        }
+        true
+    })?;
+    d.channels = channels;
+    d.verbatim = verbatim;
+    d.stream_len = stream_len;
+    Ok((info, d))
 }
 
-/// [`decode`], keeping the samples only with `keep` (a table needs none of
-/// them, and a long show's would take gigabytes).
-fn decode_into(
+/// What [`walk`] finds in a stream, in order.
+#[derive(Debug)]
+pub enum Event<'a> {
+    /// The stream header, first of all.
+    Header(&'a StreamInfo),
+    /// Bytes stored as they were: the original file's header (or trailer).
+    Verbatim(&'a [u8]),
+    /// One block of one channel's samples, bit shift applied.
+    Block {
+        /// The channel, from 0.
+        channel: usize,
+        /// Its samples (for unsigned 8-bit streams, the raw byte values).
+        samples: &'a [i32],
+    },
+}
+
+/// Decode the Shorten stream in `data` (with or without an appended
+/// table), passing each verbatim chunk and block to `on`, which returns
+/// `false` to stop early. With `entries`, seek snapshots are collected
+/// there. Returns the header and the length of the stream proper.
+pub fn walk(
     data: &[u8],
-    entries: &mut Vec<SeekEntry>,
-    keep: bool,
-) -> std::result::Result<(StreamInfo, Decoded), String> {
+    mut entries: Option<&mut Vec<SeekEntry>>,
+    mut on: impl FnMut(Event<'_>) -> bool,
+) -> std::result::Result<(StreamInfo, u64), String> {
     // An appended table is not part of the stream (and must not count as
     // the file length in the reader's buffer accounting).
     let data = stream_bytes(data);
@@ -432,7 +462,7 @@ fn decode_into(
     }
     let version = data[4];
     if !(2..=3).contains(&version) {
-        return Err(format!("Shorten version {version} files have no seek tables"));
+        return Err(format!("Shorten version {version} streams are not supported (only 2 and 3)"));
     }
     let mut b = Bits::new(data, 5);
     let e = |m: &str| m.to_string();
@@ -448,17 +478,24 @@ fn decode_into(
     if blocksize == 0 || blocksize > MAX_BLOCKSIZE || maxnlpc > MAX_LPC || nmean > MAX_MEAN {
         return Err("implausible stream header".into());
     }
-    for _ in 0..nskip.min(1 << 20) {
-        b.uvar(XBYTESIZE).map_err(e)?;
+    if nskip > 1 << 20 {
+        return Err("implausible stream header".into());
+    }
+    let mut skipped = Vec::with_capacity(nskip as usize);
+    for _ in 0..nskip {
+        skipped.push(b.uvar(XBYTESIZE).map_err(e)? as u8);
     }
     let info = StreamInfo { version, filetype, channels, blocksize, maxnlpc, nmean };
+    if !on(Event::Header(&info)) || (!skipped.is_empty() && !on(Event::Verbatim(&skipped))) {
+        return Ok((info, 5 + b.words * 4));
+    }
     let nch = channels as usize;
     let nwrap = NWRAP.max(maxnlpc as usize);
     // history[ch][..nwrap]: the samples before the block, most recent last.
     let mut history = vec![vec![0i32; nwrap]; nch];
     let mut offset = vec![vec![0i32; nmean as usize]; nch];
-    let mut out = vec![Vec::<i32>::new(); nch];
-    let mut verbatim = Vec::new();
+    let mut chunk = Vec::new();
+    let mut shifted = Vec::new();
     let mut bitshift: u32 = 0;
     let mut chan = 0usize;
     let mut blocks: u64 = 0;
@@ -522,13 +559,19 @@ fn decode_into(
                 if n > 1 << 16 {
                     return Err("implausible verbatim chunk".into());
                 }
+                chunk.clear();
                 for _ in 0..n {
-                    verbatim.push(b.uvar(VERBATIM_BYTESIZE).map_err(e)? as u8);
+                    chunk.push(b.uvar(VERBATIM_BYTESIZE).map_err(e)? as u8);
+                }
+                if !on(Event::Verbatim(&chunk)) {
+                    break;
                 }
             }
             FN_DIFF0 | FN_DIFF1 | FN_DIFF2 | FN_DIFF3 | FN_QLPC | FN_ZERO => {
                 if chan == 0 && blocks % BLOCKS_PER_ENTRY == 0 {
-                    entries.push(snapshot(before, frames, bitshift, &history, &offset));
+                    if let Some(entries) = entries.as_deref_mut() {
+                        entries.push(snapshot(before, frames, bitshift, &history, &offset));
+                    }
                 }
                 let bs = blocksize as usize;
                 let h = &mut history[chan];
@@ -606,8 +649,15 @@ fn decode_into(
                     h.rotate_left(bs);
                     h[n - bs..].copy_from_slice(&buf[..bs]);
                 }
-                if keep {
-                    out[chan].extend(buf.iter().map(|&v| v.wrapping_shl(bitshift)));
+                let samples = if bitshift == 0 {
+                    &buf[..bs]
+                } else {
+                    shifted.clear();
+                    shifted.extend(buf[..bs].iter().map(|&v| v.wrapping_shl(bitshift)));
+                    &shifted[..]
+                };
+                if !on(Event::Block { channel: chan, samples }) {
+                    break;
                 }
                 chan += 1;
                 if chan == nch {
@@ -619,19 +669,17 @@ fn decode_into(
             other => return Err(format!("unknown command {other} (the file is damaged)")),
         }
     }
-    let stream_len = (5 + b.words * 4).min(data.len() as u64);
-    Ok((info, Decoded { channels: out, entries: Vec::new(), stream_len, verbatim }))
+    Ok((info, (5 + b.words * 4).min(data.len() as u64)))
 }
 
 /// Make the seek table for the Shorten stream in `data`.
 pub fn build_table(data: &[u8]) -> std::result::Result<SeekTable, String> {
     let mut entries = Vec::new();
-    let (info, mut d) = decode_into(data, &mut entries, false)?;
-    d.entries = entries;
+    let (info, stream_len) = walk(data, Some(&mut entries), |_| true)?;
     if info.channels > 2 {
         return Err(format!("seek tables hold one or two channels; this file has {}", info.channels));
     }
-    Ok(SeekTable { version: SEEK_VERSION, shn_size: d.stream_len as u32, entries: d.entries })
+    Ok(SeekTable { version: SEEK_VERSION, shn_size: stream_len as u32, entries })
 }
 
 // ---------------------------------------------------------------- files
