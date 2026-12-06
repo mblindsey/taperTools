@@ -80,30 +80,6 @@ impl Peaks {
         }
     }
 
-    /// Runs of finest-level buckets where every channel stays below `level`
-    /// (linear, 0-1), at least `min_buckets` long: (first bucket, end bucket).
-    pub fn quiet_runs(&self, level: f32, min_buckets: usize) -> Vec<(usize, usize)> {
-        let ch = self.channels;
-        let data = &self.levels[0].data;
-        let n = data.len() / ch;
-        let mut out = Vec::new();
-        let mut start = None;
-        for b in 0..=n {
-            let quiet = b < n && data[b * ch..(b + 1) * ch].iter().all(|&(lo, hi)| lo.abs().max(hi.abs()) < level);
-            match (quiet, start) {
-                (true, None) => start = Some(b),
-                (false, Some(s)) => {
-                    if b - s >= min_buckets {
-                        out.push((s, b));
-                    }
-                    start = None;
-                }
-                _ => {}
-            }
-        }
-        out
-    }
-
     /// Min and max of channel `c` over frames [start, end), from the
     /// coarsest level that still has detail at this span.
     pub fn range(&self, c: usize, start: f64, end: f64) -> Option<(f32, f32)> {
@@ -254,18 +230,6 @@ mod tests {
             p.levels.len(),
             pairs as f64 * 8.0 / 1e6
         );
-    }
-
-    #[test]
-    fn finds_quiet_runs() {
-        let mut p = Peaks::new(2, 256 * 100);
-        for i in 0..100 {
-            let v = if (20..40).contains(&i) || (60..62).contains(&i) { 0.001 } else { 0.5 };
-            p.push(&[(-v, v), (-v * 0.5, v * 0.5)]);
-        }
-        assert_eq!(p.quiet_runs(0.01, 5), vec![(20, 40)]);
-        assert_eq!(p.quiet_runs(0.01, 2), vec![(20, 40), (60, 62)]);
-        assert!(p.quiet_runs(0.0001, 1).is_empty());
     }
 
     #[test]

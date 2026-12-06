@@ -14,7 +14,9 @@ These work when you're not typing in a box.
 | --- | --- |
 | Space | Play / pause |
 | S (or M) | Add a split at the playhead, also while playing |
-| P | Play from just before the selected split |
+| P | Play from just before the selected split (or the suggested split you're on) |
+| Enter | Accept the suggested split you're on (Find gaps) |
+| X | Dismiss the suggested split you're on |
 | Cmd+Z / Ctrl+Z | Undo a change to the splits |
 | Shift+Cmd+Z / Shift+Ctrl+Z | Redo |
 | C / Shift+C | Next / previous clip |

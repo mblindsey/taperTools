@@ -22,6 +22,7 @@
 //! - [`ops`]: convert, join, split, fix sector-boundary errors, compare,
 //!   pad, trim, rename.
 //! - [`cue`]: cue sheets. [`timefmt`]: `m:ss.ff` style times.
+//! - [`silence`]: finding the gaps between songs, to place splits.
 //! - [`polywav`]: multichannel field-recorder files (pick, split, track names).
 //! - [`resample`] and [`dsp`]: sample-rate conversion, dither, loudness and
 //!   true-peak meters, filters.
@@ -82,6 +83,7 @@ pub mod recenter;
 pub mod render;
 pub mod resample;
 pub mod setlists;
+pub mod silence;
 pub mod spectrum;
 pub mod tags;
 pub mod timefmt;

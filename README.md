@@ -76,6 +76,7 @@ system warns you once:
 | Check for SBEs | `taper fix --check FILES` | |
 | Join | `taper join FILES -o show.flac` | Pads CD audio to a sector boundary like `shntool join` |
 | Split | `taper split FILE --cue show.cue` | Also `--points FILE`, `--at 3:12.37 ...`, `--every 10` (minutes); names with `-n "%n %t"` |
+| Suggest splits | `taper gaps FILE -o points.txt` | One per gap between songs, applause and crowd noise included; check them, then `taper split FILE --points points.txt`. `--sensitivity 1-10`, `--songs N` |
 | Cue sheet | `taper cue FILES [--per-file]` | |
 | Compare audio | `taper cmp A B` | |
 | Trim silence | `taper trim FILES [--sector-aligned]` | |
@@ -279,9 +280,10 @@ taper torrent create flac16 -t https://tracker.example/announce --private
 5. **Waveform editor** (first version done): track lanes and a mixer dock,
    waveform with zoom, playback with the live mixer, EQ, FX chains (plugins
    open in their own windows on macOS, Windows and Linux) and stereo
-   recentering, peak meters and clip finding, split markers, cue sheet
-   import/export. In progress: auto-split on silence, and lower memory use
-   with no stalls on long SHN/APE/TTA recordings. Still to come: fade/trim
+   recentering, peak meters and clip finding, split markers, suggested
+   splits in the gaps between songs (applause included) for you to accept
+   or dismiss, cue sheet import/export. In progress: lower memory use with
+   no stalls on long SHN/APE/TTA recordings. Still to come: fade/trim
    editing on the waveform, recording.
 6. **Archive.org upload** (Live Music Archive done): uploads to the LMA with
    pre-upload checks (identifier free, no lossy files, band collection),

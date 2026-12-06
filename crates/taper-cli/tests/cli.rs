@@ -604,3 +604,68 @@ fn len_totals_and_by_disc() {
     assert!(out.contains("(disc 1: 2 files)") && out.contains("(disc 2: 1 file)"), "{out}");
     assert!(out.contains("(total: 3 files)") && !out.contains("d1t02.wav"), "{out}");
 }
+
+/// A CD-quality show: 40 s of music (bass and a melody), 4 s of crowd noise
+/// with no bass, 40 s of music.
+fn write_show_wav(path: &Path) {
+    let mut samples: Vec<i16> = Vec::new();
+    let mut seed = 7u32;
+    for (secs, music) in [(40, true), (4, false), (40, true)] {
+        for t in 0..secs * 44100 {
+            let x = t as f32 / 44100.0;
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let noise = ((seed >> 8) as f32 / (1u32 << 24) as f32 - 0.5) * 0.4;
+            let v = if music {
+                0.4 * (x * 80.0 * std::f32::consts::TAU).sin() + 0.2 * (x * 660.0 * std::f32::consts::TAU).sin()
+            } else {
+                noise
+            };
+            let s = (v * 32767.0) as i16;
+            samples.extend([s, s]);
+        }
+    }
+    let data: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
+    let mut h = Vec::new();
+    h.extend_from_slice(b"RIFF");
+    h.extend_from_slice(&(36 + data.len() as u32).to_le_bytes());
+    h.extend_from_slice(b"WAVEfmt ");
+    h.extend_from_slice(&16u32.to_le_bytes());
+    h.extend_from_slice(&1u16.to_le_bytes());
+    h.extend_from_slice(&2u16.to_le_bytes());
+    h.extend_from_slice(&44100u32.to_le_bytes());
+    h.extend_from_slice(&176400u32.to_le_bytes());
+    h.extend_from_slice(&4u16.to_le_bytes());
+    h.extend_from_slice(&16u16.to_le_bytes());
+    h.extend_from_slice(b"data");
+    h.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    h.extend(data);
+    std::fs::write(path, h).unwrap();
+}
+
+#[test]
+fn gaps_suggests_points_that_split_reads() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    write_show_wav(&d.join("show.wav"));
+
+    let (ok, out) = taper(&["gaps", "show.wav"], d);
+    assert!(ok, "{out}");
+    let points: Vec<&str> = out.lines().filter(|l| !l.starts_with('#') && !l.trim().is_empty()).collect();
+    assert_eq!(points.len(), 1, "{out}");
+    assert!(points[0].starts_with("0:4"), "{out}");
+    assert!(out.contains("the band stopped"), "{out}");
+
+    // The suggestions file feeds straight into split.
+    let (ok, out) = taper(&["gaps", "show.wav", "-o", "points.txt"], d);
+    assert!(ok, "{out}");
+    let (ok, out) = taper(&["split", "show.wav", "--points", "points.txt", "-d", "tracks"], d);
+    assert!(ok, "{out}");
+    assert_eq!(std::fs::read_dir(d.join("tracks")).unwrap().count(), 2, "{out}");
+
+    // A setlist of one song: no splits.
+    let (ok, out) = taper(&["gaps", "show.wav", "--songs", "1"], d);
+    assert!(ok, "{out}");
+    assert!(out.lines().all(|l| l.starts_with('#') || l.contains("No gaps")), "{out}");
+    let (ok, _) = taper(&["gaps", "show.wav", "--sensitivity", "11"], d);
+    assert!(!ok);
+}
