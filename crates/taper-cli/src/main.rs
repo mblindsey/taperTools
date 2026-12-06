@@ -288,6 +288,9 @@ enum Cmd {
     /// Show, write, copy or remove metadata tags
     #[command(subcommand)]
     Tags(TagsCmd),
+    /// Add, check or remove Shorten seek tables (appended or .skt files)
+    #[command(subcommand)]
+    Skt(SktCmd),
     /// Show TaperTools' license and the notices of the code it includes
     Licenses,
 }
@@ -565,6 +568,10 @@ struct OutArgs {
     /// Monkey's Audio level: 1 fast, 2 normal, 3 high, 4 extra high, 5 insane
     #[arg(long, default_value_t = 2, value_parser = clap::value_parser!(u8).range(1..=5))]
     ape_level: u8,
+    /// Write Shorten files without the seek table `shorten` appends by
+    /// default (see `taper skt`)
+    #[arg(long)]
+    no_seek_table: bool,
     /// MP3 mode: V0..V9 (VBR) or a CBR bitrate such as 320
     #[arg(long, default_value = "V0")]
     mp3: taper_core::lossy::Mp3Mode,
@@ -595,7 +602,10 @@ impl OutArgs {
             write: WriteOptions {
                 flac: FlacOptions { level: self.flac_level, verify: !self.no_verify, threads: self.flac_threads },
                 wavpack: WavpackOptions { mode, extra: self.wv_extra },
-                legacy: taper_core::legacy::LegacyOptions { ape_level: self.ape_level },
+                legacy: taper_core::legacy::LegacyOptions {
+                    ape_level: self.ape_level,
+                    shn_seek_table: !self.no_seek_table,
+                },
                 lossy: taper_core::lossy::LossyOptions {
                     mp3: self.mp3,
                     vorbis_quality: self.vorbis_quality.clamp(-1.0, 10.0),
@@ -725,6 +735,28 @@ enum ChecksumCmd {
     },
     /// Verify one or more checksum files
     Verify {
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+    },
+}
+
+#[derive(Subcommand)]
+enum SktCmd {
+    /// Make seek tables, replacing any that are there (like `shorten -k` or `-s`)
+    Add {
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        /// Write name.skt beside each file instead of appending the table
+        #[arg(long)]
+        skt: bool,
+    },
+    /// Check that each file's seek table matches its audio
+    Check {
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+    },
+    /// Remove appended tables and .skt files (like `shorten -e`)
+    Remove {
         #[arg(required = true)]
         files: Vec<PathBuf>,
     },
@@ -1091,7 +1123,62 @@ fn run(cmd: Cmd) -> Result<bool> {
         Cmd::Fix(a) => fix_cmd(a),
         Cmd::Torrent(t) => torrent_cmd(t),
         Cmd::Tags(t) => tags_cmd(t),
+        Cmd::Skt(c) => skt_cmd(c),
     }
+}
+
+fn skt_cmd(c: SktCmd) -> Result<bool> {
+    use taper_core::shorten::{self, Check, Placement, TableLocation};
+    let shn_inputs = |files: &[PathBuf]| -> Result<Vec<PathBuf>> {
+        let v = expand_inputs(files, &["shn"], false)?;
+        if v.is_empty() {
+            bail!("no .shn files found");
+        }
+        Ok(v)
+    };
+    let place = |l: &TableLocation| match l {
+        TableLocation::Appended { .. } => "appended table".to_string(),
+        TableLocation::File(p) => p.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+    };
+    let mut ok = true;
+    let mut report = |f: &Path, r: Result<String>| match r {
+        Ok(m) => println!("{}: {m}", f.display()),
+        Err(e) => {
+            ok = false;
+            println!("FAILED  {}: {e:#}", f.display());
+        }
+    };
+    match c {
+        SktCmd::Add { files, skt } => {
+            let where_ = if skt { Placement::File } else { Placement::Append };
+            for f in shn_inputs(&files)? {
+                let r = shorten::write_table(&f, where_).map_err(Into::into).map(|t| {
+                    let at = if skt { "wrote .skt" } else { "appended" };
+                    format!("{at} ({} entries)", t.entries.len())
+                });
+                report(&f, r);
+            }
+        }
+        SktCmd::Check { files } => {
+            for f in shn_inputs(&files)? {
+                let r = shorten::check(&f).map_err(Into::into).and_then(|c| match c {
+                    Check::Missing => Ok("no seek table".to_string()),
+                    Check::Ok(l) => Ok(format!("OK ({})", place(&l))),
+                    Check::Mismatch(l, why) => Err(anyhow!("{} does not match the audio: {why}", place(&l))),
+                });
+                report(&f, r);
+            }
+        }
+        SktCmd::Remove { files } => {
+            for f in shn_inputs(&files)? {
+                let r = shorten::remove_table(&f)
+                    .map_err(Into::into)
+                    .map(|had| if had { "removed" } else { "had no seek table" }.to_string());
+                report(&f, r);
+            }
+        }
+    }
+    Ok(ok)
 }
 
 fn each_file(files: &[PathBuf], f: impl Fn(&Path) -> Result<String>) -> Result<bool> {
@@ -1129,7 +1216,13 @@ fn each_file_to(
 
 fn test_one(f: &Path) -> Result<&'static str> {
     let kind = audio::detect(f)?;
-    Ok(match audio::test_file(f)? {
+    let outcome = audio::test_file(f)?;
+    if kind == audio::AudioKind::Shn {
+        if let taper_core::shorten::Check::Mismatch(_, why) = taper_core::shorten::check(f)? {
+            bail!("the seek table does not match the audio ({why}); `taper skt add` makes a new one");
+        }
+    }
+    Ok(match outcome {
         VerifyOutcome::Ok => "OK",
         // Decoded cleanly, but there was no stored MD5 to compare against.
         VerifyOutcome::NoMd5 => match kind {

@@ -263,17 +263,20 @@ pub enum MemoryCodec {
     Tta,
 }
 
-/// Monkey's Audio compression level: 1 (fast) to 5 (insane).
+/// Settings for the encoders in this module.
 #[derive(Clone, Debug)]
 pub struct LegacyOptions {
     /// Monkey's Audio compression level: 1 fast, 2 normal, 3 high, 4 extra
     /// high, 5 insane.
     pub ape_level: u8,
+    /// Append a seek table to mono and stereo Shorten files, as `shorten`
+    /// 3.x does by default (see [`crate::shorten`]).
+    pub shn_seek_table: bool,
 }
 
 impl Default for LegacyOptions {
     fn default() -> Self {
-        LegacyOptions { ape_level: 2 }
+        LegacyOptions { ape_level: 2, shn_seek_table: true }
     }
 }
 
@@ -337,8 +340,15 @@ impl PcmWrite for MemoryWriter {
                 // Shorten's unsigned 8-bit type stores the raw WAV byte value.
                 let shn_samples: Vec<i32> = if bps == 1 { samples.iter().map(|v| v + 128).collect() } else { samples };
                 let wav = crate::wav::canonical_header(f, self.data.len() as u64)?;
-                guard(&self.path, "Shorten", || oxideav_shorten::encode_stream(&header, &shn_samples, &wav))?
-                    .map_err(|e| Error::format(&self.path, format!("Shorten: {e}")))?
+                let mut shn =
+                    guard(&self.path, "Shorten", || oxideav_shorten::encode_stream(&header, &shn_samples, &wav))?
+                        .map_err(|e| Error::format(&self.path, format!("Shorten: {e}")))?;
+                if self.opts.shn_seek_table && f.channels <= 2 {
+                    let table = guard(&self.path, "Shorten", || crate::shorten::build_table(&shn))?
+                        .map_err(|e| Error::format(&self.path, format!("Shorten seek table: {e}")))?;
+                    shn.extend_from_slice(&table.to_appended_bytes());
+                }
+                shn
             }
             MemoryCodec::Tta => guard(&self.path, "TTA", || {
                 oxideav_tta::encode(&samples, f.channels, f.bits_per_sample, f.sample_rate)

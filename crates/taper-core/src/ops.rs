@@ -332,6 +332,21 @@ pub fn format_info(path: &Path, i: &AudioInfo) -> String {
     if i.trailing_bytes > 0 {
         s.push_str(&format!("Junk appended:             {} bytes\n", i.trailing_bytes));
     }
+    if i.kind == audio::AudioKind::Shn {
+        // Only the table's place and size: checking it means decoding the
+        // whole file, which `taper test` and `taper skt check` do.
+        let t = match crate::shorten::find(path) {
+            Ok(Some((crate::shorten::TableLocation::Appended { .. }, t))) => {
+                format!("appended ({} entries)", t.entries.len())
+            }
+            Ok(Some((crate::shorten::TableLocation::File(p), t))) => {
+                format!("{} ({} entries)", p.file_name().unwrap_or_default().to_string_lossy(), t.entries.len())
+            }
+            Ok(None) => "none".into(),
+            Err(e) => format!("unreadable ({e})"),
+        };
+        s.push_str(&format!("Seek table:                {t}\n"));
+    }
     if let Some(fl) = &i.flac {
         s.push_str(&format!(
             "FLAC MD5 (ffp):            {}\n",

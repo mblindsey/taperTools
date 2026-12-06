@@ -108,6 +108,10 @@ fn read_everything(path: &Path) {
     let _ = taper_core::tags::read(path);
     let _ = taper_core::polywav::track_names(path);
     let _ = taper_core::checksum::compute(taper_core::checksum::ChecksumKind::Ffp, path);
+    if let Ok(bytes) = std::fs::read(path) {
+        let _ = taper_core::shorten::decode(&bytes);
+    }
+    let _ = taper_core::shorten::check(path);
 }
 
 /// Run `f` on a thread with a time limit; report a panic or a hang.
@@ -196,9 +200,20 @@ fn damaged_alac() {
 /// most of the damage above: damage the last few hundred bytes too.
 #[test]
 fn damaged_alac_index() {
+    fuzz_tail(OutputFormat::Alac, 0x6d6f_6f76);
+}
+
+/// The same for the seek table appended to a Shorten file.
+#[test]
+fn damaged_shn_seek_table() {
+    fuzz_tail(OutputFormat::Shn, 0x5345_454b);
+}
+
+/// Damage only the last 600 bytes of a sample file.
+fn fuzz_tail(of: OutputFormat, seed: u64) {
     let dir = tempfile::tempdir().unwrap();
-    let orig = std::fs::read(sample_file(dir.path(), OutputFormat::Alac)).unwrap();
-    let mut rng = Rng(0x6d6f_6f76);
+    let orig = std::fs::read(sample_file(dir.path(), of)).unwrap();
+    let mut rng = Rng(seed);
     let mut failures = Vec::new();
     for case in 0..cases() {
         let mut v = orig.clone();
@@ -212,10 +227,10 @@ fn damaged_alac_index() {
                 v[i] = rng.next() as u8;
             }
         }
-        let path = dir.path().join(format!("case{case}.m4a"));
+        let path = dir.path().join(format!("case{case}.{}", of.extension()));
         std::fs::write(&path, &v).unwrap();
         let p = path.clone();
-        if let Err(e) = guarded(format!("alac index case {case}"), move || read_everything(&p)) {
+        if let Err(e) = guarded(format!("{} tail case {case}", of.extension()), move || read_everything(&p)) {
             failures.push(e);
         }
         let _ = std::fs::remove_file(&path);

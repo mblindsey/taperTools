@@ -84,6 +84,7 @@ pub mod recenter;
 pub mod render;
 pub mod resample;
 pub mod setlists;
+pub mod shorten;
 pub mod silence;
 pub mod spectrum;
 pub mod tags;
