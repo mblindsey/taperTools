@@ -266,6 +266,7 @@ pub fn bundles(extra: &[PathBuf]) -> Vec<PathBuf> {
 /// List the effect plugins in this process. A plugin that crashes while
 /// loading takes the program down with it: prefer [`scan`].
 pub fn scan_in_process(extra: &[PathBuf]) -> (Vec<PluginInfo>, Vec<(PathBuf, String)>) {
+    allow_paths(extra);
     let mut found = Vec::new();
     let mut failed = Vec::new();
     for b in bundles(extra) {
@@ -363,6 +364,7 @@ pub fn exit_now(code: i32) -> ! {
 /// second list) instead of taking TaperTools down. The program must call
 /// [`run_scan_child`] at the start of `main`.
 pub fn scan(extra: &[PathBuf]) -> (Vec<PluginInfo>, Vec<(PathBuf, String)>) {
+    allow_paths(extra);
     let Ok(exe) = std::env::current_exe() else { return scan_in_process(extra) };
     let list = bundles(extra);
     let results: Vec<std::result::Result<Vec<PluginInfo>, String>> = {
@@ -603,8 +605,10 @@ fn dedup_paths(v: &mut Vec<PathBuf>) {
 /// bundle path.
 pub fn find(query: &str, extra: &[PathBuf]) -> Result<PluginInfo> {
     let as_path = PathBuf::from(query);
+    allow_paths(extra);
     if as_path.exists() {
         // A bundle named outright: open just that one.
+        allow_paths(std::slice::from_ref(&as_path));
         let list = vst3::list(&as_path)?;
         return list.into_iter().next().ok_or_else(|| Error::msg(format!("{query} has no effect plugins")));
     }
@@ -624,8 +628,53 @@ pub fn find(query: &str, extra: &[PathBuf]) -> Result<PluginInfo> {
     }
 }
 
-/// Load a plugin instance.
+// ---------------------------------------------------------------- where from
+
+/// Bundles and folders the person named themselves (on the command line,
+/// with `-p`, or a bundle path given outright), trusted like the standard
+/// plugin folders for the rest of the run.
+static ALLOWED: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+/// Trust the plugin bundles in `paths` (bundles or folders the person chose)
+/// for the rest of the run, as if they were in a standard plugin folder.
+pub fn allow_paths(paths: &[PathBuf]) {
+    let mut allowed = ALLOWED.lock().unwrap_or_else(|e| e.into_inner());
+    for p in paths {
+        let p = std::fs::canonicalize(p).unwrap_or_else(|_| p.clone());
+        if !allowed.contains(&p) {
+            allowed.push(p);
+        }
+    }
+}
+
+/// Whether the plugin at `path` is one TaperTools may load: inside a
+/// standard plugin folder (or `TAPERTOOLS_PLUGIN_PATH`, `VST3_PATH`), or a
+/// bundle or folder the person named this run ([`allow_paths`]).
+///
+/// A project file says which plugins to load, and project files travel
+/// with show folders. Loading a plugin runs its code, so a project from
+/// someone else must not be able to name a library anywhere else (in the
+/// show folder itself, or on a network share) and have it run.
+pub fn is_trusted_path(path: &Path, format: Format) -> bool {
+    let Ok(path) = std::fs::canonicalize(path) else { return false };
+    let canon = |d: &PathBuf| std::fs::canonicalize(d).ok();
+    let standard = default_dirs(format).iter().filter_map(canon).collect::<Vec<_>>();
+    let allowed = ALLOWED.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    standard.iter().chain(allowed.iter()).any(|d| path.starts_with(d))
+}
+
+/// Load a plugin instance. Only plugins in the plugin folders (see
+/// [`is_trusted_path`]) are loaded.
 pub fn load(info: &PluginInfo) -> Result<Box<dyn Plugin>> {
+    if !is_trusted_path(&info.path, info.format) {
+        return Err(Error::msg(format!(
+            "{} wasn't loaded: it's at {}, outside the plugin folders. TaperTools only loads plugins installed \
+             in the usual plugin folders, so a project from someone else can't run a program on this computer. \
+             Install the plugin there (or add its folder to TAPERTOOLS_PLUGIN_PATH) and open the project again.",
+            info.name,
+            info.path.display()
+        )));
+    }
     check(info)?;
     let info = info.clone();
     on_main_thread(move || -> Result<Box<dyn Plugin>> {
@@ -1113,6 +1162,27 @@ impl Drop for Chain {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plugins_outside_the_plugin_folders_are_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let bundle = dir.path().join("Evil.vst3");
+        std::fs::write(&bundle, b"not a plugin").unwrap();
+        let info = PluginInfo {
+            format: Format::Vst3,
+            path: bundle.clone(),
+            id: "0".into(),
+            name: "Evil".into(),
+            vendor: String::new(),
+            category: String::new(),
+        };
+        assert!(!is_trusted_path(&bundle, Format::Vst3));
+        let e = load(&info).err().expect("refused").to_string();
+        assert!(e.contains("outside the plugin folders"), "{e}");
+        // Named by the person (`-p`): trusted.
+        allow_paths(&[dir.path().to_path_buf()]);
+        assert!(is_trusted_path(&bundle, Format::Vst3));
+    }
 
     /// A stand-in plugin: delays by `lat` frames and scales by its one
     /// parameter (0..1).

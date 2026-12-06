@@ -94,6 +94,10 @@ Make a `.torrent` file for a show folder to share it on a tracker.
 `foldername.torrent` next to it. Make the torrent last, after every other
 change: changing any file afterwards breaks it.
 
+A TaperTools project (`.ttproj`) in the folder is left out of the torrent:
+it holds this computer's folder paths, which are no use to anyone else. So
+is a link to a file outside the folder.
+
 ## shntool functions {#shntool-functions}
 
 The jobs shntool (and xACT's shntool tab) did one at a time are all here,
