@@ -14,7 +14,7 @@ use std::path::Path;
 use crate::error::{Error, IoContext, Result};
 use crate::flac::{FlacOptions, FlacReader, FlacWriter};
 use crate::format::{OutputFormat, PcmFormat};
-use crate::legacy::{self, MemoryCodec, MemoryWriter};
+use crate::legacy::{self, LegacyCodec, LegacyWriter};
 use crate::{aiff, flac, wav};
 
 /// A source of PCM bytes in WAV layout.
@@ -170,9 +170,9 @@ pub fn create(
         OutputFormat::Aiff => Box::new(aiff::AiffWriter::create(path, format)?),
         OutputFormat::Flac => Box::new(FlacWriter::create(path, format, total_bytes_hint, &opts.flac)?),
         OutputFormat::WavPack => Box::new(crate::wavpack::WavpackWriter::create(path, format, &opts.wavpack)?),
-        OutputFormat::Ape => Box::new(MemoryWriter::create(path, MemoryCodec::Ape, format, &opts.legacy)?),
-        OutputFormat::Shn => Box::new(MemoryWriter::create(path, MemoryCodec::Shn, format, &opts.legacy)?),
-        OutputFormat::Tta => Box::new(MemoryWriter::create(path, MemoryCodec::Tta, format, &opts.legacy)?),
+        OutputFormat::Ape => Box::new(LegacyWriter::create(path, LegacyCodec::Ape, format, &opts.legacy)?),
+        OutputFormat::Shn => Box::new(LegacyWriter::create(path, LegacyCodec::Shn, format, &opts.legacy)?),
+        OutputFormat::Tta => Box::new(LegacyWriter::create(path, LegacyCodec::Tta, format, &opts.legacy)?),
         OutputFormat::Mp3 => Box::new(crate::lossy::Mp3Writer::create(path, format, &opts.lossy)?),
         OutputFormat::Ogg => Box::new(crate::lossy::VorbisWriter::create(path, format, &opts.lossy)?),
         OutputFormat::Opus => Box::new(crate::lossy::OpusWriter::create(path, format, &opts.lossy)?),
@@ -228,8 +228,8 @@ impl AudioInfo {
 
 /// Report a file's format, length and header details. Reads headers only,
 /// except for FLAC files whose header has no length (some streaming encoders
-/// leave it 0) and the codecs that keep no length in their header, which
-/// are decoded to count.
+/// leave it 0) and Shorten, which keeps no length in its header: those are
+/// decoded to count, without keeping the audio.
 pub fn info(path: &Path) -> Result<AudioInfo> {
     let kind = detect(path)?;
     Ok(match kind {
@@ -286,11 +286,16 @@ pub fn info(path: &Path) -> Result<AudioInfo> {
                 flac: Some(si),
             }
         }
-        // Other codecs: open a decoder for the format and length.
+        // Other codecs: read the header (Shorten has no length in its
+        // header, so it is decoded to count, keeping none of the audio).
         _ => {
             let file_size = std::fs::metadata(path).at(path)?.len();
             let (format, data_len) = match kind {
-                AudioKind::Tta => tta_header(path)?,
+                AudioKind::Shn => legacy::shn_info(path)?,
+                AudioKind::Tta => {
+                    let r = legacy::TtaReader::open(path)?;
+                    (r.format(), r.data_len())
+                }
                 _ => {
                     let r = open(path)?;
                     (r.format(), r.data_len())
@@ -312,22 +317,6 @@ pub fn info(path: &Path) -> Result<AudioInfo> {
             }
         }
     })
-}
-
-/// Format and PCM length from a TTA1 header, without decoding.
-fn tta_header(path: &Path) -> Result<(PcmFormat, u64)> {
-    let mut f = File::open(path).at(path)?;
-    let mut h = [0u8; 22];
-    f.read_exact(&mut h).map_err(|_| Error::format(path, "truncated TTA header"))?;
-    let format = PcmFormat {
-        channels: u16::from_le_bytes([h[6], h[7]]),
-        bits_per_sample: u16::from_le_bytes([h[8], h[9]]),
-        sample_rate: u32::from_le_bytes([h[10], h[11], h[12], h[13]]),
-        float: false,
-    };
-    format.validate().map_err(|m| Error::format(path, m))?;
-    let samples = u32::from_le_bytes([h[14], h[15], h[16], h[17]]) as u64;
-    Ok((format, samples * format.block_align() as u64))
 }
 
 /// Decode a whole file just to count its PCM bytes.

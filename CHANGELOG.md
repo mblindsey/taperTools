@@ -14,6 +14,15 @@
   it all out again.
 - **`taper integrate install|uninstall|status`** does the same from the
   command line.
+### Added: CD lookup in MusicBrainz and GnuDB
+- **Tools › CD lookup** works out a CD's MusicBrainz, freedb and
+  AccurateRip disc IDs from its tracks (one file per track, in order) and
+  looks up the artist, album and track names. Choose a match and **Write
+  these tags to the files**.
+- MusicBrainz needs no account. GnuDB is asked too when your profile has
+  an **Email for GnuDB CD lookups** (GnuDB requires the user's own address).
+- **`taper disc id`** and **`taper disc lookup [--tag N] [--titles FILE]`**
+  do the same from the command line, also for a single file with `--cue`.
 
 ### Added: suggested splits between songs
 - **Find gaps** in the Editor now suggests splits instead of adding them:
@@ -29,6 +38,18 @@
   settings give new suggestions at once.
 - **`taper gaps FILE`** prints the same suggestions as split points to
   check and pass to `taper split --points`.
+
+### Faster and lighter with long shows
+- **Shorten, TTA and Monkey's Audio use far less memory.** Reading a SHN or
+  TTA file and writing SHN, TTA or APE no longer holds the whole show as
+  raw samples: converting a 20-minute SHN to FLAC went from 1.1 GB to
+  136 MB, and writing APE from 1.5 GB to 166 MB. The files written are byte
+  for byte the same as before.
+- **The window no longer stalls on file details.** The Files list reads
+  lengths and formats in the background (and again after a job only for
+  files that changed); the Editor opens a recording, and the player its
+  audio, in the background too. Opening a project is quick even on a
+  network share.
 
 ## 0.1.6
 

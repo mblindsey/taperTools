@@ -20,9 +20,11 @@ use taper_core::util::{expand_inputs, natural_sort_paths};
 use taper_core::{infofile, OutputFormat};
 
 mod art;
+mod cd;
 mod editor;
 mod glfix;
 mod help;
+mod meta;
 mod mixer;
 mod processing;
 mod project;
@@ -110,6 +112,8 @@ enum Msg {
     Poly(PathBuf, String, Vec<PolyChannel>),
     /// Plugins found by a scan.
     Plugins(Vec<taper_core::plugins::PluginInfo>),
+    /// Matches from a CD lookup.
+    Disc(Vec<taper_core::disc::DiscInfo>),
 }
 
 struct Job {
@@ -201,9 +205,24 @@ impl Tab {
 
 struct FileRow {
     path: PathBuf,
-    summary: String,
-    problems: String,
+    /// Length, format and problems; `None` until read in the background.
+    meta: Option<meta::Details>,
     selected: bool,
+}
+
+impl FileRow {
+    fn new(path: PathBuf) -> FileRow {
+        FileRow { path, meta: None, selected: false }
+    }
+
+    /// A lossless file TaperTools reads. Asks the file itself only while its
+    /// details are still being read.
+    fn is_lossless(&self) -> bool {
+        match &self.meta {
+            Some(m) => m.kind.is_some(),
+            None => audio::detect(&self.path).is_ok(),
+        }
+    }
 }
 
 struct ConvertState {
@@ -258,6 +277,10 @@ struct ToolState {
 struct App {
     tab: Tab,
     files: Vec<FileRow>,
+    /// Reads the Files list's details in the background.
+    meta: meta::MetaReader,
+    /// Counts details arriving, so what is worked out from them is redone.
+    meta_gen: u64,
     log: Vec<String>,
     job: Option<Job>,
     convert: ConvertState,
@@ -277,7 +300,7 @@ struct App {
     arrange: Arrange,
     /// The Files list's files grouped into recordings (2 GB parts joined),
     /// for the list they were worked out from.
-    groups: (Vec<PathBuf>, Vec<Vec<PathBuf>>),
+    groups: (Vec<PathBuf>, Vec<Vec<PathBuf>>, u64),
     /// The project file this session was opened from or saved to.
     project_path: Option<PathBuf>,
     /// Work that must run on the main thread (plugin creation).
@@ -289,6 +312,7 @@ struct App {
     /// Whether the right-click menus are installed (worked out when the
     /// Tools section is first drawn, and again after a change).
     menus_status: Option<taper_core::integrate::Status>,
+    cd: cd::CdState,
 }
 
 impl App {
@@ -308,6 +332,8 @@ impl App {
         App {
             tab,
             files: Vec::new(),
+            meta: meta::MetaReader::default(),
+            meta_gen: 0,
             log: Vec::new(),
             job: None,
             convert: ConvertState {
@@ -355,7 +381,7 @@ impl App {
             render: RenderState::default(),
             upload: Default::default(),
             arrange: Arrange::Auto,
-            groups: (Vec::new(), Vec::new()),
+            groups: (Vec::new(), Vec::new(), 0),
             project_path: None,
             main_tasks: None,
             store,
@@ -363,6 +389,7 @@ impl App {
             selected_profile,
             status: String::new(),
             menus_status: None,
+            cd: Default::default(),
         }
     }
 
@@ -371,16 +398,19 @@ impl App {
         exts.extend(["mp3", "m4a", "ogg", "opus"]);
         match expand_inputs(&paths, &exts, false) {
             Ok(found) => {
+                let mut new = Vec::new();
                 for p in found {
-                    if self.files.iter().any(|f| f.path == p) {
+                    if self.files.iter().any(|f| f.path == p) || new.contains(&p) {
                         continue;
                     }
-                    let (summary, problems) = describe(&p);
                     if self.info.folder.is_none() {
                         self.info.folder = p.parent().map(Path::to_path_buf);
                     }
-                    self.files.push(FileRow { path: p, summary, problems, selected: false });
+                    new.push(p);
                 }
+                // Lengths and formats are read in the background.
+                self.files.extend(new.iter().cloned().map(FileRow::new));
+                self.meta.request(new);
                 self.status = format!("{} files", self.files.len());
             }
             Err(e) => self.status = e.to_string(),
@@ -416,7 +446,26 @@ impl App {
     }
 
     fn lossless_targets(&self) -> Vec<PathBuf> {
-        self.targets().into_iter().filter(|p| audio::detect(p).is_ok()).collect()
+        let any = self.files.iter().any(|f| f.selected);
+        self.files.iter().filter(|f| (f.selected || !any) && f.is_lossless()).map(|f| f.path.clone()).collect()
+    }
+
+    /// Take in file details read in the background.
+    fn poll_meta(&mut self, ctx: &egui::Context) {
+        self.meta.attach(ctx);
+        for (p, d) in self.meta.poll() {
+            if let Some(f) = self.files.iter_mut().find(|f| f.path == p) {
+                if f.meta.as_ref() != Some(&d) {
+                    f.meta = Some(d);
+                    self.meta_gen += 1;
+                }
+            }
+        }
+    }
+
+    /// The Files list changed: forget details asked for files no longer in it.
+    fn files_removed(&mut self) {
+        self.meta.keep_only(self.files.iter().map(|f| f.path.as_path()));
     }
 
     fn start(&mut self, ctx: &egui::Context, name: &str, f: impl FnOnce(Reporter) -> bool + Send + 'static) {
@@ -465,46 +514,20 @@ impl App {
                     self.poly.format = fmt;
                     self.poly.channels = rows;
                 }
+                Msg::Disc(found) => {
+                    self.cd.matches = found;
+                    self.cd.chosen = 0;
+                }
                 Msg::Done { ok } => finished = Some(ok),
             }
         }
         if let Some(ok) = finished {
             self.status = format!("{}: {}", job.name, if ok { "done" } else { "finished with problems" });
             self.job = None;
-            // Lengths and problems may have changed.
-            for f in &mut self.files {
-                (f.summary, f.problems) = describe(&f.path);
-            }
+            // Lengths and problems may have changed: files whose size or
+            // time changed are read again, in the background.
+            self.meta.request(self.files.iter().map(|f| f.path.clone()));
         }
-    }
-}
-
-fn describe(p: &Path) -> (String, String) {
-    match audio::info(p) {
-        Ok(i) => {
-            let secs = i.data_len as f64 / i.format.bytes_per_sec() as f64;
-            let mut probs = Vec::new();
-            if i.format.is_cd_quality() && i.data_len % taper_core::SECTOR_BYTES != 0 {
-                probs.push("SBE");
-            }
-            if i.format.is_cd_quality() && i.data_len < taper_core::SECTOR_BYTES * 75 * 4 {
-                probs.push("short");
-            }
-            if i.truncated {
-                probs.push("truncated");
-            }
-            if i.non_canonical {
-                probs.push("header");
-            }
-            if i.extra_chunks {
-                probs.push("extra chunks");
-            }
-            (format!("{}  {}  {}", infofile::length(secs), i.kind.name(), i.format), probs.join(", "))
-        }
-        Err(_) => match tags::read(p) {
-            Ok(_) => ("lossy (tags only)".into(), String::new()),
-            Err(e) => (String::new(), e.to_string()),
-        },
     }
 }
 
@@ -521,6 +544,7 @@ impl eframe::App for App {
         }
         self.poll_job();
         let ctx = ui.ctx().clone();
+        self.poll_meta(&ctx);
         help::begin_frame(&ctx);
         let dropped: Vec<PathBuf> = ctx.input(|i| {
             i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| !p.as_os_str().is_empty()).collect()
@@ -692,10 +716,21 @@ impl App {
     /// 2 GB / 4 GB limit joined with the next (worked out when the list changes).
     fn file_groups(&mut self) -> Vec<Vec<PathBuf>> {
         let files: Vec<PathBuf> = self.lossless_targets();
-        if self.groups.0 != files {
-            self.groups = (files.clone(), taper_core::layout::group_parts(&files));
+        if self.groups.0 != files || self.groups.2 != self.meta_gen {
+            let groups = self.group_parts(&files);
+            self.groups = (files, groups, self.meta_gen);
         }
         self.groups.1.clone()
+    }
+
+    /// [`taper_core::layout::group_parts`] from the details read in the
+    /// background, without opening the files here. Files whose details
+    /// haven't come yet stand alone.
+    fn group_parts(&self, files: &[PathBuf]) -> Vec<Vec<PathBuf>> {
+        taper_core::layout::group_parts_by(files, |p| {
+            let m = self.files.iter().find(|f| f.path == p)?.meta.as_ref()?;
+            Some((m.format?, m.size))
+        })
     }
 
     /// The recording the Files tab's files make, arranged as chosen there.
@@ -735,9 +770,11 @@ impl App {
             }
             if ui.button("Remove selected").help("files.remove_selected").clicked() {
                 self.files.retain(|f| !f.selected);
+                self.files_removed();
             }
             if ui.button("Clear").help("files.clear").clicked() {
                 self.files.clear();
+                self.files_removed();
             }
             if ui.button("Sort by name").help("files.sort").clicked() {
                 let mut paths: Vec<PathBuf> = self.files.iter().map(|f| f.path.clone()).collect();
@@ -780,11 +817,15 @@ impl App {
                             ui.label(f.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
                                 .on_hover_text(f.path.display().to_string());
                         });
+                        let (summary, problems) = match &f.meta {
+                            Some(m) => (m.summary.as_str(), m.problems.as_str()),
+                            None => ("reading…", ""),
+                        };
                         row.col(|ui| {
-                            ui.monospace(&f.summary);
+                            ui.monospace(summary);
                         });
                         row.col(|ui| {
-                            ui.colored_label(egui::Color32::from_rgb(220, 140, 60), &f.problems);
+                            ui.colored_label(egui::Color32::from_rgb(220, 140, 60), problems);
                         });
                     });
                 }
@@ -1370,7 +1411,7 @@ impl App {
              for example making MP3s from FLACs you made earlier, or checking a download's checksums.",
         );
         egui::ScrollArea::vertical().id_salt("tools").auto_shrink(false).show(ui, |ui| {
-            let sections: [(&str, &str, ToolSection); 9] = [
+            let sections: [(&str, &str, ToolSection); 10] = [
                 ("Convert", "tools.convert", App::convert_section),
                 ("Checksums and checks", "tools.verify", App::verify_section),
                 ("Fix sector boundary errors (SBEs)", "tools.fix", App::fix_section),
@@ -1384,6 +1425,7 @@ impl App {
                     App::shntool_section,
                 ),
                 ("Right-click menus", "tools.menus", App::menus_section),
+                ("CD lookup (MusicBrainz, GnuDB)", "tools.cd_lookup", App::cd_lookup_section),
             ];
             for (title, key, f) in sections {
                 egui::CollapsingHeader::new(egui::RichText::new(title).strong())
@@ -1474,7 +1516,9 @@ impl App {
                         for (old, new) in plan {
                             self.log.push(format!("{} -> {}", old.display(), new.display()));
                             if let Some(f) = self.files.iter_mut().find(|f| f.path == old) {
-                                f.path = new;
+                                f.path = new.clone();
+                                f.meta = None;
+                                self.meta.request([new]);
                             }
                         }
                     }
