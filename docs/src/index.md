@@ -14,6 +14,8 @@ torrent or the Live Music Archive:
 - **Render** the finished tracks as FLAC (or WAV, MP3 and more) with their
   tags, checksums and info file ([Render](render.md),
   [Show info](show-info.md)).
+- **Share** the finished show: upload it to the Live Music Archive, copy it
+  to a NAS or a cloud folder, or make a torrent ([Upload](upload.md)).
 - **Save the project** and come back later to fix a split or a typo
   ([Projects](projects.md)).
 - **Convert**, **check**, **fix SBEs**, **tag**, **rename** and **make

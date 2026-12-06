@@ -55,6 +55,10 @@ doc = "tools.md#tools-tab"
 tip = "Step 3. Choose the finished files' format, bit depth, sample rate and dither, and what goes with them (tags, checksums, info file), then render the tracks. Your originals are never changed."
 doc = "render.md#render-tab"
 
+[tab.upload]
+tip = "Step 4. Share the finished show folder: upload it to the Live Music Archive, copy it to a NAS, a drive or your Dropbox / Google Drive / Box / OneDrive folder, or make a .torrent."
+doc = "upload.md#upload-tab"
+
 [tab.show]
 tip = "The show's details, your taper profile and the setlist. Used for the track tags and the info file when you render."
 doc = "show-info.md#show-tab"
@@ -752,6 +756,95 @@ doc = "render.md#replace-files"
 [render.run]
 tip = "Write the tracks, with every change from the Editor, Render and Show info tabs. Your original files are not changed."
 doc = "render.md#rendering"
+
+# ------------------------------------------------------------------ Upload tab (step 4)
+
+[upload.folder]
+tip = "The show folder to share. Until you choose one, it's the folder Render wrote the tracks to."
+doc = "upload.md#show-folder"
+
+[upload.lma]
+tip = "Upload the folder to the Live Music Archive on archive.org, with the show's details from Show info. Only for bands that allow it, and only lossless files."
+doc = "upload.md#live-music-archive"
+
+[upload.keys]
+tip = """Your archive.org S3 keys: an access key and a secret key that let TaperTools upload as you without
+your password. Get them, signed in, at archive.org/account/s3.php. They are sent only to archive.org."""
+doc = "upload.md#archive-keys"
+
+[upload.remember]
+tip = "Keep the keys in your computer's keychain (macOS Keychain, Windows Credential Manager, or GNOME Keyring / KWallet on Linux) so you don't type them each time. They are never saved in a project or settings file."
+doc = "upload.md#archive-keys"
+
+[upload.forget]
+tip = "Remove the saved archive.org keys from the system keychain and clear them here."
+doc = "upload.md#archive-keys"
+
+[upload.band]
+tip = "Look the band up on the Live Music Archive. Shows can only go to a band that has an LMA collection (the band gave the archive permission). Also finds the band's usual abbreviation."
+doc = "upload.md#band-collection"
+
+[upload.collection]
+tip = "The band's collection identifier on archive.org, such as GratefulDead. Filled in by \"Find the band\"; leave it as found."
+doc = "upload.md#band-collection"
+
+[upload.abbr]
+tip = "The band's abbreviation, the start of the identifier and file names (gd for Grateful Dead)."
+doc = "upload.md#band-collection"
+
+[upload.item]
+tip = "The new archive.org item: its identifier and the details sent with the files."
+doc = "upload.md#identifier"
+
+[upload.identifier]
+tip = """The item's name on archive.org and part of its web address, such as gd1977-05-08.sbd.miller.flac16:
+band abbreviation, date, source, taper, format. It can't be changed after uploading. Letters, digits, \".\", \"-\"
+and \"_\" only."""
+doc = "upload.md#identifier"
+
+[upload.allowed]
+tip = "Confirm the band allows its shows on the Live Music Archive (check the band's policy notes there) and that the files are lossless and yours to share. Uploading publishes them."
+doc = "upload.md#before-uploading"
+
+[upload.lma_run]
+tip = "Check the identifier is free, then upload each file. The item appears on archive.org once it has been processed, which can take minutes to hours. Stop halts it; files already sent stay."
+doc = "upload.md#uploading"
+
+[upload.rescan]
+tip = "Look at the folder's files again, after adding or removing some."
+doc = "upload.md#show-folder"
+
+[upload.copy]
+tip = "Copy the show folder to another folder, then check every copied file. Use it for a NAS or USB drive, or your Dropbox, Google Drive, Box or OneDrive folder, which that service's app then uploads."
+doc = "upload.md#copy"
+
+[upload.dest]
+tip = "The folder to copy into. The show folder is copied inside it, under its own name."
+doc = "upload.md#copy"
+
+[upload.cloud]
+tip = "Folders that Dropbox, Google Drive, Box, OneDrive or iCloud Drive keep in sync, found on this computer. Click one to copy there."
+doc = "upload.md#cloud-folders"
+
+[upload.overwrite]
+tip = "Replace files with the same name already in the destination. Off, the copy stops instead."
+doc = "upload.md#copy"
+
+[upload.copy_run]
+tip = "Copy the show folder now and check each file against the original afterwards."
+doc = "upload.md#copy"
+
+[upload.torrent]
+tip = "Make a .torrent of the show folder for a BitTorrent tracker such as etree's."
+doc = "upload.md#torrent"
+
+[upload.torrent_run]
+tip = "Make the .torrent now. It's saved next to the show folder, named after it."
+doc = "upload.md#torrent"
+
+[upload.other]
+tip = "Services TaperTools can't send to directly, and what to do instead."
+doc = "upload.md#other-services"
 
 # ------------------------------------------------------------------ Files tab: polywav
 

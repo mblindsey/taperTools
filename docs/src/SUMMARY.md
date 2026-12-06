@@ -8,6 +8,7 @@
 - [2. Editor](editor.md)
   - [Processing](process.md)
 - [3. Render](render.md)
+- [4. Upload](upload.md)
 - [Show info](show-info.md)
   - [Taper profiles](profiles.md)
 - [Projects: saving your work](projects.md)

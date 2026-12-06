@@ -35,6 +35,8 @@
 //! - [`checksum`]: `.md5`, `.ffp` (FLAC fingerprints), `.st5` (shntool),
 //!   `.sfv`.
 //! - [`torrent`]: create and verify `.torrent` files.
+//! - [`upload`]: share a finished folder: Live Music Archive uploads, copies
+//!   to a folder or cloud sync folder.
 //! - [`tags`]: read and write tags in every format.
 //! - [`naming`], [`bands`]: etree / archive.org style names
 //!   (`gd1977-05-08.sbd.miller.flac16`) and band abbreviations.
@@ -84,6 +86,7 @@ pub mod spectrum;
 pub mod tags;
 pub mod timefmt;
 pub mod torrent;
+pub mod upload;
 pub mod util;
 pub mod wav;
 pub mod wavpack;
