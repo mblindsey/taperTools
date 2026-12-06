@@ -79,7 +79,9 @@ TaperTools contains no API keys. Lookups run only when you ask for one.
 - **setlist.fm**: you use your own free key, under the
   [setlist.fm API terms](https://www.setlist.fm/help/api-terms) (for
   non-commercial use, with a link back to the setlist on setlist.fm, which
-  TaperTools writes into info files). setlist.fm is a trademark of its owner.
+  TaperTools writes into info files). Its terms allow keeping its data only
+  for short periods, so TaperTools uses a saved setlist.fm answer for 7 days
+  and then asks again. setlist.fm is a trademark of its owner.
 - **phish.net**: you use your own free key from
   <https://phish.net/api/keys>. Info files credit phish.net and link to the show.
 - **Band and fan sites** (elgoose.net, jerrybase.com and others): TaperTools
