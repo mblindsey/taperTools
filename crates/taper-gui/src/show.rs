@@ -231,6 +231,7 @@ impl App {
             let keys = taper_core::setlists::Keys::from_profile(self.current_profile());
             let profile = self.current_profile().cloned();
             let s = &mut self.show;
+            let mut art_problem = None;
             let hint = |v: &Option<String>| v.clone().unwrap_or_default();
             egui::Grid::new("show-grid").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
                 field(ui, "Artist", "show.artist", &mut s.artist);
@@ -267,21 +268,14 @@ impl App {
                     .help("show.notes");
                 ui.end_row();
                 ui.label("Album art").help("show.cover");
-                ui.horizontal(|ui| {
-                    ui.monospace(s.cover.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "none".into()));
-                    if ui.button("Choose…").help("show.cover").clicked() {
-                        if let Some(p) =
-                            rfd::FileDialog::new().add_filter("Images", &["jpg", "jpeg", "png", "gif"]).pick_file()
-                        {
-                            s.cover = Some(p);
-                        }
-                    }
-                    if s.cover.is_some() && ui.button("Remove").clicked() {
-                        s.cover = None;
-                    }
-                });
+                if let Some(e) = art::spot(ui, &mut s.cover, "show.cover") {
+                    art_problem = Some(e);
+                }
                 ui.end_row();
             });
+            if let Some(e) = art_problem {
+                s.setlist_note = format!("Not used as album art: {e}");
+            }
 
             ui.separator();
             help::section(ui, "Setlist", "show.setlist");

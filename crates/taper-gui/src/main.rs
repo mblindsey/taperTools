@@ -20,6 +20,7 @@ use taper_core::tags::{self, TagSet, WriteMode};
 use taper_core::util::{expand_inputs, natural_sort_paths};
 use taper_core::{infofile, OutputFormat};
 
+mod art;
 mod editor;
 mod glfix;
 mod help;
@@ -54,6 +55,8 @@ fn main() -> eframe::Result {
         "TaperTools",
         options,
         Box::new(move |cc| {
+            // Previews of album art (file:// pictures).
+            egui_extras::install_image_loaders(&cc.egui_ctx);
             let mut app = App::new();
             // Plugins that must be created on the main thread get there
             // through the frame loop (see App::ui).
@@ -371,6 +374,24 @@ impl App {
         }
     }
 
+    /// A picture dropped on the window becomes the album art of the spot on
+    /// the tab showing: Edit tags on the Tools tab, Show info's (which
+    /// Render uses) everywhere else.
+    fn drop_cover(&mut self, p: &Path, ctx: &egui::Context) {
+        let (cover, place) = if self.tab == Tab::Tools {
+            (&mut self.tags.cover, "Edit tags")
+        } else {
+            (&mut self.show.cover, "Show info")
+        };
+        match art::check(p) {
+            Ok(p) => {
+                self.status = format!("Album art for {place}: {}", p.display());
+                art::set(ctx, cover, Some(p));
+            }
+            Err(e) => self.status = format!("Not used as album art: {e}"),
+        }
+    }
+
     /// Selected files, or all of them when none are selected.
     fn targets(&self) -> Vec<PathBuf> {
         let sel: Vec<PathBuf> = self.files.iter().filter(|f| f.selected).map(|f| f.path.clone()).collect();
@@ -493,6 +514,10 @@ impl eframe::App for App {
         });
         let (projects, dropped): (Vec<PathBuf>, Vec<PathBuf>) =
             dropped.into_iter().partition(|p| taper_core::util::has_ext(p, &[project::EXT]));
+        let (pictures, dropped): (Vec<PathBuf>, Vec<PathBuf>) = dropped.into_iter().partition(|p| art::is_image(p));
+        if let Some(p) = pictures.first() {
+            self.drop_cover(p, &ctx);
+        }
         if !dropped.is_empty() {
             self.add_paths(dropped);
         }
@@ -1117,12 +1142,9 @@ impl App {
             field(ui, "Taper", "tags.taper", &mut t.taper);
             field(ui, "Comment", "tags.comment", &mut t.comment);
             ui.label("Album art").help("tags.cover");
-            ui.horizontal(|ui| {
-                ui.monospace(t.cover.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "none".into()));
-                if ui.button("Choose…").help("tags.cover").clicked() {
-                    t.cover = rfd::FileDialog::new().add_filter("Images", &["jpg", "jpeg", "png", "gif"]).pick_file();
-                }
-            });
+            if let Some(e) = art::spot(ui, &mut t.cover, "tags.cover") {
+                self.status = format!("Not used as album art: {e}");
+            }
             ui.end_row();
         });
         ui.checkbox(&mut t.number, "Number tracks 1..N in list order").help("tags.number");
