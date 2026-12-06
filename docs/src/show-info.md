@@ -9,6 +9,8 @@ Fill in what you know and leave the rest empty; empty fields are left out.
 When you open a recording, empty fields are filled from its tags, and the
 date from a taper-style name such as `gd1977-05-08`, where they can be.
 
+![Show info: the show's details, filled in for the tags and the info file](images/show-info.png)
+
 ## Taper profile {#profile}
 
 A [taper profile](profiles.md) holds the details that stay the same from
@@ -48,6 +50,8 @@ WavPack, APE, WAV and AIFF tracks all get it; see
 [which files can hold album art](tags.md#album-art-formats) for where it's
 stored in each and which players show it. Keep it under about 500 KB,
 because every track carries its own copy.
+
+![Album art on Show info: a poster picked for the show, shown with its file name and size](images/show-info-album-art.png)
 
 ## Setlist {#setlist}
 

@@ -373,14 +373,19 @@ pub struct CreateOptions {
     pub creation_date: Option<i64>,
 }
 
-/// Files that are never included (OS clutter).
+/// Files that are never included: OS clutter, and TaperTools projects,
+/// which hold this computer's folder paths (and so the account's name) and
+/// are of no use to anyone downloading the show.
 fn ignored(name: &str) -> bool {
-    matches!(name, ".DS_Store" | "Thumbs.db" | "desktop.ini") || name.starts_with("._") || name.ends_with(".taper-tmp")
+    matches!(name, ".DS_Store" | "Thumbs.db" | "desktop.ini")
+        || name.starts_with("._")
+        || name.ends_with(".taper-tmp")
+        || name.to_ascii_lowercase().ends_with(&format!(".{}", crate::project::EXT))
 }
 
 /// Collect the files under `dir`, sorted by name at each level (as other
 /// torrent makers do), with their path components relative to the root.
-fn walk(dir: &Path, rel: &mut Vec<String>, out: &mut Vec<(Vec<String>, PathBuf)>) -> Result<()> {
+fn walk(root: &Path, dir: &Path, rel: &mut Vec<String>, out: &mut Vec<(Vec<String>, PathBuf)>) -> Result<()> {
     let mut entries: Vec<_> = std::fs::read_dir(dir).at(dir)?.collect::<std::io::Result<_>>().at(dir)?;
     entries.sort_by_key(|e| e.file_name());
     for e in entries {
@@ -391,20 +396,30 @@ fn walk(dir: &Path, rel: &mut Vec<String>, out: &mut Vec<(Vec<String>, PathBuf)>
         let p = e.path();
         // A link to a folder is skipped: following it could include files
         // from elsewhere, or loop forever on a link to a parent folder.
-        // A link to a file is included like the file itself.
+        // A link to a file is included like the file itself, but only when
+        // that file is inside the folder: a link in a downloaded folder must
+        // not share, say, a key file from elsewhere on the computer.
         let ft = e.file_type().at(&p)?;
-        if ft.is_symlink() && p.is_dir() {
+        if ft.is_symlink() && (p.is_dir() || !link_inside(&p, root)) {
             continue;
         }
         rel.push(name);
         if ft.is_dir() {
-            walk(&p, rel, out)?;
+            walk(root, &p, rel, out)?;
         } else {
             out.push((rel.clone(), p));
         }
         rel.pop();
     }
     Ok(())
+}
+
+/// Whether the link `p` leads to a file inside `root`.
+fn link_inside(p: &Path, root: &Path) -> bool {
+    match (std::fs::canonicalize(p), std::fs::canonicalize(root)) {
+        (Ok(target), Ok(root)) => target.starts_with(root),
+        _ => false,
+    }
 }
 
 /// Piece size aiming for roughly 1000-2000 pieces, between 32 KiB and 16 MiB.
@@ -429,7 +444,7 @@ pub fn create(root: &Path, opts: &CreateOptions, mut progress: impl FnMut(u64, u
     if single {
         files.push((vec![], root.to_path_buf()));
     } else {
-        walk(root, &mut Vec::new(), &mut files)?;
+        walk(root, root, &mut Vec::new(), &mut files)?;
         if files.is_empty() {
             return Err(Error::msg(format!("{} contains no files", root.display())));
         }
@@ -658,6 +673,14 @@ mod tests {
         std::fs::write(root.join("d1/t01.flac"), vec![1u8; 70_000]).unwrap();
         std::fs::write(root.join("info.txt"), b"setlist").unwrap();
         std::fs::write(root.join(".DS_Store"), b"junk").unwrap();
+        // A project holds this computer's paths: never shared.
+        std::fs::write(root.join("show.ttproj"), b"{}").unwrap();
+        // A link to a file outside the folder isn't followed.
+        #[cfg(unix)]
+        {
+            std::fs::write(dir.path().join("secret.txt"), b"key").unwrap();
+            std::os::unix::fs::symlink(dir.path().join("secret.txt"), root.join("secret.txt")).unwrap();
+        }
         let opts = CreateOptions {
             trackers: vec!["http://tracker.example/announce".into()],
             private: true,

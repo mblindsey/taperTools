@@ -42,6 +42,8 @@ The LMA's rules, in short:
 - **Venue, source and the setlist are required.** Write "unknown" for a
   venue or source you don't know.
 
+![The Upload tab's Live Music Archive section: keys, the band's collection, the identifier and the details sent with the files](images/upload-lma.png)
+
 ### Your archive.org keys {#archive-keys}
 
 TaperTools uploads as you with your archive.org **S3 keys**, a pair of
@@ -134,6 +136,8 @@ these services: their own apps do the uploading.
 after it. The trackers and the **private** setting are the same as in
 [Tools › Torrents](tools.md#torrents): list your tracker's announce
 address (one per line), and tick **private** for private trackers.
+The torrent leaves out the folder's `.ttproj` project (it holds this
+computer's folder paths) and any link to a file outside the folder.
 
 ## Other services {#other-services}
 

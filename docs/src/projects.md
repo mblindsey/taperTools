@@ -30,6 +30,12 @@ The buttons at the top right of the window:
 [Render](render.md#save-project) can also save the project into the output
 folder with the tracks, so a show's folder always has what made it.
 
+A project only loads plugins installed in the usual plugin folders (the
+ones TaperTools lists in the Editor). Opening a project from someone else
+can't make TaperTools run a plugin from the show folder or anywhere else:
+a plugin there is reported instead of loaded. Install it in a plugin
+folder, or remove it from the FX chain.
+
 ## Fixing a mistake {#fixing-a-mistake}
 
 Say you render a show, then notice a split in the wrong place, an EQ

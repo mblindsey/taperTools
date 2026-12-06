@@ -12,11 +12,19 @@ into the binary (libFLAC, WavPack, LAME, libvorbis, libopus and pure-Rust
 Monkey's Audio, Shorten and TTA), so there is nothing else to install.
 
 There are two programs: `taper`, the command-line tool, and `tapertools`, the
-desktop app (file list with drag and drop, and tabs for converting, verifying,
-fixing SBEs, tags, info files, processing, polywav ISO tracks, tools and taper
-profiles, plus a waveform editor for splitting a recording into tracks).
+desktop app. The app follows the taping workflow: **1 Files** (add the
+recording), **2 Editor** (split it into tracks, with fades, a track mixer, EQ
+and VST3 plugins), **3 Render** (write the finished tracks with tags,
+checksums and an info file) and **4 Upload** (the Live Music Archive, a
+NAS or cloud folder, or a torrent), plus **Show info** and **Tools** for
+one-off jobs.
 
 ![The TaperTools editor: a four-channel show with track lanes, the mixer along the bottom and the split list on the right](docs/src/images/tapertools-editor.png)
+
+| | |
+|---|---|
+| ![The Files tab](docs/src/images/files-tab.png) **1 Files**: a recorder's parts, joined into one recording | ![The Render tab](docs/src/images/render-tab.png) **3 Render**: format, tags, checksums and info file in one pass |
+| ![The Upload tab](docs/src/images/upload-lma.png) **4 Upload**: straight to the Live Music Archive | ![Tools › shntool functions](docs/src/images/tools-shntool-len-by-disc.png) **Tools**: shntool's jobs, such as len by disc |
 
 ## User guide
 
@@ -135,8 +143,11 @@ one set, in order:
 - **Plugins** (`--plugin`, repeatable, in order): VST3 effect plugins from the
   standard folders (or `TAPERTOOLS_PLUGIN_PATH`), as `"NAME|PARAM=VALUE|..."`
   with values from 0 to 1. `taper plugins params NAME` lists a plugin's
-  parameters. In the app, plugins get a slider per parameter (their own
-  editor windows aren't shown yet). Each file goes through the plugins on its
+  parameters. In the app, each plugin opens in its own window with its real
+  interface (macOS, Windows and Linux), with sliders as a fallback. Only
+  plugins in the standard folders, `TAPERTOOLS_PLUGIN_PATH`, or a bundle or
+  folder you name (`-p`) are loaded, never one a project file points at
+  elsewhere. Each file goes through the plugins on its
   own, so a reverb tail doesn't carry from one track into the next; join
   first if you need that. VST2 isn't supported (its SDK is no longer
   licensed); CLAP and Audio Units are planned. The Linux command-line build

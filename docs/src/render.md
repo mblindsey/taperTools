@@ -18,6 +18,8 @@ it:
 **Only new files are written.** Your recording's own files are read and
 never changed, and Render refuses to write over one of them.
 
+![The Render tab: FLAC at the recording's own bit depth, with tags, .ffp, info file and the project](images/render-tab.png)
+
 ## What gets rendered {#render-summary}
 
 The top of the tab says which files make up the recording, how many tracks

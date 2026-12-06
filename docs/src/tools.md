@@ -94,6 +94,10 @@ Make a `.torrent` file for a show folder to share it on a tracker.
 `foldername.torrent` next to it. Make the torrent last, after every other
 change: changing any file afterwards breaks it.
 
+A TaperTools project (`.ttproj`) in the folder is left out of the torrent:
+it holds this computer's folder paths, which are no use to anyone else. So
+is a link to a file outside the folder.
+
 ## shntool functions {#shntool-functions}
 
 The jobs shntool (and xACT's shntool tab) did one at a time are all here,
@@ -116,6 +120,8 @@ truncated file and `j` for junk after the audio. Three reports:
 - **len by disc**: a subtotal for each disc, to check each fits on a CD
   (`taper len --by-disc`). The disc comes from the file names, which must
   say it like `foobar2003-10-31d1t01`.
+
+![Tools › shntool functions: len by disc, with a subtotal for each disc and the total in the log](images/tools-shntool-len-by-disc.png)
 
 ### info {#shntool-info}
 
