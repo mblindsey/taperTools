@@ -144,11 +144,22 @@ pub fn stopped_at_limit(size: u64) -> bool {
 /// is in the same folder and has the same format. Everything else stands
 /// alone. Files that can't be read stand alone too.
 pub fn group_parts(files: &[PathBuf]) -> Layout {
+    group_parts_by(files, |f| {
+        let fmt = audio::open(f).ok()?.format();
+        Some((fmt, std::fs::metadata(f).map(|m| m.len()).unwrap_or(0)))
+    })
+}
+
+/// [`group_parts`] with each file's sample format and size on disk from
+/// `details` (`None` when it isn't audio TaperTools reads), for callers that
+/// already know them and should not open the files again.
+pub fn group_parts_by(files: &[PathBuf], details: impl Fn(&Path) -> Option<(PcmFormat, u64)>) -> Layout {
     let mut out: Layout = Vec::new();
     let mut prev: Option<(PathBuf, PcmFormat, bool)> = None;
     for f in files {
-        let fmt = audio::open(f).ok().map(|r| r.format());
-        let full = std::fs::metadata(f).map(|m| stopped_at_limit(m.len())).unwrap_or(false);
+        let d = details(f);
+        let fmt = d.map(|(fmt, _)| fmt);
+        let full = d.is_some_and(|(_, size)| stopped_at_limit(size));
         let joins = match (&prev, fmt) {
             (Some((pp, pf, pfull)), Some(fmt)) => *pfull && *pf == fmt && pp.parent() == f.parent(),
             _ => false,
