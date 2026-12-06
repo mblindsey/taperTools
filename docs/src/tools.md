@@ -140,6 +140,12 @@ Splits one file. Give the split times (`4:32`, `9:10.50` with CD frames,
 `15:02.250` with milliseconds, or byte offsets), or choose a cue sheet.
 **Names** can use `%n` (track number), `%t` (title) and `%p` (performer).
 
+To find the split times for you, `taper gaps FILE -o points.txt` suggests
+one in each gap between songs (the same as the editor's
+[Find gaps](editor.md#finding-gaps), with `--sensitivity`, `--min-gap`,
+`--min-track` and `--songs` for the setlist's song count). Check and edit
+the file, then `taper split FILE --points points.txt`.
+
 ### cmp {#shntool-cmp}
 
 Compares the audio in two files, whatever their formats, so a FLAC can be

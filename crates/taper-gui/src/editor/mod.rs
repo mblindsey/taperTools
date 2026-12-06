@@ -7,6 +7,7 @@
 //! ones from what is set up here.
 
 mod clipscan;
+mod levels;
 pub(crate) mod meter;
 mod peaks;
 mod player;
@@ -18,6 +19,7 @@ use std::sync::mpsc::{channel, Receiver};
 use super::*;
 use clipscan::ClipJob;
 use eframe::egui::{Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, Vec2};
+use levels::LevelJob;
 use meter::{Meter, CLIP_RED};
 use peaks::PeakJob;
 use player::Player;
@@ -25,6 +27,7 @@ use source::SeekSource;
 use taper_core::cue::{self, CueSheet, CueTrack};
 use taper_core::effects::ProcessOptions;
 use taper_core::recenter::{Recenter, Status, MAX_CORRECTION_DB};
+use taper_core::silence::{self, Gap, GapSettings};
 use taper_core::PcmFormat;
 
 /// A track start (the first is always at frame 0), and the recording:
@@ -53,6 +56,8 @@ struct Loaded {
     clips: ClipJob,
     /// Where a track's next file starts (frames), for the join lines.
     joins: Vec<u64>,
+    /// The levels Find gaps works from, read the first time it's asked.
+    levels: Option<LevelJob>,
 }
 
 /// A change to the split names from a split's menu.
@@ -160,9 +165,18 @@ pub(crate) struct EditorState {
     last_width: f32,
     undo: Vec<Vec<Mark>>,
     redo: Vec<Vec<Mark>>,
-    /// Silence finder: level (dBFS) and shortest gap (seconds).
-    gap_db: f64,
+    /// Find gaps: sensitivity (1-10), shortest gap and shortest track
+    /// (seconds), and whether to suggest only as many as the setlist has.
+    gap_sens: f64,
     gap_secs: f64,
+    gap_track_secs: f64,
+    gap_setlist: bool,
+    /// Find gaps was pressed and waits for the levels to be read.
+    finding: bool,
+    /// Suggested splits, for you to hear and accept or dismiss; and the one
+    /// you're on.
+    suggestions: Vec<Gap>,
+    suggested: Option<usize>,
     /// A meter for each mixer track.
     track_meters: Vec<meter::TrackMeter>,
     /// The mixer dock and the split list are showing.
@@ -208,8 +222,13 @@ impl Default for EditorState {
             last_width: 800.0,
             undo: Vec::new(),
             redo: Vec::new(),
-            gap_db: -40.0,
-            gap_secs: 2.0,
+            gap_sens: silence::DEFAULT_SENSITIVITY,
+            gap_secs: GapSettings::default().min_gap_secs,
+            gap_track_secs: GapSettings::default().min_track_secs,
+            gap_setlist: true,
+            finding: false,
+            suggestions: Vec::new(),
+            suggested: None,
             track_meters: Vec::new(),
             show_mixer: true,
             show_splits: true,
@@ -229,6 +248,7 @@ const MARK_COLOR: Color32 = Color32::from_rgb(240, 150, 40);
 const SELECTED_COLOR: Color32 = Color32::from_rgb(255, 220, 60);
 const PLAYHEAD_COLOR: Color32 = Color32::from_rgb(90, 220, 120);
 const WAVE_COLOR: Color32 = Color32::from_rgb(70, 150, 230);
+const SUGGEST_COLOR: Color32 = Color32::from_rgb(80, 220, 230);
 
 /// `h:mm:ss.cc` or `m:ss.cc`.
 fn clock(frame: u64, rate: u32) -> String {
@@ -390,6 +410,7 @@ impl EditorState {
         self.file = None;
         self.player = None;
         self.message = String::new();
+        self.clear_suggestions();
         if !related {
             self.marks = vec![Mark::at(0)];
             self.undo.clear();
@@ -412,7 +433,9 @@ impl EditorState {
                 let peaks = PeakJob::start(rec.clone(), src.format.channels as usize, src.frames, ctx.clone());
                 let clips = ClipJob::start(rec.clone(), ctx.clone());
                 let frames = src.frames;
-                self.file = Some(Loaded { rec: rec.clone(), format: src.format, frames, peaks, clips, joins });
+                self.file =
+                    Some(Loaded { rec: rec.clone(), format: src.format, frames, peaks, clips, joins, levels: None });
+                self.clear_suggestions();
                 self.meter.reset();
                 self.fit(self.last_width);
                 self.message = String::new();
@@ -515,38 +538,136 @@ impl EditorState {
         self.message = format!("Loaded {} tracks from {}", self.marks.len(), cue_path.display());
     }
 
-    /// Add a split in the middle of every quiet gap. Returns how many were added.
-    fn split_at_gaps(&mut self) -> usize {
-        let Some(f) = &self.file else { return 0 };
-        let rate = f.format.sample_rate;
-        let frames = f.frames;
-        let (runs, bucket) = {
-            let p = f.peaks.peaks.lock().unwrap_or_else(|e| e.into_inner());
-            let bucket = p.finest_bucket();
-            let min = ((self.gap_secs * rate as f64) / bucket as f64).ceil().max(1.0) as usize;
-            (p.quiet_runs(10f64.powf(self.gap_db / 20.0) as f32, min), bucket)
-        };
-        let near = rate as u64; // a second
-        let mut add = Vec::new();
-        for (a, b) in runs {
-            let (a, b) = (a as u64 * bucket, (b as u64 * bucket).min(frames));
-            // Quiet at the very start or end is not between tracks.
-            if a == 0 || b >= frames {
-                continue;
-            }
-            let mid = self.snap_frame(((a + b) / 2) as f64, rate);
-            if self.marks.iter().any(|m| m.frame.abs_diff(mid) < near) {
-                continue;
-            }
-            add.push(mid);
+    /// Find gaps' settings, to save with the project.
+    pub(crate) fn gap_settings(&self) -> taper_core::project::GapFinderSettings {
+        taper_core::project::GapFinderSettings {
+            sensitivity: self.gap_sens,
+            min_gap_secs: self.gap_secs,
+            min_track_secs: self.gap_track_secs,
+            use_setlist: self.gap_setlist,
         }
-        if !add.is_empty() {
+    }
+
+    pub(crate) fn set_gap_settings(&mut self, g: &taper_core::project::GapFinderSettings) {
+        self.gap_sens = g.sensitivity.clamp(1.0, 10.0);
+        self.gap_secs = g.min_gap_secs.clamp(0.5, 30.0);
+        self.gap_track_secs = g.min_track_secs.clamp(4.0, 600.0);
+        self.gap_setlist = g.use_setlist;
+    }
+
+    fn clear_suggestions(&mut self) {
+        self.suggestions.clear();
+        self.suggested = None;
+        self.finding = false;
+    }
+
+    /// Find gaps: read the levels in the background (once), then suggest.
+    fn find_gaps(&mut self, ctx: &egui::Context) {
+        let Some(f) = &mut self.file else { return };
+        if f.levels.is_none() {
+            f.levels = Some(LevelJob::start(f.rec.clone(), ctx.clone()));
+        }
+        self.finding = true;
+    }
+
+    /// Once the levels are read, turn the gaps into suggestions. `songs` is
+    /// how many songs the setlist has (0 without one).
+    fn poll_gaps(&mut self, songs: usize) {
+        if !self.finding {
+            return;
+        }
+        let Some(f) = &self.file else { return };
+        let Some(res) = f.levels.as_ref().and_then(LevelJob::envelope) else {
+            let done = f.levels.as_ref().map_or(0, |j| j.done.load(Ordering::Relaxed));
+            self.message = format!("Finding gaps: reading the show… {}%", done * 100 / f.frames.max(1));
+            return;
+        };
+        self.finding = false;
+        let env = match res {
+            Ok(e) => e,
+            Err(e) => {
+                self.message = format!("Can't find gaps: {e}");
+                return;
+            }
+        };
+        let keep: Vec<u64> = self.marks.iter().map(|m| m.frame).collect();
+        let settings = GapSettings {
+            below_db: silence::sensitivity_db(self.gap_sens),
+            min_gap_secs: self.gap_secs,
+            min_track_secs: self.gap_track_secs,
+            snap_cd: self.snap,
+            max_splits: (self.gap_setlist && songs > 0).then(|| songs.saturating_sub(self.marks.len())),
+        };
+        let r = silence::find_gaps(&env, &settings, &keep);
+        self.suggestions = r.gaps;
+        self.suggested = None;
+        self.message = match self.suggestions.len() {
+            0 if settings.max_splits == Some(0) => "The splits already cover every song on the setlist".into(),
+            0 => "No gaps found: try a higher sensitivity or a shorter gap".into(),
+            n => format!(
+                "{n} suggested split{}, the dashed lines: hear each one, then accept or dismiss it",
+                if n == 1 { "" } else { "s" }
+            ),
+        };
+        if !self.suggestions.is_empty() {
+            self.go_to_suggestion(0);
+        }
+    }
+
+    /// Make suggestion `i` the current one and bring it into view.
+    fn go_to_suggestion(&mut self, i: usize) {
+        let Some(g) = self.suggestions.get(i) else { return };
+        let frame = g.split;
+        self.suggested = Some(i);
+        self.selected = None;
+        self.seek(frame);
+        let span = self.fpp * self.last_width as f64;
+        if (frame as f64) < self.view_start || (frame as f64) > self.view_start + span {
+            self.view_start = frame as f64 - span / 2.0;
+            self.clamp_view(self.last_width);
+        }
+    }
+
+    /// Accept (make a split) or dismiss the current suggestion, and move on
+    /// to the next.
+    fn answer_suggestion(&mut self, accept: bool) {
+        let Some(i) = self.suggested.filter(|&i| i < self.suggestions.len()) else { return };
+        let g = self.suggestions.remove(i);
+        if accept {
+            self.add_mark(g.split);
+        }
+        self.suggested = None;
+        if self.suggestions.is_empty() {
+            self.message = "No suggestions left".into();
+        } else {
+            self.message = format!(
+                "{} split; {} suggestion{} left",
+                if accept { "Added the" } else { "Dismissed the" },
+                self.suggestions.len(),
+                if self.suggestions.len() == 1 { "" } else { "s" }
+            );
+            self.go_to_suggestion(i.min(self.suggestions.len() - 1));
+        }
+    }
+
+    /// Accept every suggestion left, as one change (one Undo).
+    fn accept_all_suggestions(&mut self) {
+        let Some(f) = &self.file else { return };
+        let (rate, frames) = (f.format.sample_rate, f.frames);
+        let new: Vec<u64> = self
+            .suggestions
+            .iter()
+            .map(|g| self.snap_frame(g.split as f64, rate))
+            .filter(|&fr| fr > 0 && fr < frames && !self.marks.iter().any(|m| m.frame == fr))
+            .collect();
+        if !new.is_empty() {
             self.checkpoint();
-            self.marks.extend(add.iter().map(|&f| Mark::at(f)));
-            self.selected = None;
+            self.marks.extend(new.iter().map(|&fr| Mark::at(fr)));
             self.sort_marks();
         }
-        add.len()
+        self.message = format!("Added {} splits (Undo takes them back)", new.len());
+        self.suggestions.clear();
+        self.suggested = None;
     }
 
     /// A cue sheet for a one-file recording, with these show details.
@@ -693,6 +814,10 @@ impl App {
         let mix = &mut self.process;
         let show = &mut self.show;
         ed.poll_detail();
+        if ed.finding {
+            ed.poll_gaps(show.songs().len());
+            ctx.request_repaint_after(std::time::Duration::from_millis(250));
+        }
 
         // ---- the recording: its tracks and their files (drag a file onto
         // another track to join it on the end)
@@ -877,6 +1002,13 @@ impl App {
             }
             if hear {
                 hear_split(ed, &popts, &key, ctx);
+            }
+            let (accept, dismiss) = ctx.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::X)));
+            if accept {
+                ed.answer_suggestion(true);
+            }
+            if dismiss {
+                ed.answer_suggestion(false);
             }
             let (space, m, del, left, right, home, end, plus, minus, shift, next_clip) = ctx.input(|i| {
                 (
@@ -1138,25 +1270,89 @@ impl App {
                     }
                 }
             }
-            ui.separator();
-            // ---- silence finder
-            let ready = ed.file.as_ref().is_some_and(|f| f.peaks.finished.load(Ordering::Relaxed));
-            if ui.add_enabled(ready, egui::Button::new("Find gaps")).help("editor.find_gaps").clicked() {
-                let n = ed.split_at_gaps();
-                ed.message = match n {
-                    0 => "No gaps found: try a higher level or a shorter gap".into(),
-                    1 => "Added 1 split".into(),
-                    n => format!("Added {n} splits (Undo takes them back)"),
-                };
-            }
-            ui.label("quieter than");
-            ui.add(egui::DragValue::new(&mut ed.gap_db).range(-90.0..=-6.0).speed(0.5).suffix(" dBFS"))
-                .help("editor.gap_level");
-            ui.label("for at least");
-            ui.add(egui::DragValue::new(&mut ed.gap_secs).range(0.2..=30.0).speed(0.05).suffix(" s"))
-                .help("editor.gap_length");
             ui.label(&ed.message);
         });
+        // ---- gaps between songs: suggestions to accept or dismiss
+        ui.horizontal_wrapped(|ui| {
+            let ready = ed.file.is_some() && !ed.finding;
+            if ui.add_enabled(ready, egui::Button::new("Find gaps")).help("editor.find_gaps").clicked() {
+                ed.find_gaps(ctx);
+            }
+            if ed.finding {
+                ui.spinner();
+            }
+            ui.label("sensitivity");
+            ui.add(egui::Slider::new(&mut ed.gap_sens, 1.0..=10.0).step_by(1.0).fixed_decimals(0))
+                .help("editor.gap_sensitivity");
+            ui.label("gaps of at least");
+            ui.add(egui::DragValue::new(&mut ed.gap_secs).range(0.5..=30.0).speed(0.05).suffix(" s"))
+                .help("editor.gap_length");
+            ui.label("tracks of at least");
+            ui.add(egui::DragValue::new(&mut ed.gap_track_secs).range(4.0..=600.0).speed(0.5).suffix(" s"))
+                .help("editor.gap_track");
+            if !show.songs().is_empty() {
+                ui.checkbox(&mut ed.gap_setlist, "as many as the setlist").help("editor.gap_setlist");
+            }
+        });
+        if !ed.suggestions.is_empty() {
+            ui.horizontal_wrapped(|ui| {
+                let n = ed.suggestions.len();
+                let cur = ed.suggested.filter(|&i| i < n);
+                let text = match cur {
+                    Some(i) => {
+                        let g = ed.suggestions[i];
+                        format!(
+                            "Suggested split {} of {n} at {}{}",
+                            i + 1,
+                            clock(g.split, rate),
+                            if g.bass_only { " (crowd or talk, the band stopped)" } else { " (quiet)" }
+                        )
+                    }
+                    None => format!("{n} suggested split{}", if n == 1 { "" } else { "s" }),
+                };
+                ui.colored_label(SUGGEST_COLOR, text).help("editor.suggestions");
+                if ui
+                    .add_enabled(cur.is_some_and(|i| i > 0), egui::Button::new("Previous"))
+                    .help("editor.suggestions")
+                    .clicked()
+                {
+                    ed.go_to_suggestion(cur.unwrap_or(0).saturating_sub(1));
+                }
+                if ui
+                    .add_enabled(cur.map_or(true, |i| i + 1 < n), egui::Button::new("Next"))
+                    .help("editor.suggestions")
+                    .clicked()
+                {
+                    ed.go_to_suggestion(cur.map_or(0, |i| i + 1));
+                }
+                if ui.add_enabled(cur.is_some(), egui::Button::new("Hear (P)")).help("editor.hear_suggestion").clicked()
+                {
+                    hear_split(ed, &popts, &key, ctx);
+                }
+                if ui
+                    .add_enabled(cur.is_some(), egui::Button::new("Accept (Enter)"))
+                    .help("editor.accept_suggestion")
+                    .clicked()
+                {
+                    ed.answer_suggestion(true);
+                }
+                if ui
+                    .add_enabled(cur.is_some(), egui::Button::new("Dismiss (X)"))
+                    .help("editor.dismiss_suggestion")
+                    .clicked()
+                {
+                    ed.answer_suggestion(false);
+                }
+                ui.separator();
+                if ui.button("Accept all").help("editor.accept_all_suggestions").clicked() {
+                    ed.accept_all_suggestions();
+                }
+                if ui.button("Dismiss all").help("editor.dismiss_all_suggestions").clicked() {
+                    ed.clear_suggestions();
+                    ed.message = "Suggestions dismissed".into();
+                }
+            });
+        }
 
         // ---- the mixer dock (bottom) and the split list (right)
         let mut setlist_now = false;
@@ -1666,10 +1862,16 @@ fn play_from(ed: &mut EditorState, frame: u64, opts: &ProcessOptions, key: &str,
 }
 
 /// Play the lead-in to the selected split, to check where it falls.
+/// With no split selected, the suggested split you're on.
 fn hear_split(ed: &mut EditorState, opts: &ProcessOptions, key: &str, ctx: &egui::Context) {
-    let Some(i) = ed.selected else { return };
+    let at = match (ed.selected, ed.suggested) {
+        (Some(i), _) => ed.marks.get(i).map(|m| m.frame),
+        (None, Some(i)) => ed.suggestions.get(i).map(|g| g.split),
+        _ => None,
+    };
+    let Some(at) = at else { return };
     let Some(rate) = ed.file.as_ref().map(|f| f.format.sample_rate) else { return };
-    let from = ed.marks[i].frame.saturating_sub(3 * rate as u64);
+    let from = at.saturating_sub(3 * rate as u64);
     play_from(ed, from, opts, key, ctx);
 }
 
@@ -1807,6 +2009,13 @@ fn draw_overview(ed: &EditorState, painter: &egui::Painter, rect: Rect, total: u
                 last = x;
             }
         }
+    }
+    for g in &ed.suggestions {
+        let x = fx(g.split as f64);
+        painter.line_segment(
+            [Pos2::new(x, rect.bottom() - 8.0), Pos2::new(x, rect.bottom())],
+            Stroke::new(1.0, SUGGEST_COLOR),
+        );
     }
     for m in ed.marks.iter().skip(1) {
         let x = fx(m.frame as f64);
@@ -1985,6 +2194,37 @@ fn draw_wave(ed: &EditorState, painter: &egui::Painter, rect: Rect, rate: u32, p
                 painter
                     .line_segment([Pos2::new(band.left(), y), Pos2::new(band.right(), y)], Stroke::new(2.0, CLIP_RED));
             }
+        }
+    }
+
+    // Suggested splits: the gap shaded, a dashed line where the split would go.
+    for (i, g) in ed.suggestions.iter().enumerate() {
+        let (a, b) = (x_of(g.start as f64), x_of(g.end as f64));
+        if b < rect.left() - 20.0 || a > rect.right() + 20.0 {
+            continue;
+        }
+        let current = ed.suggested == Some(i);
+        let band = Rect::from_min_max(
+            Pos2::new(a.max(wave.left()), wave.top()),
+            Pos2::new(b.min(wave.right()), wave.bottom()),
+        );
+        if band.width() > 0.0 {
+            painter.rect_filled(band, 0.0, SUGGEST_COLOR.gamma_multiply(if current { 0.16 } else { 0.08 }));
+        }
+        let x = x_of(g.split as f64);
+        let stroke = Stroke::new(if current { 2.0 } else { 1.0 }, SUGGEST_COLOR);
+        let mut y = wave.top() + 14.0;
+        while y < wave.bottom() {
+            painter.line_segment([Pos2::new(x, y), Pos2::new(x, (y + 6.0).min(wave.bottom()))], stroke);
+            y += 10.0;
+        }
+        let r = Rect::from_min_size(Pos2::new(x, wave.top()), Vec2::new(14.0, 13.0));
+        if current {
+            painter.rect_filled(r, 2.0, SUGGEST_COLOR);
+            painter.text(r.center(), Align2::CENTER_CENTER, "?", FontId::monospace(10.0), Color32::BLACK);
+        } else {
+            painter.rect_stroke(r, 2.0, stroke, egui::StrokeKind::Inside);
+            painter.text(r.center(), Align2::CENTER_CENTER, "?", FontId::monospace(10.0), SUGGEST_COLOR);
         }
     }
 

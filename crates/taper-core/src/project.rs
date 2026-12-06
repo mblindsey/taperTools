@@ -243,6 +243,32 @@ impl RecenterSettings {
     }
 }
 
+/// The Editor's Find gaps settings. Kept with the project, because every
+/// show needs its own: a headliner's crowd roars between songs, the opening
+/// band's barely claps.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GapFinderSettings {
+    /// 1 (only the clearest gaps) to 10 (the slightest dip).
+    pub sensitivity: f64,
+    pub min_gap_secs: f64,
+    pub min_track_secs: f64,
+    /// Suggest only as many splits as the setlist has songs.
+    pub use_setlist: bool,
+}
+
+impl Default for GapFinderSettings {
+    fn default() -> Self {
+        let g = crate::silence::GapSettings::default();
+        GapFinderSettings {
+            sensitivity: crate::silence::DEFAULT_SENSITIVITY,
+            min_gap_secs: g.min_gap_secs,
+            min_track_secs: g.min_track_secs,
+            use_setlist: true,
+        }
+    }
+}
+
 fn opt(v: &str) -> Option<String> {
     let t = v.trim();
     (!t.is_empty()).then(|| t.to_string())
@@ -478,6 +504,7 @@ pub struct Project {
     pub snap: bool,
     pub processing: Processing,
     pub recenter: RecenterSettings,
+    pub gaps: GapFinderSettings,
     pub show: Show,
     pub render: RenderSettings,
     /// The taper profile used, by name.
@@ -497,6 +524,7 @@ impl Default for Project {
             snap: true,
             processing: Processing::default(),
             recenter: RecenterSettings::default(),
+            gaps: GapFinderSettings::default(),
             show: Show::default(),
             render: RenderSettings::default(),
             profile: None,

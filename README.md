@@ -76,6 +76,7 @@ system warns you once:
 | Check for SBEs | `taper fix --check FILES` | |
 | Join | `taper join FILES -o show.flac` | Pads CD audio to a sector boundary like `shntool join` |
 | Split | `taper split FILE --cue show.cue` | Also `--points FILE`, `--at 3:12.37 ...`, `--every 10` (minutes); names with `-n "%n %t"` |
+| Suggest splits | `taper gaps FILE -o points.txt` | One per gap between songs, applause and crowd noise included; check them, then `taper split FILE --points points.txt`. `--sensitivity 1-10`, `--songs N` |
 | Cue sheet | `taper cue FILES [--per-file]` | |
 | Compare audio | `taper cmp A B` | |
 | Trim silence | `taper trim FILES [--sector-aligned]` | |
@@ -260,7 +261,7 @@ taper torrent create flac16 -t https://tracker.example/announce --private
 2. **More formats and tags** (done): SHN, APE, WavPack, TTA; MP3, Opus, Vorbis; tag editing with album art; ReplayGain, de-emphasis, resampling, batch rename, MP3-source detection; fades, EQ, LUFS/true-peak normalization, dither, polywav ISO tracks. Still to come: SHN seek tables (.skt), ALAC.
 3. **Info files and naming** (command line done): etree-style info .txt generation, taper file naming, band abbreviation lookup, setlist lookup, saved taper profiles (name, email, gear).
 4. **Desktop GUI** (first version done): tabbed window with drag and drop and a job queue; Process and Polywav tabs for fades, EQ, a track mixer (per-channel EQ, gain, pan, mute, solo), stereo width, combining files, normalization, dither and ISO tracks.
-5. **Waveform editor** (first version done): track lanes and a mixer dock, waveform with zoom, playback with the live mixer, EQ, FX chains and stereo recentering, split markers, cue sheet import/export, splitting to tracks. Still to come: auto-split on silence, fade/trim editing, recording.
+5. **Waveform editor** (first version done): track lanes and a mixer dock, waveform with zoom, playback with the live mixer, EQ, FX chains and stereo recentering, split markers, suggested splits in the gaps between songs (applause included) for you to accept or dismiss, cue sheet import/export, splitting to tracks. Still to come: fade/trim editing, recording.
 6. **CD extraction and desktop integration**: secure ripping, MusicBrainz/GnuDB lookup, right-click menus.
 7. **Archive.org upload**: Live Music Archive and Taper's Section uploads with pre-upload checks.
 

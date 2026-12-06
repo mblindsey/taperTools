@@ -190,6 +190,7 @@ impl App {
             snap: self.editor.snap,
             processing: SavedProcessing::from(&self.process),
             recenter: SavedRecenter::from(&self.editor),
+            gaps: self.editor.gap_settings(),
             show: SavedShow::from(&self.show),
             render: SavedRender::from(&self.render),
             profile: self.selected_profile.clone(),
@@ -288,6 +289,7 @@ impl App {
             self.editor.rc_bass_on,
             self.editor.rc_bass_hz,
         ) = (r.on, r.amount, r.response, r.bands, r.mono_bass_on, r.mono_bass_hz);
+        self.editor.set_gap_settings(&p.gaps);
         apply_processing(p.processing, &mut self.process);
         // Saved mixer tracks that fit the recording are kept; the Editor
         // makes new ones only when they don't (say, an older project).
@@ -324,6 +326,12 @@ mod tests {
         app.process.fade_out_on = true;
         app.process.norm = NormKind::Lufs;
         app.process.lufs = -18.0;
+        app.editor.set_gap_settings(&taper_core::project::GapFinderSettings {
+            sensitivity: 8.0,
+            min_gap_secs: 4.0,
+            min_track_secs: 60.0,
+            use_setlist: false,
+        });
         app.show.artist = "The Band".into();
         app.show.setlist_text = "Intro\nScarlet Begonias >".into();
         app.render.format = OutputFormat::Mp3;
@@ -338,6 +346,8 @@ mod tests {
         assert_eq!(back.process.eq, app.process.eq);
         assert!(back.process.fade_out_on);
         assert!(back.process.norm == NormKind::Lufs && back.process.lufs == -18.0);
+        assert_eq!(back.editor.gap_settings(), app.editor.gap_settings());
+        assert_eq!(back.editor.gap_settings().sensitivity, 8.0);
         assert_eq!(back.show.artist, "The Band");
         assert_eq!(back.show.songs(), ["Intro", "Scarlet Begonias >"]);
         assert_eq!(back.render.format, OutputFormat::Mp3);

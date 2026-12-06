@@ -91,6 +91,11 @@ enum Cmd {
     },
     /// Split one audio file at split points or by a cue sheet (like `shntool split`)
     Split(SplitArgs),
+    /// Suggest split points in the gaps between songs, for you to check and
+    /// then give to `taper split --points`. Copes with applause and crowd
+    /// noise: a gap is where the band's bass drops out, or everything goes
+    /// quiet, compared with the rest of the show.
+    Gaps(GapsArgs),
     /// Compare the audio data of two files (like `shntool cmp`)
     Cmp { a: PathBuf, b: PathBuf },
     /// Write a cue sheet for a set of CD-quality files (like `shntool cue`)
@@ -651,6 +656,29 @@ struct SplitArgs {
 }
 
 #[derive(Args)]
+struct GapsArgs {
+    file: PathBuf,
+    /// 1 (only the clearest gaps) to 10 (the slightest dip in the music)
+    #[arg(short, long, default_value_t = taper_core::silence::DEFAULT_SENSITIVITY)]
+    sensitivity: f64,
+    /// Shortest gap between songs, in seconds
+    #[arg(long, default_value_t = taper_core::silence::GapSettings::default().min_gap_secs)]
+    min_gap: f64,
+    /// Shortest track a split may make, in seconds
+    #[arg(long, default_value_t = taper_core::silence::GapSettings::default().min_track_secs)]
+    min_track: f64,
+    /// Songs on the setlist: suggest at most one fewer splits, the clearest gaps
+    #[arg(long)]
+    songs: Option<usize>,
+    /// Don't put splits on CD frames (1/75 s)
+    #[arg(long)]
+    no_snap: bool,
+    /// Write the split points to this file (for `taper split --points`) instead of printing them
+    #[arg(short, long)]
+    output: Option<PathBuf>,
+}
+
+#[derive(Args)]
 struct FixArgs {
     /// Tracks in play order
     #[arg(required = true)]
@@ -874,6 +902,7 @@ fn run(cmd: Cmd) -> Result<bool> {
             Ok(true)
         }
         Cmd::Split(a) => split_cmd(a),
+        Cmd::Gaps(a) => gaps_cmd(a),
         Cmd::Cmp { a, b } => {
             let r = ops::cmp(&a, &b)?;
             match r {
@@ -1352,6 +1381,58 @@ fn split_cmd(a: SplitArgs) -> Result<bool> {
     let written = ops::split(&a.file, &points, &names, &spec)?;
     for w in &written {
         println!("{}", w.display());
+    }
+    Ok(true)
+}
+
+fn gaps_cmd(a: GapsArgs) -> Result<bool> {
+    use taper_core::silence::{self, GapSettings};
+    if !(1.0..=10.0).contains(&a.sensitivity) {
+        bail!("--sensitivity goes from 1 to 10");
+    }
+    let fmt = audio::info(&a.file)?.format;
+    let layout = vec![vec![a.file.clone()]];
+    let env = silence::scan_layout(&layout, None, |_| true)?.ok_or_else(|| anyhow!("cancelled"))?;
+    let settings = GapSettings {
+        below_db: silence::sensitivity_db(a.sensitivity),
+        min_gap_secs: a.min_gap,
+        min_track_secs: a.min_track,
+        snap_cd: !a.no_snap,
+        max_splits: a.songs.map(|n| n.saturating_sub(1)),
+    };
+    let r = silence::find_gaps(&env, &settings, &[]);
+    let time = |frame: u64| format_length(frame * fmt.block_align() as u64, fmt);
+    let mut text = format!(
+        "# Suggested splits for {}: check each one before splitting.\n",
+        a.file.file_name().unwrap_or_default().to_string_lossy()
+    );
+    if let (Some(l), Some(b)) = (r.loudness_db, r.bass_db) {
+        text += &format!(
+            "# Show level {l:.1} dBFS, bass {b:.1} dBFS; gaps are {:.0} dB under either.\n",
+            settings.below_db
+        );
+    }
+    for g in &r.gaps {
+        text += &format!(
+            "# gap {} to {}, {}\n{}\n",
+            time(g.start),
+            time(g.end),
+            if g.bass_only { "the band stopped (crowd or talk)" } else { "quiet" },
+            time(g.split)
+        );
+    }
+    if r.skipped > 0 {
+        text += &format!("# {} more gap(s) left out (tracks too short, or more than the setlist)\n", r.skipped);
+    }
+    match &a.output {
+        Some(p) => {
+            std::fs::write(p, &text).with_context(|| p.display().to_string())?;
+            eprintln!("{} suggested split(s) written to {}", r.gaps.len(), p.display());
+        }
+        None => print!("{text}"),
+    }
+    if r.gaps.is_empty() {
+        eprintln!("No gaps found: try a higher --sensitivity or a shorter --min-gap");
     }
     Ok(true)
 }
