@@ -54,6 +54,13 @@ those are often more accurate and have notes worth keeping, then
 | [KGLW.net](https://kglw.net) | King Gizzard & The Lizard Wizard | nothing |
 | [Neighbortunes](https://neighbortunes.net) | Neighbor | nothing |
 | [Stoopidheads](https://stoopidheads.com) | Slightly Stoopid | nothing |
+| [JerryBase](https://jerrybase.com) | Grateful Dead, Jerry Garcia Band and Jerry's other bands | nothing |
+| [setlists.net](https://www.setlists.net) | Grateful Dead (asked after JerryBase) | nothing |
+| [Dead & Company DB](http://www.deadandcodb.com) | Dead & Company | nothing |
+| [davematthewsband.com](https://davematthewsband.com/setlists/) | Dave Matthews Band | nothing |
+| [LiveFootsteps](https://livefootsteps.org) | Pearl Jam and Eddie Vedder | nothing |
+| [cure-concerts.de](https://www.cure-concerts.de) | The Cure | nothing |
+| [BillyBase](https://billybase.net) | Billy Strings: paste the show's link, as the site can't be searched by date | nothing |
 | [setlist.fm](https://www.setlist.fm) | everyone | your free [setlist.fm key](profiles.md#setlistfm-key) |
 
 What it finds fills the **songs** box, one song per line, and any empty
@@ -74,9 +81,9 @@ The Editor's split list names your tracks from these songs (its
 ### Setlist link {#setlist-link}
 
 Paste a link to the show's page in the box beside the button to use that
-setlist instead of searching. A link to one of the sites above is read
-through its API. A link to any other site (jerrybase.com, cure-concerts.de,
-livefootsteps.org, a band's own site...) is read by a general reader that
+setlist instead of searching. A link to one of the sites above is read by
+that site's own reader. A link to any other site (a band's own site, a fan
+site TaperTools doesn't know yet...) is read by a general reader that
 looks for "Set 1" / "Encore" headings or a numbered list, the date and a
 "Notes" section. Every site lays its pages out differently, so check what it
 found. It honors the site's robots.txt, and if the page no longer loads it
