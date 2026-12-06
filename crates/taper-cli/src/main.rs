@@ -915,51 +915,71 @@ fn run(cmd: Cmd) -> Result<bool> {
         }
         Cmd::Trim { files, begin_only, end_only, sector_aligned, suffix, out } => {
             let spec = out.spec(OutputFormat::Wav);
-            each_file(&files, |f| {
-                let dest = spec.path_for(f, &suffix);
-                let (s, e) = ops::trim(f, &dest, !end_only, !begin_only, sector_aligned, &spec)?;
-                let fmt = audio::info(&dest)?.format;
-                Ok(format!(
-                    "trimmed {} from start, kept {}  -> {}",
-                    format_length(s, fmt),
-                    format_length(e - s, fmt),
-                    dest.display()
-                ))
-            })
+            each_file_to(
+                &files,
+                |f| Ok(Some(spec.path_for(f, &suffix))),
+                |f| {
+                    let dest = spec.path_for(f, &suffix);
+                    let (s, e) = ops::trim(f, &dest, !end_only, !begin_only, sector_aligned, &spec)?;
+                    let fmt = audio::info(&dest)?.format;
+                    Ok(format!(
+                        "trimmed {} from start, kept {}  -> {}",
+                        format_length(s, fmt),
+                        format_length(e - s, fmt),
+                        dest.display()
+                    ))
+                },
+            )
         }
         Cmd::Pad { files, begin, suffix, out } => {
             let spec = out.spec(OutputFormat::Wav);
-            each_file(&files, |f| {
-                let dest = spec.path_for(f, &suffix);
-                let n = ops::pad(f, &dest, begin, &spec)?;
-                Ok(format!("added {n} bytes of silence  -> {}", dest.display()))
-            })
+            each_file_to(
+                &files,
+                |f| Ok(Some(spec.path_for(f, &suffix))),
+                |f| {
+                    let dest = spec.path_for(f, &suffix);
+                    let n = ops::pad(f, &dest, begin, &spec)?;
+                    Ok(format!("added {n} bytes of silence  -> {}", dest.display()))
+                },
+            )
         }
         Cmd::Strip { files, suffix, out } => {
             let spec = out.spec(OutputFormat::Wav);
-            each_file(&files, |f| {
-                let dest = spec.path_for(f, &suffix);
-                ops::convert(f, &dest, &spec)?;
-                Ok(format!("-> {}", dest.display()))
-            })
+            each_file_to(
+                &files,
+                |f| Ok(Some(spec.path_for(f, &suffix))),
+                |f| {
+                    let dest = spec.path_for(f, &suffix);
+                    ops::convert(f, &dest, &spec)?;
+                    Ok(format!("-> {}", dest.display()))
+                },
+            )
         }
         Cmd::Resample { files, rate, bits, dither, suffix, out } => {
             if rate.is_none() && bits.is_none() {
                 bail!("give --rate and/or --bits");
             }
-            each_file(&files, |f| {
+            each_file_to(
+                &files,
+                |f| Ok(Some(spec_like_input(&out, f)?.path_for(f, &suffix))),
+                |f| {
+                    let spec = spec_like_input(&out, f)?;
+                    let dest = spec.path_for(f, &suffix);
+                    ops::resample_dithered(f, &dest, rate, bits, dither, &spec)?;
+                    Ok(format!("-> {}", dest.display()))
+                },
+            )
+        }
+        Cmd::Deemph { files, suffix, out } => each_file_to(
+            &files,
+            |f| Ok(Some(spec_like_input(&out, f)?.path_for(f, &suffix))),
+            |f| {
                 let spec = spec_like_input(&out, f)?;
                 let dest = spec.path_for(f, &suffix);
-                ops::resample_dithered(f, &dest, rate, bits, dither, &spec)?;
+                ops::deemphasize(f, &dest, &spec)?;
                 Ok(format!("-> {}", dest.display()))
-            })
-        }
-        Cmd::Deemph { files, suffix, out } => each_file(&files, |f| {
-            let spec = spec_like_input(&out, f)?;
-            let dest = spec.path_for(f, &suffix);
-            ops::deemphasize(f, &dest, &spec)?;
-            Ok(format!("-> {}", dest.display()))
-        }),
+            },
+        ),
         Cmd::Process(a) => process_cmd(*a),
         Cmd::Render(a) => render_cmd(*a),
         Cmd::Levels { files, channels } => levels_cmd(&files, channels.as_ref().map(|c| c.0.as_slice())),
@@ -1033,8 +1053,27 @@ fn run(cmd: Cmd) -> Result<bool> {
 }
 
 fn each_file(files: &[PathBuf], f: impl Fn(&Path) -> Result<String>) -> Result<bool> {
+    each_file_to(files, |_| Ok(None), f)
+}
+
+/// [`each_file`] for jobs that write one output per file: `dest` names it,
+/// and the whole batch's outputs are checked first (see
+/// `util::check_batch_outputs`), before anything is written.
+fn each_file_to(
+    files: &[PathBuf],
+    dest: impl Fn(&Path) -> Result<Option<PathBuf>>,
+    f: impl Fn(&Path) -> Result<String>,
+) -> Result<bool> {
+    let inputs = audio_inputs(files)?;
+    let mut pairs = Vec::new();
+    for p in &inputs {
+        if let Some(d) = dest(p)? {
+            pairs.push((std::slice::from_ref(p), d));
+        }
+    }
+    taper_core::util::check_batch_outputs(&pairs)?;
     let mut ok = true;
-    for p in audio_inputs(files)? {
+    for p in inputs {
         match f(&p) {
             Ok(m) => println!("{}: {m}", p.display()),
             Err(e) => {
@@ -1068,6 +1107,9 @@ fn convert(a: ConvertArgs, forced: Option<OutputFormat>) -> Result<bool> {
         }
         spec.format = f;
     }
+    let pairs: Vec<(&[PathBuf], PathBuf)> =
+        files.iter().map(|f| (std::slice::from_ref(f), spec.path_for(f, ""))).collect();
+    taper_core::util::check_batch_outputs(&pairs)?;
     let written: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
     let ok = parallel(
         &files,

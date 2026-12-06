@@ -25,7 +25,6 @@ use crate::audio::{self, AudioInfo, PcmRead, PcmWrite, WriteOptions};
 use crate::error::{Error, Result};
 use crate::format::{OutputFormat, PcmFormat, SECTOR_BYTES};
 use crate::timefmt::format_length;
-use crate::util::write_replacing;
 
 /// Minimum CD track length: 4 seconds.
 pub const MIN_CD_TRACK_BYTES: u64 = 705_600;
@@ -73,7 +72,9 @@ pub fn write_audio(
             std::fs::create_dir_all(parent).map_err(|e| Error::Io { path: parent.into(), source: e })?;
         }
     }
-    write_replacing(dest, |tmp| {
+    // Without --force, a file that appears at `dest` while this one is being
+    // written is left alone too (see `publish`).
+    crate::util::write_new_or_replacing(dest, spec.overwrite, |tmp| {
         let mut w = audio::create(tmp, spec.format, format, hint, &spec.write)?;
         f(w.as_mut())?;
         w.finish()
@@ -856,7 +857,7 @@ pub fn fix(inputs: &[PathBuf], opts: &FixOptions, spec: &OutputSpec) -> Result<V
         }
         // Write to a temp file; all renames happen after every input is closed
         // (Windows cannot replace a file that is still open for reading).
-        let tmp = temp_sibling(&dest);
+        let tmp = crate::util::reserve_temp(&dest)?;
         let res = (|| -> Result<()> {
             let mut w = audio::create(&tmp, spec.format, PcmFormat::CD, Some(len + plan.padding), &spec.write)?;
             let mut left = len;
@@ -890,13 +891,6 @@ pub fn fix(inputs: &[PathBuf], opts: &FixOptions, spec: &OutputSpec) -> Result<V
         std::fs::rename(&tmp, &dest).map_err(|e| Error::Io { path: dest.clone(), source: e })?;
     }
     Ok(results)
-}
-
-fn temp_sibling(dest: &Path) -> PathBuf {
-    let mut name = std::ffi::OsString::from(".");
-    name.push(dest.file_name().unwrap_or_default());
-    name.push(".taper-tmp");
-    dest.with_file_name(name)
 }
 
 // ---------------------------------------------------------------- hashing

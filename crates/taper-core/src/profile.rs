@@ -106,14 +106,15 @@ impl Store {
                 opts.mode(0o600);
             }
             let mut f = opts.open(tmp).at(tmp)?;
-            f.write_all(text.as_bytes()).at(tmp)?;
-            // A temp file left over from an earlier run keeps its old mode
-            // through `open`, so set it again.
+            // The temporary file already exists (reserved empty), so `open`
+            // keeps its mode: make it private before writing anything.
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
                 std::fs::set_permissions(tmp, std::fs::Permissions::from_mode(0o600)).at(tmp)?;
             }
+            f.write_all(text.as_bytes()).at(tmp)?;
+            f.sync_all().at(tmp)?;
             Ok(())
         })
     }

@@ -706,19 +706,30 @@ pub struct Report {
 
 /// Write one checksum file of `kind` for `files` (all in one folder), named
 /// after the folder. `None` when the kind doesn't apply to any of them.
-pub fn write_folder_checksum(files: &[PathBuf], kind: ChecksumKind) -> Result<Option<PathBuf>> {
+/// With `replace` false, an existing checksum file is left alone and this
+/// fails instead.
+pub fn write_folder_checksum(files: &[PathBuf], kind: ChecksumKind, replace: bool) -> Result<Option<PathBuf>> {
     let files: Vec<PathBuf> = files.iter().filter(|p| checksum::applies_to(kind, p)).cloned().collect();
     let Some(dir) = files.first().and_then(|f| f.parent()).map(Path::to_path_buf) else { return Ok(None) };
+    let out = folder_checksum_path(&dir, kind);
+    if !replace && out.exists() {
+        return Err(Error::msg(format!("{} already exists", out.display())));
+    }
+    let text = checksum::create(kind, &files, &out, |_| {})?;
+    crate::util::write_new_or_replacing(&out, replace, |tmp| std::fs::write(tmp, &text).at(tmp))?;
+    Ok(Some(out))
+}
+
+/// The checksum file of `kind` for the folder `dir`, named after it.
+pub fn folder_checksum_path(dir: &Path, kind: ChecksumKind) -> PathBuf {
     let name = dir
         .canonicalize()
         .ok()
         .and_then(|d| d.file_name().map(|n| n.to_string_lossy().into_owned()))
+        .or_else(|| dir.file_name().map(|n| n.to_string_lossy().into_owned()))
         .unwrap_or_else(|| "checksums".into());
     let ext = format!("{kind:?}").to_lowercase();
-    let out = dir.join(format!("{name}.{ext}"));
-    let text = checksum::create(kind, &files, &out, |_| {})?;
-    std::fs::write(&out, text).at(&out)?;
-    Ok(Some(out))
+    dir.join(format!("{name}.{ext}"))
 }
 
 /// Render a project: write its tracks (the recording joined, processed and
@@ -747,8 +758,24 @@ pub fn render(
         marks.iter().map(|m| opt(&m.performer).or_else(|| opt(&p.show.artist))).collect();
     let spec = p.render.spec(Some(folder.clone()));
     let dests = p.track_paths(&folder);
+    let format = p.render.output_format();
+    let checksums: Vec<ChecksumKind> =
+        [(p.render.ffp && format == OutputFormat::Flac, ChecksumKind::Ffp), (p.render.md5, ChecksumKind::Md5)]
+            .into_iter()
+            .filter_map(|(on, kind)| on.then_some(kind))
+            .collect();
+    let cue_path = p.render.cue.then(|| {
+        let name = p.show.album_title().unwrap_or_else(|| "tracks".into());
+        folder.join(format!("{}.cue", ops::sanitize_file_name(&name)))
+    });
+    let info_path = p.render.info.then(|| infofile::default_path(&folder));
     if !spec.overwrite {
-        if let Some(d) = dests.iter().find(|d| d.exists()) {
+        // Every file this render writes, checked before anything is written,
+        // so a folder's earlier tracks and side files are never replaced
+        // without "Replace files already there".
+        let sides =
+            checksums.iter().map(|&k| folder_checksum_path(&folder, k)).chain(cue_path.clone()).chain(info_path);
+        if let Some(d) = dests.iter().cloned().chain(sides).find(|d| d.exists()) {
             return Err(Error::msg(format!("{} already exists", d.display())));
         }
     }
@@ -819,14 +846,8 @@ pub fn render(
 
     // Checksums, after the tags (an .md5 covers the whole file).
     let written: Vec<PathBuf> = made.iter().map(|t| t.path.clone()).collect();
-    let format = p.render.output_format();
-    for (on, kind) in
-        [(p.render.ffp && format == OutputFormat::Flac, ChecksumKind::Ffp), (p.render.md5, ChecksumKind::Md5)]
-    {
-        if !on {
-            continue;
-        }
-        match write_folder_checksum(&written, kind) {
+    for &kind in &checksums {
+        match write_folder_checksum(&written, kind, spec.overwrite) {
             Ok(Some(path)) => note(Note::Done(format!("wrote {}", path.display()))),
             Ok(None) => {}
             Err(e) => failed(&mut note, format!("{kind:?} checksums: {e}")),
@@ -838,7 +859,7 @@ pub fn render(
             failed(note, format!("{} already exists", path.display()));
             return;
         }
-        match std::fs::write(&path, text) {
+        match crate::util::write_new_or_replacing(&path, spec.overwrite, |tmp| std::fs::write(tmp, &text).at(tmp)) {
             Ok(()) => note(Note::Done(format!("wrote the {what} {}", path.display()))),
             Err(e) => failed(note, format!("{}: {e}", path.display())),
         }
@@ -857,8 +878,7 @@ pub fn render(
                 )
             })
             .collect();
-        let name = title.clone().unwrap_or_else(|| "tracks".into());
-        let path = folder.join(format!("{}.cue", ops::sanitize_file_name(&name)));
+        let path = cue_path.clone().unwrap_or_else(|| folder.join("tracks.cue"));
         write(path, tracks_cue(title.as_deref(), performer.as_deref(), &files), "cue sheet", &mut note);
     }
     if p.render.info {
@@ -896,7 +916,7 @@ pub fn render(
         let mut saved = p.clone();
         saved.base = Some(folder.clone());
         let path = folder.join(file_name(&p.show, p.recording.first().map(PathBuf::as_path)));
-        match std::fs::write(&path, saved.to_text()) {
+        match crate::util::write_file_replacing(&path, saved.to_text().as_bytes()) {
             Ok(()) => note(Note::Done(format!("saved the project {}", path.display()))),
             Err(e) => failed(&mut note, format!("project: {e}")),
         }
@@ -1018,6 +1038,21 @@ mod tests {
         assert_eq!(back.marks(), p.marks());
         // Not over the tracks already there, unless asked.
         assert!(render(&back, None, |_| {}, |_, _, _| Ok(())).is_err());
+        // Nor over the folder's checksum file, even with new track names:
+        // refused before anything is written.
+        let ffp = r.folder.join("2024-05-04 The Band flac.ffp");
+        std::fs::write(&ffp, b"sentinel").unwrap();
+        let mut renamed = back.clone();
+        renamed.splits[0].title = "Tuning".into();
+        renamed.splits[1].title = "Jam".into();
+        renamed.render.md5 = false;
+        renamed.render.cue = false;
+        renamed.render.info = false;
+        renamed.render.save_project = false;
+        let e = render(&renamed, None, |_| {}, |_, _, _| Ok(())).unwrap_err().to_string();
+        assert!(e.contains(".ffp already exists"), "{e}");
+        assert_eq!(std::fs::read(&ffp).unwrap(), b"sentinel");
+        assert!(!r.folder.join("01 Tuning.flac").exists());
         let mut again = back;
         again.render.overwrite = true;
         assert!(render(&again, None, |_| {}, |_, _, _| Ok(())).unwrap().ok);

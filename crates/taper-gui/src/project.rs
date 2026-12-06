@@ -205,7 +205,8 @@ impl App {
     fn write_project(&mut self, path: &Path) {
         self.capture_plugin_states();
         let text = self.project(path.parent()).to_text();
-        match std::fs::write(path, text) {
+        // Through a temporary file: a failed save keeps the last good one.
+        match taper_core::util::write_file_replacing(path, text.as_bytes()) {
             Ok(()) => {
                 self.status = format!("Saved the project {}", path.display());
                 self.project_path = Some(path.to_path_buf());

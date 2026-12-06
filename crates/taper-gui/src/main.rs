@@ -920,6 +920,12 @@ impl App {
             let spec = self.spec();
             let (ffp, md5) = (self.convert.ffp && spec.format == OutputFormat::Flac, self.convert.md5);
             self.start(ctx, "Convert", move |r| {
+                let pairs: Vec<(&[PathBuf], PathBuf)> =
+                    files.iter().map(|f| (std::slice::from_ref(f), spec.path_for(f, ""))).collect();
+                if let Err(e) = taper_core::util::check_batch_outputs(&pairs) {
+                    r.line(format!("FAILED  {e}"));
+                    return false;
+                }
                 let mut written = Vec::new();
                 let ok = each(&r, &files, |f| {
                     let dest = spec.path_for(f, "");
@@ -1607,7 +1613,7 @@ fn write_folder_checksums_kind(r: &Reporter, files: &[PathBuf], kind: ChecksumKi
         let out = dir.join(format!("{name}.{ext}"));
         match checksum::create(kind, &group, &out, |_| {}) {
             Ok(text) => {
-                if let Err(e) = std::fs::write(&out, text) {
+                if let Err(e) = taper_core::util::write_file_replacing(&out, text.as_bytes()) {
                     ok = false;
                     r.line(format!("FAILED  {}: {e}", out.display()));
                 } else {
