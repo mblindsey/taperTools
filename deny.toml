@@ -1,0 +1,33 @@
+# `cargo deny check licenses` (run in CI) fails if a dependency arrives under
+# a license that isn't on this list. Everything here can be combined with
+# TaperTools' GPL-3.0-or-later. Before adding a license, check that it is
+# GPL-3.0-compatible (https://www.gnu.org/licenses/license-list.html) and add
+# its notice to THIRD_PARTY_NOTICES.md if it needs one.
+[graph]
+all-features = false
+exclude-dev = true
+
+[licenses]
+confidence-threshold = 0.9
+# Some are used only on Windows or macOS.
+unused-allowed-license = "allow"
+allow = [
+    "GPL-3.0-or-later",
+    # mp3lame-encoder and mp3lame-sys spell LGPL-3.0-only the old way.
+    "LGPL-3.0",
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "0BSD",
+    "ISC",
+    "Zlib",
+    "BSL-1.0",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Unlicense",
+    "CDLA-Permissive-2.0",
+    "OFL-1.1",
+    "Ubuntu-font-1.0",
+]

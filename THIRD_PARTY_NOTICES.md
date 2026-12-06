@@ -1,0 +1,107 @@
+# Third-party notices
+
+TaperTools is free software under the GNU General Public License, version 3
+or (at your option) any later version. See [LICENSE](LICENSE). Its complete
+source code, including everything listed here, is at
+<https://github.com/mblindsey/tapertools>, tagged for every release.
+
+The `taper` and `tapertools` programs contain code from the projects below.
+Their licenses all allow use in a GPL-3.0-or-later program. Every notice and
+license text that their licenses ask a binary distribution to carry is in this
+file, in the [licenses](licenses/) folder, or in
+[THIRD_PARTY_LICENSES.html](THIRD_PARTY_LICENSES.html) (every Rust crate,
+generated from `Cargo.lock` with `cargo about`; see
+[ci/about.toml](ci/about.toml) for how to rebuild it).
+
+## Audio codec libraries written in C
+
+| Library | Copyright | License | Text |
+| --- | --- | --- | --- |
+| WavPack 5.6.0 (vendored in `crates/taper-core/vendor/wavpack`) | © 1998-2022 David Bryant | BSD-3-Clause | [licenses/WavPack.txt](licenses/WavPack.txt) |
+| libFLAC (built by the `libflac-sys` crate) | © 2000-2009 Josh Coalson, © 2011-2025 Xiph.Org Foundation | BSD-3-Clause | [licenses/libFLAC.txt](licenses/libFLAC.txt) |
+| libogg (built by `ogg_next_sys` and `libflac-sys`) | © 2002 Xiph.org Foundation | BSD-3-Clause | [licenses/libogg.txt](licenses/libogg.txt) |
+| libvorbis with aoTuV tuning (built by `aotuv_lancer_vorbis_sys`) | © 2003-2021 Aoyumi, © 2002-2020 Xiph.org Foundation | BSD-3-Clause | [licenses/libvorbis-aoTuV.txt](licenses/libvorbis-aoTuV.txt) |
+| libopus (built by `opusic-sys`) | © 2001-2023 Xiph.Org, Skype Limited, Octasic, Jean-Marc Valin, Timothy B. Terriberry, CSIRO, Gregory Maxwell, Mark Borgerding, Erik de Castro Lopo, Mozilla, Amazon | BSD-3-Clause, with the Opus patent grants described in that file | [licenses/libopus.txt](licenses/libopus.txt) |
+| LAME MP3 encoder (built by `mp3lame-sys`) | © the LAME project authors | LGPL-2.0-or-later | [licenses/LAME-LGPL-2.0.txt](licenses/LAME-LGPL-2.0.txt) |
+| libdbus 1.14 (Linux desktop app only, built by `libdbus-sys` for the system keychain) | © Red Hat, Inc. and the D-Bus authors | AFL-2.1 or GPL-2.0-or-later; used here under GPL-2.0-or-later | [LICENSE](LICENSE) |
+
+LAME is linked statically. The LGPL's relinking requirement is met because
+the complete source of TaperTools, which builds LAME from source, is
+available under the GPL at the address above; you can change LAME and rebuild
+with `cargo build --release`.
+
+## Codecs written in Rust
+
+| Crate | What it does in TaperTools | License | Notes |
+| --- | --- | --- | --- |
+| `ape-decoder` (OMBS.IO) | Reads Monkey's Audio (.ape) | MIT OR Apache-2.0 | Its authors state it is based on the Monkey's Audio SDK by Matthew T. Ashland, which is BSD-3-Clause. That notice is in [licenses/MonkeysAudio-BSD-3-Clause.txt](licenses/MonkeysAudio-BSD-3-Clause.txt). |
+| `oxideav-ape` (Mark Karpeles) | Writes Monkey's Audio | MIT | A clean-room implementation, by its own description. |
+| `oxideav-shorten` (Mark Karpeles) | Reads and writes Shorten (.shn) | MIT | A clean-room implementation from a written specification, by its own description. It contains no code from Tony Robinson's `shorten` program, whose license restricts commercial use. |
+| `oxideav-tta` (Mark Karpeles) | Reads True Audio (.tta) | MIT | |
+| `lofty` | Tags | MIT OR Apache-2.0 | |
+
+## VST 3
+
+TaperTools hosts VST 3 effect plugins through the `vst3` crate (MIT OR
+Apache-2.0), whose bindings are generated from the headers of the Steinberg
+VST 3 SDK 3.8. Since version 3.8 the VST 3 SDK is published by Steinberg
+under the MIT license. TaperTools contains no VST 2 SDK code.
+
+VST® is a registered trademark of Steinberg Media Technologies GmbH.
+TaperTools uses the word only to say which plugin format it loads, and does
+not use the VST logo.
+
+The small gain plugin in `crates/test-plugin` is used only by the tests and
+is not shipped. It is adapted from the `vst3` crate's example, © Micah
+Johnston, MIT OR Apache-2.0.
+
+## Fonts in the desktop app
+
+The desktop app's user interface (egui) embeds these fonts:
+
+| Font | License | Text |
+| --- | --- | --- |
+| Hack | MIT (Source Foundry Authors); its DejaVu parts are public domain, Bitstream Vera parts under the Bitstream Vera license | [licenses/egui-fonts-Hack-Regular.txt](licenses/egui-fonts-Hack-Regular.txt) |
+| Ubuntu Light | Ubuntu Font Licence 1.0 | [licenses/egui-fonts-UFL.txt](licenses/egui-fonts-UFL.txt) |
+| Noto Emoji | SIL Open Font License 1.1 | [licenses/egui-fonts-OFL.txt](licenses/egui-fonts-OFL.txt) |
+| emoji-icon-font, and the egui-icons subset of it | MIT, © 2014 John Slegers | [licenses/egui-fonts-emoji-icon-font-mit-license.txt](licenses/egui-fonts-emoji-icon-font-mit-license.txt), [licenses/egui-fonts-egui-icons.txt](licenses/egui-fonts-egui-icons.txt) |
+
+## Screenshots in the guide
+
+`docs/src/images/plugin-window-linux.png` shows the window of the Dragonfly
+Room Reverb plugin by Michael Willis (GPL-3.0-or-later), to show how plugin
+windows open. It is not part of TaperTools.
+
+## Online services
+
+TaperTools contains no API keys. Lookups run only when you ask for one.
+
+- **setlist.fm**: you use your own free key, under the
+  [setlist.fm API terms](https://www.setlist.fm/help/api-terms) (for
+  non-commercial use, with a link back to the setlist on setlist.fm, which
+  TaperTools writes into info files). setlist.fm is a trademark of its owner.
+- **phish.net**: you use your own free key from
+  <https://phish.net/api/keys>. Info files credit phish.net and link to the show.
+- **Band and fan sites** (elgoose.net, jerrybase.com and others): TaperTools
+  reads them with the user agent `TaperTools`, first checks each site's
+  `robots.txt` and skips pages it disallows, and keeps what it found on your
+  computer so the site is not asked again. Info files link to the page the
+  setlist came from.
+- **Internet Archive / Live Music Archive**: searches and uploads use
+  archive.org's public API with your own account keys.
+
+The pages in `crates/taper-core/tests/setlist_pages` are short excerpts of
+public show pages, cut down to the parts the readers need, and kept only so
+the readers can be tested offline. They belong to their sites.
+
+## Other names
+
+TaperTools is an independent project. It is not affiliated with or endorsed
+by the authors of xACT, Trader's Little Helper, CD Wave or shntool, by
+Steinberg, by the Internet Archive, by setlist.fm, phish.net or any band or
+fan site, or by Dropbox, Google or any other cloud storage provider. Their
+names are used only to say what TaperTools is compatible with or works
+alongside, and remain the property of their owners. TaperTools contains no
+code, icons, images or text from xACT, Trader's Little Helper or CD Wave.
+Where TaperTools matches shntool's output, it does so by reimplementing the
+same documented behavior; shntool (© Jason Jordan) is GPL-2.0-or-later.
