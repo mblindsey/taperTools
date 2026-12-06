@@ -350,6 +350,12 @@ pub struct Options {
     pub no_cache: bool,
 }
 
+/// How long a source's saved answers are used: setlist.fm's terms allow
+/// caching only for short periods; other sites' copies are kept.
+fn max_age(s: &Source) -> Option<std::time::Duration> {
+    (s.id == "setlistfm").then_some(cache::SETLISTFM_MAX_AGE)
+}
+
 /// Find a show's setlist: the saved copy if there is one, otherwise each
 /// source that covers the artist in turn until one has it.
 pub fn lookup(opts: &Options, artist: &str, date: ShowDate) -> Result<(Option<Setlist>, Report)> {
@@ -361,7 +367,7 @@ pub fn lookup(opts: &Options, artist: &str, date: ShowDate) -> Result<(Option<Se
     for s in candidates {
         let key = cache::lookup_key(s.id, artist, date);
         if !opts.no_cache && !opts.refresh {
-            if let Some(v) = cache::load(&key) {
+            if let Some(v) = cache::load_fresh(&key, max_age(s)) {
                 if let Some(first) = v.into_iter().next() {
                     report.lines.push(format!("{}: using the copy saved on this computer", s.name));
                     return Ok((Some(first), report));
@@ -400,13 +406,14 @@ pub fn from_url(opts: &Options, url: &str) -> Result<(Setlist, Report)> {
     }
     let mut report = Report::default();
     let key = cache::url_key(url);
+    let site = sources().iter().find(|s| s.handles_url(url));
     if !opts.no_cache && !opts.refresh {
-        if let Some(s) = cache::load(&key).and_then(|v| v.into_iter().next()) {
+        if let Some(s) = cache::load_fresh(&key, site.and_then(max_age)).and_then(|v| v.into_iter().next()) {
             report.lines.push("using the copy saved on this computer".into());
             return Ok((s, report));
         }
     }
-    let found = match sources().iter().find(|s| s.handles_url(url)) {
+    let found = match site {
         Some(s) => {
             report.lines.push(match s.kind {
                 Kind::Page => format!("reading {}'s show page", s.name),

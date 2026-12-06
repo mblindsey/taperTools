@@ -14,7 +14,7 @@ Monkey's Audio, Shorten and TTA), so there is nothing else to install.
 There are two programs: `taper`, the command-line tool, and `tapertools`, the
 desktop app. The app follows the taping workflow: **1 Files** (add the
 recording), **2 Editor** (split it into tracks, with fades, a track mixer, EQ
-and VST3 plugins), **3 Render** (write the finished tracks with tags,
+and VST® 3 plugins), **3 Render** (write the finished tracks with tags,
 checksums and an info file) and **4 Upload** (the Live Music Archive, a
 NAS or cloud folder, or a torrent), plus **Show info** and **Tools** for
 one-off jobs.
@@ -96,7 +96,7 @@ system warns you once:
 | MP3-source check | `taper lossy-check FILES` | Finds the brick-wall lowpass that lossy encoders leave behind |
 | Taper profiles | `taper profile set NAME --taper ... --email ... --source ... --lineage ...` | Saved gear and credits fill in info files; also holds your setlist.fm, phish.net and archive.org keys (`list`, `show`, `remove`, `path`) |
 | Band abbreviation | `taper abbr "Grateful Dead" [--online] [--set gd]` | Your list, a built-in list, then the Live Music Archive's own item names |
-| Setlist | `taper setlist "Goose" 2023-12-31`, `taper setlist --url LINK`, `taper setlist --sources` | From the band's fan site when TaperTools knows one (phish.net, elgoose.net, jerrybase.com, davematthewsband.com, livefootsteps.org, cure-concerts.de ...), then setlist.fm; or from any show page you link. Saved on your computer once found |
+| Setlist | `taper setlist "Goose" 2023-12-31`, `taper setlist --url LINK`, `taper setlist --sources` | From the band's fan site when TaperTools knows one (phish.net, elgoose.net, jerrybase.com, davematthewsband.com, livefootsteps.org, cure-concerts.de ...), then setlist.fm; or from any show page you link. Saved on your computer once found (setlist.fm answers for 7 days, as its terms ask) |
 | Taper naming | `taper name FOLDER --artist ... --date ... [--rename-folder]` | `gd1977-05-08d1t01.flac` tracks and `gd1977-05-08.sbd.miller.flac16` folders; `--two-digit-year`, `-n` previews |
 | Info file | `taper infofile FOLDER [--venue ... --city ...] [--checksums] [--write-tags]` | Etree-style .txt from tags, file names, lengths, your profile and the setlist and show notes (`--setlist-url LINK` to pick the page) |
 
@@ -275,5 +275,27 @@ cargo test
 
 ## License
 
-GPL-3.0-or-later. See [LICENSE](LICENSE). Bundled libraries: libFLAC, libvorbis
-(aoTuV), libopus and libogg (BSD); WavPack (BSD); LAME (LGPL).
+TaperTools is free software under the GNU General Public License, version 3
+or later (GPL-3.0-or-later). See [LICENSE](LICENSE).
+
+It includes code from other open-source projects, all under licenses that
+allow this: libFLAC, libogg, libvorbis (aoTuV), libopus and WavPack (BSD),
+LAME (LGPL), Rust codecs for Monkey's Audio, Shorten and TTA (MIT /
+Apache-2.0; the Monkey's Audio decoder is based on Matthew T. Ashland's
+BSD-licensed SDK), VST 3 bindings made from Steinberg's MIT-licensed VST 3
+SDK, the egui toolkit and its fonts, and several hundred Rust crates.
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists them with their
+copyright notices, the [licenses](licenses/) folder holds the license texts
+of the C libraries and fonts, and
+[THIRD_PARTY_LICENSES.html](THIRD_PARTY_LICENSES.html) has the license of
+every Rust crate. All three come with each release, and `taper licenses`
+prints the notices. CI runs `cargo deny check licenses` so a dependency
+under a license that doesn't fit GPL-3.0 can't slip in.
+
+TaperTools is an independent project, not affiliated with or endorsed by the
+authors of xACT, Trader's Little Helper, CD Wave or shntool. It contains none
+of their code, icons, images or text; where it matches shntool's output it
+does so by reimplementing the same behavior. VST® is a registered trademark
+of Steinberg Media Technologies GmbH. setlist.fm, phish.net, the Internet
+Archive and the cloud storage services named here are trademarks of their
+owners and are named only to say what TaperTools works with.

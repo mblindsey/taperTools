@@ -20,6 +20,16 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  licenses:
+    name: Dependency licenses
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Fails if a dependency's license isn't on deny.toml's GPL-compatible list.
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check licenses
+
   test:
     name: Test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -153,6 +163,9 @@ jobs:
     needs: build-gui
     runs-on: macos-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          path: src
       - uses: actions/download-artifact@v4
         with:
           pattern: tapertools-*-apple-darwin
@@ -162,8 +175,10 @@ jobs:
           lipo -info tapertools
           # A double-clickable app bundle, ad-hoc signed (not notarized).
 
-          mkdir -p TaperTools.app/Contents/MacOS
+          mkdir -p TaperTools.app/Contents/MacOS TaperTools.app/Contents/Resources
           cp tapertools TaperTools.app/Contents/MacOS/tapertools
+          # The license and the notices the bundled libraries ask binaries to carry.
+          cp -R src/LICENSE src/THIRD_PARTY_NOTICES.md src/THIRD_PARTY_LICENSES.html src/licenses TaperTools.app/Contents/Resources/
           cat > TaperTools.app/Contents/Info.plist <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -196,10 +211,17 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          path: src
       - uses: actions/download-artifact@v4
       - name: Package
         run: |
           mkdir dist
+          # The license and third-party notices travel with every binary.
+          cp src/LICENSE dist/LICENSE.txt
+          cp src/THIRD_PARTY_NOTICES.md src/THIRD_PARTY_LICENSES.html dist/
+          (cd src && zip -qr ../dist/third-party-license-texts.zip licenses)
           cp taper-x86_64-unknown-linux-musl/taper dist/taper-linux-x86_64
           cp taper-aarch64-unknown-linux-musl/taper dist/taper-linux-arm64
           cp taper-macos-universal/taper dist/taper-macos-universal

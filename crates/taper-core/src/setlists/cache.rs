@@ -5,8 +5,13 @@
 //! folder (see [`crate::profile::config_dir`]): `lookups/<source>/<artist>/
 //! <date>.json` for lookups by artist and date, `links/<hash>.json` for
 //! links. Delete the folder to forget them all.
+//!
+//! setlist.fm's API terms allow keeping its data only for short periods, so
+//! its saved answers are used for [`SETLISTFM_MAX_AGE`] and then fetched
+//! again. Fan sites' and phish.net's are kept until deleted.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 use sha1::{Digest, Sha1};
 
@@ -50,14 +55,35 @@ pub fn url_key(url: &str) -> PathBuf {
     PathBuf::from("links").join(format!("{hex}.json"))
 }
 
+/// How long a saved setlist.fm answer is used before asking again.
+pub const SETLISTFM_MAX_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+
 /// A saved answer, if there is one (a damaged file counts as none).
-pub fn load(key: &std::path::Path) -> Option<Vec<Setlist>> {
-    let text = std::fs::read_to_string(dir().ok()?.join(key)).ok()?;
+pub fn load(key: &Path) -> Option<Vec<Setlist>> {
+    load_fresh(key, None)
+}
+
+/// A saved answer no older than `max_age` (`None`: any age).
+pub fn load_fresh(key: &Path, max_age: Option<Duration>) -> Option<Vec<Setlist>> {
+    let path = dir().ok()?.join(key);
+    if let Some(max) = max_age {
+        let saved = std::fs::metadata(&path).and_then(|m| m.modified()).ok()?;
+        if !is_fresh(saved, SystemTime::now(), max) {
+            return None;
+        }
+    }
+    let text = std::fs::read_to_string(path).ok()?;
     serde_json::from_str(&text).ok()
 }
 
+/// Whether a copy saved at `saved` is still young enough at `now`. A time in
+/// the future (a clock that was changed) counts as fresh.
+fn is_fresh(saved: SystemTime, now: SystemTime, max_age: Duration) -> bool {
+    now.duration_since(saved).map_or(true, |age| age <= max_age)
+}
+
 /// Save an answer.
-pub fn save(key: &std::path::Path, v: &[Setlist]) -> Result<()> {
+pub fn save(key: &Path, v: &[Setlist]) -> Result<()> {
     let path = dir()?.join(key);
     if let Some(p) = path.parent() {
         std::fs::create_dir_all(p).at(p)?;
@@ -78,5 +104,15 @@ mod tests {
         let u = url_key("https://example.com/show?id=1");
         assert!(u.starts_with("links") && u.to_string_lossy().ends_with(".json"));
         assert_eq!(u, url_key(" https://example.com/show?id=1 "));
+    }
+
+    #[test]
+    fn freshness() {
+        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
+        let day = Duration::from_secs(24 * 60 * 60);
+        assert!(is_fresh(now - day, now, SETLISTFM_MAX_AGE));
+        assert!(is_fresh(now - 7 * day, now, SETLISTFM_MAX_AGE));
+        assert!(!is_fresh(now - 8 * day, now, SETLISTFM_MAX_AGE));
+        assert!(is_fresh(now + day, now, SETLISTFM_MAX_AGE));
     }
 }

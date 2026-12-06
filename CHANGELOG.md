@@ -1,5 +1,15 @@
 # Changes
 
+## Unreleased
+
+### Licenses and notices
+- Releases now include LICENSE, THIRD_PARTY_NOTICES.md, every Rust crate's
+  license (THIRD_PARTY_LICENSES.html) and the license texts of the bundled
+  C libraries and fonts. `taper licenses` prints the notices.
+- setlist.fm answers saved on your computer are used for 7 days and then
+  looked up again, as setlist.fm's API terms ask. Other sites' saved
+  setlists are kept as before.
+
 ## 0.1.5
 
 ### Added: the Upload tab (step 4)

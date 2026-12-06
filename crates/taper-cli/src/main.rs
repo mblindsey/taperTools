@@ -29,7 +29,9 @@ use taper_core::{cue, torrent, OutputFormat, SECTOR_BYTES};
     version,
     about = "TaperTools: lossless audio utilities for live-music trading",
     long_about = "TaperTools combines the features of xACT, Trader's Little Helper and CD Wave in one \
-                  cross-platform program. Folders given as inputs are expanded to the audio files inside them."
+                  cross-platform program (it is not affiliated with them). Folders given as inputs are expanded \
+                  to the audio files inside them. Free software under GPL-3.0-or-later: run `taper licenses` \
+                  for the notices of the code it includes."
 )]
 struct Cli {
     #[command(subcommand)]
@@ -281,6 +283,8 @@ enum Cmd {
     /// Show, write, copy or remove metadata tags
     #[command(subcommand)]
     Tags(TagsCmd),
+    /// Show TaperTools' license and the notices of the code it includes
+    Licenses,
 }
 
 /// A channel list such as `1,2,5-8` (1-based on the command line, 0-based inside).
@@ -795,6 +799,14 @@ fn parallel<T: Sync>(
 
 fn run(cmd: Cmd) -> Result<bool> {
     match cmd {
+        Cmd::Licenses => {
+            print!("{}", include_str!("../../../THIRD_PARTY_NOTICES.md"));
+            println!(
+                "\nThe full license texts are in LICENSE, THIRD_PARTY_LICENSES.html and the licenses folder\n\
+                 of the source code and of each release: https://github.com/mblindsey/tapertools"
+            );
+            Ok(true)
+        }
         Cmd::Len { files, totals, by_disc } => {
             let files = audio_inputs(&files)?;
             let rows = ops::len_rows(&files);
