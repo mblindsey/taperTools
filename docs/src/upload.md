@@ -3,8 +3,9 @@
 Upload is step 4: once [Render](render.md) has written the finished show
 folder, this tab shares it. You can:
 
-- **upload it to the Live Music Archive** on archive.org, with the show's
-  details from [Show info](show-info.md);
+- **upload it to archive.org**, to the Live Music Archive or, for
+  taper-friendly bands without an LMA collection, its Taper's Section,
+  with the show's details from [Show info](show-info.md);
 - **copy it to another folder**: a NAS, a USB drive, or the folder that
   Dropbox, Google Drive, Box or OneDrive keeps in sync, so that service's
   app uploads it for you;
@@ -22,7 +23,7 @@ Under the folder's name you'll see how many files it holds, their size and
 the show's running time. If you add or remove files afterwards, click
 **Check folder again**.
 
-## Live Music Archive {#live-music-archive}
+## archive.org: Live Music Archive or Taper's Section {#live-music-archive}
 
 The [Live Music Archive](https://archive.org/details/etree) (LMA) keeps
 live recordings of bands that allow taping and trading, free for anyone to
@@ -42,7 +43,44 @@ The LMA's rules, in short:
 - **Venue, source and the setlist are required.** Write "unknown" for a
   venue or source you don't know.
 
-![The Upload tab's Live Music Archive section: keys, the band's collection, the identifier and the details sent with the files](images/upload-lma.png)
+**Upload to** picks where the show goes: **Live Music Archive** (the
+band's own collection) or **Taper's Section** (below). Everything else on
+this section works the same for both.
+
+![The Upload tab's archive.org section set to the Live Music Archive: keys, the band's collection, the identifier and the details sent with the files](images/upload-lma.png)
+
+### The Taper's Section {#tapers-section}
+
+The [Taper's Section](https://archive.org/details/taperssection) is the
+LMA's general collection for **taper-friendly bands that have no LMA
+collection of their own**. It has no per-band collections. Following the
+archive's own instructions ("Uploading to Taper's Section", at
+[archive.org/details/lmaupload](https://archive.org/details/lmaupload)),
+TaperTools uploads the show to **Community Audio** with the subject
+`taperssection`, the band as creator, the show date as date, the title
+"*Band* Live at *Venue* on *date*", and the show's info file as the
+description. The LMA's admins look for `taperssection` uploads once or
+twice a week and move them into the Taper's Section, so the item shows up
+in Community Audio first.
+
+Its rules, and what TaperTools checks before uploading:
+
+- **The band must not have an LMA collection.** Click **Find the band**:
+  if the band has one, upload to the Live Music Archive instead. A band the
+  archive hasn't heard of is fine, as long as it allows taping and sharing.
+- **FLAC (preferred), WAV or AIFF only.** Lossy files are refused, and so
+  are SHN, APE, WavPack and TTA: convert them to FLAC first in
+  [Convert](convert.md).
+- **An info file.** The folder must hold the info `.txt` that
+  [Render](render.md) writes; it becomes the item's description.
+- **FLAC fingerprints if possible.** A folder of FLACs with no `.ffp`
+  gets a reminder, which doesn't stop the upload.
+
+The identifier (the end of the item's address) is checked and suggested as
+for the LMA. As there, it can't be changed after uploading, but the title
+can be, from your item's page on archive.org.
+
+![The Upload tab set to the Taper's Section: the identifier and the details sent with the files, going to Community Audio with the subject taperssection](images/upload-tapers-section.png)
 
 ### Your archive.org keys {#archive-keys}
 
@@ -67,7 +105,11 @@ new keys on the same archive.org page; the old ones stop working.
 Click **Find the band** to look the artist from Show info up on the LMA.
 It fills in the band's **Collection** (its identifier on archive.org, such
 as `GratefulDead`) and the **Abbreviation** its shows use (`gd`). If the
-band has no collection, its shows can't be uploaded there.
+band has no collection, its shows can't be uploaded to the LMA itself; if
+it is taper-friendly, upload to the [Taper's Section](#tapers-section).
+For a Taper's Section upload, the same button checks that the band has
+**no** collection (the Collection box is hidden then), and only a
+collection named exactly like the band counts.
 
 ### The identifier {#identifier}
 
@@ -92,9 +134,11 @@ To change something, change it on Show info.
 
 ### Before uploading {#before-uploading}
 
-Red lines under the details say what's missing. When there are none, tick
-the box to confirm the band allows it and the files are lossless and yours
-to share. Uploading publishes the show for everyone.
+Red lines under the details say what's missing, and yellow ones give
+advice that doesn't stop the upload. When there are no red lines, tick the
+box to confirm the band allows it (for the Taper's Section: allows taping
+and sharing) and the files are lossless and yours to share. Uploading
+publishes the show for everyone.
 
 ### Uploading {#uploading}
 
@@ -105,7 +149,8 @@ by itself after a pause.
 
 When it's done, the log gives the item's address. The page appears once
 archive.org has processed the files, which takes from minutes to a few
-hours. **Stop** halts the upload; files already sent stay on archive.org.
+hours. A Taper's Section upload appears in Community Audio first, and in
+the Taper's Section once the LMA's admins have moved it. **Stop** halts the upload; files already sent stay on archive.org.
 To finish later, upload again with the same identifier from your own
 archive.org account page, or ask the LMA (`LMA@archive.org`) for help.
 
