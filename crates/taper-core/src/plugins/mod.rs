@@ -440,13 +440,14 @@ impl HelperRun {
 fn run_helper(exe: &Path, args: &[&std::ffi::OsStr], timeout: u64) -> std::result::Result<HelperRun, String> {
     use std::io::Read;
     use std::process::{Command, Stdio};
-    let mut child = Command::new(exe)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("couldn't start the plugin helper: {e}"))?;
+    let mut cmd = Command::new(exe);
+    cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    // The helper and anything a plugin starts from it share a process
+    // group (a job on Windows), ended together when the helper is done.
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+    let mut child = cmd.spawn().map_err(|e| format!("couldn't start the plugin helper: {e}"))?;
+    let family = Family::new(&child);
     let stdout = child.stdout.take().unwrap();
     let stderr = child.stderr.take().unwrap();
     // Each pipe is drained to the end (so the helper never blocks writing),
@@ -476,20 +477,31 @@ fn run_helper(exe: &Path, args: &[&std::ffi::OsStr], timeout: u64) -> std::resul
     let (out_k, err_k) = (drain(stdout), drain(stderr));
     let start = std::time::Instant::now();
     let status = loop {
-        match child.try_wait() {
-            Ok(Some(st)) => break Some(st),
-            Ok(None) if start.elapsed() > std::time::Duration::from_secs(timeout) => {
+        match family.exited(&mut child) {
+            Ok(true) => {
+                // Whatever the helper left running goes with it, so
+                // nothing holds the pipes (or anything else) open.
+                family.end();
+                break child.wait().ok();
+            }
+            Ok(false) if start.elapsed() > std::time::Duration::from_secs(timeout) => {
+                family.end();
                 let _ = child.kill();
                 let _ = child.wait();
                 break None;
             }
-            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(20)),
-            Err(e) => return Err(e.to_string()),
+            Ok(false) => std::thread::sleep(std::time::Duration::from_millis(20)),
+            Err(e) => {
+                family.end();
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(e.to_string());
+            }
         }
     };
-    // A process the plugin started can keep the pipes open after the
-    // helper has gone: wait a little for the pipes to close, then take
-    // what was written so far.
+    // A process that left the helper's group (or job) can still keep the
+    // pipes open: wait a little for them to close, then take what was
+    // written so far.
     let done = |k: &Kept| k.lock().unwrap_or_else(|e| e.into_inner()).1;
     let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
     while !(done(&out_k) && done(&err_k)) && std::time::Instant::now() < until {
@@ -498,6 +510,108 @@ fn run_helper(exe: &Path, args: &[&std::ffi::OsStr], timeout: u64) -> std::resul
     let text = |k: &Kept| String::from_utf8_lossy(&k.lock().unwrap_or_else(|e| e.into_inner()).0).into_owned();
     let (out, err) = (text(&out_k), text(&err_k));
     Ok(HelperRun { status, out, err })
+}
+
+/// A helper process and everything it starts: its process group on Unix,
+/// a job object on Windows.
+struct Family {
+    #[cfg(unix)]
+    pid: i32,
+    #[cfg(windows)]
+    job: isize,
+}
+
+#[cfg(windows)]
+#[link(name = "kernel32")]
+extern "system" {
+    fn CreateJobObjectW(attrs: *mut std::ffi::c_void, name: *const u16) -> isize;
+    fn AssignProcessToJobObject(job: isize, process: isize) -> i32;
+    fn TerminateJobObject(job: isize, code: u32) -> i32;
+    fn CloseHandle(h: isize) -> i32;
+}
+
+impl Family {
+    fn new(child: &std::process::Child) -> Family {
+        #[cfg(unix)]
+        {
+            Family { pid: child.id() as i32 }
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::io::AsRawHandle;
+            // SAFETY: plain Win32 calls on a handle we own; a failure leaves
+            // job 0 and the helper simply outside a job.
+            unsafe {
+                let job = CreateJobObjectW(std::ptr::null_mut(), std::ptr::null());
+                if job != 0 && AssignProcessToJobObject(job, child.as_raw_handle() as isize) == 0 {
+                    CloseHandle(job);
+                    return Family { job: 0 };
+                }
+                Family { job }
+            }
+        }
+        #[cfg(not(any(unix, windows)))]
+        {
+            let _ = child;
+            Family {}
+        }
+    }
+
+    /// Whether the helper has ended. On Unix it is left unreaped, so its
+    /// process group id can't be taken by another process before [`end`].
+    fn exited(&self, child: &mut std::process::Child) -> std::io::Result<bool> {
+        #[cfg(unix)]
+        {
+            let _ = child;
+            // SAFETY: waitid writes only into the zeroed siginfo we pass.
+            unsafe {
+                let mut info: libc::siginfo_t = std::mem::zeroed();
+                let r = libc::waitid(
+                    libc::P_PID,
+                    self.pid as libc::id_t,
+                    &mut info,
+                    libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+                );
+                if r != 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(info.si_pid() != 0)
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            child.try_wait().map(|s| s.is_some())
+        }
+    }
+
+    /// End every process still in the family.
+    fn end(&self) {
+        #[cfg(unix)]
+        // SAFETY: signals the helper's own process group, whose id is
+        // still held by the unreaped helper.
+        unsafe {
+            libc::kill(-self.pid, libc::SIGKILL);
+        }
+        #[cfg(windows)]
+        if self.job != 0 {
+            // SAFETY: the job handle is ours.
+            unsafe {
+                TerminateJobObject(self.job, 1);
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for Family {
+    fn drop(&mut self) {
+        if self.job != 0 {
+            // SAFETY: the job handle is ours and closed once.
+            unsafe {
+                CloseHandle(self.job);
+            }
+        }
+    }
 }
 
 // ---------------------------------------------------------------- trying a plugin first
@@ -1195,12 +1309,28 @@ mod tests {
         // A flood of output is drained but only partly kept.
         let r = run_helper(sh, &["-c".as_ref(), "head -c 30000000 /dev/zero | tr '\\0' x".as_ref()], 30).unwrap();
         assert!(r.out.len() <= 4 << 20, "{} bytes kept", r.out.len());
-        // A process left behind holding the pipes doesn't hold TaperTools.
+        // A process left behind holding the pipes is ended with the helper,
+        // so it holds neither TaperTools nor a reader thread.
+        let gone = |pid: &str| {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            // Ended: not listed, or a zombie waiting for whoever adopted it.
+            let ps = std::process::Command::new("ps").args(["-o", "stat=", "-p", pid.trim()]).output().unwrap();
+            let stat = String::from_utf8_lossy(&ps.stdout);
+            stat.trim().is_empty() || stat.trim_start().starts_with('Z')
+        };
         let t = std::time::Instant::now();
-        let r = run_helper(sh, &["-c".as_ref(), "sleep 30 & echo done".as_ref()], 30).unwrap();
-        assert!(t.elapsed() < std::time::Duration::from_secs(10), "{:?}", t.elapsed());
+        let r = run_helper(sh, &["-c".as_ref(), "sleep 30 & echo $!; echo done".as_ref()], 30).unwrap();
+        assert!(t.elapsed() < std::time::Duration::from_millis(1500), "{:?}", t.elapsed());
         assert!(r.status.is_some());
-        assert_eq!(r.out.trim(), "done", "what the helper printed is kept");
+        let lines: Vec<&str> = r.out.lines().collect();
+        assert_eq!(lines.get(1).copied(), Some("done"), "what the helper printed is kept");
+        assert!(gone(lines[0]), "the helper's leftover process is ended");
+        // On timeout, the helper and what it started go together.
+        let t = std::time::Instant::now();
+        let r = run_helper(sh, &["-c".as_ref(), "sleep 30 & echo $!; sleep 30".as_ref()], 1).unwrap();
+        assert!(t.elapsed() < std::time::Duration::from_secs(4), "{:?}", t.elapsed());
+        assert!(r.status.is_none());
+        assert!(gone(r.out.lines().next().unwrap()), "the timed-out helper's process is ended");
     }
 
     #[test]

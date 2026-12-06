@@ -3817,6 +3817,7 @@ dependencies = [
  "cc",
  "crc32fast",
  "dirs",
+ "libc",
  "libflac-sys",
  "libloading 0.9.1",
  "lofty",

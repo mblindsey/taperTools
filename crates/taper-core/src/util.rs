@@ -213,7 +213,9 @@ pub fn check_batch_outputs(pairs: &[(&[PathBuf], PathBuf)]) -> Result<()> {
                 .join(n),
             _ => p.to_path_buf(),
         });
-        if cfg!(any(windows, target_os = "macos")) {
+        // Folders that ignore case (the default on Windows and macOS, but
+        // either can be set up the other way) compare names without it.
+        if real.parent().is_some_and(ignores_case) {
             PathBuf::from(real.to_string_lossy().to_lowercase())
         } else {
             real
@@ -243,6 +245,41 @@ pub fn check_batch_outputs(pairs: &[(&[PathBuf], PathBuf)]) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Whether the file system holding the folder `dir` treats names that
+/// differ only in case as the same: tried by looking up the folder (or the
+/// nearest one above with a letter in its name) under its name in other
+/// case. When it can't be told, the platform's usual answer.
+fn ignores_case(dir: &Path) -> bool {
+    let mut d = dir;
+    while let Some(name) = d.file_name().and_then(|n| n.to_str()) {
+        let flipped: String = name
+            .chars()
+            .map(|c| if c.is_lowercase() { c.to_ascii_uppercase() } else { c.to_ascii_lowercase() })
+            .collect();
+        if flipped != name {
+            let other = d.with_file_name(flipped);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                let same = |a: &std::fs::Metadata, b: &std::fs::Metadata| a.dev() == b.dev() && a.ino() == b.ino();
+                if let Ok(m) = std::fs::metadata(d) {
+                    return std::fs::metadata(&other).is_ok_and(|o| same(&m, &o));
+                }
+            }
+            #[cfg(not(unix))]
+            if d.exists() {
+                return other.exists();
+            }
+            break;
+        }
+        match d.parent() {
+            Some(p) => d = p,
+            None => break,
+        }
+    }
+    cfg!(any(windows, target_os = "macos"))
 }
 
 /// `path` relative to `base`, using forward slashes (the convention in
@@ -371,6 +408,11 @@ mod tests {
         assert!(e.to_string().contains("over ") && e.to_string().ends_with("format"), "{e}");
         assert!(e.to_string().contains(&*d.join("out/song.flac").display().to_string()), "{e}");
         assert!(!e.to_string().contains("song.wav"), "{e}");
+        // Names that differ only in case collide only where the folder
+        // ignores case.
+        let (x, y) = (d.join("out/Track.flac"), d.join("out/track.flac"));
+        let r = check_batch_outputs(&[(&a, x), (&b, y)]);
+        assert_eq!(r.is_err(), ignores_case(&d.join("out")), "{r:?}");
         // Distinct outputs, and in place, are fine.
         check_batch_outputs(&[(&a, d.join("out/a.flac")), (&b, d.join("out/b.flac")), (&f, d.join("out/song.flac"))])
             .unwrap();
