@@ -35,6 +35,10 @@ doc = "getting-started.md#the-log"
 
 # ------------------------------------------------------------------ tabs
 
+[tab.record]
+tip = "Record a show straight from an audio interface: pick the inputs, sample rate and bit depth, watch the levels, and record to crash-safe WAV files that land in the Files list."
+doc = "record.md#record-tab"
+
 [tab.files]
 tip = "Step 1. Add the recording: one WAV for the whole show, the parts a recorder split at the 2 GB limit, or a polywav. Then choose how the files make up the recording and open it in the Editor."
 doc = "files.md#files-tab"
@@ -1223,3 +1227,112 @@ doc = "projects.md#saving-and-opening"
 [project.save_as]
 tip = "Save the project to a new file."
 doc = "projects.md#saving-and-opening"
+# ------------------------------------------------------------------ Record tab
+
+[record.tab]
+tip = "Record from an audio interface. Set the levels with Show levels first, then press Record. The files are saved as you go, so a crash loses at most a couple of seconds."
+doc = "record.md#record-tab"
+
+[record.device]
+tip = "The audio interface (or built-in input) to record from, with how many inputs it has. Plug it in before opening TaperTools, or press Refresh."
+doc = "record.md#choosing-the-input"
+
+[record.input_count]
+tip = "How many inputs to open. Shown for devices that offer any number (such as the system's default input on Linux); an interface's own driver opens all its inputs."
+doc = "record.md#choosing-the-input"
+
+[record.refresh]
+tip = "Look for audio interfaces again, after plugging one in or switching it on."
+doc = "record.md#choosing-the-input"
+
+[record.rate]
+tip = "Samples per second. 48 kHz is the usual choice for live taping; 44.1 kHz if it's only ever going to CD; 96 kHz for hi-res. Only the rates the interface offers are listed."
+doc = "record.md#sample-rate-and-bit-depth"
+
+[record.depth]
+tip = """24-bit is the usual choice: plenty of room above the music, so you can set levels conservatively. 32-bit float
+can't clip in the file (handy with an interface that sends float). 16-bit makes the smallest files."""
+doc = "record.md#sample-rate-and-bit-depth"
+
+[record.monitor]
+tip = "Open the interface and show every input's level without recording, to set your gain before the band starts. Nothing is written."
+doc = "record.md#setting-levels"
+
+[record.record]
+tip = "Start recording the ticked inputs into a new take. The meters keep running, and you can switch tabs: recording carries on until you press Stop."
+doc = "record.md#recording"
+
+[record.stop]
+tip = "Stop recording and finish the files. The take is added to the Files list."
+doc = "record.md#recording"
+
+[record.marker]
+tip = "Drop a marker here (or press S or M). Markers become splits when you open the take in the Editor, and are saved next to the take as a list of split points."
+doc = "record.md#markers"
+
+[record.clock]
+tip = "How long this take has been recording."
+doc = "record.md#recording"
+
+[record.indicator]
+tip = "TaperTools is recording. Click to go to the Record tab."
+doc = "record.md#recording"
+
+[record.dropouts]
+tip = """Audio waits in a buffer of several seconds before it's written. If the disk is too slow for longer than that (a
+busy or failing drive, a network folder), some audio is lost and counted here. Record to a fast local disk."""
+doc = "record.md#dropouts"
+
+[record.inputs]
+tip = "Every input the interface has, with its level. Tick the ones to record and give them names (they're saved in the file)."
+doc = "record.md#inputs-and-meters"
+
+[record.meter]
+tip = """The input's level as the interface sends it, in dB below full scale. Aim for peaks around -12 to -6. The light at
+the top means the input reached full scale (a clip); click the meter to clear it."""
+doc = "record.md#setting-levels"
+
+[record.peak]
+tip = "The input's highest peak since you last cleared it, in dBFS. Red means it reached full scale. Click to clear."
+doc = "record.md#setting-levels"
+
+[record.channel]
+tip = "Record this input. Two ticked inputs make a stereo WAV; more make one polywav file with a track per input."
+doc = "record.md#inputs-and-meters"
+
+[record.channel_name]
+tip = "A name for this input, such as \"AKG L\" or \"SBD R\". It's saved in the file (iXML), and the Editor's mixer, the polywav list and other audio software show it."
+doc = "record.md#inputs-and-meters"
+
+[record.files]
+tip = "Where the take is saved, its name, and when it starts a new file."
+doc = "record.md#files-and-splitting"
+
+[record.folder]
+tip = "The folder the takes are saved in. Choose a fast local disk with plenty of space; avoid network folders."
+doc = "record.md#files-and-splitting"
+
+[record.name]
+tip = "The take's file name. Leave it empty for one made from the date and time (rec-2026-12-06_2104). TaperTools never overwrites an existing take."
+doc = "record.md#files-and-splitting"
+
+[record.split]
+tip = """Like a field recorder, start a new file at 2 GB (safe everywhere) or 4 GB (the most a WAV can hold), with no gap
+between them. The Files tab joins the parts back together. Never makes one RF64 file however long."""
+doc = "record.md#files-and-splitting"
+
+[record.space]
+tip = "Free space on the disk and about how long you can record at these settings. Recording stops by itself, with its files finished, when less than 30 seconds is left."
+doc = "record.md#disk-space"
+
+[record.recover]
+tip = "Repair the files of a take that was cut off by a crash, power cut or unplugged disk, keeping everything that reached the disk. Then it's added to the Files list."
+doc = "record.md#crash-safety"
+
+[record.last_take]
+tip = "The files the last take was saved in."
+doc = "record.md#after-recording"
+
+[record.open_in_editor]
+tip = "Open the take in the Editor, with its markers as splits."
+doc = "record.md#after-recording"

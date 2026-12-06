@@ -324,7 +324,22 @@ impl TrackMeter {
         self.level > FLOOR_DB || self.hold > FLOOR_DB
     }
 
+    /// Turn the clip light on (a clip counted elsewhere).
+    pub fn light(&mut self) {
+        self.over = true;
+    }
+
+    /// Turn the clip light off.
+    pub fn reset(&mut self) {
+        self.over = false;
+    }
+
     pub fn show(&mut self, ui: &mut egui::Ui, height: f32) -> egui::Response {
+        self.show_with_help(ui, height, "mixer.track_meter")
+    }
+
+    /// [`show`](Self::show) with another tooltip (the Record tab's inputs).
+    pub fn show_with_help(&mut self, ui: &mut egui::Ui, height: f32, help: &str) -> egui::Response {
         let bar_w = 8.0;
         let led_h = 8.0;
         let (rect, resp) = ui.allocate_exact_size(Vec2::new(bar_w + 12.0, height.max(60.0)), Sense::click());
@@ -340,13 +355,66 @@ impl TrackMeter {
         if resp.clicked() {
             self.over = false;
         }
-        resp.help("mixer.track_meter")
+        resp.help(help)
+    }
+}
+
+/// Full scale for a 16-bit file (32767/32768): the loudest value most
+/// recordings can hold. 24-bit and float full scale is at or above it.
+pub const FULL_SCALE: f32 = 32767.0 / 32768.0;
+
+/// Tracks runs of full-scale samples per channel, for the clip lights of
+/// playback (the player) and of recording inputs (the Record tab).
+pub struct ClipWatch {
+    /// Full-scale (or louder) samples in a row, per channel.
+    run: Vec<u32>,
+    /// This run has been counted already.
+    counted: Vec<bool>,
+}
+
+impl ClipWatch {
+    pub fn new(channels: usize) -> ClipWatch {
+        ClipWatch { run: vec![0; channels], counted: vec![false; channels] }
+    }
+
+    /// Feed one sample of channel `c` (before any clamping). True when it
+    /// makes a clip: the third full-scale sample in a row (the usual digital
+    /// meter "over"), or any sample louder than full scale (which a player
+    /// is about to flatten, and an integer file can't hold). Each run counts
+    /// once.
+    pub fn is_clip(&mut self, c: usize, v: f32) -> bool {
+        let a = v.abs();
+        if a < FULL_SCALE {
+            self.run[c] = 0;
+            self.counted[c] = false;
+            return false;
+        }
+        self.run[c] = self.run[c].saturating_add(1);
+        if !self.counted[c] && (a > 1.0 || self.run[c] >= taper_core::clip::MIN_RUN) {
+            self.counted[c] = true;
+            return true;
+        }
+        false
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clip_watch_counts_runs_and_overs() {
+        let mut w = ClipWatch::new(2);
+        let feed = |w: &mut ClipWatch, vals: &[f32]| vals.iter().filter(|&&v| w.is_clip(0, v)).count();
+        // A lone full-scale peak is not a clip; three in a row is one.
+        assert_eq!(feed(&mut w, &[0.5, FULL_SCALE, 0.5]), 0);
+        assert_eq!(feed(&mut w, &[FULL_SCALE, -1.0, FULL_SCALE, FULL_SCALE, 0.0]), 1);
+        // Anything over full scale is a clip at once, counted once per run.
+        assert_eq!(feed(&mut w, &[0.0, 1.2, 1.3, 1.1, 1.4, 0.2]), 1);
+        assert_eq!(feed(&mut w, &[1.01, 0.0, -1.01]), 2);
+        // Channels are separate.
+        assert!(!w.is_clip(1, FULL_SCALE));
+    }
 
     #[test]
     fn rises_at_once_falls_slowly_and_latches_clips() {
