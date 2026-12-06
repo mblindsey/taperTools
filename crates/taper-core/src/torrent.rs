@@ -143,7 +143,11 @@ pub fn decode(data: &[u8]) -> std::result::Result<(Value, usize), String> {
                     let (k, nj) = go(d, j, depth + 1)?;
                     let Value::Bytes(k) = k else { return Err("dictionary key is not a string".into()) };
                     let (v, nj2) = go(d, nj, depth + 1)?;
-                    m.insert(k, v);
+                    // A key given twice would let two readers see two
+                    // different torrents (and info hashes): refused.
+                    if m.insert(k, v).is_some() {
+                        return Err("dictionary has a key twice".into());
+                    }
                     j = nj2;
                 }
                 Ok((Value::Dict(m), j + 1))
@@ -292,13 +296,17 @@ pub fn parse(data: &[u8]) -> std::result::Result<Torrent, String> {
             None => Err("file without length".into()),
         }
     };
+    if info.get("length").is_some() == info.get("files").is_some() {
+        return Err("a torrent must have either one file (length) or a file list (files), not both or neither".into());
+    }
     let single_file_length = match info.get("length") {
         Some(v) => Some(length_of(v.as_int())?),
         None => None,
     };
     let mut files = Vec::new();
     let mut total = single_file_length.unwrap_or(0);
-    if let Some(list) = info.get("files").and_then(Value::as_list) {
+    if let Some(files_value) = info.get("files") {
+        let list = files_value.as_list().ok_or("files is not a list")?;
         for f in list {
             let length = length_of(f.get("length").and_then(Value::as_int))?;
             total = total.checked_add(length).ok_or("file lengths add up to more than 16 EiB")?;
@@ -307,16 +315,25 @@ pub fn parse(data: &[u8]) -> std::result::Result<Torrent, String> {
                 .and_then(Value::as_list)
                 .ok_or("file without path")?
                 .iter()
-                .filter_map(Value::as_str)
-                .collect();
+                .map(|c| c.as_str().ok_or("a file path holds something other than names"))
+                .collect::<std::result::Result<_, _>>()?;
             if path.is_empty() {
                 return Err("file with an empty path".into());
             }
             if let Some(bad) = path.iter().find(|c| !safe_component(c)) {
                 return Err(format!("unsafe file name {bad:?} in {}", path.join("/")));
             }
+            if files.iter().any(|f: &TorrentFile| f.path == path) {
+                return Err(format!("{} is listed twice", path.join("/")));
+            }
             files.push(TorrentFile { path, length });
         }
+    }
+    // One hash for every piece of the data, no more and no fewer: with
+    // fewer, part of the data would never be checked.
+    let want = total.div_ceil(piece_length);
+    if pieces_raw.len() as u64 / 20 != want {
+        return Err(format!("the torrent has {} piece hashes but its files need {want}", pieces_raw.len() / 20));
     }
     // Every piece index times the piece length must fit in a u64 (verify
     // computes piece offsets that way).
@@ -663,6 +680,33 @@ mod tests {
         assert!(parse(&make("show", &["x"], -1, 16384)).is_err());
         assert!(parse(&make("show", &["x"], 10, 0)).is_err());
         assert!(parse(&make("show", &["x"], 10, -16384)).is_err());
+        // One hash for 10 bytes in 16 KiB pieces: right. None, or two: refused.
+        let with_pieces = |n: usize| {
+            let mut t = decode(&make("show", &["x"], 10, 16384)).unwrap().0;
+            if let Value::Dict(root) = &mut t {
+                if let Some(Value::Dict(info)) = root.get_mut(b"info".as_slice()) {
+                    info.insert(b"pieces".to_vec(), Value::Bytes(vec![0; 20 * n]));
+                }
+            }
+            t.to_bytes()
+        };
+        assert!(parse(&with_pieces(1)).is_ok());
+        assert!(parse(&with_pieces(0)).unwrap_err().contains("piece hashes"));
+        assert!(parse(&with_pieces(2)).is_err());
+        // Both file models at once.
+        let mut t = decode(&make("show", &["x"], 10, 16384)).unwrap().0;
+        if let Value::Dict(root) = &mut t {
+            if let Some(Value::Dict(info)) = root.get_mut(b"info".as_slice()) {
+                info.insert(b"length".to_vec(), Value::Int(10));
+            }
+        }
+        assert!(parse(&t.to_bytes()).is_err());
+        // A key given twice.
+        assert!(decode(b"d4:infoi1e4:infoi2ee").unwrap_err().contains("twice"));
+        // A single-file torrent of 10 bytes with no hashes (the reviewer's
+        // example) never verifies as complete: it doesn't parse.
+        let single = b"d4:infod6:lengthi10e4:name1:x12:piece lengthi16384e6:pieces0:ee";
+        assert!(parse(single).is_err());
     }
 
     #[test]

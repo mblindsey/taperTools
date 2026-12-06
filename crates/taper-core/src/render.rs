@@ -125,6 +125,77 @@ impl Feed {
     }
 }
 
+/// Write the tracks straight from the source files' PCM bytes (joined end
+/// to end), for a render that changes nothing.
+fn render_copy(
+    files: &[PathBuf],
+    out: PcmFormat,
+    bounds: &[u64],
+    spec: &OutputSpec,
+    dests: &[PathBuf],
+    mut progress: impl FnMut(Phase, u64, u64) -> Result<()>,
+) -> Result<Vec<RenderedTrack>> {
+    let align = out.block_align() as u64;
+    let total = *bounds.last().unwrap_or(&0);
+    let mut sources = files.iter();
+    let mut cur: Option<Box<dyn crate::audio::PcmRead>> = None;
+    // Fill `buf` from the files in turn; fewer bytes only at the very end.
+    let mut read = |buf: &mut [u8]| -> Result<usize> {
+        let mut n = 0;
+        while n < buf.len() {
+            if cur.is_none() {
+                match sources.next() {
+                    Some(f) => cur = Some(crate::audio::open(f)?),
+                    None => break,
+                }
+            }
+            let got = cur.as_mut().unwrap().read(&mut buf[n..])?;
+            if got == 0 {
+                cur = None;
+            } else {
+                n += got;
+            }
+        }
+        Ok(n)
+    };
+    let mut buf = vec![0u8; CHUNK * align as usize];
+    let mut written = Vec::new();
+    for (i, dest) in dests.iter().enumerate() {
+        let last = i + 1 == dests.len();
+        let len = bounds[i + 1] - bounds[i];
+        let mut frames = 0u64;
+        ops::write_audio(dest, spec, out, Some(len * align), |w| {
+            loop {
+                let want = if last { CHUNK as u64 } else { (CHUNK as u64).min(len - frames) };
+                if want == 0 {
+                    break;
+                }
+                let n = read(&mut buf[..(want * align) as usize])?;
+                let whole = n as u64 / align;
+                if whole == 0 {
+                    break;
+                }
+                w.write(&buf[..(whole * align) as usize])?;
+                frames += whole;
+                progress(Phase::Writing(i), (bounds[i] + frames).min(total), total)?;
+            }
+            if !last && frames < len {
+                return Err(Error::msg("the recording ended before the last split"));
+            }
+            Ok(())
+        })?;
+        written.push(RenderedTrack {
+            path: dest.clone(),
+            frames,
+            gain_db: 0.0,
+            lufs: None,
+            true_peak_db: None,
+            format: out,
+        });
+    }
+    Ok(written)
+}
+
 /// Where each output track starts and the last one ends, in output frames.
 fn bounds(cuts: &[u64], in_rate: u32, out: PcmFormat, total: u64) -> Result<Vec<u64>> {
     let mut b = vec![0u64];
@@ -211,6 +282,13 @@ pub fn render(
                 d.display()
             )));
         }
+    }
+
+    // Nothing to change: copy the recording's own samples, byte for byte.
+    // The float path below is exact for 8-24-bit audio and 32-bit float,
+    // but not for 32-bit integer or 64-bit float sources.
+    if opts.is_noop() && layout.len() == 1 && out == staged {
+        return render_copy(&layout[0], out, &bounds, spec, &dests, progress);
     }
 
     let measure = opts.normalize.is_some() || opts.true_peak_ceiling.is_some();
@@ -341,6 +419,49 @@ mod tests {
 
     fn spec(dir: &Path, format: OutputFormat) -> OutputSpec {
         OutputSpec { format, dir: Some(dir.into()), ..Default::default() }
+    }
+
+    #[test]
+    fn wide_samples_split_bit_for_bit() {
+        // 32-bit integer and 64-bit float samples don't survive a trip
+        // through f32 (16,777,217 becomes 16,777,216; 0.5000000000000001
+        // becomes 0.5); a render that changes nothing copies them as they are.
+        let dir = tempfile::tempdir().unwrap();
+        for (f, sample) in [
+            (PcmFormat { sample_rate: 48000, channels: 2, bits_per_sample: 32, float: false }, {
+                let v: Vec<u8> = 16_777_217i32.to_le_bytes().to_vec();
+                v
+            }),
+            (PcmFormat { sample_rate: 48000, channels: 2, bits_per_sample: 64, float: true }, {
+                let v: Vec<u8> = 0.500_000_000_000_000_1f64.to_le_bytes().to_vec();
+                v
+            }),
+        ] {
+            let a = dir.path().join(format!("rec{}.wav", f.bits_per_sample));
+            let mut data = Vec::new();
+            for i in 0..10_000u32 {
+                if i % 3 == 0 {
+                    data.extend_from_slice(&sample);
+                } else {
+                    data.extend((0..f.bits_per_sample / 8).map(|k| (i as u8).wrapping_mul(31).wrapping_add(k as u8)));
+                }
+            }
+            let mut w: Box<dyn PcmWrite> = Box::new(crate::wav::WavWriter::create(&a, f).unwrap());
+            w.write(&data).unwrap();
+            w.finish().unwrap();
+            let out = dir.path().join(format!("out{}", f.bits_per_sample));
+            let made = render(
+                &[vec![a.clone()]],
+                &plain(),
+                &[1234, 4000],
+                &spec(&out, OutputFormat::Wav),
+                |i| out.join(format!("t{i}.wav")),
+                |_, _, _| Ok(()),
+            )
+            .unwrap();
+            let joined: Vec<u8> = made.iter().flat_map(|t| read(&t.path)).collect();
+            assert_eq!(joined, read(&a), "{}-bit", f.bits_per_sample);
+        }
     }
 
     #[test]
