@@ -61,7 +61,10 @@ recentering, SBE fixing, join, pad, trim, split, a full render, checksum
 files) on fixed generated recordings and compares the MD5 of every output
 with `crates/taper-cli/tests/golden/outputs.md5`. CI runs it on Linux and
 Windows (Intel) and macOS (ARM) against that one file, so a show rendered on
-a Mac is byte for byte the show rendered on Windows.
+a Mac is byte for byte the show rendered on Windows. Two things that differ
+on purpose are evened out first: taper's version where a file names it (a
+FLAC's coding history), so a release changes nothing, and the line endings
+of checksum files (CRLF on Windows).
 
 When a change is meant to change an output (a new encoder version, a fix to
 a filter), write the new checksums and commit them with the change, saying

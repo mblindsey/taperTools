@@ -145,15 +145,32 @@ fn fixtures(d: &Path) {
     fs::write(d.join("titles.txt"), "One\nTwo\n").unwrap();
 }
 
-/// A file's MD5. Checksum files are text, written with the system's line
-/// endings (CRLF on Windows, as traders there expect), so they are compared
-/// with those made LF; everything else byte for byte.
+/// A file's MD5, after two things that differ on purpose are evened out:
+///
+/// - taper's version, which files name where the recorder's history is
+///   kept (a FLAC's BWF coding history says `T=TaperTools 0.1.8`), is
+///   replaced by `#`s of the same length, so a release doesn't change the
+///   checksums. (A version of a different length, 0.1.9 to 0.1.10, still
+///   does: bless the file then.)
+/// - Checksum files are text, written with the system's line endings (CRLF
+///   on Windows, as traders there expect), so they are compared with LF.
 fn digest(p: &Path) -> String {
+    let mut b = fs::read(p).unwrap();
+    let version = format!("TaperTools {}", env!("CARGO_PKG_VERSION")).into_bytes();
+    let blank: Vec<u8> = version.iter().enumerate().map(|(i, &c)| if i < 11 { c } else { b'#' }).collect();
+    let mut i = 0;
+    while i + version.len() <= b.len() {
+        if b[i..i + version.len()] == version[..] {
+            b[i..i + version.len()].copy_from_slice(&blank);
+            i += version.len();
+        } else {
+            i += 1;
+        }
+    }
     let text = p.extension().is_some_and(|e| ["ffp", "md5", "st5", "sfv"].iter().any(|x| e.eq_ignore_ascii_case(x)));
     if !text {
-        return md5_file(p);
+        return md5_bytes(&b);
     }
-    let b = fs::read(p).unwrap();
     if cfg!(windows) {
         assert!(b.windows(2).any(|w| w == b"\r\n"), "{} should have Windows line endings", p.display());
     }
