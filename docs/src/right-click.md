@@ -1,0 +1,73 @@
+# Right-click menus {#right-click-menus}
+
+TaperTools can add a menu to your file manager, so the everyday checks work
+straight from a folder window: right-click a show's folder, choose
+**Verify checksums**, and TaperTools opens with the results. Nothing is added
+until you ask for it.
+
+![Tools › Right-click menus, with the menu's items and the Add right-click menus button](images/tools-right-click-menus.png)
+
+## What's in the menu {#menu-items}
+
+| Item | Shows on | What it does |
+| --- | --- | --- |
+| **Open in TaperTools** | audio files, folders | Adds the files (or the audio files in the folders) to the [Files](files.md) tab |
+| **Show lengths and problems** | audio files, folders | Lengths, [SBEs](glossary.md#sbe) and other problems, like `shntool len` |
+| **Test audio files** | audio files, folders | Decodes every file in full and checks the MD5 stored in it ([more](verify.md)) |
+| **Verify checksums** | `.md5`, `.ffp`, `.st5`, `.sfv` files, folders | Checks every file the checksum files list. On a folder, every checksum file in it |
+| **Encode to FLAC (with .ffp)** | audio files, folders | Writes a FLAC copy next to each file that isn't FLAC already, and an `.ffp` per folder. Existing files are never replaced |
+| **Make .ffp and .md5** | audio files, folders | Writes `FOLDER.ffp` (FLAC files only) and `FOLDER.md5` in each folder, replacing ones of the same name |
+
+Each item opens a TaperTools window, adds the files to the Files tab and
+runs the job; the results appear in the log at the bottom, with problems in
+red. Choosing many files at once gives one window and one job. Folders are
+read one level deep (the files directly inside them), like dropping a folder
+on the window.
+
+## Adding the menus {#adding-the-menus}
+
+Open **Tools › Right-click menus** and click **Add right-click menus**. The
+line beside the button then says they are installed, and which copy of
+TaperTools they start. Only your own user account changes; no administrator
+password is needed.
+
+If you move TaperTools to another folder (for example from Downloads to
+Applications), open it from the new place and click **Reinstall**: the menus
+point at the copy that added them.
+
+From the command line, `taper integrate install` does the same, starting the
+desktop app found next to `taper` (or `TaperTools.app` in Applications on a
+Mac); name another with `--app PATH`. `taper integrate status` lists the
+items and says whether they are installed.
+
+### Where to find them {#where-to-find-them}
+
+- **macOS**: right-click (or Control-click) in Finder, then **Quick
+  Actions** (or **Services** on older systems), then **TaperTools - ...**.
+  The first time, macOS may ask whether Finder may run the Quick Action.
+  They can be switched on and off in **System Settings › Privacy & Security
+  › Extensions › Finder** (Quick Actions are stored in your
+  `Library/Services` folder).
+- **Windows**: right-click, then **TaperTools**. On Windows 11 the item is
+  under **Show more options** (or Shift+right-click), where Windows puts all
+  programs' classic menu items.
+- **Linux**:
+  - GNOME Files (Nautilus) and Caja: right-click, then **Scripts ›
+    TaperTools**.
+  - Nemo (Cinnamon): the items appear in the right-click menu as
+    **TaperTools: ...**.
+  - Dolphin (KDE): right-click, then **TaperTools**.
+  - Other file managers, such as Thunar, can run the same commands as a
+    custom action: `tapertools --action ID -- %F`, where ID is `open`,
+    `len`, `test`, `verify`, `flac` or `checksums`.
+
+## Removing the menus {#removing-the-menus}
+
+Click **Remove** in **Tools › Right-click menus**, or run
+`taper integrate uninstall`. Everything TaperTools added is taken out again:
+
+| System | What is added, and removed again |
+| --- | --- |
+| macOS | `~/Library/Services/TaperTools - *.workflow` |
+| Windows | Registry keys under `HKEY_CURRENT_USER\Software\Classes`: the TaperTools verb on audio files, checksum files and folders, and the `TaperTools.*Menu` keys holding its items |
+| Linux | `~/.local/share/nautilus/scripts/TaperTools`, `~/.config/caja/scripts/TaperTools`, `~/.local/share/nemo/actions/tapertools-*.nemo_action`, `~/.local/share/kio/servicemenus/tapertools-*.desktop` |

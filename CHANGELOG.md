@@ -16,6 +16,29 @@
   them. Renders with only trims still copy the samples bit for bit.
 - **`taper render --start TIME --end TIME`** trims from the command line.
 
+### Added: right-click menus in Finder, Explorer and Linux file managers
+- **Tools › Right-click menus** adds a TaperTools menu for audio files,
+  checksum files and folders: Open in TaperTools, Show lengths and
+  problems, Test audio files, Verify checksums, Encode to FLAC (with .ffp)
+  and Make .ffp and .md5. Each opens the app and runs the job, with the
+  results in the log; many files chosen at once give one window.
+- macOS: Finder Quick Actions. Windows: a TaperTools submenu (under Show
+  more options on Windows 11). Linux: GNOME Files and Caja scripts, Nemo
+  actions and a Dolphin service menu. For your user only; **Remove** takes
+  it all out again.
+- **`taper integrate install|uninstall|status`** does the same from the
+  command line.
+
+### Added: CD lookup in MusicBrainz and GnuDB
+- **Tools › CD lookup** works out a CD's MusicBrainz, freedb and
+  AccurateRip disc IDs from its tracks (one file per track, in order) and
+  looks up the artist, album and track names. Choose a match and **Write
+  these tags to the files**.
+- MusicBrainz needs no account. GnuDB is asked too when your profile has
+  an **Email for GnuDB CD lookups** (GnuDB requires the user's own address).
+- **`taper disc id`** and **`taper disc lookup [--tag N] [--titles FILE]`**
+  do the same from the command line, also for a single file with `--cue`.
+
 ### Added: CLAP and Audio Unit plugins
 - **CLAP plugins** on every system, beside VST3: found in the standard CLAP
   folders (and `CLAP_PATH`), in the processing chain, every track's FX
