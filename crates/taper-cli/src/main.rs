@@ -288,6 +288,12 @@ enum Cmd {
     /// Show, write, copy or remove metadata tags
     #[command(subcommand)]
     Tags(TagsCmd),
+    /// Add or remove TaperTools' right-click menus in Finder, Explorer or Linux file managers
+    #[command(subcommand)]
+    Integrate(IntegrateCmd),
+    /// Disc IDs of a CD's tracks, and their names from MusicBrainz and GnuDB
+    #[command(subcommand)]
+    Disc(DiscCmd),
     /// Show TaperTools' license and the notices of the code it includes
     Licenses,
 }
@@ -404,11 +410,13 @@ end to end (sample for sample, as a recorder split them at the 2 GB limit), appl
 tracks at the splits and writes them, then their tags, checksum files, info file and a project file to open \
 in the app later. The recording's own files are only read.\n\n\
 With a project file, everything comes from the project as the app saved it; the options here change \
-only what they name. With audio files, give the splits with --at, --points or --cue (none makes one track).\n\n\
+only what they name. With audio files, give the splits with --at, --points or --cue (none makes one track). \
+--start and --end trim the head and tail off the show (with a project, they replace its trims).\n\n\
 Examples:\n  taper render \"1977-05-08 Grateful Dead.ttproj\"\n  \
 taper render show.ttproj -f mp3 -d ~/Music/mp3s --no-project\n  \
-taper render ZOOM0001.WAV ZOOM0001_002.WAV --at 4:12 9:30.5 --titles songs.txt --artist \"The Band\" --date 2024-05-04\n  \
+taper render ZOOM0001.WAV ZOOM0001_002.WAV --at 4:12 9:30.500 --titles songs.txt --artist \"The Band\" --date 2024-05-04\n  \
 taper render SD_0001.wav --channels 7,8 --cue show.cue -b 16 --dither shaped\n  \
+taper render show.wav --at 4:12 9:30.500 --start 0:21.400 --end 118:02\n  \
 taper render show.ttproj --dry-run")]
 struct RenderArgs {
     /// A project file (.ttproj) saved by the app, or the recording's audio files in play order
@@ -430,6 +438,12 @@ struct RenderArgs {
     /// Audio files: split by a cue sheet (its titles name the tracks)
     #[arg(long, group = "how")]
     cue: Option<PathBuf>,
+    /// Trim the head: the show (and its first track) starts here (m:ss, m:ss.ff or m:ss.nnn)
+    #[arg(long)]
+    start: Option<String>,
+    /// Trim the tail: the show (and its last track) ends here
+    #[arg(long)]
+    end: Option<String>,
     /// A text file with one track name per line (end a name with > for a segue)
     #[arg(long)]
     titles: Option<PathBuf>,
@@ -730,6 +744,54 @@ enum ChecksumCmd {
     },
 }
 
+/// The tracks of one CD: a file per track, or one file and its cue sheet.
+#[derive(Args)]
+struct DiscTracks {
+    /// The disc's tracks in order (or a folder of them), or one file with --cue
+    #[arg(required = true)]
+    files: Vec<PathBuf>,
+    /// A cue sheet for a single-file rip of the whole disc
+    #[arg(long)]
+    cue: Option<PathBuf>,
+}
+
+#[derive(Subcommand)]
+enum DiscCmd {
+    /// Show the disc's MusicBrainz, freedb (GnuDB) and AccurateRip IDs
+    Id(DiscTracks),
+    /// Look the disc up in MusicBrainz (and GnuDB, with your email address) for artist, album and track names
+    Lookup {
+        #[command(flatten)]
+        tracks: DiscTracks,
+        /// Your email address, to ask GnuDB too (default: the profile's GnuDB email)
+        #[arg(long)]
+        gnudb_email: Option<String>,
+        /// Profile to take the GnuDB email address from
+        #[arg(long)]
+        profile: Option<String>,
+        /// Write the tags of match N (from the list) to the track files
+        #[arg(long, value_name = "N")]
+        tag: Option<usize>,
+        /// Write the titles of match N to this file, one per line (for --titles of render and tags)
+        #[arg(long, value_name = "FILE", requires = "tag")]
+        titles: Option<PathBuf>,
+    },
+}
+
+#[derive(Subcommand)]
+enum IntegrateCmd {
+    /// Add the menus (for your user only). They start the desktop app on the chosen files
+    Install {
+        /// The desktop app (default: next to this program, or TaperTools.app in Applications)
+        #[arg(long)]
+        app: Option<PathBuf>,
+    },
+    /// Remove the menus again
+    Uninstall,
+    /// Say whether the menus are installed, and list their items
+    Status,
+}
+
 #[derive(Subcommand)]
 enum TorrentCmd {
     /// Create a .torrent for a file or folder
@@ -784,6 +846,89 @@ fn main() -> ExitCode {
         taper_core::plugins::exit_now(code);
     }
     ExitCode::from(code as u8)
+}
+
+fn disc_toc(t: &DiscTracks) -> Result<(Vec<PathBuf>, taper_core::disc::Toc)> {
+    let files = audio_inputs(&t.files)?;
+    let (toc, warnings) = taper_core::disc::toc_from_files(&files, t.cue.as_deref())?;
+    for w in warnings {
+        eprintln!("warning: {w}");
+    }
+    Ok((files, toc))
+}
+
+fn disc_cmd(c: DiscCmd) -> Result<bool> {
+    use taper_core::disc;
+    match c {
+        DiscCmd::Id(t) => {
+            let (_, toc) = disc_toc(&t)?;
+            let (ar1, ar2) = toc.accuraterip_ids();
+            println!("Tracks:          {}", toc.tracks.len());
+            let frames = (toc.seconds() * 75.0).round() as u64;
+            println!("Length:          {}:{:02}.{:02}", frames / 4500, frames / 75 % 60, frames % 75);
+            println!("MusicBrainz ID:  {}", toc.musicbrainz_id());
+            println!("freedb ID:       {:08x}", toc.freedb_id());
+            println!("AccurateRip IDs: {ar1:08x}-{ar2:08x}");
+            println!("TOC:             {}", toc.musicbrainz_toc().replace('+', " "));
+            Ok(true)
+        }
+        DiscCmd::Lookup { tracks, gnudb_email, profile, tag, titles } => {
+            let (files, toc) = disc_toc(&tracks)?;
+            let email = match gnudb_email {
+                Some(e) => Some(e),
+                None => Store::load()?.pick(profile.as_deref())?.and_then(|p| p.gnudb_email.clone()),
+            };
+            let found = disc::lookup(&toc, email.as_deref())?;
+            if found.is_empty() {
+                println!(
+                    "No match for disc {} in MusicBrainz{}.",
+                    toc.musicbrainz_id(),
+                    if email.is_some() { " or GnuDB" } else { "" }
+                );
+                if email.is_none() {
+                    println!("(GnuDB is asked too when you give your email address: --gnudb-email, or `taper profile set NAME --gnudb-email ...`.)");
+                }
+                return Ok(false);
+            }
+            for (i, d) in found.iter().enumerate() {
+                let mut extra: Vec<String> = d.date.iter().cloned().collect();
+                extra.extend(d.detail.iter().cloned());
+                if let Some((n, of)) = d.disc {
+                    extra.push(format!("disc {n} of {of}"));
+                }
+                println!("{}. {} - {} ({}) [{}]", i + 1, d.artist, d.title, extra.join(", "), d.source);
+                for (j, t) in d.tracks.iter().enumerate() {
+                    match &t.artist {
+                        Some(a) => println!("   {:>2}. {a} - {}", j + 1, t.title),
+                        None => println!("   {:>2}. {}", j + 1, t.title),
+                    }
+                }
+                println!("   {}", d.url);
+            }
+            let Some(n) = tag else { return Ok(true) };
+            let d = found.get(n.wrapping_sub(1)).ok_or_else(|| anyhow!("there is no match {n}"))?;
+            if let Some(path) = titles {
+                let text: String = d.tracks.iter().map(|t| format!("{}\n", t.title)).collect();
+                taper_core::util::write_file_replacing(&path, text.as_bytes())?;
+                println!("wrote {}", path.display());
+            }
+            if tracks.cue.is_some() {
+                println!("(Tags go on one file per track: split the file first, then tag the tracks.)");
+                return Ok(true);
+            }
+            let mut ok = true;
+            for (i, f) in files.iter().enumerate() {
+                match tags::write(f, &disc::track_tags(d, i), WriteMode::Merge) {
+                    Ok(()) => println!("tagged {}", f.display()),
+                    Err(e) => {
+                        ok = false;
+                        eprintln!("FAILED {}: {e}", f.display());
+                    }
+                }
+            }
+            Ok(ok)
+        }
+    }
 }
 
 fn audio_inputs(files: &[PathBuf]) -> Result<Vec<PathBuf>> {
@@ -1091,6 +1236,47 @@ fn run(cmd: Cmd) -> Result<bool> {
         Cmd::Fix(a) => fix_cmd(a),
         Cmd::Torrent(t) => torrent_cmd(t),
         Cmd::Tags(t) => tags_cmd(t),
+        Cmd::Integrate(c) => integrate_cmd(c),
+        Cmd::Disc(c) => disc_cmd(c),
+    }
+}
+
+fn integrate_cmd(c: IntegrateCmd) -> Result<bool> {
+    use taper_core::integrate;
+    match c {
+        IntegrateCmd::Install { app } => {
+            let app = match app.or_else(integrate::find_app) {
+                Some(a) => a,
+                None => bail!(
+                    "couldn't find the TaperTools desktop app (tapertools); name it with --app, \
+                     or use Tools > Right-click menus in the app"
+                ),
+            };
+            let app = app.canonicalize().with_context(|| app.display().to_string())?;
+            for line in integrate::install(&app)? {
+                println!("wrote {line}");
+            }
+            println!("Right-click menus added; they start {}.", app.display());
+            Ok(true)
+        }
+        IntegrateCmd::Uninstall => {
+            integrate::uninstall()?;
+            println!("Right-click menus removed.");
+            Ok(true)
+        }
+        IntegrateCmd::Status => {
+            match integrate::status() {
+                integrate::Status::NotInstalled => println!("Right-click menus: not installed"),
+                integrate::Status::Installed(Some(app)) => {
+                    println!("Right-click menus: installed, starting {}", app.display())
+                }
+                integrate::Status::Installed(None) => println!("Right-click menus: installed"),
+            }
+            for a in integrate::ACTIONS {
+                println!("  {:<28} {}", a.label, a.help);
+            }
+            Ok(true)
+        }
     }
 }
 
@@ -1986,6 +2172,7 @@ fn render_project(a: &RenderArgs) -> Result<taper_core::project::Project> {
                     frame: if i == 0 { 0 } else { starts.get(i - 1).copied().unwrap_or(0) },
                     title: t.title.clone().unwrap_or_default(),
                     performer: t.performer.clone().unwrap_or_default(),
+                    ..Default::default()
                 })
                 .collect();
             if let Some(perf) = &sheet.performer {
@@ -2011,6 +2198,18 @@ fn render_project(a: &RenderArgs) -> Result<taper_core::project::Project> {
         p.splits = marks;
         p
     };
+    if a.start.is_some() || a.end.is_some() {
+        let first = p.recording.first().ok_or_else(|| anyhow!("the project has no recording"))?;
+        let fmt = audio::info(first)?.format;
+        let block = fmt.block_align() as u64;
+        let parse = |l: &str| parse_split_point(l, fmt).map(|b| b / block).map_err(|e| anyhow!(e));
+        if let Some(s) = &a.start {
+            p.trim.start = parse(s).context("--start")?;
+        }
+        if let Some(e) = &a.end {
+            p.trim.end = Some(parse(e).context("--end")?);
+        }
+    }
     if let Some(t) = &a.titles {
         let text = std::fs::read_to_string(t).with_context(|| t.display().to_string())?;
         let mut names = text.lines().map(str::trim);
@@ -2112,12 +2311,17 @@ fn render_cmd(a: RenderArgs) -> Result<bool> {
         println!("writes:    {}", p.render.format_line(Some(fmt)).unwrap_or_default());
         println!("into:      {}", folder.display());
         let marks = p.marks();
+        let show_end = p.trim.end_in(rec_frames);
+        if p.trim.is_set(rec_frames) {
+            println!("trimmed:   the show runs {} to {}", len(p.trim.start), len(show_end));
+        }
         for (i, (m, path)) in marks.iter().zip(p.track_paths(&folder)).enumerate() {
-            let end = marks.get(i + 1).map_or(rec_frames, |n| n.frame);
+            let start = if i == 0 { m.frame.max(p.trim.start) } else { m.frame };
+            let end = marks.get(i + 1).map_or(show_end, |n| n.frame);
             println!(
                 "{:>9}  {:>9}  {}{}",
-                len(m.frame),
-                len(end.saturating_sub(m.frame)),
+                len(start),
+                len(end.saturating_sub(start)),
                 path.file_name().unwrap_or_default().to_string_lossy(),
                 if path.exists() && !p.render.overwrite { "  (already there: --force replaces it)" } else { "" }
             );
@@ -2436,6 +2640,9 @@ struct ProfileSetArgs {
     /// Your archive.org S3 secret key
     #[arg(long)]
     archive_secret_key: Option<String>,
+    /// Your email address for GnuDB CD lookups (GnuDB requires one; without it only MusicBrainz is asked)
+    #[arg(long)]
+    gnudb_email: Option<String>,
     /// Make this the default profile
     #[arg(long)]
     default: bool,
@@ -2459,6 +2666,7 @@ fn describe_profile(p: &Profile, is_default: bool) -> String {
     line("setlist.fm:", &hidden(&p.setlistfm_key));
     line("phish.net:", &hidden(&p.phishnet_key));
     line("archive.org:", &hidden(&p.archive_access_key));
+    line("GnuDB email:", &p.gnudb_email);
     s
 }
 
@@ -2496,6 +2704,7 @@ fn profile_cmd(c: ProfileCmd) -> Result<bool> {
             set(&mut p.phishnet_key, a.phishnet_key);
             set(&mut p.archive_access_key, a.archive_access_key);
             set(&mut p.archive_secret_key, a.archive_secret_key);
+            set(&mut p.gnudb_email, a.gnudb_email);
             if let Some(t) = a.folder_tags {
                 p.folder_tags = t.into_iter().filter(|t| !t.is_empty()).collect();
             }

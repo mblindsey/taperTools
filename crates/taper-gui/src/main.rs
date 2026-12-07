@@ -10,8 +10,7 @@ use std::sync::Arc;
 
 use eframe::egui;
 use taper_core::audio::{self, AUDIO_EXTENSIONS};
-use taper_core::checksum::{self, ChecksumKind, Status};
-use taper_core::flac::VerifyOutcome;
+use taper_core::checksum::{self, ChecksumKind};
 use taper_core::lossy::Mp3Mode;
 use taper_core::naming::ShowDate;
 use taper_core::ops::{self, BreakShift, FixOptions, OutputSpec};
@@ -21,6 +20,7 @@ use taper_core::util::{expand_inputs, natural_sort_paths};
 use taper_core::{infofile, OutputFormat};
 
 mod art;
+mod cd;
 mod editor;
 mod glfix;
 mod help;
@@ -30,6 +30,7 @@ mod processing;
 mod project;
 mod record;
 mod render_tab;
+mod rightclick;
 mod secrets;
 mod shntool;
 mod show;
@@ -51,8 +52,14 @@ fn main() -> eframe::Result {
             .with_drag_and_drop(true),
         ..Default::default()
     };
-    // Files given on the command line (or dropped on the app icon) start in the list.
-    let args: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+    // Files given on the command line (or dropped on the app icon) start in
+    // the list; a right-click menu item names its job with --action.
+    let (args, menu) = match rightclick::parse_args(std::env::args_os().skip(1).collect()) {
+        rightclick::Launch::Paths(p) => (p, None),
+        rightclick::Launch::Menu(m) => (Vec::new(), Some(m)),
+        // Another start of the same menu item has these files.
+        rightclick::Launch::Quit => return Ok(()),
+    };
     let result = eframe::run_native(
         "TaperTools",
         options,
@@ -77,6 +84,9 @@ fn main() -> eframe::Result {
             }
             if let Some(p) = projects.first() {
                 app.open_project(p, &cc.egui_ctx);
+            }
+            if let Some(m) = menu {
+                app.run_menu_launch(&cc.egui_ctx, m);
             }
             Ok(Box::new(app))
         }),
@@ -103,6 +113,8 @@ enum Msg {
     Poly(PathBuf, String, Vec<PolyChannel>),
     /// Plugins found by a scan.
     Plugins(Vec<taper_core::plugins::PluginInfo>),
+    /// Matches from a CD lookup.
+    Disc(Vec<taper_core::disc::DiscInfo>),
 }
 
 struct Job {
@@ -301,6 +313,10 @@ struct App {
     profile_edit: Profile,
     selected_profile: Option<String>,
     status: String,
+    /// Whether the right-click menus are installed (worked out when the
+    /// Tools section is first drawn, and again after a change).
+    menus_status: Option<taper_core::integrate::Status>,
+    cd: cd::CdState,
 }
 
 impl App {
@@ -378,6 +394,8 @@ impl App {
             profile_edit,
             selected_profile,
             status: String::new(),
+            menus_status: None,
+            cd: Default::default(),
         }
     }
 
@@ -501,6 +519,10 @@ impl App {
                     self.poly.file = Some(f);
                     self.poly.format = fmt;
                     self.poly.channels = rows;
+                }
+                Msg::Disc(found) => {
+                    self.cd.matches = found;
+                    self.cd.chosen = 0;
                 }
                 Msg::Done { ok } => finished = Some(ok),
             }
@@ -1003,13 +1025,7 @@ impl App {
                 .clicked()
             {
                 let files = files.clone();
-                self.start(ctx, "Test", move |r| {
-                    each(&r, &files, |f| match audio::test_file(f).map_err(s)? {
-                        VerifyOutcome::Ok => Ok("passed".into()),
-                        VerifyOutcome::NoMd5 => Ok("decoded cleanly (no stored MD5)".into()),
-                        VerifyOutcome::Md5Mismatch => Err("audio MD5 does not match".into()),
-                    })
-                });
+                self.start(ctx, "Test", move |r| rightclick::test_files(&r, &files));
             }
             if ui
                 .add_enabled(!self.busy() && !files.is_empty(), egui::Button::new("Check for lossy source"))
@@ -1069,33 +1085,7 @@ impl App {
             if let Some(list) =
                 rfd::FileDialog::new().add_filter("Checksums", &["md5", "ffp", "st5", "sfv"]).pick_files()
             {
-                self.start(ctx, "Verify checksums", move |r| {
-                    let mut ok = true;
-                    for (i, c) in list.iter().enumerate() {
-                        match checksum::verify(c, |_| {}) {
-                            Ok(lines) => {
-                                for l in lines {
-                                    let st = match l.status {
-                                        Status::Ok => "OK     ",
-                                        Status::Mismatch { .. } => "FAILED ",
-                                        Status::Missing => "FAILED  missing",
-                                        Status::Error(_) => "FAILED  error",
-                                    };
-                                    if l.status != Status::Ok {
-                                        ok = false;
-                                    }
-                                    r.line(format!("{st} {}", l.name));
-                                }
-                            }
-                            Err(e) => {
-                                ok = false;
-                                r.line(format!("FAILED  {}: {e}", c.display()));
-                            }
-                        }
-                        r.progress(i + 1, list.len());
-                    }
-                    ok
-                });
+                self.start(ctx, "Verify checksums", move |r| rightclick::verify_checksum_files(&r, &list));
             }
         }
     }
@@ -1441,7 +1431,7 @@ impl App {
              for example making MP3s from FLACs you made earlier, or checking a download's checksums.",
         );
         egui::ScrollArea::vertical().id_salt("tools").auto_shrink(false).show(ui, |ui| {
-            let sections: [(&str, &str, ToolSection); 8] = [
+            let sections: [(&str, &str, ToolSection); 10] = [
                 ("Convert", "tools.convert", App::convert_section),
                 ("Checksums and checks", "tools.verify", App::verify_section),
                 ("Fix sector boundary errors (SBEs)", "tools.fix", App::fix_section),
@@ -1454,6 +1444,8 @@ impl App {
                     "tools.shntool",
                     App::shntool_section,
                 ),
+                ("Right-click menus", "tools.menus", App::menus_section),
+                ("CD lookup (MusicBrainz, GnuDB)", "tools.cd_lookup", App::cd_lookup_section),
             ];
             for (title, key, f) in sections {
                 egui::CollapsingHeader::new(egui::RichText::new(title).strong())

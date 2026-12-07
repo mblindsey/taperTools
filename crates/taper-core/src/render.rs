@@ -2,11 +2,16 @@
 //! by side), through the processing chain, cut into tracks at the split
 //! points and written in the output format, all in one pass. The source
 //! files are only read.
+//!
+//! An [`Edit`] can also trim the head and tail off the show and fade each
+//! track in and out on its own, as set by dragging on the Editor's
+//! waveform; the show's fade in and out ([`ProcessOptions::fade_in`] and
+//! [`ProcessOptions::fade_out`]) then fall at the trimmed start and end.
 
 use std::path::{Path, PathBuf};
 
 use crate::dsp::{self, Loudness, LoudnessMeter, Quantizer, TruePeakMeter};
-use crate::effects::{pick_gain, ProcessOptions, Source, Stage};
+use crate::effects::{pick_gain, FadeCurve, ProcessOptions, Source, Stage};
 use crate::error::{Error, Result};
 use crate::format::{PcmFormat, SECTOR_BYTES};
 use crate::ops::{self, OutputSpec};
@@ -38,6 +43,94 @@ pub struct RenderedTrack {
 }
 
 const CHUNK: usize = 16384;
+
+/// How the recording is cut into tracks: the splits, the trimmed start and
+/// end, and each track's own fades. Positions are frames of the recording
+/// as it is read (before any resampling).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Edit {
+    /// Where each track after the first starts, ascending.
+    pub cuts: Vec<u64>,
+    /// The show starts here: everything before it is left out (0 keeps
+    /// the whole head). The first track starts here.
+    pub start: u64,
+    /// The show ends here: everything after it is left out (`None` keeps
+    /// the whole tail). The last track ends here.
+    pub end: Option<u64>,
+    /// Each track's own fade in and fade out, in seconds, in track order (a
+    /// track past the end of the list has none). These are on top of the
+    /// show's fades, and use the same curve.
+    pub fades: Vec<(f64, f64)>,
+}
+
+impl Edit {
+    /// Just the splits: no trims and no track fades.
+    pub fn cuts(cuts: &[u64]) -> Edit {
+        Edit { cuts: cuts.to_vec(), ..Default::default() }
+    }
+
+    fn has_fades(&self) -> bool {
+        self.fades.iter().any(|&(a, b)| a > 0.0 || b > 0.0)
+    }
+}
+
+/// One fade: `len` frames from `start` (output frames), rising from
+/// silence or falling to it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Ramp {
+    start: u64,
+    len: u64,
+    rising: bool,
+}
+
+/// Every fade of a render, as gain over the output's frames: the show's
+/// fade in and out at its (trimmed) start and end, and each track's own.
+#[derive(Clone, Debug)]
+struct Envelope {
+    curve: FadeCurve,
+    ramps: Vec<Ramp>,
+}
+
+impl Envelope {
+    /// The fades for tracks that start at `bounds` (the last entry is where
+    /// the last one ends), at `rate` frames per second.
+    fn new(opts: &ProcessOptions, edit: &Edit, bounds: &[u64], rate: u32) -> Envelope {
+        let secs = |s: f64| (s.max(0.0) * rate as f64).round() as u64;
+        let mut ramps = Vec::new();
+        let mut fade = |a: u64, b: u64, s: f64, rising: bool| {
+            let len = secs(s).min(b - a);
+            if len > 0 {
+                ramps.push(Ramp { start: if rising { a } else { b - len }, len, rising });
+            }
+        };
+        let (first, last) = (bounds[0], *bounds.last().unwrap_or(&0));
+        fade(first, last, opts.fade_in, true);
+        fade(first, last, opts.fade_out, false);
+        for (i, &(fi, fo)) in edit.fades.iter().enumerate().take(bounds.len().saturating_sub(1)) {
+            fade(bounds[i], bounds[i + 1], fi, true);
+            fade(bounds[i], bounds[i + 1], fo, false);
+        }
+        Envelope { curve: opts.fade_curve, ramps }
+    }
+
+    /// Fade `buf` (interleaved, `ch` channels), which starts at output frame `at`.
+    fn apply(&self, at: u64, buf: &mut [f32], ch: usize) {
+        let n = (buf.len() / ch.max(1)) as u64;
+        for r in &self.ramps {
+            let (a, b) = (r.start, r.start + r.len);
+            if b <= at || a >= at + n {
+                continue;
+            }
+            for k in a.max(at)..b.min(at + n) {
+                // A fade in starts from silence; a fade out's last frame lands on it.
+                let t = if r.rising { k - a } else { b - 1 - k } as f64 / r.len as f64;
+                let g = self.curve.gain(t);
+                let i = (k - at) as usize * ch;
+                buf[i..i + ch].iter_mut().for_each(|s| *s = (*s as f64 * g) as f32);
+            }
+        }
+    }
+}
 
 /// The source through the chain, handed out a piece at a time.
 struct Feed {
@@ -108,6 +201,18 @@ impl Feed {
         Ok(())
     }
 
+    /// Throw away the next `n` frames of processed audio (a trimmed head).
+    fn skip(&mut self, mut n: u64, buf: &mut Vec<f32>) -> Result<()> {
+        while n > 0 {
+            let got = self.take(CHUNK.min(n as usize), buf)?;
+            if got == 0 {
+                break;
+            }
+            n -= got as u64;
+        }
+        Ok(())
+    }
+
     /// Up to `max` frames of processed audio into `out`; 0 at the end.
     fn take(&mut self, max: usize, out: &mut Vec<f32>) -> Result<usize> {
         out.clear();
@@ -126,11 +231,14 @@ impl Feed {
 }
 
 /// Write the tracks straight from the source files' PCM bytes (joined end
-/// to end), for a render that changes nothing.
+/// to end), for a render that changes nothing. `bounds[0]` frames of a
+/// trimmed head are skipped; with `to_eof` the last track runs on to the
+/// end of the files, otherwise it stops at the last bound.
 fn render_copy(
     files: &[PathBuf],
     out: PcmFormat,
     bounds: &[u64],
+    to_eof: bool,
     spec: &OutputSpec,
     dests: &[PathBuf],
     mut progress: impl FnMut(Phase, u64, u64) -> Result<()>,
@@ -159,14 +267,24 @@ fn render_copy(
         Ok(n)
     };
     let mut buf = vec![0u8; CHUNK * align as usize];
+    // The trimmed head.
+    let mut skip = bounds[0];
+    while skip > 0 {
+        let want = (CHUNK as u64).min(skip);
+        let n = read(&mut buf[..(want * align) as usize])? as u64 / align;
+        if n == 0 {
+            break;
+        }
+        skip -= n;
+    }
     let mut written = Vec::new();
     for (i, dest) in dests.iter().enumerate() {
-        let last = i + 1 == dests.len();
+        let open_end = to_eof && i + 1 == dests.len();
         let len = bounds[i + 1] - bounds[i];
         let mut frames = 0u64;
         ops::write_audio(dest, spec, out, Some(len * align), |w| {
             loop {
-                let want = if last { CHUNK as u64 } else { (CHUNK as u64).min(len - frames) };
+                let want = if open_end { CHUNK as u64 } else { (CHUNK as u64).min(len - frames) };
                 if want == 0 {
                     break;
                 }
@@ -179,7 +297,7 @@ fn render_copy(
                 frames += whole;
                 progress(Phase::Writing(i), (bounds[i] + frames).min(total), total)?;
             }
-            if !last && frames < len {
+            if !open_end && frames < len {
                 return Err(Error::msg("the recording ended before the last split"));
             }
             Ok(())
@@ -196,19 +314,43 @@ fn render_copy(
     Ok(written)
 }
 
-/// Where each output track starts and the last one ends, in output frames.
-fn bounds(cuts: &[u64], in_rate: u32, out: PcmFormat, total: u64) -> Result<Vec<u64>> {
-    let mut b = vec![0u64];
-    // CD audio is cut on sector boundaries (1/75 s), as a CD player needs.
+/// A position in the recording (`in_rate`) as an output frame (`out_rate`).
+fn to_out(frame: u64, in_rate: u32, out_rate: u32) -> u64 {
+    if in_rate == out_rate {
+        frame
+    } else {
+        ((frame as u128 * out_rate as u128 + in_rate as u128 / 2) / in_rate.max(1) as u128) as u64
+    }
+}
+
+/// Where each output track starts and the last one ends, in output frames:
+/// the show's start, each cut, and the show's end (`total` with no trim).
+fn bounds(edit: &Edit, in_rate: u32, out: PcmFormat, total: u64) -> Result<Vec<u64>> {
+    // CD audio is cut on sector boundaries (1/75 s), as a CD player needs:
+    // counted from the show's start, so a trimmed head that isn't on one
+    // still gives whole-sector tracks.
     let unit = if out.is_cd_quality() { SECTOR_BYTES / out.block_align() as u64 } else { 1 };
     let secs = |f: u64| f as f64 / out.sample_rate.max(1) as f64;
-    for &c in cuts {
-        let mut at = if in_rate == out.sample_rate {
-            c
-        } else {
-            ((c as u128 * out.sample_rate as u128 + in_rate as u128 / 2) / in_rate.max(1) as u128) as u64
-        };
-        at = (at + unit / 2) / unit * unit;
+    let start = to_out(edit.start, in_rate, out.sample_rate);
+    let end = edit.end.map_or(total, |e| to_out(e, in_rate, out.sample_rate).min(total));
+    if start >= end {
+        return Err(Error::msg(format!(
+            "the trim leaves nothing: the show would start at {:.2} s and end at {:.2} s",
+            secs(start),
+            secs(end)
+        )));
+    }
+    let mut b = vec![start];
+    for &c in &edit.cuts {
+        let at = to_out(c, in_rate, out.sample_rate);
+        if at <= start {
+            return Err(Error::msg(format!(
+                "a split at {:.2} s is before the start of the show (trimmed at {:.2} s); move or delete one",
+                secs(at),
+                secs(start)
+            )));
+        }
+        let at = start + (at - start + unit / 2) / unit * unit;
         let last = *b.last().unwrap();
         if at <= last {
             return Err(Error::msg(format!(
@@ -216,12 +358,20 @@ fn bounds(cuts: &[u64], in_rate: u32, out: PcmFormat, total: u64) -> Result<Vec<
                 secs(at)
             )));
         }
-        if at >= total {
-            return Err(Error::msg(format!("a split at {:.2} s is past the end of the recording", secs(at))));
+        if at >= end {
+            return Err(Error::msg(if end < total {
+                format!(
+                    "a split at {:.2} s is past the end of the show (trimmed at {:.2} s); move or delete one",
+                    secs(at),
+                    secs(end)
+                )
+            } else {
+                format!("a split at {:.2} s is past the end of the recording", secs(at))
+            }));
         }
         b.push(at);
     }
-    b.push(total);
+    b.push(end);
     Ok(b)
 }
 
@@ -237,18 +387,35 @@ pub fn output_format(layout: &[Vec<PathBuf>], opts: &ProcessOptions) -> Result<P
 
 /// Render `layout` (see [`crate::layout`]) through `opts` and cut it into
 /// tracks starting at `cuts` (frames of the recording, ascending, without
-/// the 0 at the start). `opts.channels`, when set, picks channels of the
-/// whole recording (all tracks' channels numbered one after another), and
-/// the mixer's tracks count from those. Fades go on the start and end of
-/// the whole show. With normalization, every track gets the same gain
-/// (the show as an album) unless `opts.per_track` is on.
-///
-/// `dest` names output track `i`; `progress` is called now and then and
-/// can return an error to stop.
+/// the 0 at the start). The same as [`render_edit`] with no trims and no
+/// track fades.
 pub fn render(
     layout: &[Vec<PathBuf>],
     opts: &ProcessOptions,
     cuts: &[u64],
+    spec: &OutputSpec,
+    dest: impl Fn(usize) -> PathBuf,
+    progress: impl FnMut(Phase, u64, u64) -> Result<()>,
+) -> Result<Vec<RenderedTrack>> {
+    render_edit(layout, opts, &Edit::cuts(cuts), spec, dest, progress)
+}
+
+/// Render `layout` (see [`crate::layout`]) through `opts` and cut it into
+/// tracks as `edit` says: from its start to its end, split at its cuts,
+/// each track with its own fades. `opts.channels`, when set, picks channels
+/// of the whole recording (all tracks' channels numbered one after
+/// another), and the mixer's tracks count from those. The show's fades
+/// (`opts.fade_in` and `opts.fade_out`) go on the start and end of the
+/// whole show, after the trims. With normalization, every track gets the
+/// same gain (the show as an album) unless `opts.per_track` is on; it is
+/// measured with every fade applied.
+///
+/// `dest` names output track `i`; `progress` is called now and then and
+/// can return an error to stop.
+pub fn render_edit(
+    layout: &[Vec<PathBuf>],
+    opts: &ProcessOptions,
+    edit: &Edit,
     spec: &OutputSpec,
     dest: impl Fn(usize) -> PathBuf,
     mut progress: impl FnMut(Phase, u64, u64) -> Result<()>,
@@ -257,12 +424,18 @@ pub fn render(
         return Err(Error::msg("nothing to render"));
     }
     let layout: Vec<Vec<PathBuf>> = layout.iter().filter(|t| !t.is_empty()).cloned().collect();
-    let (feed, staged) = Feed::open(&layout, opts)?;
-    let out = feed.stage.out_format(staged, opts);
+    // The fades go on here, by the envelope, where the trims and the track
+    // bounds are known; the chain itself fades nothing.
+    let chain = ProcessOptions { fade_in: 0.0, fade_out: 0.0, ..opts.clone() };
+    let (feed, staged) = Feed::open(&layout, &chain)?;
+    let out = feed.stage.out_format(staged, &chain);
     out.validate().map_err(|m| Error::format(&layout[0][0], m))?;
     let total = feed.stage.total;
-    let bounds = bounds(cuts, staged.sample_rate, out, total)?;
+    let bounds = bounds(edit, staged.sample_rate, out, total)?;
     let n = bounds.len() - 1;
+    // Without a trimmed tail the last track runs to the end of the audio.
+    let to_eof = bounds[n] == total;
+    let envelope = Envelope::new(opts, edit, &bounds, out.sample_rate);
     drop(feed);
 
     // Never write over a source file, or two tracks to one file.
@@ -284,13 +457,22 @@ pub fn render(
         }
     }
 
-    // Nothing to change: copy the recording's own samples, byte for byte.
-    // The float path below is exact for 8-24-bit audio and 32-bit float,
-    // but not for 32-bit integer or 64-bit float sources.
-    if opts.is_noop() && layout.len() == 1 && out == staged {
-        return render_copy(&layout[0], out, &bounds, spec, &dests, progress);
+    // Nothing to change: copy the recording's own samples, byte for byte
+    // (trimming only leaves some out). The float path below is exact for
+    // 8-24-bit audio and 32-bit float, but not for 32-bit integer or 64-bit
+    // float sources.
+    if opts.is_noop() && !edit.has_fades() && layout.len() == 1 && out == staged {
+        return render_copy(&layout[0], out, &bounds, to_eof, spec, &dests, progress);
     }
 
+    // How many frames of track `i` to ask for next, `done` of `len` written.
+    let want = |i: usize, done: u64, len: u64| {
+        if to_eof && i + 1 == n {
+            CHUNK
+        } else {
+            CHUNK.min((len - done) as usize)
+        }
+    };
     let measure = opts.normalize.is_some() || opts.true_peak_ceiling.is_some();
     let mut measured: Vec<(Loudness, f64)> = Vec::new();
     // The whole show, measured in one pass across the splits, for the
@@ -300,15 +482,17 @@ pub fn render(
     let mut show: Option<(Loudness, f64)> = None;
     let mut buf = Vec::new();
     if measure {
-        let (mut feed, _) = Feed::open(&layout, opts)?;
+        let (mut feed, _) = Feed::open(&layout, &chain)?;
+        feed.skip(bounds[0], &mut buf)?;
         let mut show_lm = LoudnessMeter::new(out);
         let mut show_tp = TruePeakMeter::new(out);
         for i in 0..n {
             let mut lm = LoudnessMeter::new(out);
             let mut tp = TruePeakMeter::new(out);
-            let mut pos = bounds[i];
+            let len = bounds[i + 1] - bounds[i];
+            let mut done = 0u64;
             loop {
-                let want = if i + 1 == n { CHUNK } else { CHUNK.min((bounds[i + 1] - pos) as usize) };
+                let want = want(i, done, len);
                 if want == 0 {
                     break;
                 }
@@ -316,12 +500,13 @@ pub fn render(
                 if got == 0 {
                     break;
                 }
+                envelope.apply(bounds[i] + done, &mut buf, out.channels as usize);
                 lm.process(&buf);
                 tp.process(&buf);
                 show_lm.process(&buf);
                 show_tp.process(&buf);
-                pos += got as u64;
-                progress(Phase::Measuring, pos.min(total), total)?;
+                done += got as u64;
+                progress(Phase::Measuring, (bounds[i] + done).min(total), total)?;
             }
             measured.push((lm.finish(), tp.peak()));
         }
@@ -336,19 +521,20 @@ pub fn render(
         vec![pick_gain(opts, dsp::integrated([l]), l.peak as f64, *tp); n]
     };
 
-    let (mut feed, _) = Feed::open(&layout, opts)?;
+    let (mut feed, _) = Feed::open(&layout, &chain)?;
+    feed.skip(bounds[0], &mut buf)?;
     let mut q = Quantizer::with_dither(out, opts.dither);
     let align = out.block_align() as u64;
     let mut written = Vec::new();
     let mut bytes = Vec::new();
     for i in 0..n {
-        let last = i + 1 == n;
+        let open_end = to_eof && i + 1 == n;
         let len = bounds[i + 1] - bounds[i];
         let gain = 10f64.powf(gains[i] / 20.0);
         let mut frames = 0u64;
         ops::write_audio(&dests[i], spec, out, Some(len * align), |w| {
             loop {
-                let want = if last { CHUNK } else { CHUNK.min((len - frames) as usize) };
+                let want = want(i, frames, len);
                 if want == 0 {
                     break;
                 }
@@ -356,6 +542,7 @@ pub fn render(
                 if got == 0 {
                     break;
                 }
+                envelope.apply(bounds[i] + frames, &mut buf, out.channels as usize);
                 if gain != 1.0 {
                     buf.iter_mut().for_each(|s| *s = (*s as f64 * gain) as f32);
                 }
@@ -365,7 +552,7 @@ pub fn render(
                 frames += got as u64;
                 progress(Phase::Writing(i), (bounds[i] + frames).min(total), total)?;
             }
-            if !last && frames < len {
+            if !open_end && frames < len {
                 return Err(Error::msg("the recording ended before the last split"));
             }
             Ok(())
@@ -613,12 +800,151 @@ mod tests {
     }
 
     #[test]
+    fn trimming_leaves_out_the_head_and_tail_bit_for_bit() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = dir.path().join("show.wav");
+        let all = wav(&a, fmt(2), 0, 50_000, 100);
+        let out = dir.path().join("out");
+        // A head trim that isn't on a sector: the tracks still are whole
+        // sectors long, counted from it.
+        let edit = Edit { cuts: vec![1000 + 588 * 30], start: 1000, end: Some(45_000), fades: Vec::new() };
+        let made = render_edit(
+            &[vec![a.clone()]],
+            &plain(),
+            &edit,
+            &spec(&out, OutputFormat::Flac),
+            |i| out.join(format!("t{i}.flac")),
+            |_, _, _| Ok(()),
+        )
+        .unwrap();
+        assert_eq!(made[0].frames, 588 * 30);
+        assert_eq!(made[1].frames, 45_000 - 1000 - 588 * 30);
+        let joined: Vec<u8> = made.iter().flat_map(|t| read(&t.path)).collect();
+        assert_eq!(joined, all[1000 * 4..45_000 * 4], "the tracks are the recording between the trims");
+    }
+
+    #[test]
+    fn trims_through_the_processing_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = dir.path().join("show.wav");
+        let all = wav(&a, PcmFormat { sample_rate: 48000, ..fmt(2) }, 0, 20_000, 100);
+        // Gain of 0 dB through the float path (a 48 kHz output isn't CD
+        // audio, so nothing snaps): exactly the samples between the trims.
+        let opts = ProcessOptions { true_peak_ceiling: None, gain_db: 1e-9, ..plain() };
+        let edit = Edit { cuts: vec![5000], start: 777, end: Some(19_001), fades: Vec::new() };
+        let out = dir.path().join("out");
+        let made = render_edit(
+            &[vec![a.clone()]],
+            &opts,
+            &edit,
+            &spec(&out, OutputFormat::Wav),
+            |i| out.join(format!("t{i}.wav")),
+            |_, _, _| Ok(()),
+        )
+        .unwrap();
+        assert_eq!(made[0].frames, 5000 - 777);
+        assert_eq!(made[1].frames, 19_001 - 5000);
+        let joined: Vec<u8> = made.iter().flat_map(|t| read(&t.path)).collect();
+        assert_eq!(joined, all[777 * 4..19_001 * 4]);
+    }
+
+    /// The samples of a 16-bit WAV, as numbers.
+    fn samples(path: &Path) -> Vec<i16> {
+        read(path).chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect()
+    }
+
+    /// A WAV that holds one level all the way through.
+    fn steady(path: &Path, f: PcmFormat, frames: usize, v: i16) {
+        let mut w: Box<dyn PcmWrite> = Box::new(crate::wav::WavWriter::create(path, f).unwrap());
+        let data: Vec<u8> = (0..frames * f.channels as usize).flat_map(|_| v.to_le_bytes()).collect();
+        w.write(&data).unwrap();
+        w.finish().unwrap();
+    }
+
+    #[test]
+    fn track_and_show_fades_fall_where_they_are_set() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = PcmFormat { sample_rate: 1000, channels: 1, bits_per_sample: 16, float: false };
+        let a = dir.path().join("show.wav");
+        steady(&a, f, 10_000, 10_000);
+        // The show runs 1 s to 9 s with a 0.5 s fade at each end; track 1
+        // fades out over its last 0.2 s and track 2 in over its first 0.1 s.
+        let opts = ProcessOptions { fade_in: 0.5, fade_out: 0.5, fade_curve: FadeCurve::Linear, ..plain() };
+        let edit = Edit { cuts: vec![4000], start: 1000, end: Some(9000), fades: vec![(0.0, 0.2), (0.1, 0.0)] };
+        let out = dir.path().join("out");
+        let made = render_edit(
+            &[vec![a.clone()]],
+            &opts,
+            &edit,
+            &spec(&out, OutputFormat::Wav),
+            |i| out.join(format!("t{i}.wav")),
+            |_, _, _| Ok(()),
+        )
+        .unwrap();
+        let (t1, t2) = (samples(&made[0].path), samples(&made[1].path));
+        assert_eq!((t1.len(), t2.len()), (3000, 5000));
+        // The show's fade in: from silence at the trimmed start, full by 0.5 s.
+        assert_eq!(t1[0], 0);
+        assert!((t1[250] - 5000).abs() <= 1, "{}", t1[250]);
+        assert_eq!(t1[500], 10_000);
+        // Track 1's own fade out lands on silence at its last frame.
+        assert_eq!(t1[2799], 10_000);
+        assert!((t1[2900] - 5000).abs() <= 60, "{}", t1[2900]);
+        assert_eq!(t1[2999], 0);
+        // Track 2 fades in from silence over its first 0.1 s.
+        assert_eq!(t2[0], 0);
+        assert_eq!(t2[100], 10_000);
+        // The show's fade out at the trimmed end.
+        assert_eq!(t2[4499], 10_000);
+        assert_eq!(t2[4999], 0);
+    }
+
+    #[test]
+    fn a_track_fade_longer_than_the_track_stops_at_its_edges() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = PcmFormat { sample_rate: 1000, channels: 2, bits_per_sample: 16, float: false };
+        let a = dir.path().join("show.wav");
+        steady(&a, f, 2000, 8000);
+        let opts = ProcessOptions { fade_curve: FadeCurve::Linear, ..plain() };
+        let edit = Edit { cuts: vec![1000], fades: vec![(5.0, 0.0)], ..Default::default() };
+        let out = dir.path().join("out");
+        let made = render_edit(
+            &[vec![a.clone()]],
+            &opts,
+            &edit,
+            &spec(&out, OutputFormat::Wav),
+            |i| out.join(format!("t{i}.wav")),
+            |_, _, _| Ok(()),
+        )
+        .unwrap();
+        let (t1, t2) = (samples(&made[0].path), samples(&made[1].path));
+        // The whole of track 1 is the fade; track 2 is untouched.
+        assert_eq!(t1[0], 0);
+        assert!(t1[1998] > 7900);
+        assert!(t2.iter().all(|&v| v == 8000));
+    }
+
+    #[test]
+    fn splits_outside_the_trims_are_refused() {
+        let out = fmt(2);
+        let edit = |cuts: &[u64], start, end| Edit { cuts: cuts.to_vec(), start, end, fades: Vec::new() };
+        let e = bounds(&edit(&[500], 1000, None), 44100, out, 100_000).unwrap_err();
+        assert!(e.to_string().contains("before the start of the show"), "{e}");
+        let e = bounds(&edit(&[90_000], 0, Some(80_000)), 44100, out, 100_000).unwrap_err();
+        assert!(e.to_string().contains("past the end of the show"), "{e}");
+        let e = bounds(&edit(&[], 5000, Some(5000)), 44100, out, 100_000).unwrap_err();
+        assert!(e.to_string().contains("leaves nothing"), "{e}");
+        // A tail trim past the end is the end.
+        assert_eq!(bounds(&edit(&[], 0, Some(200_000)), 44100, out, 100_000).unwrap(), vec![0, 100_000]);
+    }
+
+    #[test]
     fn splits_must_be_in_order_and_inside() {
         let out = fmt(2);
-        assert!(bounds(&[100, 100], 44100, out, 10_000).is_err());
-        assert!(bounds(&[20_000], 44100, out, 10_000).is_err());
+        assert!(bounds(&Edit::cuts(&[100, 100]), 44100, out, 10_000).is_err());
+        assert!(bounds(&Edit::cuts(&[20_000]), 44100, out, 10_000).is_err());
         // Resampled: 48 kHz positions scale to 44.1 kHz and snap to sectors.
-        let b = bounds(&[48_000], 48_000, out, 1_000_000).unwrap();
+        let b = bounds(&Edit::cuts(&[48_000]), 48_000, out, 1_000_000).unwrap();
         assert_eq!(b, vec![0, 44_100, 1_000_000]);
     }
 }

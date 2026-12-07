@@ -11,8 +11,8 @@ torrent or the Live Music Archive:
 - **Join** the files a recorder split at the 2 GB limit back into one
   recording, or pull the channels you want from a multitrack polywav
   ([Files](files.md)).
-- **Improve the sound** with fades, EQ, plugins and loudness, and **split**
-  the show into tracks ([Editor](editor.md)).
+- **Improve the sound** with fades, EQ, plugins and loudness, **trim** the
+  head and tail, and **split** the show into tracks ([Editor](editor.md)).
 - **Render** the finished tracks as FLAC (or WAV, MP3 and more) with their
   tags, checksums and info file ([Render](render.md),
   [Show info](show-info.md)).

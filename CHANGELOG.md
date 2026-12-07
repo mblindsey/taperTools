@@ -22,6 +22,43 @@
   tab bar), and closing the window while recording asks first.
 - The macOS app now asks for microphone access (needed for any audio input).
 
+### Added: trims and fades on the waveform
+- **Trim** the tape that ran before and after the show: drag the brackets
+  at the ends of the Editor's waveform, or press **Trim start** ([) and
+  **Trim end** (]) at the playhead. The trimmed parts are darkened, and
+  Render leaves them out; the first and last tracks start and end there.
+- **Fades by dragging**: squares just inside the trims set the show's fade
+  in and out (the processing panel's, which follow along), and squares
+  beside each split fade the track before it out and the track after it
+  in. Fades are drawn as curves over the lanes; hover to see a fade's
+  length, double-click to clear it.
+- Undo takes back trims and fades as well as splits, and projects save
+  them. Renders with only trims still copy the samples bit for bit.
+- **`taper render --start TIME --end TIME`** trims from the command line.
+
+### Added: right-click menus in Finder, Explorer and Linux file managers
+- **Tools › Right-click menus** adds a TaperTools menu for audio files,
+  checksum files and folders: Open in TaperTools, Show lengths and
+  problems, Test audio files, Verify checksums, Encode to FLAC (with .ffp)
+  and Make .ffp and .md5. Each opens the app and runs the job, with the
+  results in the log; many files chosen at once give one window.
+- macOS: Finder Quick Actions. Windows: a TaperTools submenu (under Show
+  more options on Windows 11). Linux: GNOME Files and Caja scripts, Nemo
+  actions and a Dolphin service menu. For your user only; **Remove** takes
+  it all out again.
+- **`taper integrate install|uninstall|status`** does the same from the
+  command line.
+
+### Added: CD lookup in MusicBrainz and GnuDB
+- **Tools › CD lookup** works out a CD's MusicBrainz, freedb and
+  AccurateRip disc IDs from its tracks (one file per track, in order) and
+  looks up the artist, album and track names. Choose a match and **Write
+  these tags to the files**.
+- MusicBrainz needs no account. GnuDB is asked too when your profile has
+  an **Email for GnuDB CD lookups** (GnuDB requires the user's own address).
+- **`taper disc id`** and **`taper disc lookup [--tag N] [--titles FILE]`**
+  do the same from the command line, also for a single file with `--cue`.
+
 ### Added: CLAP and Audio Unit plugins
 - **CLAP plugins** on every system, beside VST3: found in the standard CLAP
   folders (and `CLAP_PATH`), in the processing chain, every track's FX
