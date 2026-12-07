@@ -5,6 +5,12 @@
 //! end to end (a recorder that started a new file at the 2 GB limit) and
 //! tracks play side by side. Nothing here changes a file: Render writes new
 //! ones from what is set up here.
+//!
+//! Trims and fades are set by dragging on the waveform too: a bracket at
+//! each end of the show trims off its head or tail, and small square
+//! handles beside each split (and inside each trim) set how long a track,
+//! or the show, fades in and out. They are drawn as gain curves over the
+//! lanes and carried out by Render ([`taper_core::render::Edit`]).
 
 mod clipscan;
 mod levels;
@@ -33,7 +39,7 @@ use taper_core::PcmFormat;
 /// A track start (the first is always at frame 0), and the recording:
 /// tracks side by side, each one or more files end to end, and the
 /// channels picked from them. Both are saved in project files as they are.
-pub(crate) use taper_core::project::{Mark, Recording};
+pub(crate) use taper_core::project::{Mark, Recording, Trim};
 
 /// Open a recording for playing and drawing.
 pub(crate) fn open_recording(rec: &Recording) -> Result<SeekSource, String> {
@@ -136,6 +142,86 @@ fn unplaced(songs: &[String], marks: &[Mark]) -> Vec<String> {
     out
 }
 
+/// The show's fade in and out. They belong to the processing panel (where
+/// they can be typed in), but are dragged on the waveform and undone with
+/// the splits, so the editor keeps a copy.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct ShowFades {
+    in_on: bool,
+    fade_in: f64,
+    out_on: bool,
+    fade_out: f64,
+}
+
+impl ShowFades {
+    fn of(p: &crate::processing::ProcessState) -> ShowFades {
+        ShowFades { in_on: p.fade_in_on, fade_in: p.fade_in, out_on: p.fade_out_on, fade_out: p.fade_out }
+    }
+
+    fn put(self, p: &mut crate::processing::ProcessState) {
+        (p.fade_in_on, p.fade_in, p.fade_out_on, p.fade_out) = (self.in_on, self.fade_in, self.out_on, self.fade_out);
+    }
+
+    /// The fade in's length in seconds (0 when it's off).
+    fn fade_in(&self) -> f64 {
+        if self.in_on {
+            self.fade_in
+        } else {
+            0.0
+        }
+    }
+
+    fn fade_out(&self) -> f64 {
+        if self.out_on {
+            self.fade_out
+        } else {
+            0.0
+        }
+    }
+
+    /// Set the fade in from a drag: 0 turns it off (keeping the length it
+    /// had, for the panel's tick box).
+    fn set_in(&mut self, secs: f64) {
+        self.in_on = secs > 0.0;
+        if self.in_on {
+            self.fade_in = secs;
+        }
+    }
+
+    fn set_out(&mut self, secs: f64) {
+        self.out_on = secs > 0.0;
+        if self.out_on {
+            self.fade_out = secs;
+        }
+    }
+}
+
+/// What undo takes back: the splits (with their names and fades), the
+/// trims and the show's fades.
+#[derive(Clone, Debug, PartialEq)]
+struct Snapshot {
+    marks: Vec<Mark>,
+    trim: Trim,
+    show: ShowFades,
+}
+
+/// Something on the waveform that is dragged to trim or fade.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Handle {
+    /// The show's trimmed start and end (brackets).
+    TrimStart,
+    TrimEnd,
+    /// The show's fade in and out (squares just inside the trims).
+    ShowIn,
+    ShowOut,
+    /// A track's own fade in and fade out (squares beside its splits).
+    TrackIn(usize),
+    TrackOut(usize),
+}
+
+/// The longest show fade the processing panel takes, seconds.
+const MAX_SHOW_FADE: f64 = 120.0;
+
 /// Samples for a close-up view, read in the background.
 struct Detail {
     start: u64,
@@ -165,8 +251,14 @@ pub(crate) struct EditorState {
     fpp: f64,
     cursor: u64,
     pub(crate) marks: Vec<Mark>,
+    /// The head and tail trimmed off the show.
+    pub(crate) trim: Trim,
+    /// The show's fades, as the processing panel has them this frame.
+    show_fades: ShowFades,
     selected: Option<usize>,
     dragging: Option<usize>,
+    /// A trim or fade handle being dragged.
+    dragging_handle: Option<Handle>,
     pub(crate) snap: bool,
     audition: bool,
     /// The processing panel is showing.
@@ -179,8 +271,8 @@ pub(crate) struct EditorState {
     detail_want: Option<(u64, u64)>,
     message: String,
     last_width: f32,
-    undo: Vec<Vec<Mark>>,
-    redo: Vec<Vec<Mark>>,
+    undo: Vec<Snapshot>,
+    redo: Vec<Snapshot>,
     /// Find gaps: sensitivity (1-10), shortest gap and shortest track
     /// (seconds), and whether to suggest only as many as the setlist has.
     gap_sens: f64,
@@ -223,8 +315,11 @@ impl Default for EditorState {
             fpp: 1000.0,
             cursor: 0,
             marks: vec![Mark::at(0)],
+            trim: Trim::default(),
+            show_fades: ShowFades::default(),
             selected: None,
             dragging: None,
+            dragging_handle: None,
             snap: true,
             audition: true,
             show_processing: true,
@@ -266,6 +361,8 @@ const SELECTED_COLOR: Color32 = Color32::from_rgb(255, 220, 60);
 const PLAYHEAD_COLOR: Color32 = Color32::from_rgb(90, 220, 120);
 const WAVE_COLOR: Color32 = Color32::from_rgb(70, 150, 230);
 const SUGGEST_COLOR: Color32 = Color32::from_rgb(80, 220, 230);
+const TRIM_COLOR: Color32 = Color32::from_rgb(215, 215, 225);
+const FADE_COLOR: Color32 = Color32::from_rgb(240, 225, 140);
 
 /// `h:mm:ss.cc` or `m:ss.cc`.
 fn clock(frame: u64, rate: u32) -> String {
@@ -277,6 +374,11 @@ fn clock(frame: u64, rate: u32) -> String {
     } else {
         format!("{m}:{s:02}.{c:02}")
     }
+}
+
+/// A dragged fade length, to a hundredth of a second.
+fn round_fade(secs: f64) -> f64 {
+    (secs * 100.0).round() / 100.0
 }
 
 /// Frames of one CD frame (1/75 s), the unit of cue sheets.
@@ -367,9 +469,20 @@ impl EditorState {
         self.selected = sel.and_then(|f| self.marks.iter().position(|m| m.frame == f));
     }
 
-    /// Remember the splits before a change, for undo.
+    fn snapshot(&self) -> Snapshot {
+        Snapshot { marks: self.marks.clone(), trim: self.trim, show: self.show_fades }
+    }
+
+    fn restore(&mut self, s: Snapshot) {
+        self.marks = s.marks;
+        self.trim = s.trim;
+        self.show_fades = s.show;
+        self.selected = None;
+    }
+
+    /// Remember the splits, trims and fades before a change, for undo.
     fn checkpoint(&mut self) {
-        self.undo.push(self.marks.clone());
+        self.undo.push(self.snapshot());
         if self.undo.len() > 200 {
             self.undo.remove(0);
         }
@@ -377,16 +490,136 @@ impl EditorState {
     }
 
     fn undo(&mut self) {
-        if let Some(m) = self.undo.pop() {
-            self.redo.push(std::mem::replace(&mut self.marks, m));
-            self.selected = None;
+        if let Some(s) = self.undo.pop() {
+            self.redo.push(self.snapshot());
+            self.restore(s);
         }
     }
 
     fn redo(&mut self) {
-        if let Some(m) = self.redo.pop() {
-            self.undo.push(std::mem::replace(&mut self.marks, m));
-            self.selected = None;
+        if let Some(s) = self.redo.pop() {
+            self.undo.push(self.snapshot());
+            self.restore(s);
+        }
+    }
+
+    /// Where the show ends: the trimmed end, or the recording's.
+    fn show_end(&self) -> u64 {
+        self.file.as_ref().map_or(0, |f| self.trim.end_in(f.frames))
+    }
+
+    /// Where track `i` starts and ends (frames), after the trims.
+    fn track_span(&self, i: usize) -> (u64, u64) {
+        let start = if i == 0 { self.marks[0].frame.max(self.trim.start) } else { self.marks[i].frame };
+        let end = self.marks.get(i + 1).map_or(self.show_end(), |n| n.frame);
+        (start, end.max(start))
+    }
+
+    /// How far split `i` may move: between its neighbours (or the trims),
+    /// a CD frame clear of each.
+    fn split_range(&self, i: usize, rate: u32) -> (f64, f64) {
+        let unit = cd_frame(rate);
+        let before = if i == 1 { self.marks[0].frame.max(self.trim.start) } else { self.marks[i - 1].frame };
+        let after = self.marks.get(i + 1).map_or(self.show_end(), |n| n.frame);
+        let lo = before as f64 + unit;
+        (lo, (after as f64 - unit).max(lo))
+    }
+
+    /// Each trim and fade handle: what it is, the edge it belongs to (a
+    /// trim, or a split) and where it is now, in frames.
+    fn handles(&self, rate: u32) -> Vec<(Handle, f64, f64)> {
+        let Some(f) = &self.file else { return Vec::new() };
+        let r = rate as f64;
+        let (start, end) = (self.trim.start as f64, self.trim.end_in(f.frames) as f64);
+        let mut v = vec![
+            (Handle::TrimStart, start, start),
+            (Handle::TrimEnd, end, end),
+            (Handle::ShowIn, start, (start + self.show_fades.fade_in() * r).min(end)),
+            (Handle::ShowOut, end, (end - self.show_fades.fade_out() * r).max(start)),
+        ];
+        for i in 1..self.marks.len() {
+            let at = self.marks[i].frame as f64;
+            let (a, _) = self.track_span(i - 1);
+            let (_, b) = self.track_span(i);
+            v.push((Handle::TrackOut(i - 1), at, (at - self.marks[i - 1].fade_out * r).max(a as f64)));
+            v.push((Handle::TrackIn(i), at, (at + self.marks[i].fade_in * r).min(b as f64)));
+        }
+        v
+    }
+
+    /// Move `h` to `frame` (a drag), within what it may reach.
+    fn drag_handle(&mut self, h: Handle, frame: f64, rate: u32) {
+        let Some(total) = self.file.as_ref().map(|f| f.frames) else { return };
+        let unit = cd_frame(rate);
+        let r = rate as f64;
+        let end = self.show_end();
+        match h {
+            Handle::TrimStart => {
+                // Up to the first split (or the end), a CD frame short.
+                let limit = self.marks.get(1).map_or(end, |m| m.frame) as f64 - unit;
+                self.trim.start = self.snap_frame(frame.clamp(0.0, limit.max(0.0)), rate).min(limit.max(0.0) as u64);
+            }
+            Handle::TrimEnd => {
+                let limit = self.marks.last().map_or(0, |m| m.frame).max(self.trim.start) as f64 + unit;
+                let at = self.snap_frame(frame.clamp(limit, total as f64), rate).max(limit as u64);
+                self.trim.end = (at < total).then_some(at);
+            }
+            Handle::ShowIn => {
+                let len = end.saturating_sub(self.trim.start) as f64;
+                let secs = (frame - self.trim.start as f64).clamp(0.0, len) / r;
+                self.show_fades.set_in(round_fade(secs.min(MAX_SHOW_FADE)));
+            }
+            Handle::ShowOut => {
+                let len = end.saturating_sub(self.trim.start) as f64;
+                let secs = (end as f64 - frame).clamp(0.0, len) / r;
+                self.show_fades.set_out(round_fade(secs.min(MAX_SHOW_FADE)));
+            }
+            Handle::TrackIn(i) if i < self.marks.len() => {
+                let (a, b) = self.track_span(i);
+                self.marks[i].fade_in = round_fade((frame - a as f64).clamp(0.0, (b - a) as f64) / r);
+            }
+            Handle::TrackOut(i) if i < self.marks.len() => {
+                let (a, b) = self.track_span(i);
+                self.marks[i].fade_out = round_fade((b as f64 - frame).clamp(0.0, (b - a) as f64) / r);
+            }
+            _ => {}
+        }
+    }
+
+    /// Put `h` back where it starts: no trim, or no fade (a double-click).
+    fn reset_handle(&mut self, h: Handle) {
+        match h {
+            Handle::TrimStart => self.trim.start = 0,
+            Handle::TrimEnd => self.trim.end = None,
+            Handle::ShowIn => self.show_fades.set_in(0.0),
+            Handle::ShowOut => self.show_fades.set_out(0.0),
+            Handle::TrackIn(i) => self.marks.get_mut(i).into_iter().for_each(|m| m.fade_in = 0.0),
+            Handle::TrackOut(i) => self.marks.get_mut(i).into_iter().for_each(|m| m.fade_out = 0.0),
+        }
+    }
+
+    /// Trim the head or tail at `frame` (the playhead), when it leaves
+    /// every split inside the show.
+    fn trim_at(&mut self, start: bool, frame: u64, rate: u32) {
+        let Some(total) = self.file.as_ref().map(|f| f.frames) else { return };
+        let frame = self.snap_frame(frame as f64, rate);
+        let ok = if start {
+            frame < self.marks.get(1).map_or(self.show_end(), |m| m.frame)
+        } else {
+            frame > self.marks.last().map_or(0, |m| m.frame).max(self.trim.start)
+        };
+        if !ok {
+            self.message = format!(
+                "Can't trim the {} there: it would cut off a split. Move or delete the split first.",
+                if start { "start" } else { "end" }
+            );
+            return;
+        }
+        self.checkpoint();
+        if start {
+            self.trim.start = frame;
+        } else {
+            self.trim.end = (frame < total).then_some(frame);
         }
     }
 
@@ -394,6 +627,10 @@ impl EditorState {
         let Some(f) = &self.file else { return };
         let frame = self.snap_frame(frame as f64, f.format.sample_rate);
         if frame == 0 || frame >= f.frames || self.marks.iter().any(|m| m.frame == frame) {
+            return;
+        }
+        if frame <= self.trim.start || frame >= self.trim.end_in(f.frames) {
+            self.message = "That's in the trimmed part, which Render leaves out: move the trim first.".into();
             return;
         }
         self.checkpoint();
@@ -406,8 +643,10 @@ impl EditorState {
         if let Some(i) = self.selected.take() {
             if i > 0 && i < self.marks.len() {
                 self.checkpoint();
-                // The track's title goes with it; the previous track runs on.
-                self.marks.remove(i);
+                // The track's title and fade in go with it; the previous
+                // track runs on, and fades out where this one did.
+                let gone = self.marks.remove(i);
+                self.marks[i - 1].fade_out = gone.fade_out;
             }
         }
     }
@@ -431,6 +670,7 @@ impl EditorState {
         self.clear_suggestions();
         if !related {
             self.marks = vec![Mark::at(0)];
+            self.trim = Trim::default();
             self.undo.clear();
             self.redo.clear();
         }
@@ -486,6 +726,13 @@ impl EditorState {
                 self.message = String::new();
                 // Splits past the end (the recording got shorter) go.
                 self.marks.retain(|m| m.frame == 0 || m.frame < frames);
+                // Trims past the end (or that leave nothing) go too.
+                if self.trim.end.is_some_and(|e| e >= frames) {
+                    self.trim.end = None;
+                }
+                if self.trim.start >= self.trim.end_in(frames) {
+                    self.trim.start = 0;
+                }
                 self.cursor = self.cursor.min(frames);
                 if let Some(first) = rec.first() {
                     self.opened = Some(first.clone());
@@ -523,12 +770,10 @@ impl EditorState {
             return self.marks.iter().map(|m| (m.title.clone(), 0.0)).collect();
         };
         let rate = f.format.sample_rate.max(1) as f64;
-        self.marks
-            .iter()
-            .enumerate()
-            .map(|(i, m)| {
-                let end = self.marks.get(i + 1).map_or(f.frames, |n| n.frame);
-                (m.title.clone(), end.saturating_sub(m.frame) as f64 / rate)
+        (0..self.marks.len())
+            .map(|i| {
+                let (a, b) = self.track_span(i);
+                (self.marks[i].title.clone(), (b - a) as f64 / rate)
             })
             .collect()
     }
@@ -568,6 +813,7 @@ impl EditorState {
                 frame: from_cd_frames(t.index1, rate),
                 title: t.title.clone().unwrap_or_default(),
                 performer: t.performer.clone().unwrap_or_default(),
+                ..Default::default()
             })
             .filter(|m| m.frame < frames)
             .collect();
@@ -863,6 +1109,9 @@ impl App {
         let ed = &mut self.editor;
         let mix = &mut self.process;
         let show = &mut self.show;
+        // The show's fades are the panel's; dragging them on the waveform
+        // (or undoing) changes this copy, which goes back at the end.
+        ed.show_fades = ShowFades::of(mix);
         ed.poll_detail();
         if ed.finding {
             ed.poll_gaps(show.songs().len());
@@ -1055,6 +1304,12 @@ impl App {
             if hear {
                 hear_split(ed, &popts, &key, ctx);
             }
+            let (trim_start, trim_end) =
+                ctx.input(|i| (i.key_pressed(egui::Key::OpenBracket), i.key_pressed(egui::Key::CloseBracket)));
+            if trim_start || trim_end {
+                let at = ed.position();
+                ed.trim_at(trim_start, at, rate);
+            }
             let (accept, dismiss) = ctx.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::X)));
             if accept {
                 ed.answer_suggestion(true);
@@ -1097,9 +1352,8 @@ impl App {
                 match ed.selected.filter(|&i| i > 0) {
                     Some(i) => {
                         ed.checkpoint();
-                        let lo = ed.marks[i - 1].frame as f64 + cd_frame(rate);
-                        let hi = ed.marks.get(i + 1).map_or(total as f64, |n| n.frame as f64) - cd_frame(rate);
-                        let f = (ed.marks[i].frame as f64 + d).clamp(lo, hi.max(lo));
+                        let (lo, hi) = ed.split_range(i, rate);
+                        let f = (ed.marks[i].frame as f64 + d).clamp(lo, hi);
                         ed.marks[i].frame = ed.snap_frame(f, rate);
                     }
                     None => {
@@ -1288,6 +1542,19 @@ impl App {
                 ed.redo();
             }
             ui.checkbox(&mut ed.snap, "Snap to CD frames").help("editor.snap");
+            ui.separator();
+            if ui.button("Trim start ([)").help("editor.trim_start").clicked() {
+                let at = ed.position();
+                ed.trim_at(true, at, rate);
+            }
+            if ui.button("Trim end (])").help("editor.trim_end").clicked() {
+                let at = ed.position();
+                ed.trim_at(false, at, rate);
+            }
+            if ed.trim.is_set(total) && ui.button("Clear trims").help("editor.clear_trims").clicked() {
+                ed.checkpoint();
+                ed.trim = Trim::default();
+            }
             ui.separator();
             if ui.button("Import cue…").help("editor.import_cue").clicked() {
                 let dir = ed.rec.first().and_then(|p| p.parent().map(Path::to_path_buf));
@@ -1566,23 +1833,30 @@ impl App {
                             ui.strong("Performer");
                             ui.label("");
                             ui.end_row();
-                            let starts: Vec<u64> = ed.marks.iter().map(|m| m.frame).collect();
+                            // After the trims: track 1 starts at the trimmed start.
+                            let spans: Vec<(u64, u64)> = (0..ed.marks.len()).map(|i| ed.track_span(i)).collect();
                             let songs = &songs;
                             for (i, m) in ed.marks.iter_mut().enumerate() {
-                                let end = starts.get(i + 1).copied().unwrap_or(total);
+                                let (start, end) = spans[i];
                                 let sel = ed.selected == Some(i);
                                 if ui.selectable_label(sel, format!("{:02}", i + 1)).clicked() {
                                     jump = Some(i);
                                 }
-                                ui.monospace(clock(m.frame, rate));
-                                let len = end - m.frame;
-                                if len < 4 * rate as u64 {
+                                ui.monospace(clock(start, rate));
+                                let len = end - start;
+                                let r = if len < 4 * rate as u64 {
                                     ui.label(
                                         egui::RichText::new(clock(len, rate)).monospace().color(Color32::from_rgb(220, 90, 70)),
                                     )
-                                    .help("editor.short_track");
+                                    .help("editor.short_track")
                                 } else {
-                                    ui.monospace(clock(len, rate));
+                                    ui.monospace(clock(len, rate))
+                                };
+                                if m.fade_in > 0.0 || m.fade_out > 0.0 {
+                                    r.on_hover_text(format!(
+                                        "Fades in over {:.2} s and out over {:.2} s (drag the squares beside its splits)",
+                                        m.fade_in, m.fade_out
+                                    ));
                                 }
                                 ui.horizontal(|ui| {
                                     ui.spacing_mut().item_spacing.x = 2.0;
@@ -1688,20 +1962,46 @@ impl App {
                 .map(|(i, _)| i)
         };
 
+        // Trim brackets and fade squares: a fade's square first (it sits
+        // beside a split), then a split, then a trim.
+        let fade_square = |ed: &EditorState, p: Pos2| -> Option<Handle> {
+            ed.handles(rate).into_iter().find_map(|(h, _, at)| {
+                let r = handle_rect(h, x_of(ed, at), rect)?;
+                r.expand(2.0).contains(p).then_some(h)
+            })
+        };
+        let near_trim = |ed: &EditorState, p: Pos2| -> Option<Handle> {
+            ed.handles(rate)
+                .into_iter()
+                .filter(|(h, _, _)| matches!(h, Handle::TrimStart | Handle::TrimEnd))
+                .map(|(h, _, at)| (h, (x_of(ed, at) - p.x).abs()))
+                .filter(|&(_, d)| d <= 5.0)
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+                .map(|(h, _)| h)
+        };
+        let handle_at = |ed: &EditorState, p: Pos2| -> Option<Handle> {
+            fade_square(ed, p).or_else(|| if near_mark(ed, p.x).is_some() { None } else { near_trim(ed, p) })
+        };
+
         if resp.drag_started() {
             // Where the button went down, not where the drag was noticed.
             let origin = ctx.input(|i| i.pointer.press_origin()).or(resp.interact_pointer_pos());
             if let Some(p) = origin {
-                match near_mark(ed, p.x) {
-                    Some(i) => {
-                        ed.checkpoint();
-                        ed.dragging = Some(i);
-                        ed.selected = Some(i);
-                    }
-                    None => {
-                        ed.selected = None;
-                        let f = frame_at(ed, p.x).clamp(0.0, total as f64) as u64;
-                        ed.seek(f);
+                if let Some(h) = handle_at(ed, p) {
+                    ed.checkpoint();
+                    ed.dragging_handle = Some(h);
+                } else {
+                    match near_mark(ed, p.x) {
+                        Some(i) => {
+                            ed.checkpoint();
+                            ed.dragging = Some(i);
+                            ed.selected = Some(i);
+                        }
+                        None => {
+                            ed.selected = None;
+                            let f = frame_at(ed, p.x).clamp(0.0, total as f64) as u64;
+                            ed.seek(f);
+                        }
                     }
                 }
             }
@@ -1709,12 +2009,11 @@ impl App {
         if resp.dragged() {
             if let Some(p) = resp.interact_pointer_pos() {
                 let f = frame_at(ed, p.x);
-                match ed.dragging {
-                    Some(i) if i > 0 && i < ed.marks.len() => {
-                        let unit = cd_frame(rate);
-                        let lo = ed.marks[i - 1].frame as f64 + unit;
-                        let hi = ed.marks.get(i + 1).map_or(total as f64, |n| n.frame as f64) - unit;
-                        ed.marks[i].frame = ed.snap_frame(f.clamp(lo, hi.max(lo)), rate);
+                match (ed.dragging_handle, ed.dragging) {
+                    (Some(h), _) => ed.drag_handle(h, f, rate),
+                    (None, Some(i)) if i > 0 && i < ed.marks.len() => {
+                        let (lo, hi) = ed.split_range(i, rate);
+                        ed.marks[i].frame = ed.snap_frame(f.clamp(lo, hi), rate);
                     }
                     _ => {
                         // Scrub: move the playhead (the seek happens on release).
@@ -1723,11 +2022,20 @@ impl App {
                 }
             }
         }
-        if resp.drag_stopped() && ed.dragging.take().is_none() {
-            let c = ed.cursor;
-            ed.seek(c);
+        if resp.drag_stopped() {
+            let moved_something = ed.dragging.take().is_some() | ed.dragging_handle.take().is_some();
+            if moved_something {
+                // A drag that ended where it began leaves nothing to undo.
+                if ed.undo.last() == Some(&ed.snapshot()) {
+                    ed.undo.pop();
+                }
+            } else {
+                let c = ed.cursor;
+                ed.seek(c);
+            }
         }
-        if resp.clicked() {
+        let on_fade = resp.interact_pointer_pos().and_then(|p| fade_square(ed, p));
+        if resp.clicked() && on_fade.is_none() {
             if let Some(p) = resp.interact_pointer_pos() {
                 match near_mark(ed, p.x) {
                     Some(i) => ed.selected = Some(i),
@@ -1741,12 +2049,26 @@ impl App {
         }
         if resp.double_clicked() {
             if let Some(p) = resp.interact_pointer_pos() {
-                let f = frame_at(ed, p.x).clamp(0.0, total as f64) as u64;
-                ed.add_mark(f);
+                // On a trim or a fade: put it back (no trim, no fade).
+                match handle_at(ed, p) {
+                    Some(h) => {
+                        ed.checkpoint();
+                        ed.reset_handle(h);
+                    }
+                    None => {
+                        let f = frame_at(ed, p.x).clamp(0.0, total as f64) as u64;
+                        ed.add_mark(f);
+                    }
+                }
             }
         }
+        let hovered_handle = resp.hover_pos().and_then(|p| handle_at(ed, p));
         if let Some(p) = resp.hover_pos() {
-            if near_mark(ed, p.x).is_some() || ed.dragging.is_some() {
+            if hovered_handle.is_some()
+                || near_mark(ed, p.x).is_some()
+                || ed.dragging.is_some()
+                || ed.dragging_handle.is_some()
+            {
                 ctx.set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
             }
         }
@@ -1767,6 +2089,7 @@ impl App {
         let painter = ui.painter_at(rect.union(ov_rect));
         draw_overview(ed, &painter, ov_rect, total, pos);
         draw_wave(ed, &painter, rect, rate, pos);
+        draw_edits(ed, &painter, rect, rate, mix.curve, ed.dragging_handle.or(hovered_handle));
         draw_joins(ed, &painter, rect);
 
         // Lane headers, one per channel, lined up with the waveform's lanes.
@@ -1858,6 +2181,9 @@ impl App {
         if let Some(i) = delete {
             ed.selected = Some(i);
             ed.delete_selected();
+        }
+        if ShowFades::of(mix) != ed.show_fades {
+            ed.show_fades.put(mix);
         }
     }
 }
@@ -2048,6 +2374,13 @@ fn draw_overview(ed: &EditorState, painter: &egui::Painter, rect: Rect, total: u
     }
     drop(peaks);
     let fx = |frame: f64| rect.left() + (frame / total.max(1) as f64 * w as f64) as f32;
+    // The trimmed head and tail, darkened.
+    for (a, b) in [(0, ed.trim.start), (ed.trim.end_in(total), total)] {
+        if b > a {
+            let r = Rect::from_min_max(Pos2::new(fx(a as f64), rect.top()), Pos2::new(fx(b as f64), rect.bottom()));
+            painter.rect_filled(r, 0.0, Color32::from_black_alpha(170));
+        }
+    }
     // Clips: red ticks along the top.
     if let Some(Ok(r)) = f.clips.result.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
         let mut last = f32::NEG_INFINITY;
@@ -2083,6 +2416,147 @@ fn draw_overview(ed: &EditorState, painter: &egui::Painter, rect: Rect, total: u
     );
     let x = fx(pos as f64);
     painter.line_segment([Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())], Stroke::new(1.0, PLAYHEAD_COLOR));
+}
+
+/// The square a fade handle is grabbed by, for a handle at `x`: beside
+/// the edge it fades from, on the side the fade is (`None` for a trim).
+/// They sit in a row just under the split labels.
+fn handle_rect(h: Handle, x: f32, rect: Rect) -> Option<Rect> {
+    const SIZE: f32 = 9.0;
+    let top = rect.top() + 16.0 + 16.0;
+    let left = match h {
+        Handle::ShowIn | Handle::TrackIn(_) => x,
+        Handle::ShowOut | Handle::TrackOut(_) => x - SIZE,
+        Handle::TrimStart | Handle::TrimEnd => return None,
+    };
+    Some(Rect::from_min_size(Pos2::new(left, top), Vec2::splat(SIZE)))
+}
+
+/// The trims and fades over the lanes: the trimmed head and tail darkened
+/// behind a bracket, and each fade as its gain curve with the part it
+/// turns down shaded, plus the squares that drag them. `active` (hovered
+/// or dragged) gets a label saying what it is.
+fn draw_edits(
+    ed: &EditorState,
+    painter: &egui::Painter,
+    rect: Rect,
+    rate: u32,
+    curve: taper_core::effects::FadeCurve,
+    active: Option<Handle>,
+) {
+    let Some(f) = &ed.file else { return };
+    let wave = Rect::from_min_max(Pos2::new(rect.left(), rect.top() + 16.0), rect.max);
+    let x_of = |frame: f64| rect.left() + ((frame - ed.view_start) / ed.fpp) as f32;
+    let frame_at = |x: f32| ed.view_start + (x - rect.left()) as f64 * ed.fpp;
+    let ch = f.format.channels.max(1) as usize;
+    let lane_h = wave.height() / ch as f32;
+    let end = ed.trim.end_in(f.frames);
+
+    // The trimmed parts.
+    for (a, b) in [(0, ed.trim.start), (end, f.frames)] {
+        let (xa, xb) = (x_of(a as f64).max(wave.left()), x_of(b as f64).min(wave.right()));
+        if b > a && xb > xa {
+            painter.rect_filled(
+                Rect::from_min_max(Pos2::new(xa, wave.top()), Pos2::new(xb, wave.bottom())),
+                0.0,
+                Color32::from_black_alpha(170),
+            );
+            if xb - xa > 60.0 {
+                painter.text(
+                    Pos2::new((xa + xb) / 2.0, wave.top() + 4.0),
+                    Align2::CENTER_TOP,
+                    "trimmed",
+                    FontId::proportional(11.0),
+                    TRIM_COLOR.gamma_multiply(0.7),
+                );
+            }
+        }
+    }
+
+    let handles = ed.handles(rate);
+    for &(h, edge, at) in &handles {
+        // The fade's span: from the edge to the handle, or back.
+        let (a, b, rising) = match h {
+            Handle::ShowIn | Handle::TrackIn(_) => (edge, at, true),
+            Handle::ShowOut | Handle::TrackOut(_) => (at, edge, false),
+            Handle::TrimStart | Handle::TrimEnd => {
+                // A bracket: [ at the start, ] at the end.
+                let x = x_of(at);
+                if x < rect.left() - 10.0 || x > rect.right() + 10.0 {
+                    continue;
+                }
+                let w = if active == Some(h) { 3.0 } else { 2.0 };
+                let stroke = Stroke::new(w, TRIM_COLOR);
+                let inward = if h == Handle::TrimStart { 6.0 } else { -6.0 };
+                painter.line_segment([Pos2::new(x, wave.top()), Pos2::new(x, wave.bottom())], stroke);
+                for y in [wave.top() + 1.0, wave.bottom() - 1.0] {
+                    painter.line_segment([Pos2::new(x, y), Pos2::new(x + inward, y)], stroke);
+                }
+                continue;
+            }
+        };
+        let (xa, xb) = (x_of(a), x_of(b));
+        if b > a && xb >= wave.left() && xa <= wave.right() {
+            let gain = |x: f32| {
+                let t = ((frame_at(x) - a) / (b - a)).clamp(0.0, 1.0);
+                curve.gain(if rising { t } else { 1.0 - t }) as f32
+            };
+            let (x0, x1) = (xa.max(wave.left()), xb.min(wave.right()));
+            for c in 0..ch {
+                let top = wave.top() + c as f32 * lane_h;
+                let y = |x: f32| top + lane_h - gain(x) * (lane_h - 2.0) - 1.0;
+                let mut pts = Vec::new();
+                let mut x = x0;
+                while x <= x1 {
+                    let yy = y(x);
+                    painter.line_segment(
+                        [Pos2::new(x, top), Pos2::new(x, yy)],
+                        Stroke::new(1.0, Color32::from_black_alpha(110)),
+                    );
+                    pts.push(Pos2::new(x, yy));
+                    x += 1.0;
+                }
+                pts.push(Pos2::new(x1, y(x1)));
+                painter.add(egui::Shape::line(pts, Stroke::new(1.5, FADE_COLOR)));
+            }
+        }
+        // The square to drag it by: filled when there's a fade.
+        let Some(r) = handle_rect(h, x_of(at), rect) else { continue };
+        if r.right() < rect.left() || r.left() > rect.right() {
+            continue;
+        }
+        if active == Some(h) {
+            painter.rect_filled(r.expand(1.0), 1.0, Color32::WHITE);
+        } else if b > a {
+            painter.rect_filled(r, 1.0, FADE_COLOR);
+        } else {
+            painter.rect_stroke(r, 1.0, Stroke::new(1.0, FADE_COLOR.gamma_multiply(0.6)), egui::StrokeKind::Inside);
+        }
+    }
+
+    // What the hovered or dragged handle is, and its setting.
+    let Some(h) = active else { return };
+    let Some(&(_, edge, at)) = handles.iter().find(|(k, _, _)| *k == h) else { return };
+    let secs = (at - edge).abs() / rate.max(1) as f64;
+    let text = match h {
+        Handle::TrimStart => format!("show starts at {} (drag; double-click to clear)", clock(at as u64, rate)),
+        Handle::TrimEnd => format!("show ends at {} (drag; double-click to clear)", clock(at as u64, rate)),
+        Handle::ShowIn => format!("show fades in over {secs:.2} s"),
+        Handle::ShowOut => format!("show fades out over {secs:.2} s"),
+        Handle::TrackIn(i) => format!("track {} fades in over {secs:.2} s", i + 1),
+        Handle::TrackOut(i) => format!("track {} fades out over {secs:.2} s", i + 1),
+    };
+    let x = x_of(at);
+    let right_side = matches!(h, Handle::TrimStart | Handle::ShowIn | Handle::TrackIn(_));
+    let (pos, align) = if right_side {
+        (Pos2::new(x + 12.0, wave.top() + 30.0), Align2::LEFT_TOP)
+    } else {
+        (Pos2::new(x - 12.0, wave.top() + 30.0), Align2::RIGHT_TOP)
+    };
+    let galley = painter.layout_no_wrap(text, FontId::proportional(12.0), Color32::WHITE);
+    let r = align.anchor_size(pos, galley.size()).expand(3.0);
+    painter.rect_filled(r, 3.0, Color32::from_black_alpha(200));
+    painter.galley(r.min + Vec2::splat(3.0), galley, Color32::WHITE);
 }
 
 /// A tick spacing in seconds that gives labels roughly `min_px` apart.
@@ -2305,6 +2779,97 @@ fn draw_wave(ed: &EditorState, painter: &egui::Painter, rect: Rect, rate: u32, p
 mod tests {
     use super::*;
 
+    /// An editor with a silent one-minute recording at 44.1 kHz open.
+    fn opened(dir: &Path) -> EditorState {
+        use taper_core::audio::PcmWrite;
+        let path = dir.join("show.wav");
+        let f = PcmFormat { sample_rate: 44100, channels: 2, bits_per_sample: 16, float: false };
+        let mut w: Box<dyn PcmWrite> = Box::new(taper_core::wav::WavWriter::create(&path, f).unwrap());
+        w.write(&vec![0u8; 44100 * 60 * 4]).unwrap();
+        w.finish().unwrap();
+        let mut ed = EditorState::default();
+        ed.set_recording(Recording::file(&path));
+        let ctx = egui::Context::default();
+        ed.load(&ctx);
+        // It opens in the background.
+        for _ in 0..500 {
+            ed.poll_open(&ctx);
+            if !ed.is_opening() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(ed.file.is_some(), "{}", ed.message);
+        ed
+    }
+
+    #[test]
+    fn trims_stop_at_the_splits_and_undo_takes_them_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut ed = opened(dir.path());
+        let s = 44100u64;
+        ed.marks.push(Mark::at(10 * s));
+        ed.marks.push(Mark::at(50 * s));
+        ed.checkpoint();
+        // Dragged past the first split, the start stops a CD frame short of it.
+        ed.drag_handle(Handle::TrimStart, 20.0 * s as f64, 44100);
+        assert_eq!(ed.trim.start, 10 * s - 588);
+        ed.drag_handle(Handle::TrimStart, 3.0 * s as f64, 44100);
+        assert_eq!(ed.trim.start, 3 * s);
+        // Dragged to the end, the tail isn't trimmed at all.
+        ed.drag_handle(Handle::TrimEnd, 70.0 * s as f64, 44100);
+        assert_eq!(ed.trim.end, None);
+        ed.drag_handle(Handle::TrimEnd, 55.0 * s as f64, 44100);
+        assert_eq!(ed.trim.end, Some(55 * s));
+        // Track 1 now runs 3 s to 10 s; the last 50 s to 55 s.
+        let planned = ed.planned_tracks();
+        assert!((planned[0].1 - 7.0).abs() < 1e-9 && (planned[2].1 - 5.0).abs() < 1e-9, "{planned:?}");
+        // No split in the trimmed parts, or the trims past a split.
+        ed.add_mark(s);
+        assert_eq!(ed.marks.len(), 3);
+        ed.trim_at(true, 20 * s, 44100);
+        assert_eq!(ed.trim.start, 3 * s);
+        ed.undo();
+        assert_eq!(ed.trim, Trim::default());
+        ed.redo();
+        assert_eq!(ed.trim, Trim { start: 3 * s, end: Some(55 * s) });
+    }
+
+    #[test]
+    fn fades_stay_inside_their_tracks() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut ed = opened(dir.path());
+        let s = 44100.0;
+        ed.marks.push(Mark::at(10 * 44100));
+        ed.marks.push(Mark::at(20 * 44100));
+        // Track 2 (10 s to 20 s): fades in over 2.5 s, out over at most its length.
+        ed.drag_handle(Handle::TrackIn(1), 12.5 * s, 44100);
+        assert_eq!(ed.marks[1].fade_in, 2.5);
+        ed.drag_handle(Handle::TrackOut(1), 0.0, 44100);
+        assert_eq!(ed.marks[1].fade_out, 10.0);
+        // Dragged the wrong way: no fade.
+        ed.drag_handle(Handle::TrackIn(1), 5.0 * s, 44100);
+        assert_eq!(ed.marks[1].fade_in, 0.0);
+        // The show's fades go on the panel's settings, and 0 turns one off.
+        ed.drag_handle(Handle::ShowIn, 4.0 * s, 44100);
+        assert_eq!((ed.show_fades.in_on, ed.show_fades.fade_in()), (true, 4.0));
+        ed.drag_handle(Handle::ShowOut, 59.0 * s, 44100);
+        assert_eq!(ed.show_fades.fade_out(), 1.0);
+        ed.reset_handle(Handle::ShowIn);
+        assert_eq!((ed.show_fades.in_on, ed.show_fades.fade_in), (false, 4.0));
+        // Deleting split 3 hands track 3's fade out to track 2, which now
+        // ends where track 3 did.
+        ed.marks[2].fade_out = 3.0;
+        ed.selected = Some(2);
+        ed.delete_selected();
+        assert_eq!(ed.marks.len(), 2);
+        assert_eq!(ed.marks[1].fade_out, 3.0);
+        // The handles are where the fades end.
+        let h = ed.handles(44100);
+        let out = h.iter().find(|(k, _, _)| *k == Handle::TrackOut(0)).unwrap();
+        assert_eq!(out.1, 10.0 * s);
+    }
+
     #[test]
     fn clock_formats() {
         assert_eq!(clock(44100 * 61 + 22050, 44100), "1:01.50");
@@ -2325,7 +2890,12 @@ mod tests {
         titles
             .iter()
             .enumerate()
-            .map(|(i, t)| Mark { frame: i as u64, title: t.to_string(), performer: String::new() })
+            .map(|(i, t)| Mark {
+                frame: i as u64,
+                title: t.to_string(),
+                performer: String::new(),
+                ..Default::default()
+            })
             .collect()
     }
 

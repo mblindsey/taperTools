@@ -17,6 +17,20 @@
 - Linux (SCSI generic), macOS (the CD media calls) and Windows (the CD-ROM
   driver's raw reads, no administrator rights), with no extra libraries.
 
+### Added: trims and fades on the waveform
+- **Trim** the tape that ran before and after the show: drag the brackets
+  at the ends of the Editor's waveform, or press **Trim start** ([) and
+  **Trim end** (]) at the playhead. The trimmed parts are darkened, and
+  Render leaves them out; the first and last tracks start and end there.
+- **Fades by dragging**: squares just inside the trims set the show's fade
+  in and out (the processing panel's, which follow along), and squares
+  beside each split fade the track before it out and the track after it
+  in. Fades are drawn as curves over the lanes; hover to see a fade's
+  length, double-click to clear it.
+- Undo takes back trims and fades as well as splits, and projects save
+  them. Renders with only trims still copy the samples bit for bit.
+- **`taper render --start TIME --end TIME`** trims from the command line.
+
 ### Added: right-click menus in Finder, Explorer and Linux file managers
 - **Tools › Right-click menus** adds a TaperTools menu for audio files,
   checksum files and folders: Open in TaperTools, Show lengths and

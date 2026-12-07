@@ -9,7 +9,9 @@ it:
    end to end, sample for sample;
 2. applies the Editor's [processing](process.md): the track mixer, EQ,
    plugins, recentering, stereo width, fades and level;
-3. cuts it into tracks at your splits;
+3. leaves out the head and tail you [trimmed](editor.md#trims), cuts the
+   rest into tracks at your splits, and fades each track that has its
+   own [fades](editor.md#track-fades);
 4. writes each track in the format, bit depth and sample rate you choose,
    with dither when it reduces the bit depth;
 5. tags each track, and writes the checksum files, the info file, a cue

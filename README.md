@@ -13,8 +13,8 @@ Monkey's Audio, Shorten and TTA), so there is nothing else to install.
 
 There are two programs: `taper`, the command-line tool, and `tapertools`, the
 desktop app. The app follows the taping workflow: **1 Files** (add the
-recording), **2 Editor** (split it into tracks, with fades, a track mixer, EQ
-and VST® 3, CLAP and Audio Unit plugins), **3 Render** (write the finished tracks with tags,
+recording), **2 Editor** (split it into tracks, trim the head and tail, with
+fades, a track mixer, EQ and VST® 3, CLAP and Audio Unit plugins), **3 Render** (write the finished tracks with tags,
 checksums and an info file) and **4 Upload** (the Live Music Archive or its
 Taper's Section, a NAS or cloud folder, or a torrent), plus **Show info** and **Tools** for
 one-off jobs.
@@ -206,9 +206,10 @@ taper render show.ttproj --dry-run                            # what it would wr
 Or give it the recording's files and the splits, without the app:
 
 ```sh
-taper render ZOOM0001.WAV ZOOM0001_002.WAV --at 4:12 9:30.5 \
+taper render ZOOM0001.WAV ZOOM0001_002.WAV --at 4:12 9:30.500 \
     --titles songs.txt --artist "The Band" --date 2024-05-04
 taper render SD_0001.wav --channels 7,8 --cue show.cue -b 16 --dither shaped
+taper render show.wav --at 4:12 9:30.500 --start 0:21.400 --end 118:02
 ```
 
 Files are joined end to end (`--side-by-side` puts each on its own track
@@ -216,7 +217,8 @@ instead, for separate mic files). Tracks go into a new folder named after the
 show, next to the recording (`-d` to choose), with tags, an `.ffp` and a
 project file to open in the app; `--md5`, `--write-cue`, `--no-info`,
 `--no-tags` and `--no-project` change what goes with them, and `--force`
-replaces tracks already there.
+replaces tracks already there. `--start` and `--end` trim the head and tail
+off the show.
 
 ### Splitting a show into tracks (desktop app)
 
@@ -232,7 +234,12 @@ stereo** fixes a recording that leans to one side, live while it plays, with a
 gauge showing the lean.
 
 Press S (or double-click) to start a new track, drag a split to move it, and
-Delete to remove it. Splits snap to CD frames (1/75 s) by default. A cue sheet
+Delete to remove it. Splits snap to CD frames (1/75 s) by default. Drag the
+brackets at the ends of the waveform (or press [ and ] at the playhead) to
+trim off the tape that ran before and after the show, and the small squares
+inside them, or beside a split, to fade the show or a single track in and
+out; the fades are drawn as curves over the lanes, and Undo takes any of it
+back. A cue sheet
 next to the file is loaded automatically; **Import cue…** and **Export cue…**
 read and write single-file cue sheets. The Render tab writes one file per
 track, named from the titles (`%n %t` by default).
@@ -289,9 +296,10 @@ taper torrent create flac16 -t https://tracker.example/announce --private
    open in their own windows on macOS, Windows and Linux) and stereo
    recentering, peak meters and clip finding, split markers, suggested
    splits in the gaps between songs (applause included) for you to accept
-   or dismiss, cue sheet import/export. In progress: lower memory use with
-   no stalls on long SHN/APE/TTA recordings. Still to come: fade/trim
-   editing on the waveform, recording.
+   or dismiss, trimming the head and tail and fading the show or single
+   tracks by dragging on the waveform, cue sheet import/export. In
+   progress: lower memory use with no stalls on long SHN/APE/TTA
+   recordings. Still to come: recording.
 6. **Archive.org upload** (done): uploads to the Live Music Archive and to
    its Taper's Section (taper-friendly bands without an LMA collection),
    with pre-upload checks (identifier free, no lossy files, the band's LMA
