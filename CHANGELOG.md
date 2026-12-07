@@ -26,6 +26,9 @@
   and Windows; parity checks against `flac`, `shntool`, WavPack and
   `ffmpeg`; and an import from an ISO image mounted as a real disc on each
   system. See TESTING.md.
+- Headless tests of the desktop app: every tab drawn and compared with a
+  saved screenshot, every Tools section opened, and Convert, Fix SBEs,
+  Checksums and Test run from real clicks, with their files checked.
 
 ### Fixed: sturdier ALAC and CD image reading
 - A BIN/CUE whose cue sheet puts a track past the end of the image, or
