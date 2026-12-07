@@ -549,6 +549,8 @@ pub struct FlacWriter {
     // Reused buffer of interleaved samples for libFLAC.
     samples: Vec<i32>,
     finished: bool,
+    // Metadata blocks given to the encoder, which must outlive it.
+    metadata: Vec<*mut ffi::FLAC__StreamMetadata>,
 }
 
 unsafe impl Send for FlacWriter {}
@@ -557,6 +559,19 @@ impl FlacWriter {
     /// Create `path` and start a FLAC stream for audio in `format`. With
     /// `total_bytes_hint`, the length goes into STREAMINFO from the start.
     pub fn create(path: &Path, format: PcmFormat, total_bytes_hint: Option<u64>, opts: &FlacOptions) -> Result<Self> {
+        Self::create_with(path, format, total_bytes_hint, opts, &[])
+    }
+
+    /// [`create`](Self::create), also storing `riff` APPLICATION blocks:
+    /// WAV chunks kept the way `flac --keep-foreign-metadata` keeps them
+    /// (see [`crate::bwf::RecorderMeta::flac_blocks`]).
+    pub fn create_with(
+        path: &Path,
+        format: PcmFormat,
+        total_bytes_hint: Option<u64>,
+        opts: &FlacOptions,
+        riff_blocks: &[Vec<u8>],
+    ) -> Result<Self> {
         format.validate().map_err(|m| Error::format(path, m))?;
         // Checked before the file is created, so a refused job leaves nothing behind.
         if format.channels > 8 {
@@ -586,6 +601,26 @@ impl FlacWriter {
             if let Some(b) = total_bytes_hint {
                 ffi::FLAC__stream_encoder_set_total_samples_estimate(enc, b / format.block_align() as u64);
             }
+            let mut metadata = Vec::new();
+            for b in riff_blocks {
+                let m = ffi::FLAC__metadata_object_new(ffi::FLAC__METADATA_TYPE_APPLICATION);
+                if m.is_null() {
+                    break;
+                }
+                metadata.push(m);
+                (*m).data.application.id = *b"riff";
+                let mut data = b.clone();
+                // Copied by libFLAC (copy = true), so `data` may go.
+                if ffi::FLAC__metadata_object_application_set_data(m, data.as_mut_ptr(), data.len() as u32, 1) == 0 {
+                    for m in metadata.drain(..) {
+                        ffi::FLAC__metadata_object_delete(m);
+                    }
+                    break;
+                }
+            }
+            if !metadata.is_empty() {
+                ffi::FLAC__stream_encoder_set_metadata(enc, metadata.as_mut_ptr(), metadata.len() as u32);
+            }
             let st = ffi::FLAC__stream_encoder_init_stream(
                 enc,
                 Some(enc_write),
@@ -596,6 +631,9 @@ impl FlacWriter {
             );
             if st != ffi::FLAC__STREAM_ENCODER_INIT_STATUS_OK {
                 ffi::FLAC__stream_encoder_delete(enc);
+                for m in metadata {
+                    ffi::FLAC__metadata_object_delete(m);
+                }
                 return Err(Error::format(path, format!("could not initialise FLAC encoder (status {st})")));
             }
             Ok(FlacWriter {
@@ -606,6 +644,7 @@ impl FlacWriter {
                 carry: Vec::new(),
                 samples: Vec::new(),
                 finished: false,
+                metadata,
             })
         }
     }
@@ -680,6 +719,9 @@ impl Drop for FlacWriter {
                 ffi::FLAC__stream_encoder_finish(self.enc);
             }
             ffi::FLAC__stream_encoder_delete(self.enc);
+            for m in self.metadata.drain(..) {
+                ffi::FLAC__metadata_object_delete(m);
+            }
         }
     }
 }

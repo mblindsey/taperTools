@@ -41,6 +41,10 @@ Tick the channels you want (**All** and **None** help), then choose:
 you choose one), set how **Export ISO tracks** writes them. 32-bit float
 recordings need WAV: FLAC holds up to 24 bits.
 
+FLAC ISO tracks keep the polywav's [recorder metadata](recorder-metadata.md):
+the same timecode as the take, so they still line up with each other and
+with video, and an iXML track list naming just the channels each file holds.
+
 ## Editing channels {#processing-channels}
 
 **Edit these channels in the Editor** opens the polywav in the

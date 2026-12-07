@@ -32,6 +32,8 @@ pub(crate) struct RenderState {
     pub tags: bool,
     pub save_project: bool,
     pub overwrite: bool,
+    /// Keep recorder metadata in WAV output too (Broadcast WAV).
+    pub bwf_wav: bool,
 }
 
 impl Default for RenderState {
@@ -242,6 +244,10 @@ impl App {
                 ui.checkbox(&mut r.cue, "Cue sheet").help("render.cue");
                 ui.checkbox(&mut r.save_project, "Save the project with the tracks").help("render.save_project");
                 ui.checkbox(&mut r.overwrite, "Replace files already there").help("render.overwrite");
+                // FLAC always keeps it; WAV only when asked (see render.md#recorder-metadata).
+                if r.format == OutputFormat::Wav {
+                    ui.checkbox(&mut r.bwf_wav, "Keep recorder metadata (BWF)").help("render.bwf");
+                }
             });
         });
     }

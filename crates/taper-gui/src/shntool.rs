@@ -455,7 +455,13 @@ impl App {
                 });
             }
             ShnOp::Strip => {
-                let spec = OutputSpec { format: OutputFormat::Wav, dir: self.shn.out_dir.clone(), overwrite: false, ..base };
+                let spec = OutputSpec {
+                    format: OutputFormat::Wav,
+                    dir: self.shn.out_dir.clone(),
+                    overwrite: false,
+                    keep_meta: taper_core::bwf::KeepMeta::Drop,
+                    ..base
+                };
                 self.start(ctx, &title, move |r| {
                     each(&r, &files, |f| {
                         let dest = spec.path_for(f, "-stripped");

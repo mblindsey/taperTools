@@ -167,6 +167,21 @@ pub fn create(
     total_bytes_hint: Option<u64>,
     opts: &WriteOptions,
 ) -> Result<Box<dyn PcmWrite>> {
+    create_with(path, out, format, total_bytes_hint, opts, None)
+}
+
+/// [`create`], carrying recorder metadata (see [`crate::bwf`]) into a WAV
+/// file (as `bext`, `iXML` and marker chunks) or a FLAC file (as the WAV
+/// chunks `flac --keep-foreign-metadata` keeps, which needs the length in
+/// `total_bytes_hint`). Other formats have nowhere to keep it.
+pub fn create_with(
+    path: &Path,
+    out: OutputFormat,
+    format: PcmFormat,
+    total_bytes_hint: Option<u64>,
+    opts: &WriteOptions,
+    meta: Option<&crate::bwf::RecorderMeta>,
+) -> Result<Box<dyn PcmWrite>> {
     if format.float && !out.holds_float() {
         return Err(Error::format(
             path,
@@ -177,9 +192,15 @@ pub fn create(
         ));
     }
     Ok(match out {
-        OutputFormat::Wav => Box::new(wav::WavWriter::create(path, format)?),
+        OutputFormat::Wav => Box::new(wav::WavWriter::create_with(path, format, meta, total_bytes_hint)?),
         OutputFormat::Aiff => Box::new(aiff::AiffWriter::create(path, format)?),
-        OutputFormat::Flac => Box::new(FlacWriter::create(path, format, total_bytes_hint, &opts.flac)?),
+        OutputFormat::Flac => {
+            let blocks = match (meta, total_bytes_hint) {
+                (Some(m), Some(len)) => m.flac_blocks(format, len),
+                _ => Vec::new(),
+            };
+            Box::new(FlacWriter::create_with(path, format, total_bytes_hint, &opts.flac, &blocks)?)
+        }
         OutputFormat::WavPack => Box::new(crate::wavpack::WavpackWriter::create(path, format, &opts.wavpack)?),
         OutputFormat::Ape => Box::new(LegacyWriter::create(path, LegacyCodec::Ape, format, &opts.legacy)?),
         OutputFormat::Shn => Box::new(LegacyWriter::create(path, LegacyCodec::Shn, format, &opts.legacy)?),

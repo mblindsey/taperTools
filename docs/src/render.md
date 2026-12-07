@@ -134,6 +134,15 @@ names, the processing and plugin settings, the show details and these
 render settings. Open it later to fix a split, an EQ setting or a typo in a
 tag, and render again.
 
+## Recorder metadata {#recorder-metadata}
+
+What the recorder wrote into the recording (Broadcast WAV, iXML, marks and
+the timecode) goes into each FLAC track, with that track's own timecode and
+marks: see [Recorder metadata and timecode](recorder-metadata.md). WAV
+tracks are plain WAVs unless you tick **Keep recorder metadata (BWF)**,
+shown when the format is WAV; then they are Broadcast WAVs, and RF64 past
+4 GB.
+
 ## Replace files already there {#replace-files}
 
 When ticked, files already in the output folder with the same names are

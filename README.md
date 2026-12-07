@@ -65,7 +65,7 @@ system warns you once:
 | Task | Command | Notes |
 | --- | --- | --- |
 | Show lengths and problems | `taper len FILES` | Same columns as `shntool len`: SBEs, short tracks, non-canonical headers, extra chunks, truncation. `--totals` shows only the total, `--by-disc` a subtotal per disc (`d1t01` names) |
-| Show details | `taper info FILES` | Includes the FLAC MD5 (ffp) |
+| Show details | `taper info FILES` | Includes the FLAC MD5 (ffp), and what the recorder wrote: Broadcast WAV (`bext`), iXML, timecode and marks |
 | Encode to FLAC | `taper encode FILES [-l 0-8] [--ffp] [--md5]` | Verifies while encoding; `--ffp`/`--md5` write checksum files per folder |
 | Decode to WAV | `taper decode FILES` | |
 | Convert between formats | `taper convert -f FORMAT FILES` | Reads WAV, AIFF, FLAC, WavPack, APE, SHN, TTA and ALAC (`.m4a`); writes those plus MP3, Ogg Vorbis and Opus. Tags and album art are copied (not into WAV/AIFF). SHN files get a seek table appended, as `shorten` does (`--no-seek-table` leaves it out) |
@@ -82,7 +82,7 @@ system warns you once:
 | Compare audio | `taper cmp A B` | |
 | Trim silence | `taper trim FILES [--sector-aligned]` | |
 | Pad | `taper pad FILES [--begin]` | |
-| Strip headers | `taper strip FILES` | Canonical 44-byte WAV header, extra chunks removed |
+| Strip headers | `taper strip FILES` | Canonical 44-byte WAV header, extra chunks (recorder metadata too) removed |
 | Shorten seek tables | `taper skt add\|check\|remove FILES` | The tables players use to jump around a `.shn`, byte-identical to `shorten` 3.6.1's: appended to the file (`add`, like `shorten -k`) or in a `.skt` beside it (`add --skt`, like `shorten -s`); `remove` is `shorten -e`. `taper info` shows which a file has |
 | Torrents | `taper torrent create FOLDER -t URL [--private]`, `taper torrent info`, `taper torrent verify` | |
 | Tags | `taper tags show\|set\|copy\|remove FILES` | FLAC, WavPack, APE, MP3, M4A, Ogg, Opus, WAV, AIFF. Album art (`--cover`, `--no-cover`), taper fields (`--venue`, `--source`, `--lineage`, `--taper`, `--field KEY=VALUE`), `--number`, `--titles FILE`, `--from-cue` |
@@ -118,7 +118,17 @@ same order Finder and Explorer show them. Run `taper COMMAND --help` for every o
 
 Common output options: `-d DIR` (output folder, default: next to the input),
 `-f wav|aiff|flac|wv|ape|shn|tta|alac|mp3|ogg|opus`, `-l LEVEL` (FLAC 0-8, default 8), `--force` (replace existing files),
-`-j N` (files processed at once for `encode`/`decode`/`convert`/`test`).
+`-j N` (files processed at once for `encode`/`decode`/`convert`/`test`),
+`--keep-meta drop|flac|all` (see below).
+
+**Recorder metadata and timecode.** What a field recorder writes into its
+WAV files (Broadcast WAV `bext`, iXML, marks, and the timecode video editors
+sync by) is kept in FLAC output the way `flac --keep-foreign-metadata` keeps
+it, and in WAV output with `--keep-meta all`. Each split track, trimmed or
+padded file gets its own time reference (where it starts, to the sample),
+resampling rescales it, and processed audio gets a coding history line. RF64
+and BW64 files over 4 GB are read, and WAV output past 4 GB is written as
+RF64. See [the guide](https://mblindsey.github.io/taperTools/recorder-metadata.html).
 
 ### Mastering a set
 
