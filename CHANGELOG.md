@@ -26,6 +26,21 @@
   it, and **Add to notes** puts the recorder and start time in the info
   file. The **Editor** offers the recorder's marks as suggested splits.
 
+### Added: secure CD ripping
+- **Tools › Rip a CD** and **`taper rip`** rip audio CDs securely: every
+  sector is read twice, and where the reads differ that stretch is read
+  again (up to 20 times, with the drive's cache flushed in between) until
+  three reads agree. Sectors that never settle or can't be read are listed
+  in the log with their times.
+- The drive's **read offset** is corrected; it's remembered per drive, and
+  **Find offset** (`--find-offset`) works it out from any CD in the
+  AccurateRip database.
+- Every track is checked against **AccurateRip**. Tracks are named and
+  tagged from a MusicBrainz/GnuDB lookup; a log, a cue sheet and an `.ffp`
+  go with them, and the tracks join the Files tab.
+- Linux (SCSI generic), macOS (the CD media calls) and Windows (the CD-ROM
+  driver's raw reads, no administrator rights), with no extra libraries.
+
 ### Added: Apple Lossless (ALAC)
 - TaperTools reads and writes **Apple Lossless** in `.m4a` files: Convert,
   Render and `taper convert -f alac` write it (16-, 24- and 32-bit, up to 8
@@ -53,26 +68,6 @@
   prefix exceeded safety cap": the decoder TaperTools used refused large
   jumps in the audio that real files have. Shorten is now read with
   TaperTools' own decoder, checked against FFmpeg.
-
-### Added: recording from an audio interface
-- A new **Record** tab records a show straight from an audio interface:
-  choose the device, sample rate and bit depth (16-bit, 24-bit or 32-bit
-  float), tick and name the inputs. Each input has a live peak meter with
-  a latching clip light, before and during recording.
-- Takes are WAV files (a polywav for more than two inputs, with the input
-  names in iXML and the start time in `bext`). The header is updated and
-  the file flushed to disk every two seconds, so a crash loses at most
-  that; **Recover** repairs an interrupted take.
-- Like a field recorder, a take starts a new file at 2 GB or 4 GB with no
-  gap (the Files tab joins the parts), or stays one RF64 file.
-- Free space is shown as recording time, and a take stops cleanly before
-  the disk fills. Dropouts (the disk falling behind) and an interface that
-  stops sending audio are reported.
-- **S** or **M** drops a marker; markers become splits in the Editor and are
-  saved as `name-markers.txt` for `taper split --points`.
-- Recording carries on while you use other tabs (a red **REC** clock in the
-  tab bar), and closing the window while recording asks first.
-- The macOS app now asks for microphone access (needed for any audio input).
 
 ### Added: trims and fades on the waveform
 - **Trim** the tape that ran before and after the show: drag the brackets

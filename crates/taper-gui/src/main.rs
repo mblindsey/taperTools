@@ -28,7 +28,6 @@ mod meta;
 mod mixer;
 mod processing;
 mod project;
-mod record;
 mod render_tab;
 mod rightclick;
 mod secrets;
@@ -115,6 +114,10 @@ enum Msg {
     Plugins(Vec<taper_core::plugins::PluginInfo>),
     /// Matches from a CD lookup.
     Disc(Vec<taper_core::disc::DiscInfo>),
+    /// A drive's read offset, found from AccurateRip.
+    DriveOffset(i32),
+    /// Files to add to the Files tab (a rip's tracks).
+    AddFiles(Vec<PathBuf>),
 }
 
 struct Job {
@@ -182,7 +185,6 @@ fn s<E: std::fmt::Display>(e: E) -> String {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tab {
-    Record,
     Files,
     Editor,
     Render,
@@ -195,7 +197,6 @@ impl Tab {
     /// The tab's entry in help/tooltips.toml.
     fn help_key(self) -> &'static str {
         match self {
-            Tab::Record => "tab.record",
             Tab::Files => "tab.files",
             Tab::Editor => "tab.editor",
             Tab::Render => "tab.render",
@@ -297,7 +298,6 @@ struct App {
     process: ProcessState,
     poly: PolyState,
     editor: editor::EditorState,
-    record: record::RecordState,
     show: ShowState,
     render: RenderState,
     upload: upload_tab::UploadState,
@@ -326,7 +326,6 @@ impl App {
         let profile_edit = selected_profile.as_deref().and_then(|n| store.get(n)).cloned().unwrap_or_default();
         // Open on a given tab (handy for screenshots and docs).
         let tab = match std::env::var("TAPERTOOLS_TAB").unwrap_or_default().to_ascii_lowercase().as_str() {
-            "record" => Tab::Record,
             "editor" => Tab::Editor,
             "render" => Tab::Render,
             "upload" => Tab::Upload,
@@ -382,7 +381,6 @@ impl App {
             process: ProcessState::default(),
             poly: PolyState::with_flac(),
             editor: editor::EditorState::default(),
-            record: record::RecordState::default(),
             show: ShowState::default(),
             render: RenderState::default(),
             upload: Default::default(),
@@ -506,6 +504,7 @@ impl App {
     fn poll_job(&mut self) {
         let Some(job) = &mut self.job else { return };
         let mut finished = None;
+        let mut added = Vec::new();
         while let Ok(m) = job.rx.try_recv() {
             match m {
                 Msg::Line(l) => self.log.push(l),
@@ -524,6 +523,14 @@ impl App {
                     self.cd.matches = found;
                     self.cd.chosen = 0;
                 }
+                Msg::DriveOffset(o) => {
+                    self.cd.offset = o;
+                    if !self.cd.offset_for.is_empty() {
+                        self.store.drive_offsets.insert(self.cd.offset_for.clone(), o);
+                        let _ = self.store.save();
+                    }
+                }
+                Msg::AddFiles(paths) => added = paths,
                 Msg::Done { ok } => finished = Some(ok),
             }
         }
@@ -533,6 +540,9 @@ impl App {
             // Lengths and problems may have changed: files whose size or
             // time changed are read again, in the background.
             self.meta.request(self.files.iter().map(|f| f.path.clone()));
+        }
+        if !added.is_empty() {
+            self.add_paths(added);
         }
     }
 }
@@ -571,7 +581,6 @@ impl eframe::App for App {
         egui::Panel::top("tabs").show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 for (t, name) in [
-                    (Tab::Record, "Record"),
                     (Tab::Files, "1 Files"),
                     (Tab::Editor, "2 Editor"),
                     (Tab::Render, "3 Render"),
@@ -580,14 +589,6 @@ impl eframe::App for App {
                     (Tab::Tools, "Tools"),
                 ] {
                     ui.selectable_value(&mut self.tab, t, name).help(t.help_key());
-                }
-                // Recording goes on whatever tab is showing; say so.
-                if let Some(secs) = self.record.elapsed() {
-                    let text = format!("REC {}:{:02}:{:02}", secs / 3600, secs / 60 % 60, secs % 60);
-                    let rec = egui::RichText::new(text).strong().color(egui::Color32::from_rgb(230, 50, 50));
-                    if ui.add(egui::Label::new(rec).sense(egui::Sense::click())).help("record.indicator").clicked() {
-                        self.tab = Tab::Record;
-                    }
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.button("Help").help("app.help").clicked() {
@@ -645,10 +646,7 @@ impl eframe::App for App {
             });
         });
 
-        self.record_background(&ctx);
-        self.confirm_quit_while_recording(&ctx);
         egui::CentralPanel::default().show(ui, |ui| match self.tab {
-            Tab::Record => self.record_tab(ui, &ctx),
             Tab::Files => self.files_tab(ui, &ctx),
             Tab::Editor => self.editor_tab(ui, &ctx),
             Tab::Render => self.render_tab(ui, &ctx),
@@ -672,8 +670,6 @@ impl eframe::App for App {
     /// which crashed TaperTools on quit (and some plugins crash in their own
     /// clean-up code anyway).
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
-        // A take still recording is stopped and its files finished first.
-        self.record.shut_down();
         if taper_core::plugins::any_loaded() {
             taper_core::plugins::exit_now(0);
         }
@@ -681,9 +677,14 @@ impl eframe::App for App {
 }
 
 fn pick_dir_button(ui: &mut egui::Ui, label: &str, key: &str, slot: &mut Option<PathBuf>) {
+    pick_dir_button_or(ui, label, key, slot, "next to each file");
+}
+
+/// [`pick_dir_button`], saying `default` while no folder is chosen.
+fn pick_dir_button_or(ui: &mut egui::Ui, label: &str, key: &str, slot: &mut Option<PathBuf>, default: &str) {
     ui.horizontal(|ui| {
         ui.label(label).help(key);
-        let text = slot.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "next to each file".into());
+        let text = slot.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| default.into());
         ui.monospace(text);
         if ui.button("Choose…").help(key).clicked() {
             if let Some(d) = rfd::FileDialog::new().pick_folder() {
@@ -1432,7 +1433,7 @@ impl App {
              for example making MP3s from FLACs you made earlier, or checking a download's checksums.",
         );
         egui::ScrollArea::vertical().id_salt("tools").auto_shrink(false).show(ui, |ui| {
-            let sections: [(&str, &str, ToolSection); 10] = [
+            let sections: [(&str, &str, ToolSection); 11] = [
                 ("Convert", "tools.convert", App::convert_section),
                 ("Checksums and checks", "tools.verify", App::verify_section),
                 ("Fix sector boundary errors (SBEs)", "tools.fix", App::fix_section),
@@ -1447,6 +1448,7 @@ impl App {
                 ),
                 ("Right-click menus", "tools.menus", App::menus_section),
                 ("CD lookup (MusicBrainz, GnuDB)", "tools.cd_lookup", App::cd_lookup_section),
+                ("Rip a CD", "tools.rip", App::rip_section),
             ];
             for (title, key, f) in sections {
                 egui::CollapsingHeader::new(egui::RichText::new(title).strong())

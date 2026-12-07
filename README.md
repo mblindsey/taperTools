@@ -13,8 +13,7 @@ Monkey's Audio, Shorten, TTA and Apple Lossless), so there is nothing else to
 install.
 
 There are two programs: `taper`, the command-line tool, and `tapertools`, the
-desktop app. The app follows the taping workflow: **Record** (straight from
-an audio interface, if you tape with a computer), **1 Files** (add the
+desktop app. The app follows the taping workflow: **1 Files** (add the
 recording), **2 Editor** (split it into tracks, trim the head and tail, with
 fades, a track mixer, EQ and VST® 3, CLAP and Audio Unit plugins), **3 Render** (write the finished tracks with tags,
 checksums and an info file) and **4 Upload** (the Live Music Archive or its
@@ -27,7 +26,6 @@ one-off jobs.
 |---|---|
 | ![The Files tab](docs/src/images/files-tab.png) **1 Files**: a recorder's parts, joined into one recording | ![The Render tab](docs/src/images/render-tab.png) **3 Render**: format, tags, checksums and info file in one pass |
 | ![The Upload tab](docs/src/images/upload-lma.png) **4 Upload**: straight to the Live Music Archive or the Taper's Section | ![Tools › shntool functions](docs/src/images/tools-shntool-len-by-disc.png) **Tools**: shntool's jobs, such as len by disc |
-| ![The Record tab](docs/src/images/record-tab.png) **Record**: four inputs from an interface, with meters and markers | |
 
 ## User guide
 
@@ -105,6 +103,7 @@ system warns you once:
 | Taper naming | `taper name FOLDER --artist ... --date ... [--rename-folder]` | `gd1977-05-08d1t01.flac` tracks and `gd1977-05-08.sbd.miller.flac16` folders; `--two-digit-year`, `-n` previews |
 | Right-click menus | `taper integrate install\|uninstall\|status [--app PATH]` | Adds TaperTools to Finder (Quick Actions), Explorer and Linux file managers: open, lengths, test, verify checksums, encode to FLAC, make .ffp/.md5. Also in the app under Tools. See [the guide](https://mblindsey.github.io/taperTools/right-click.html) |
 | CD lookup | `taper disc id FILES`, `taper disc lookup FILES [--tag N]` | MusicBrainz, freedb and AccurateRip disc IDs of a CD's tracks (or one file with `--cue`), and the artist, album and track names from MusicBrainz and GnuDB (with your email address, which GnuDB requires). `--tag N` writes match N's tags |
+| Rip a CD | `taper rip [--offset N] [--find-offset] [--burst] [-f FORMAT] [-d DIR]` | Secure ripping: two reads and re-reads where they differ, drive read offset correction (found from AccurateRip with `--find-offset`), AccurateRip check of every track, names and tags from MusicBrainz/GnuDB, a log, cue sheet and `.ffp`. Linux, macOS and Windows |
 | Info file | `taper infofile FOLDER [--venue ... --city ...] [--checksums] [--write-tags]` | Etree-style .txt from tags, file names, lengths, your profile and the setlist and show notes (`--setlist-url LINK` to pick the page) |
 
 **32-bit float audio** (common from field recorders such as the Zoom F-series
@@ -271,30 +270,6 @@ Clips show as red bands on the waveform (and red ticks on the overview strip),
 and **Previous clip** / **Next clip** (Shift+C / C) move the playhead from one
 to the next. Hover over the summary for each channel's peak and true peak.
 
-### Recording (desktop app)
-
-The **Record** tab records from an audio interface (Core Audio on macOS,
-WASAPI on Windows, ALSA on Linux). Pick the interface, sample rate (44.1 to
-192 kHz, as the interface offers) and bit depth (16-bit, 24-bit or 32-bit
-float), tick the inputs to record and name them. Every input has a live
-peak meter with a latching clip light, before and during recording. Two
-inputs make a stereo WAV; more make one polywav with the names in its iXML
-chunk.
-
-Takes are written like a field recorder's: the WAV header is brought up to
-date and the file flushed to disk every two seconds, so a crash or power
-cut loses at most that, and **Recover** repairs an interrupted take with
-everything that reached the disk. A take starts a new file at 2 GB or 4 GB
-with no gap (`name_part02.wav`, ...; the Files tab joins them back), or
-stays one RF64 file past 4 GB. The tab shows the free space as recording
-time and stops the take cleanly before the disk fills, counts any dropouts
-if the disk falls behind, and keeps recording on any tab (a red **REC**
-clock in the tab bar). Press **S** or **M** while recording to drop a
-marker: the take opens in the Editor with the markers as splits, and they're
-saved as `name-markers.txt` for `taper split --points`. A finished take
-lands in the Files list. See the
-[guide](https://mblindsey.github.io/taperTools/record.html).
-
 ### Example: prepare a show for trading
 
 ```sh
@@ -318,16 +293,16 @@ taper torrent create flac16 -t https://tracker.example/announce --private
    .txt generation, taper file naming, band abbreviation lookup, setlist
    lookup from setlist.fm and band fan sites (phish.net, elgoose.net,
    jerrybase.com and more), saved taper profiles (name, email, gear).
-4. **Desktop app** (done): tabs that follow the taping workflow (Record,
-   1 Files, 2 Editor, 3 Render, 4 Upload, plus Show info and Tools) with drag and
+4. **Desktop app** (done): tabs that follow the taping workflow (1 Files,
+   2 Editor, 3 Render, 4 Upload, plus Show info and Tools) with drag and
    drop, a job queue, tooltips with Learn more links into the user guide,
    and projects (`.ttproj`) that save the whole show. Files joins a
    recorder's 2 GB parts and handles polywavs; Render writes tracks, tags,
    checksums, cue sheet and info file in one pass (also `taper render`);
    Show info holds the tags, album art (drag and drop), profile and setlist;
    Tools has Convert, checksums, Fix SBEs, Edit tags, ReplayGain, resample,
-   rename, torrents, CD lookup and the shntool functions, and adds
-   right-click menus to Finder, Explorer and Linux file managers.
+   rename, torrents, CD lookup and ripping and the shntool functions, and
+   adds right-click menus to Finder, Explorer and Linux file managers.
 5. **Waveform editor** (first version done): track lanes and a mixer dock,
    waveform with zoom, playback with the live mixer, EQ, FX chains (plugins
    open in their own windows on macOS, Windows and Linux) and stereo
@@ -336,21 +311,19 @@ taper torrent create flac16 -t https://tracker.example/announce --private
    or dismiss, trimming the head and tail and fading the show or single
    tracks by dragging on the waveform, cue sheet import/export. In
    progress: lower memory use with no stalls on long SHN/APE/TTA
-   recordings. Recording from an audio interface (first version done):
-   input meters, crash-safe WAV/RF64/polywav takes split like a field
-   recorder's, disk-space and dropout warnings, markers. Still to come:
-   ASIO on Windows.
+   recordings.
 6. **Archive.org upload** (done): uploads to the Live Music Archive and to
    its Taper's Section (taper-friendly bands without an LMA collection),
    with pre-upload checks (identifier free, no lossy files, the band's LMA
    collection or its absence, FLAC/WAV/AIFF and an info file for the
    Taper's Section), plus copying to a NAS or cloud-synced folder and
    torrents.
-7. **CD extraction and desktop integration** (lookup and right-click menus
-   done): disc IDs and MusicBrainz/GnuDB lookup of ripped tracks
-   (`taper disc`, Tools › CD lookup); right-click menus in Finder (Quick
-   Actions), Explorer and Linux file managers (GNOME Files, Caja, Nemo,
-   Dolphin) for the everyday checks. Still to come: secure ripping.
+7. **CD extraction and desktop integration** (first version done): secure
+   ripping with read offset correction and AccurateRip checks (`taper rip`,
+   Tools › Rip a CD); disc IDs and MusicBrainz/GnuDB lookup (`taper disc`,
+   Tools › CD lookup); right-click menus in Finder (Quick Actions), Explorer
+   and Linux file managers (GNOME Files, Caja, Nemo, Dolphin). Still to
+   come: hidden track 1 audio, ISRCs and C2 error pointers when ripping.
 
 ## Building from source
 
@@ -390,6 +363,6 @@ TaperTools is an independent project, not affiliated with or endorsed by the
 authors of xACT, Trader's Little Helper, CD Wave or shntool. It contains none
 of their code, icons, images or text; where it matches shntool's output it
 does so by reimplementing the same behavior. VST® is a registered trademark
-of Steinberg Media Technologies GmbH. setlist.fm, phish.net, MusicBrainz, GnuDB, the Internet
+of Steinberg Media Technologies GmbH. setlist.fm, phish.net, MusicBrainz, GnuDB, AccurateRip, the Internet
 Archive and the cloud storage services named here are trademarks of their
 owners and are named only to say what TaperTools works with.

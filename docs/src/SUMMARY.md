@@ -3,7 +3,6 @@
 [Welcome](index.md)
 
 - [Getting started](getting-started.md)
-- [Record](record.md)
 - [1. Files](files.md)
   - [Polywav files](polywav.md)
   - [Recorder metadata and timecode](recorder-metadata.md)
@@ -22,6 +21,7 @@
   - [Info file for a finished folder](info-file.md)
   - [Right-click menus](right-click.md)
   - [CD lookup](cd-lookup.md)
+  - [Rip a CD](rip.md)
 
 ---
 

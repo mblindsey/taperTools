@@ -3859,7 +3859,6 @@ dependencies = [
  "ureq",
  "vorbis_rs",
  "vst3",
- "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3867,7 +3866,6 @@ name = "taper-gui"
 version = "0.1.6"
 dependencies = [
  "cpal",
- "dirs",
  "eframe",
  "egui_extras",
  "image",

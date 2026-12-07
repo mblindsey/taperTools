@@ -95,9 +95,8 @@ recorders. See [Polywav files](polywav.md).
 
 A WAV file for audio over 4 GB, the most a plain WAV can describe: the same
 layout with 64-bit sizes in an extra `ds64` chunk. Also called BW64.
-TaperTools reads RF64 files, the [Record](record.md#files-and-splitting)
-tab writes one when a take isn't split into parts, and a Broadcast WAV it
-writes becomes one past 4 GB.
+Some field recorders write one for a long take; TaperTools reads them, and
+a Broadcast WAV it writes becomes one past 4 GB.
 
 ## Sample rate {#sample-rate}
 
