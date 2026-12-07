@@ -116,18 +116,22 @@ def mount(iso_path, work, n):
         run(["hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", point, iso_path])
         return point, ["hdiutil", "detach", point]
     if SYSTEM == "Windows":
-        ps = (
-            f"$i = Mount-DiskImage -ImagePath '{iso_path}' -Access ReadOnly -PassThru; "
-            "($i | Get-Volume).DriveLetter"
-        )
-        _, out = run(["powershell", "-NoProfile", "-Command", ps])
-        letter = out.strip().splitlines()[-1].strip()
-        point = f"{letter}:\\"
-        # The volume can take a moment to appear.
-        for _ in range(20):
-            if os.path.isdir(point):
-                break
+        run(["powershell", "-NoProfile", "-Command", f"Mount-DiskImage -ImagePath '{iso_path}' -Access ReadOnly | Out-Null"])
+        # Windows gives the new volume its drive letter a moment after the
+        # mount returns, so ask until it has one.
+        ask = f"(Get-DiskImage -ImagePath '{iso_path}' | Get-Volume).DriveLetter"
+        letter = ""
+        for _ in range(60):
+            _, out = run(["powershell", "-NoProfile", "-Command", ask], check=False)
+            lines = [line.strip() for line in out.splitlines() if line.strip()]
+            if lines and len(lines[-1]) == 1 and lines[-1].isalpha():
+                letter = lines[-1]
+                point = f"{letter}:\\"
+                if os.path.isdir(point):
+                    break
             time.sleep(0.5)
+        if not letter:
+            sys.exit(f"{iso_path} was mounted but never got a drive letter")
         return point, ["powershell", "-NoProfile", "-Command", f"Dismount-DiskImage -ImagePath '{iso_path}'"]
     sys.exit(f"unsupported system {SYSTEM}")
 

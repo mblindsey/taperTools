@@ -24,6 +24,8 @@ mod cd;
 mod disc_import;
 mod editor;
 mod glfix;
+#[cfg(test)]
+mod gui_tests;
 mod help;
 mod meta;
 mod mixer;

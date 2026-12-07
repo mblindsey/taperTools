@@ -27,3 +27,6 @@ keyring = { version = "3.6", features = ["apple-native", "windows-native", "sync
 
 [dev-dependencies]
 tempfile = "3"
+# Headless GUI tests: drives the app through its accessibility tree and
+# renders frames with wgpu for screenshot comparison (see src/gui_tests.rs).
+egui_kittest = { version = "0.38", features = ["eframe", "snapshot", "wgpu"] }
