@@ -6,14 +6,6 @@
 | --- | --- |
 | F1 (macOS: Cmd+?) | Open this guide at the control under the pointer, or at the current tab's page |
 
-## Record {#record}
-
-These work while recording, when you're not typing in a box.
-
-| Key | Does |
-| --- | --- |
-| S (or M) | Drop a marker (a split in the Editor) |
-
 ## Editor {#editor}
 
 These work when you're not typing in a box.
