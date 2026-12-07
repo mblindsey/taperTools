@@ -145,6 +145,27 @@ fn fixtures(d: &Path) {
     fs::write(d.join("titles.txt"), "One\nTwo\n").unwrap();
 }
 
+/// A file's MD5. Checksum files are text, written with the system's line
+/// endings (CRLF on Windows, as traders there expect), so they are compared
+/// with those made LF; everything else byte for byte.
+fn digest(p: &Path) -> String {
+    let text = p.extension().is_some_and(|e| ["ffp", "md5", "st5", "sfv"].iter().any(|x| e.eq_ignore_ascii_case(x)));
+    if !text {
+        return md5_file(p);
+    }
+    let b = fs::read(p).unwrap();
+    if cfg!(windows) {
+        assert!(b.windows(2).any(|w| w == b"\r\n"), "{} should have Windows line endings", p.display());
+    }
+    let mut lf = Vec::with_capacity(b.len());
+    for (i, &c) in b.iter().enumerate() {
+        if !(c == b'\r' && b.get(i + 1) == Some(&b'\n')) {
+            lf.push(c);
+        }
+    }
+    md5_bytes(&lf)
+}
+
 #[test]
 fn outputs_are_the_same_on_every_platform() {
     let dir = tempfile::tempdir().unwrap();
@@ -160,7 +181,7 @@ fn outputs_are_the_same_on_every_platform() {
         }
         let p = d.join(name);
         assert!(p.exists(), "{name} was not made by the step before it");
-        got.insert(name.to_string(), md5_file(&p));
+        got.insert(name.to_string(), digest(&p));
     }
     let text: String = got.iter().map(|(n, s)| format!("{s}  {n}\n")).collect();
 
