@@ -307,6 +307,9 @@ cargo build --release      # binary at target/release/taper
 cargo test
 ```
 
+Contributors (and Claude) should follow the project rules in
+[CLAUDE.md](CLAUDE.md).
+
 ## License
 
 TaperTools is free software under the GNU General Public License, version 3
