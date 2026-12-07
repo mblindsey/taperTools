@@ -29,7 +29,7 @@
 //! - [`effects`]: the mastering chain (mixer, recentering, width, EQ, plugins,
 //!   fades, normalization) behind `taper process` and the Process tab.
 //! - [`recenter`]: automatic recentering of an off-center stereo image.
-//! - [`plugins`]: hosting VST3 effect plugins.
+//! - [`plugins`]: hosting VST3, CLAP and (on macOS) Audio Unit effect plugins.
 //! - [`spectrum`]: spotting lossy-sourced "lossless" files.
 //!
 //! Trading and archiving:

@@ -146,32 +146,46 @@ energy from the stage, air handling, wind and mic handling that you barely
 hear but that makes the recording seem quieter and muddier. It's safe on
 almost every audience recording.
 
-## Plugins (VST3) {#plugins}
+## Plugins (VST3, CLAP, Audio Units) {#plugins}
 
 Plugins are add-on effects (compressors, de-noisers, reverbs, EQs) made by
-other companies, in the **VST3** format that most audio software uses. You
-can add them to the processing chain. They run after the EQ.
+other companies. TaperTools loads them in three formats: **VST3**, which most
+audio software uses; **CLAP**, a newer open format; and on a Mac **Audio
+Units** (AU), Apple's own, which includes the effects that come with macOS.
+You can add them to the processing chain. They run after the EQ. The list
+shows each plugin's format after its name, so a plugin installed as both
+VST3 and CLAP appears twice; either works.
 
 ### Finding plugins {#finding-plugins}
 
 **Find plugins** looks in the standard plugin folders:
 
-- Windows: `C:\Program Files\Common Files\VST3`
-- macOS: `/Library/Audio/Plug-Ins/VST3` and `~/Library/Audio/Plug-Ins/VST3`
-- Linux: `~/.vst3`, `/usr/lib/vst3` and `/usr/local/lib/vst3`
+- Windows: `C:\Program Files\Common Files\VST3` and
+  `C:\Program Files\Common Files\CLAP`
+- macOS: `/Library/Audio/Plug-Ins/VST3`, `/Library/Audio/Plug-Ins/CLAP`
+  and the same two under `~/Library/Audio/Plug-Ins`; Audio Units come from
+  macOS's own list of installed ones (those in
+  `/Library/Audio/Plug-Ins/Components`, `~/Library/Audio/Plug-Ins/Components`
+  and the ones apps bring)
+- Linux: `~/.vst3`, `/usr/lib/vst3`, `/usr/local/lib/vst3`, and `~/.clap`,
+  `/usr/lib/clap`, `/usr/local/lib/clap`
 
 Plugins elsewhere can be added to the list by naming their folder in the
 `TAPERTOOLS_PLUGIN_PATH` environment variable (several folders separated
-as in `PATH`).
-TaperTools loads plugins only from these folders: a project that names a
-plugin anywhere else (say, one from someone else pointing into the show
-folder) gets a message instead, so opening a project can't run a program
-you didn't install. See [Projects](projects.md).
+as in `PATH`); `VST3_PATH` and `CLAP_PATH` work too.
+TaperTools loads VST3 and CLAP plugins only from these folders: a project
+that names a plugin anywhere else (say, one from someone else pointing into
+the show folder) gets a message instead, so opening a project can't run a
+program you didn't install. Audio Units are always taken from macOS's list
+of installed ones, by name, never from a file a project points at. See
+[Projects](projects.md).
 
 Each plugin is tested in a separate process first, so a broken plugin is
 skipped (and listed in the log) instead of crashing TaperTools. Choose one
 from the list and press **Add**. **Rescan** looks again after you install
 more.
+
+![The list of plugins found: each name ends with its format, here one VST3 and two CLAP plugins](images/plugin-list-formats.png)
 
 The first time a plugin is added or used after TaperTools starts, it is
 also tried out in a separate copy of TaperTools: switched on, given a few
@@ -212,6 +226,15 @@ The FX chain window can be moved outside TaperTools' window too.
 **Settings** under a plugin shows its controls as plain sliders, with
 **reset** to go back to the default, for plugins without a window of their
 own (or when you'd rather use sliders).
+
+Some formats differ a little:
+
+- A **CLAP** plugin that only makes its own free-standing window (rather
+  than drawing inside one TaperTools gives it) opens that window instead.
+- An **Audio Unit** without an interface of its own opens in Apple's generic
+  view: a slider for each of its controls. Audio Units on a Mac are listed by
+  maker and name; the command line shows their ID (three four-letter codes)
+  where other plugins show their file.
 
 On Linux, plugin windows are X11 windows; under Wayland they show through
 XWayland, as in other recording programs.

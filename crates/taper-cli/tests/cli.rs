@@ -334,7 +334,7 @@ fn tracks_width_and_combine() {
     assert!(!ok && out.contains("unknown track setting"), "{out}");
 }
 
-/// Build the VST3 test plugin and return its single-file bundle.
+/// Build the test plugin (VST3 and CLAP in one library) and return it.
 fn gain_plugin() -> std::path::PathBuf {
     // Built once: tests run in parallel, and a second build can replace
     // the library while another test is copying it.
@@ -371,16 +371,26 @@ fn plugin_scan_survives_broken_plugins() {
     std::fs::create_dir(&plugs).unwrap();
     std::fs::copy(gain_plugin(), plugs.join("Gain.vst3")).unwrap();
     std::fs::write(plugs.join("Broken.vst3"), b"not a plugin").unwrap();
+    // The test library is a CLAP plugin too.
+    std::fs::copy(gain_plugin(), plugs.join("Gain.clap")).unwrap();
+    std::fs::write(plugs.join("Broken.clap"), b"not a plugin").unwrap();
     let (ok, out) = taper(&["plugins", "list", "-p", plugs.to_str().unwrap()], d);
     assert!(ok, "{out}");
     assert!(out.contains("Gain"), "{out}");
     assert!(out.contains("skipped") && out.contains("Broken.vst3"), "{out}");
+    assert!(out.contains("Gain (CLAP)") && out.contains("Delayed Gain (CLAP)"), "{out}");
+    assert!(out.lines().any(|l| l.contains("Gain (CLAP)") && l.contains("CLAP ")), "{out}");
+    assert!(!out.contains("Test Synth"), "instruments aren't listed: {out}");
+    assert!(out.contains("Broken.clap"), "{out}");
     write_cd_wav(&d.join("t.wav"), 2352 * 75, 6);
-    let gain = plugs.join("Gain.vst3");
-    let spec = format!("{}|Gain=0.5", gain.display());
-    let (ok, out) = taper(&["process", "t.wav", "--plugin", &spec], d);
-    assert!(ok, "{out}");
-    assert!(d.join("t-processed.wav").exists());
+    for (bundle, out_name) in [("Gain.vst3", "t-processed.wav"), ("Gain.clap", "t-processed.wav")] {
+        let _ = std::fs::remove_file(d.join(out_name));
+        let gain = plugs.join(bundle);
+        let spec = format!("{}|Gain=0.5", gain.display());
+        let (ok, out) = taper(&["process", "t.wav", "--plugin", &spec], d);
+        assert!(ok, "{bundle}: {out}");
+        assert!(d.join(out_name).exists(), "{bundle}");
+    }
 }
 
 /// A plugin that crashes when loaded is tried in a helper copy first, so

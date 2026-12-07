@@ -248,7 +248,7 @@ tip = "The level of the whole mix (the Level section's extra gain). Double-click
 doc = "editor.md#mixer-dock"
 
 [mixer.fx]
-tip = """Open this track's effect chain: add VST3 plugins, put them in order and switch each one on or off. The
+tip = """Open this track's effect chain: add VST3, CLAP or Audio Unit plugins, put them in order and switch each one on or off. The
 number says how many plugins it has."""
 doc = "editor.md#fx-chains"
 
@@ -685,11 +685,11 @@ tip = "Add a high-pass filter at 40 Hz to remove stage rumble, wind and handling
 doc = "process.md#rumble-filter"
 
 [process.plugins]
-tip = "Use VST3 effect plugins (the plugin format most audio software uses) as part of the processing."
+tip = "Use effect plugins (VST3, CLAP, and Audio Units on a Mac) as part of the processing."
 doc = "process.md#plugins"
 
 [process.find_plugins]
-tip = "Look for VST3 plugins in the standard plugin folders. Each one is tested on its own, so a broken plugin can't crash TaperTools."
+tip = "Look for VST3 and CLAP plugins in the standard plugin folders (and Audio Units on a Mac). Each one is tested on its own, so a broken plugin can't crash TaperTools."
 doc = "process.md#finding-plugins"
 
 [process.plugin_pick]

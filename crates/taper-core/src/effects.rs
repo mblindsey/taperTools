@@ -1,5 +1,5 @@
 //! Simple mastering for a set of tracks: a track mixer (per-channel EQ,
-//! gain, pan, polarity, mute and solo), stereo width, EQ, VST3 plugins, fade
+//! gain, pan, polarity, mute and solo), stereo width, EQ, VST3/CLAP/AU plugins, fade
 //! in on the first track and out on the last, loudness or peak normalization
 //! with a true-peak ceiling, and dither on the way to the output bit depth.
 //! This is what `taper process` and the Process tab run.
