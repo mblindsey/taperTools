@@ -274,7 +274,7 @@ impl App {
             }
 
             ui.separator();
-            help::section(ui, "Plugins (VST3)", "process.plugins");
+            help::section(ui, "Plugins (VST3, CLAP, AU)", "process.plugins");
             ui.horizontal(|ui| {
                 ui.checkbox(&mut p.master_fx_on, "Master chain on").help("mixer.fx_chain_on");
                 if ui.button("Open in a window").help("mixer.fx").clicked() {
@@ -634,9 +634,11 @@ fn chain_ui(
                 }
             }
         } else if scanned {
-            ui.label("No VST3 effect plugins found in the standard folders.");
+            ui.label("No effect plugins (VST3, CLAP or Audio Units) found in the standard folders.");
         } else {
-            ui.weak("Find plugins first: it looks in the standard VST3 folders.");
+            ui.weak(
+                "Find plugins first: it looks in the standard VST3 and CLAP folders, and for Audio Units on a Mac.",
+            );
         }
     });
     if !error.is_empty() {
