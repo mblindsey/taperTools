@@ -294,11 +294,8 @@ enum Cmd {
     /// Add or remove TaperTools' right-click menus in Finder, Explorer or Linux file managers
     #[command(subcommand)]
     Integrate(IntegrateCmd),
-    /// Rip an audio CD securely, checked against AccurateRip
+    /// Rip a CD of live music (such as a traded CD-R) securely: every sector read twice, re-read where it differs
     Rip(RipArgs),
-    /// Disc IDs of a CD's tracks, and their names from MusicBrainz and GnuDB
-    #[command(subcommand)]
-    Disc(DiscCmd),
     /// Show TaperTools' license and the notices of the code it includes
     Licenses,
 }
@@ -764,72 +761,29 @@ struct RipArgs {
     /// The drive: /dev/sr0 (Linux), /dev/rdisk4 (macOS), D: (Windows). Default: the first one found
     #[arg(long)]
     drive: Option<String>,
-    /// The drive's read offset correction in samples (see AccurateRip's drive list). Saved for next time
+    /// The drive's read offset correction in samples, from published lists of drive offsets. Saved for next time
     #[arg(long, allow_hyphen_values = true)]
     offset: Option<i32>,
-    /// Find the drive's read offset with this disc (any CD in the AccurateRip database), save it, and exit
-    #[arg(long)]
-    find_offset: bool,
-    /// Read once instead of twice (faster; AccurateRip still checks the result)
+    /// Read once instead of twice (faster, but nothing checks the result)
     #[arg(long)]
     burst: bool,
-    /// Most re-reads of a stretch whose reads disagree
+    /// Most re-reads of a stretch whose reads disagree (raise it for a fading CD-R)
     #[arg(long, default_value_t = 20)]
     max_rereads: u32,
+    /// Don't use the drive's C2 error pointers (for a drive whose C2 flags are unreliable)
+    #[arg(long)]
+    no_c2: bool,
+    /// Read speed, e.g. 4 for 4x (default: as fast as the drive goes, 4x for CD-RW). Slower helps worn discs
+    #[arg(long)]
+    speed: Option<u16>,
+    /// Remove pre-emphasis from tracks flagged with it (default: keep them as on the disc)
+    #[arg(long)]
+    deemphasize: bool,
     /// Only these tracks, e.g. 1,3-5
     #[arg(long, value_delimiter = ',')]
     tracks: Vec<String>,
-    /// Don't look the disc up in MusicBrainz / GnuDB
-    #[arg(long)]
-    no_lookup: bool,
-    /// Use lookup match N (default: the first)
-    #[arg(long, default_value_t = 1)]
-    pick: usize,
-    /// Your email address, to ask GnuDB too (default: the profile's GnuDB email)
-    #[arg(long)]
-    gnudb_email: Option<String>,
-    /// Profile to take the GnuDB email address from
-    #[arg(long)]
-    profile: Option<String>,
-    /// Don't check the tracks against AccurateRip
-    #[arg(long)]
-    no_accuraterip: bool,
     #[command(flatten)]
     out: OutArgs,
-}
-
-/// The tracks of one CD: a file per track, or one file and its cue sheet.
-#[derive(Args)]
-struct DiscTracks {
-    /// The disc's tracks in order (or a folder of them), or one file with --cue
-    #[arg(required = true)]
-    files: Vec<PathBuf>,
-    /// A cue sheet for a single-file rip of the whole disc
-    #[arg(long)]
-    cue: Option<PathBuf>,
-}
-
-#[derive(Subcommand)]
-enum DiscCmd {
-    /// Show the disc's MusicBrainz, freedb (GnuDB) and AccurateRip IDs
-    Id(DiscTracks),
-    /// Look the disc up in MusicBrainz (and GnuDB, with your email address) for artist, album and track names
-    Lookup {
-        #[command(flatten)]
-        tracks: DiscTracks,
-        /// Your email address, to ask GnuDB too (default: the profile's GnuDB email)
-        #[arg(long)]
-        gnudb_email: Option<String>,
-        /// Profile to take the GnuDB email address from
-        #[arg(long)]
-        profile: Option<String>,
-        /// Write the tags of match N (from the list) to the track files
-        #[arg(long, value_name = "N")]
-        tag: Option<usize>,
-        /// Write the titles of match N to this file, one per line (for --titles of render and tags)
-        #[arg(long, value_name = "FILE", requires = "tag")]
-        titles: Option<PathBuf>,
-    },
 }
 
 #[derive(Subcommand)]
@@ -977,20 +931,6 @@ fn rip_cmd(a: RipArgs) -> Result<bool> {
         }
         Progress::Note(n) => eprintln!("\n  {n}"),
     };
-    if a.find_offset {
-        let found = rip::detect_offset(drive.as_mut(), &mut progress)?;
-        let Some(&(off, conf)) = found.first() else {
-            println!("No read offset matched AccurateRip with this disc; try another popular CD.");
-            return Ok(false);
-        };
-        for (o, c) in found.iter().take(5) {
-            println!("  offset {o:+}: confidence {c}");
-        }
-        store.drive_offsets.insert(name.clone(), off);
-        store.save()?;
-        println!("Read offset of {name}: {off:+} (confidence {conf}); saved.");
-        return Ok(true);
-    }
     let offset = match a.offset {
         Some(o) => {
             if store.drive_offsets.get(&name) != Some(&o) {
@@ -999,145 +939,36 @@ fn rip_cmd(a: RipArgs) -> Result<bool> {
             }
             o
         }
-        None => match store.drive_offsets.get(&name) {
-            Some(&o) => o,
-            None => bail!(
-                "the read offset of {name} isn't known yet: give it with --offset N (from AccurateRip's list of \
-                 drives, http://www.accuraterip.com/driveoffsets.htm), or find it with --find-offset and a popular CD. \
-                 --offset 0 rips without correction"
-            ),
-        },
+        None => store.drive_offsets.get(&name).copied().unwrap_or_else(|| {
+            eprintln!(
+                "note: the read offset of {name} isn't set, so the rip isn't offset-corrected. That is \
+                 inaudible, but rips from other drives will differ by a few samples. Set it once with --offset N."
+            );
+            0
+        }),
     };
-    let info = if a.no_lookup {
-        None
-    } else {
-        let toc = drive.read_toc()?.toc;
-        let email = match &a.gnudb_email {
-            Some(e) => Some(e.clone()),
-            None => store.pick(a.profile.as_deref())?.and_then(|p| p.gnudb_email.clone()),
-        };
-        match taper_core::disc::lookup(&toc, email.as_deref()) {
-            Ok(found) if !found.is_empty() => {
-                for (i, d) in found.iter().enumerate() {
-                    eprintln!(
-                        "  {}. {} - {} ({}) [{}]",
-                        i + 1,
-                        d.artist,
-                        d.title,
-                        d.date.clone().unwrap_or_default(),
-                        d.source
-                    );
-                }
-                let d = found.get(a.pick.wrapping_sub(1)).ok_or_else(|| anyhow!("there is no match {}", a.pick))?;
-                eprintln!("Using {}. {} - {}", a.pick, d.artist, d.title);
-                Some(d.clone())
-            }
-            Ok(_) => {
-                eprintln!("No lookup match; tracks are named by number.");
-                None
-            }
-            Err(e) => {
-                eprintln!("Lookup failed ({e}); tracks are named by number.");
-                None
-            }
-        }
-    };
+    let dtoc = drive.read_toc()?;
+    let emph = dtoc.emphasized();
+    if !emph.is_empty() && !a.deemphasize {
+        eprintln!(
+            "note: tracks {emph:?} were recorded with pre-emphasis. They are kept as on the disc (flagged in the cue \
+             sheet); add --deemphasize to remove it."
+        );
+    }
     let opts = RipOptions {
         offset,
-        read: ReadOptions { secure: !a.burst, max_rereads: a.max_rereads, ..Default::default() },
+        read: ReadOptions { secure: !a.burst, max_rereads: a.max_rereads, c2: !a.no_c2, ..Default::default() },
         spec: a.out.spec(OutputFormat::Flac),
         dir: a.out.dir.clone().unwrap_or_else(|| PathBuf::from(".")),
-        info,
+        info: None,
         tracks: track_list(&a.tracks)?,
-        accuraterip: !a.no_accuraterip,
+        deemphasize: a.deemphasize,
+        speed: a.speed,
     };
     let report = rip::rip(drive.as_mut(), &opts, &mut progress, &|| false)?;
     println!("{}", report.log_text);
     println!("Tracks, log and cue sheet in {}", report.folder.display());
     Ok(report.ok)
-}
-
-fn disc_toc(t: &DiscTracks) -> Result<(Vec<PathBuf>, taper_core::disc::Toc)> {
-    let files = audio_inputs(&t.files)?;
-    let (toc, warnings) = taper_core::disc::toc_from_files(&files, t.cue.as_deref())?;
-    for w in warnings {
-        eprintln!("warning: {w}");
-    }
-    Ok((files, toc))
-}
-
-fn disc_cmd(c: DiscCmd) -> Result<bool> {
-    use taper_core::disc;
-    match c {
-        DiscCmd::Id(t) => {
-            let (_, toc) = disc_toc(&t)?;
-            let (ar1, ar2) = toc.accuraterip_ids();
-            println!("Tracks:          {}", toc.tracks.len());
-            let frames = (toc.seconds() * 75.0).round() as u64;
-            println!("Length:          {}:{:02}.{:02}", frames / 4500, frames / 75 % 60, frames % 75);
-            println!("MusicBrainz ID:  {}", toc.musicbrainz_id());
-            println!("freedb ID:       {:08x}", toc.freedb_id());
-            println!("AccurateRip IDs: {ar1:08x}-{ar2:08x}");
-            println!("TOC:             {}", toc.musicbrainz_toc().replace('+', " "));
-            Ok(true)
-        }
-        DiscCmd::Lookup { tracks, gnudb_email, profile, tag, titles } => {
-            let (files, toc) = disc_toc(&tracks)?;
-            let email = match gnudb_email {
-                Some(e) => Some(e),
-                None => Store::load()?.pick(profile.as_deref())?.and_then(|p| p.gnudb_email.clone()),
-            };
-            let found = disc::lookup(&toc, email.as_deref())?;
-            if found.is_empty() {
-                println!(
-                    "No match for disc {} in MusicBrainz{}.",
-                    toc.musicbrainz_id(),
-                    if email.is_some() { " or GnuDB" } else { "" }
-                );
-                if email.is_none() {
-                    println!("(GnuDB is asked too when you give your email address: --gnudb-email, or `taper profile set NAME --gnudb-email ...`.)");
-                }
-                return Ok(false);
-            }
-            for (i, d) in found.iter().enumerate() {
-                let mut extra: Vec<String> = d.date.iter().cloned().collect();
-                extra.extend(d.detail.iter().cloned());
-                if let Some((n, of)) = d.disc {
-                    extra.push(format!("disc {n} of {of}"));
-                }
-                println!("{}. {} - {} ({}) [{}]", i + 1, d.artist, d.title, extra.join(", "), d.source);
-                for (j, t) in d.tracks.iter().enumerate() {
-                    match &t.artist {
-                        Some(a) => println!("   {:>2}. {a} - {}", j + 1, t.title),
-                        None => println!("   {:>2}. {}", j + 1, t.title),
-                    }
-                }
-                println!("   {}", d.url);
-            }
-            let Some(n) = tag else { return Ok(true) };
-            let d = found.get(n.wrapping_sub(1)).ok_or_else(|| anyhow!("there is no match {n}"))?;
-            if let Some(path) = titles {
-                let text: String = d.tracks.iter().map(|t| format!("{}\n", t.title)).collect();
-                taper_core::util::write_file_replacing(&path, text.as_bytes())?;
-                println!("wrote {}", path.display());
-            }
-            if tracks.cue.is_some() {
-                println!("(Tags go on one file per track: split the file first, then tag the tracks.)");
-                return Ok(true);
-            }
-            let mut ok = true;
-            for (i, f) in files.iter().enumerate() {
-                match tags::write(f, &disc::track_tags(d, i), WriteMode::Merge) {
-                    Ok(()) => println!("tagged {}", f.display()),
-                    Err(e) => {
-                        ok = false;
-                        eprintln!("FAILED {}: {e}", f.display());
-                    }
-                }
-            }
-            Ok(ok)
-        }
-    }
 }
 
 fn audio_inputs(files: &[PathBuf]) -> Result<Vec<PathBuf>> {
@@ -1447,7 +1278,6 @@ fn run(cmd: Cmd) -> Result<bool> {
         Cmd::Tags(t) => tags_cmd(t),
         Cmd::Skt(c) => skt_cmd(c),
         Cmd::Integrate(c) => integrate_cmd(c),
-        Cmd::Disc(c) => disc_cmd(c),
         Cmd::Rip(a) => rip_cmd(a),
     }
 }
@@ -2906,9 +2736,6 @@ struct ProfileSetArgs {
     /// Your archive.org S3 secret key
     #[arg(long)]
     archive_secret_key: Option<String>,
-    /// Your email address for GnuDB CD lookups (GnuDB requires one; without it only MusicBrainz is asked)
-    #[arg(long)]
-    gnudb_email: Option<String>,
     /// Make this the default profile
     #[arg(long)]
     default: bool,
@@ -2932,7 +2759,6 @@ fn describe_profile(p: &Profile, is_default: bool) -> String {
     line("setlist.fm:", &hidden(&p.setlistfm_key));
     line("phish.net:", &hidden(&p.phishnet_key));
     line("archive.org:", &hidden(&p.archive_access_key));
-    line("GnuDB email:", &p.gnudb_email);
     s
 }
 
@@ -2970,7 +2796,6 @@ fn profile_cmd(c: ProfileCmd) -> Result<bool> {
             set(&mut p.phishnet_key, a.phishnet_key);
             set(&mut p.archive_access_key, a.archive_access_key);
             set(&mut p.archive_secret_key, a.archive_secret_key);
-            set(&mut p.gnudb_email, a.gnudb_email);
             if let Some(t) = a.folder_tags {
                 p.folder_tags = t.into_iter().filter(|t| !t.is_empty()).collect();
             }

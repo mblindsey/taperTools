@@ -12,6 +12,18 @@ hold sounds far louder than full scale without clipping, so the level can be
 fixed afterwards. Reducing bit depth should be done with
 [dither](#dither).
 
+## C2 error pointers {#c2}
+
+A CD drive's own flags for bytes it couldn't correct after the disc's
+built-in error correction. They are an early sign of a scratched disc or a
+CD-R whose dye is fading. TaperTools re-reads flagged sectors when
+[ripping](rip.md#c2-error-pointers).
+
+## CD-Text {#cd-text}
+
+Album, performer and track titles written onto a CD itself, usually by
+the CD burner. TaperTools uses them to [name and tag a rip](rip.md#cd-text).
+
 ## Checksum {#checksum}
 
 A short code calculated from a file's contents (MD5, CRC32 and others). If
@@ -26,6 +38,13 @@ Sound pushed past it gets its peaks chopped flat, which sounds like crackling or
 distortion. Clipping in a recording can't really be undone, so record with
 headroom (peaks around -6 to -12 dBFS) and use a
 [true-peak ceiling](process.md#true-peak-ceiling) when raising the level.
+
+## DAO and TAO {#dao-tao}
+
+Two ways of burning a CD. **Disc-at-once** (DAO) writes the whole disc in
+one go, so tracks run into each other with no gap: the way to burn a live
+show. **Track-at-once** (TAO) writes each track separately, with a
+2-second gap before every one. See [gaps when ripping](rip.md#gaps-and-hidden-tracks).
 
 ## Decibel (dB) {#decibel}
 
@@ -84,12 +103,31 @@ mixed. See [Polarity](process.md#polarity).
 A single WAV file holding many channels, as written by multitrack field
 recorders. See [Polywav files](polywav.md).
 
+## Pre-emphasis {#pre-emphasis}
+
+A treble boost some CDs and DAT recordings were made with, flagged on the
+disc so that players undo it. Audio with pre-emphasis sounds too bright
+where the flag is ignored; [de-emphasis](tools.md#de-emphasis) removes
+it. See [ripping](rip.md#pre-emphasis).
+
+## Pregap {#pregap}
+
+The stretch before a CD track's start (its index 00) that a player counts
+down through: the gap between tracks, or hidden audio before track 1. A
+cue sheet keeps it as `INDEX 00`.
+
 ## RF64 {#rf64}
 
 A WAV file for audio over 4 GB, the most a plain WAV can describe: the same
 layout with 64-bit sizes in an extra `ds64` chunk. Also called BW64.
 TaperTools reads RF64 files, and the [Record](record.md#files-and-splitting)
 tab writes one when a take isn't split into parts.
+
+## Read offset {#read-offset}
+
+The fixed number of samples every CD drive model starts reading early or
+late. Correcting it makes rips from different drives identical. See
+[Rip a CD](rip.md#read-offset).
 
 ## Sample rate {#sample-rate}
 

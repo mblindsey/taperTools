@@ -113,10 +113,8 @@ enum Msg {
     Poly(PathBuf, String, Vec<PolyChannel>),
     /// Plugins found by a scan.
     Plugins(Vec<taper_core::plugins::PluginInfo>),
-    /// Matches from a CD lookup.
-    Disc(Vec<taper_core::disc::DiscInfo>),
-    /// A drive's read offset, found from AccurateRip.
-    DriveOffset(i32),
+    /// What Read disc found in a CD drive.
+    Disc(Box<cd::DiscPreview>),
     /// Files to add to the Files tab (a rip's tracks).
     AddFiles(Vec<PathBuf>),
 }
@@ -525,17 +523,7 @@ impl App {
                     self.poly.format = fmt;
                     self.poly.channels = rows;
                 }
-                Msg::Disc(found) => {
-                    self.cd.matches = found;
-                    self.cd.chosen = 0;
-                }
-                Msg::DriveOffset(o) => {
-                    self.cd.offset = o;
-                    if !self.cd.offset_for.is_empty() {
-                        self.store.drive_offsets.insert(self.cd.offset_for.clone(), o);
-                        let _ = self.store.save();
-                    }
-                }
+                Msg::Disc(p) => self.cd.disc = Some(*p),
                 Msg::AddFiles(paths) => added = paths,
                 Msg::Done { ok } => finished = Some(ok),
             }
@@ -1453,7 +1441,7 @@ impl App {
              for example making MP3s from FLACs you made earlier, or checking a download's checksums.",
         );
         egui::ScrollArea::vertical().id_salt("tools").auto_shrink(false).show(ui, |ui| {
-            let sections: [(&str, &str, ToolSection); 11] = [
+            let sections: [(&str, &str, ToolSection); 10] = [
                 ("Convert", "tools.convert", App::convert_section),
                 ("Checksums and checks", "tools.verify", App::verify_section),
                 ("Fix sector boundary errors (SBEs)", "tools.fix", App::fix_section),
@@ -1467,7 +1455,6 @@ impl App {
                     App::shntool_section,
                 ),
                 ("Right-click menus", "tools.menus", App::menus_section),
-                ("CD lookup (MusicBrainz, GnuDB)", "tools.cd_lookup", App::cd_lookup_section),
                 ("Rip a CD", "tools.rip", App::rip_section),
             ];
             for (title, key, f) in sections {
