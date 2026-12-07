@@ -162,12 +162,14 @@ impl SeekEntry {
             bitshift: u16_at(22),
             ..Default::default()
         };
-        for c in 0..2 {
-            for i in 0..3 {
-                e.history[c][i] = i32_at(24 + c * 12 + i * 4);
+        for (c, h) in e.history.iter_mut().enumerate() {
+            for (i, v) in h.iter_mut().enumerate() {
+                *v = i32_at(24 + c * 12 + i * 4);
             }
-            for i in 0..4 {
-                e.means[c][i] = i32_at(48 + c * 16 + i * 4);
+        }
+        for (c, m) in e.means.iter_mut().enumerate() {
+            for (i, v) in m.iter_mut().enumerate() {
+                *v = i32_at(48 + c * 16 + i * 4);
             }
         }
         e

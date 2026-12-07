@@ -49,9 +49,10 @@ fn decoder_matches_the_source() {
         let bytes = std::fs::read(&shn).unwrap();
         let (info, d) = shorten::decode(&bytes).unwrap();
         assert_eq!(info.channels, ch as u32);
-        for c in 0..ch as usize {
-            assert_eq!(d.channels[c].len(), frames, "channel {c}");
-            for (i, &v) in d.channels[c].iter().enumerate() {
+        assert_eq!(d.channels.len(), ch as usize);
+        for (c, samples) in d.channels.iter().enumerate() {
+            assert_eq!(samples.len(), frames, "channel {c}");
+            for (i, &v) in samples.iter().enumerate() {
                 let at = (i * ch as usize + c) * 2;
                 let want = i16::from_le_bytes([data[at], data[at + 1]]) as i32;
                 assert_eq!(v, want, "channel {c} sample {i}");
