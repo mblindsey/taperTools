@@ -1,6 +1,26 @@
 # Changes
 
-## Unreleased
+## 0.1.8
+
+### Changed: simpler tabs
+- The tabs no longer carry numbers: **Files**, **Show info**, **Editor**,
+  **Render**, **Upload** and **Tools**. **Show info** moved up to second,
+  next to Files, since a show's details are usually filled in right after
+  the recording is added.
+
+### Changed: Editor pane buttons at the top left
+- The buttons that show and hide the Editor's panes (**Processing**,
+  **Mixer**, **Split list**) moved from the end of the toolbar to a
+  **Show:** row at the top left of the tab, where they stay put whichever
+  panes are open.
+- A new **Log** button there shows and hides the log at the bottom of the
+  window. Right-click any of them for **Reset layout**, as before.
+
+### Changed: clearer bit depths
+- The bit depth lists on Render and Tools › Resample read **16-bit**,
+  **24-bit**, **32-bit integer** and **32-bit float** in place of 16, 24,
+  32 and 32f. Projects and settings are unchanged, and `taper` still takes
+  `-b 32` and `-b 32f`.
 
 ### Changed: releases are automatic
 - Merging a version bump to main tags `v<version>` and publishes the

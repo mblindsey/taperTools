@@ -13,19 +13,20 @@ Monkey's Audio, Shorten, TTA and Apple Lossless), so there is nothing else to
 install.
 
 There are two programs: `taper`, the command-line tool, and `tapertools`, the
-desktop app. The app follows the taping workflow: **1 Files** (add the
-recording), **2 Editor** (split it into tracks, trim the head and tail, with
-fades, a track mixer, EQ and VST® 3, CLAP and Audio Unit plugins), **3 Render** (write the finished tracks with tags,
-checksums and an info file) and **4 Upload** (the Live Music Archive or its
-Taper's Section, a NAS or cloud folder, or a torrent), plus **Show info** and **Tools** for
+desktop app. The app follows the taping workflow: **Files** (add the
+recording), **Show info** (the show's details for the tags and the info
+file), **Editor** (split it into tracks, trim the head and tail, with
+fades, a track mixer, EQ and VST® 3, CLAP and Audio Unit plugins), **Render** (write the finished tracks with tags,
+checksums and an info file) and **Upload** (the Live Music Archive or its
+Taper's Section, a NAS or cloud folder, or a torrent), plus **Tools** for
 one-off jobs.
 
 ![The TaperTools editor: a four-channel show with track lanes, the mixer along the bottom and the split list on the right](docs/src/images/tapertools-editor.png)
 
 | | |
 |---|---|
-| ![The Files tab](docs/src/images/files-tab.png) **1 Files**: a recorder's parts, joined into one recording | ![The Render tab](docs/src/images/render-tab.png) **3 Render**: format, tags, checksums and info file in one pass |
-| ![The Upload tab](docs/src/images/upload-lma.png) **4 Upload**: straight to the Live Music Archive or the Taper's Section | ![Tools › shntool functions](docs/src/images/tools-shntool-len-by-disc.png) **Tools**: shntool's jobs, such as len by disc |
+| ![The Files tab](docs/src/images/files-tab.png) **Files**: a recorder's parts, joined into one recording | ![The Render tab](docs/src/images/render-tab.png) **Render**: format, tags, checksums and info file in one pass |
+| ![The Upload tab](docs/src/images/upload-lma.png) **Upload**: straight to the Live Music Archive or the Taper's Section | ![Tools › shntool functions](docs/src/images/tools-shntool-len-by-disc.png) **Tools**: shntool's jobs, such as len by disc |
 
 ## User guide
 
@@ -198,11 +199,13 @@ taper process --combine L.wav R.wav -t 1,pan=L80 -t 2,pan=R80 -o show.flac
 
 ### Rendering a show
 
-The desktop app follows a taping session: **1 Files** (the recording: one
-WAV, the parts a recorder split at the 2 GB limit, or a polywav), **2 Editor**
-(listen, fix the sound, mark the songs), **3 Render** (write the finished
-tracks) and **4 Upload** (share them: the Live Music Archive or its
-Taper's Section, a copy to a NAS or a Dropbox / Google Drive / Box / OneDrive folder, or a .torrent), with **Show info** for the tags and the info file. Nothing is written
+The desktop app follows a taping session: **Files** (the recording: one
+WAV, the parts a recorder split at the 2 GB limit, or a polywav), **Show
+info** (the details for the tags and the info file), **Editor** (listen,
+fix the sound, mark the songs), **Render** (write the finished tracks) and
+**Upload** (share them: the Live Music Archive or its Taper's Section, a
+copy to a NAS or a Dropbox / Google Drive / Box / OneDrive folder, or a
+.torrent). Nothing is written
 until you render, and your original files are never changed. **Save project**
 keeps all of it in a `.ttproj` file, and Render saves one with the tracks.
 
@@ -296,8 +299,8 @@ taper torrent create flac16 -t https://tracker.example/announce --private
    .txt generation, taper file naming, band abbreviation lookup, setlist
    lookup from setlist.fm and band fan sites (phish.net, elgoose.net,
    jerrybase.com and more), saved taper profiles (name, email, gear).
-4. **Desktop app** (done): tabs that follow the taping workflow (1 Files,
-   2 Editor, 3 Render, 4 Upload, plus Show info and Tools) with drag and
+4. **Desktop app** (done): tabs that follow the taping workflow (Files,
+   Show info, Editor, Render, Upload, plus Tools) with drag and
    drop, a job queue, tooltips with Learn more links into the user guide,
    and projects (`.ttproj`) that save the whole show. Files joins a
    recorder's 2 GB parts and handles polywavs; Render writes tracks, tags,

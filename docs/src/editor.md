@@ -1,6 +1,6 @@
 # Editor {#editor-tab}
 
-The Editor is step 2: where the show is made to sound right and cut into
+The Editor is where the show is made to sound right and cut into
 tracks. It shows the waveform (a picture of the sound: tall where it's loud,
 flat where it's quiet), lets you listen, set up the
 [processing](process.md) (fades, the track mixer, EQ, plugins and level),
@@ -55,6 +55,7 @@ it to jump anywhere.
 
 The Editor is laid out like a recording program's main window:
 
+- the **Show:** row at the top left, with a button for each pane;
 - the **recording** row and the **toolbar** along the top (transport,
   zoom, splits), with the clipping summary and the
   [Recenter stereo](#recenter) row under it;
@@ -69,11 +70,12 @@ The Editor is laid out like a recording program's main window:
 
 ![The Editor: track lanes, the mixer dock and the split list](images/editor-lanes-and-mixer.png)
 
-**Processing**, **Mixer** and **Split list** in the toolbar show and hide
-the panel, the dock and the list, to give the waveform more room (they
+**Processing**, **Mixer**, **Split list** and **Log** in the **Show:** row
+at the top left of the tab show and hide the panel, the dock, the list and
+the log at the bottom of the window, to give the waveform more room (they
 slide in and out). Drag the edge of any of them to resize it, double-click
 the edge to put it back to its starting size, or drag it past its smallest
-size to close it. Right-click any of the three buttons for **Reset
+size to close it. Right-click any of the four buttons for **Reset
 layout**. The track lanes always keep room for the waveform, and the sizes
 are remembered the next time you open TaperTools. See
 [Panes](getting-started.md#panes).

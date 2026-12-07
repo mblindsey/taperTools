@@ -1,6 +1,6 @@
 # Render {#render-tab}
 
-Render is step 3, the last one: when the recording sounds right in the
+Render makes the finished files: when the recording sounds right in the
 [Editor](editor.md) and the details are filled in on
 [Show info](show-info.md), Render writes the finished tracks. In one pass
 it:
@@ -44,9 +44,9 @@ To make MP3s later from FLACs you've already rendered, use
 ## Bit depth {#bit-depth}
 
 How many bits each sample uses, which sets how quiet the quietest detail can
-be. **16** is CD quality, **24** is what most recorders use, **32** is
-32-bit whole numbers and **32f** is 32-bit floating point (WAV, AIFF and
-WavPack only). **as recorded** keeps the recording's own. See
+be. **16-bit** is CD quality, **24-bit** is what most recorders use,
+**32-bit integer** is 32-bit whole numbers and **32-bit float** is 32-bit
+floating point (WAV, AIFF and WavPack only). **as recorded** keeps the recording's own. See
 [bit depth](glossary.md#bit-depth).
 
 ## Sample rate {#sample-rate}
