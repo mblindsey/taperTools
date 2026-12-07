@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Added: secure CD ripping
+- **Tools › Rip a CD** and **`taper rip`** rip audio CDs securely: every
+  sector is read twice, and where the reads differ that stretch is read
+  again (up to 20 times, with the drive's cache flushed in between) until
+  three reads agree. Sectors that never settle or can't be read are listed
+  in the log with their times.
+- The drive's **read offset** is corrected; it's remembered per drive, and
+  **Find offset** (`--find-offset`) works it out from any CD in the
+  AccurateRip database.
+- Every track is checked against **AccurateRip**. Tracks are named and
+  tagged from a MusicBrainz/GnuDB lookup; a log, a cue sheet and an `.ffp`
+  go with them, and the tracks join the Files tab.
+- Linux (SCSI generic), macOS (the CD media calls) and Windows (the CD-ROM
+  driver's raw reads, no administrator rights), with no extra libraries.
+
 ### Added: right-click menus in Finder, Explorer and Linux file managers
 - **Tools › Right-click menus** adds a TaperTools menu for audio files,
   checksum files and folders: Open in TaperTools, Show lengths and

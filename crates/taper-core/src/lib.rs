@@ -88,6 +88,7 @@ pub mod project;
 pub mod recenter;
 pub mod render;
 pub mod resample;
+pub mod rip;
 pub mod setlists;
 pub mod silence;
 pub mod spectrum;
