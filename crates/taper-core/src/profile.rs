@@ -45,6 +45,9 @@ pub struct Profile {
     pub archive_access_key: Option<String>,
     /// The secret half of the archive.org S3 key pair.
     pub archive_secret_key: Option<String>,
+    /// The email address to send GnuDB with CD lookups (GnuDB requires
+    /// one); GnuDB isn't asked when it's not set.
+    pub gnudb_email: Option<String>,
 }
 
 /// Everything in `profiles.toml`.
