@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Fixed: resizing panes
+- The Editor's **Processing** panel, **Mixer** and **Split list**, the
+  Files tab's **Recording** section and the log now share one pane
+  helper and behave alike. A pane stays the size you drag it to: what's
+  inside wraps or scrolls instead of pushing it wider (the Processing
+  panel used to grow to about 650 points and couldn't be made narrower).
+- Panes leave room for the rest of the window, so in a small window the
+  waveform no longer shrinks to a sliver, the split list no longer
+  disappears, and the track lanes no longer run under the mixer. The
+  Editor's toolbar rows wrap instead of running off the right edge.
+- Double-click a divider to reset that pane; drag a pane past its
+  smallest size to close it; panes slide open and closed. Right-click
+  **Processing**, **Mixer** or **Split list** for **Reset layout**.
+- Pane sizes, closed panes and the window's size are remembered between
+  sessions (`layout.toml` in the settings folder).
+- A plugin chain window keeps its note in view however long the chain is.
+
 ### Added: recorder metadata and timecode (Broadcast WAV, iXML, RF64)
 - TaperTools reads what field recorders write besides the audio: the
   Broadcast WAV `bext` chunk (recorder, start date and time, time

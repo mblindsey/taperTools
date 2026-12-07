@@ -271,8 +271,6 @@ pub(crate) struct EditorState {
     dragging_handle: Option<Handle>,
     pub(crate) snap: bool,
     audition: bool,
-    /// The processing panel is showing.
-    pub(crate) show_processing: bool,
     player: Option<Player>,
     meter: Meter,
     options_key: String,
@@ -299,9 +297,6 @@ pub(crate) struct EditorState {
     marker_labels: Vec<(u64, String)>,
     /// A meter for each mixer track.
     track_meters: Vec<meter::TrackMeter>,
-    /// The mixer dock and the split list are showing.
-    show_mixer: bool,
-    show_splits: bool,
     /// The recording the mixer's tracks were last made for.
     pub(crate) tracks_for: Option<Recording>,
     /// The split the setlist fills from (0-based).
@@ -334,7 +329,6 @@ impl Default for EditorState {
             dragging_handle: None,
             snap: true,
             audition: true,
-            show_processing: true,
             player: None,
             meter: Meter::default(),
             options_key: String::new(),
@@ -355,8 +349,6 @@ impl Default for EditorState {
             suggested: None,
             marker_labels: Vec::new(),
             track_meters: Vec::new(),
-            show_mixer: true,
-            show_splits: true,
             tracks_for: None,
             fill_from: 0,
             recenter_on: rc.on,
@@ -1144,24 +1136,22 @@ impl App {
             }
         }
         self.show.poll_setlist();
-        if self.editor.show_processing {
-            egui::Panel::left("editor-processing").resizable(true).default_size(400.0).size_range(280.0..=720.0).show(
-                ui,
-                |ui| {
-                    ui.horizontal(|ui| {
-                        ui.strong("Processing").help("editor.processing");
-                        ui.weak("heard as you play; written when you render");
-                    });
-                    self.processing_panel(ui, ctx);
-                },
-            );
-        }
+        let mut layout = std::mem::take(&mut self.layout);
+        layout.show(ui, &panes::PROCESSING, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.strong("Processing").help("editor.processing");
+                ui.weak("heard as you play; written when you render");
+            });
+            self.processing_panel(ui, ctx);
+        });
+        self.layout = layout;
         let options = self.process_options().ok();
         let profile = self.selected_profile.as_deref().and_then(|n| self.store.get(n));
         let keys = taper_core::setlists::Keys::from_profile(profile);
         let ed = &mut self.editor;
         let mix = &mut self.process;
         let show = &mut self.show;
+        let layout = &mut self.layout;
         // The show's fades are the panel's; dragging them on the waveform
         // (or undoing) changes this copy, which goes back at the end.
         ed.show_fades = ShowFades::of(mix);
@@ -1230,7 +1220,7 @@ impl App {
             if n > 0 {
                 let frame = egui::Frame::group(ui.style()).inner_margin(egui::Margin::symmetric(6, 3));
                 let (_, dropped) = ui.dnd_drop_zone::<DragFile, ()>(frame, |ui| {
-                    ui.weak("new track");
+                    ui.add(egui::Label::new(egui::RichText::new("new track").weak()).extend());
                 });
                 if let Some(d) = dropped {
                     moved = Some((*d, None));
@@ -1432,7 +1422,7 @@ impl App {
         }
 
         // ---- transport
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let playing = ed.player.as_ref().is_some_and(|p| p.is_playing());
             if ui.button("Start").help("editor.start").clicked() {
                 ed.seek(0);
@@ -1462,9 +1452,9 @@ impl App {
             ui.separator();
             ui.checkbox(&mut ed.audition, "Hear the processing").help("editor.audition");
             ui.separator();
-            ui.toggle_value(&mut ed.show_processing, "Processing").help("editor.processing");
-            ui.toggle_value(&mut ed.show_mixer, "Mixer").help("mixer.show");
-            ui.toggle_value(&mut ed.show_splits, "Split list").help("editor.show_splits");
+            layout.toggle(ui, &panes::PROCESSING, "Processing").help("editor.processing");
+            layout.toggle(ui, &panes::MIXER, "Mixer").help("mixer.show");
+            layout.toggle(ui, &panes::SPLITS, "Split list").help("editor.show_splits");
             if let Some(p) = &ed.player {
                 ui.weak(&p.device);
                 if let Some(w) = p.warning() {
@@ -1496,8 +1486,8 @@ impl App {
             }
         }
         let mut jump = None;
-        ui.horizontal(|ui| {
-            if !ed.show_mixer {
+        ui.horizontal_wrapped(|ui| {
+            if !layout.is_open(&panes::MIXER) {
                 ed.meter.show(ui, 240.0);
                 ui.separator();
             }
@@ -1537,7 +1527,7 @@ impl App {
         }
 
         // ---- stereo recentering
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.checkbox(&mut ed.recenter_on, "Recenter stereo").help("editor.recenter");
             ui.add_enabled_ui(ed.recenter_on, |ui| {
                 ui.label("amount");
@@ -1743,230 +1733,238 @@ impl App {
         let mut delete = None;
         let mut open_fx = None;
         let mut mix_changed = false;
-        if ed.show_mixer {
-            egui::Panel::bottom("editor-mixer")
-                .resizable(true)
-                .default_size(250.0)
-                .size_range(190.0..=520.0)
-                .frame(egui::Frame::new().fill(Color32::from_gray(24)).inner_margin(6.0))
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.strong("Mixer").help("mixer.show");
-                        ui.weak(if mix.mixer_on {
-                            "what you set here is written when you render"
-                        } else {
-                            "touch a control to turn the mixer on (as recorded until then)"
-                        });
-                    });
-                    let h = ui.available_height().max(180.0);
-                    egui::ScrollArea::horizontal().id_salt("mixer-strips").show(ui, |ui| {
-                        ui.horizontal_top(|ui| {
-                            ui.spacing_mut().item_spacing.x = 4.0;
-                            let mono_before = mix.mono;
-                            let master = crate::mixer::MasterStrip {
-                                gain_db: &mut mix.gain,
-                                mono: &mut mix.mono,
-                                fx_on: &mut mix.master_fx_on,
-                                fx_count: mix.plugins.len(),
-                                fx_open: mix.fx_open == Some(crate::processing::FxTarget::Master),
-                            };
-                            let act = crate::mixer::master_strip(ui, master, &mut ed.meter, h);
-                            if act.open_fx {
-                                open_fx = Some(crate::processing::FxTarget::Master);
-                            }
-                            if mix.mono != mono_before {
-                                mix_changed = true;
-                            }
-                            ui.add_space(6.0);
-                            let n = mix.tracks.len();
-                            for i in 0..n {
-                                let label = mix.labels.get(i).cloned().unwrap_or_default();
-                                let fx_open = mix.fx_open == Some(crate::processing::FxTarget::Track(i));
-                                let act = crate::mixer::track_strip(
-                                    ui,
-                                    i,
-                                    &label,
-                                    &mut mix.tracks[i],
-                                    n_ch,
-                                    &mut ed.track_meters[i],
-                                    fx_open,
-                                    h,
-                                );
-                                mix_changed |= act.changed;
-                                if act.open_fx {
-                                    open_fx = Some(crate::processing::FxTarget::Track(i));
-                                }
-                            }
-                        });
+        {
+            layout.show(ui, &panes::MIXER, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.strong("Mixer").help("mixer.show");
+                    ui.weak(if mix.mixer_on {
+                        "what you set here is written when you render"
+                    } else {
+                        "touch a control to turn the mixer on (as recorded until then)"
                     });
                 });
-        }
-        if ed.show_splits {
-            egui::Panel::right("editor-splits")
-                .resizable(true)
-                .default_size(340.0)
-                .size_range(240.0..=800.0)
-                .show(ui, |ui| {
-                    ui.strong("Splits: the tracks Render will write").help("editor.show_splits");
-                    ui.horizontal_wrapped(|ui| {
-                        let who = [show.artist.trim(), show.date.trim(), show.venue.trim()]
-                            .iter()
-                            .filter(|v| !v.is_empty())
-                            .copied()
-                            .collect::<Vec<_>>()
-                            .join(", ");
-                        ui.label(if who.is_empty() { "Show: not filled in yet".to_string() } else { format!("Show: {who}") })
-                            .help("editor.show");
-                        let looking = show.looking();
-                        if ui.add_enabled(!looking, egui::Button::new("Get setlist")).help("editor.get_setlist").clicked() {
-                            setlist_now = true;
+                // The strips fit the dock's height, down to the smallest they can be.
+                let h = ui.available_height().max(150.0);
+                egui::ScrollArea::both().id_salt("mixer-strips").show(ui, |ui| {
+                    ui.horizontal_top(|ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        let mono_before = mix.mono;
+                        let master = crate::mixer::MasterStrip {
+                            gain_db: &mut mix.gain,
+                            mono: &mut mix.mono,
+                            fx_on: &mut mix.master_fx_on,
+                            fx_count: mix.plugins.len(),
+                            fx_open: mix.fx_open == Some(crate::processing::FxTarget::Master),
+                        };
+                        let act = crate::mixer::master_strip(ui, master, &mut ed.meter, h);
+                        if act.open_fx {
+                            open_fx = Some(crate::processing::FxTarget::Master);
                         }
-                        if looking {
-                            ui.spinner();
+                        if mix.mono != mono_before {
+                            mix_changed = true;
+                        }
+                        ui.add_space(6.0);
+                        let n = mix.tracks.len();
+                        for i in 0..n {
+                            let label = mix.labels.get(i).cloned().unwrap_or_default();
+                            let fx_open = mix.fx_open == Some(crate::processing::FxTarget::Track(i));
+                            let act = crate::mixer::track_strip(
+                                ui,
+                                i,
+                                &label,
+                                &mut mix.tracks[i],
+                                n_ch,
+                                &mut ed.track_meters[i],
+                                fx_open,
+                                h,
+                            );
+                            mix_changed |= act.changed;
+                            if act.open_fx {
+                                open_fx = Some(crate::processing::FxTarget::Track(i));
+                            }
                         }
                     });
-                    if !show.setlist_note.is_empty() {
-                        ui.add(egui::Label::new(egui::RichText::new(&show.setlist_note).weak().small()).wrap());
+                });
+            });
+        }
+        {
+            layout.show(ui, &panes::SPLITS, |ui| {
+                ui.strong("Splits: the tracks Render will write").help("editor.show_splits");
+                ui.horizontal_wrapped(|ui| {
+                    let who = [show.artist.trim(), show.date.trim(), show.venue.trim()]
+                        .iter()
+                        .filter(|v| !v.is_empty())
+                        .copied()
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    ui.label(if who.is_empty() {
+                        "Show: not filled in yet".to_string()
+                    } else {
+                        format!("Show: {who}")
+                    })
+                    .help("editor.show");
+                    let looking = show.looking();
+                    if ui.add_enabled(!looking, egui::Button::new("Get setlist")).help("editor.get_setlist").clicked() {
+                        setlist_now = true;
                     }
-                    let songs = show.songs();
-                    if !songs.is_empty() {
-                        ui.horizontal_wrapped(|ui| {
-                            let n = ed.marks.len();
-                            ed.fill_from = ed.fill_from.min(n.saturating_sub(1));
-                            if ui.button("Fill names").help("editor.fill_names").clicked() {
-                                ed.checkpoint();
-                                let placed = fill_titles(&mut ed.marks, ed.fill_from, &songs);
-                                ed.message = format!(
-                                    "Named {placed} split{} from the setlist{}",
-                                    if placed == 1 { "" } else { "s" },
-                                    if placed < songs.len() { "; some songs are left over (see below)" } else { "" }
-                                );
+                    if looking {
+                        ui.spinner();
+                    }
+                });
+                if !show.setlist_note.is_empty() {
+                    ui.add(egui::Label::new(egui::RichText::new(&show.setlist_note).weak().small()).wrap());
+                }
+                let songs = show.songs();
+                if !songs.is_empty() {
+                    ui.horizontal_wrapped(|ui| {
+                        let n = ed.marks.len();
+                        ed.fill_from = ed.fill_from.min(n.saturating_sub(1));
+                        if ui.button("Fill names").help("editor.fill_names").clicked() {
+                            ed.checkpoint();
+                            let placed = fill_titles(&mut ed.marks, ed.fill_from, &songs);
+                            ed.message = format!(
+                                "Named {placed} split{} from the setlist{}",
+                                if placed == 1 { "" } else { "s" },
+                                if placed < songs.len() { "; some songs are left over (see below)" } else { "" }
+                            );
+                        }
+                        ui.label("from split").help("editor.fill_names");
+                        egui::ComboBox::from_id_salt("fill-from")
+                            .selected_text(format!("{:02}", ed.fill_from + 1))
+                            .width(48.0)
+                            .show_ui(ui, |ui| {
+                                for i in 0..n {
+                                    let label = match ed.marks[i].title.trim() {
+                                        "" => format!("{:02}", i + 1),
+                                        t => format!("{:02} {t}", i + 1),
+                                    };
+                                    ui.selectable_value(&mut ed.fill_from, i, label);
+                                }
+                            })
+                            .response
+                            .help("editor.fill_names");
+                    });
+                    let left = unplaced(&songs, &ed.marks);
+                    if !left.is_empty() {
+                        // Kept to about two rows so the track list keeps its room.
+                        egui::ScrollArea::vertical().id_salt("unplaced-songs").max_height(54.0).show(ui, |ui| {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.weak(format!("Not on a split yet ({}):", left.len())).help("editor.unplaced");
+                                for song in left {
+                                    let r = ui.small_button(&song).help("editor.unplaced");
+                                    if r.clicked() {
+                                        if let Some(i) = ed.selected {
+                                            ed.checkpoint();
+                                            ed.marks[i].title = song.clone();
+                                        } else {
+                                            ed.message = "Select a split (its number in the list) first".into();
+                                        }
+                                    }
+                                }
+                            });
+                        });
+                    }
+                }
+                ui.horizontal_wrapped(|ui| {
+                    let n = ed.marks.len();
+                    ui.label(format!("{n} track{}", if n == 1 { "" } else { "s" })).help("editor.split");
+                    if n > 99 {
+                        ui.colored_label(Color32::from_rgb(220, 90, 70), "A CD holds at most 99 tracks.");
+                    }
+                    ui.weak(
+                        "Double-click the waveform or press S while playing to add a split; drag a split to move it.",
+                    );
+                });
+                egui::ScrollArea::both().id_salt("editor-tracks").auto_shrink(false).show(ui, |ui| {
+                    egui::Grid::new("editor-track-grid").striped(true).num_columns(6).show(ui, |ui| {
+                        ui.strong("#");
+                        ui.strong("Start");
+                        ui.strong("Length");
+                        ui.strong("Title");
+                        ui.strong("Performer");
+                        ui.label("");
+                        ui.end_row();
+                        // After the trims: track 1 starts at the trimmed start.
+                        let spans: Vec<(u64, u64)> = (0..ed.marks.len()).map(|i| ed.track_span(i)).collect();
+                        let songs = &songs;
+                        for (i, m) in ed.marks.iter_mut().enumerate() {
+                            let (start, end) = spans[i];
+                            let sel = ed.selected == Some(i);
+                            if ui.selectable_label(sel, format!("{:02}", i + 1)).clicked() {
+                                jump = Some(i);
                             }
-                            ui.label("from split").help("editor.fill_names");
-                            egui::ComboBox::from_id_salt("fill-from")
-                                .selected_text(format!("{:02}", ed.fill_from + 1))
-                                .width(48.0)
-                                .show_ui(ui, |ui| {
-                                    for i in 0..n {
-                                        let label = match ed.marks[i].title.trim() {
-                                            "" => format!("{:02}", i + 1),
-                                            t => format!("{:02} {t}", i + 1),
-                                        };
-                                        ui.selectable_value(&mut ed.fill_from, i, label);
+                            ui.monospace(clock(start, rate));
+                            let len = end - start;
+                            let r = if len < 4 * rate as u64 {
+                                ui.label(
+                                    egui::RichText::new(clock(len, rate))
+                                        .monospace()
+                                        .color(Color32::from_rgb(220, 90, 70)),
+                                )
+                                .help("editor.short_track")
+                            } else {
+                                ui.monospace(clock(len, rate))
+                            };
+                            if m.fade_in > 0.0 || m.fade_out > 0.0 {
+                                r.on_hover_text(format!(
+                                    "Fades in over {:.2} s and out over {:.2} s (drag the squares beside its splits)",
+                                    m.fade_in, m.fade_out
+                                ));
+                            }
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 2.0;
+                                ui.add_sized([150.0, 18.0], egui::TextEdit::singleline(&mut m.title).hint_text("name"))
+                                    .help("editor.split_name");
+                                ui.menu_button("…", |ui| {
+                                    if ui
+                                        .button("Insert a name here (the rest move down)")
+                                        .help("editor.name_shift")
+                                        .clicked()
+                                    {
+                                        name_op = Some((i, NameOp::Insert));
+                                        ui.close();
+                                    }
+                                    if ui
+                                        .button("Remove this name (the rest move up)")
+                                        .help("editor.name_shift")
+                                        .clicked()
+                                    {
+                                        name_op = Some((i, NameOp::Remove));
+                                        ui.close();
+                                    }
+                                    ui.separator();
+                                    for name in EXTRA_NAMES {
+                                        if ui.button(name).clicked() {
+                                            name_op = Some((i, NameOp::Set(name.to_string())));
+                                            ui.close();
+                                        }
+                                    }
+                                    if !songs.is_empty() {
+                                        ui.separator();
+                                        ui.menu_button("Setlist song", |ui| {
+                                            egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+                                                for song in songs.iter() {
+                                                    if ui.button(song).clicked() {
+                                                        name_op = Some((i, NameOp::Set(song.clone())));
+                                                        ui.close();
+                                                    }
+                                                }
+                                            });
+                                        });
                                     }
                                 })
                                 .response
-                                .help("editor.fill_names");
-                        });
-                        let left = unplaced(&songs, &ed.marks);
-                        if !left.is_empty() {
-                            // Kept to about two rows so the track list keeps its room.
-                            egui::ScrollArea::vertical().id_salt("unplaced-songs").max_height(54.0).show(ui, |ui| {
-                                ui.horizontal_wrapped(|ui| {
-                                    ui.weak(format!("Not on a split yet ({}):", left.len())).help("editor.unplaced");
-                                    for song in left {
-                                        let r = ui.small_button(&song).help("editor.unplaced");
-                                        if r.clicked() {
-                                            if let Some(i) = ed.selected {
-                                                ed.checkpoint();
-                                                ed.marks[i].title = song.clone();
-                                            } else {
-                                                ed.message = "Select a split (its number in the list) first".into();
-                                            }
-                                        }
-                                    }
-                                });
+                                .help("editor.name_menu");
                             });
-                        }
-                    }
-                    ui.horizontal_wrapped(|ui| {
-                        let n = ed.marks.len();
-                        ui.label(format!("{n} track{}", if n == 1 { "" } else { "s" })).help("editor.split");
-                        if n > 99 {
-                            ui.colored_label(Color32::from_rgb(220, 90, 70), "A CD holds at most 99 tracks.");
-                        }
-                        ui.weak("Double-click the waveform or press S while playing to add a split; drag a split to move it.");
-                    });
-                    egui::ScrollArea::vertical().id_salt("editor-tracks").auto_shrink(false).show(ui, |ui| {
-                        egui::Grid::new("editor-track-grid").striped(true).num_columns(6).show(ui, |ui| {
-                            ui.strong("#");
-                            ui.strong("Start");
-                            ui.strong("Length");
-                            ui.strong("Title");
-                            ui.strong("Performer");
-                            ui.label("");
-                            ui.end_row();
-                            // After the trims: track 1 starts at the trimmed start.
-                            let spans: Vec<(u64, u64)> = (0..ed.marks.len()).map(|i| ed.track_span(i)).collect();
-                            let songs = &songs;
-                            for (i, m) in ed.marks.iter_mut().enumerate() {
-                                let (start, end) = spans[i];
-                                let sel = ed.selected == Some(i);
-                                if ui.selectable_label(sel, format!("{:02}", i + 1)).clicked() {
-                                    jump = Some(i);
-                                }
-                                ui.monospace(clock(start, rate));
-                                let len = end - start;
-                                let r = if len < 4 * rate as u64 {
-                                    ui.label(
-                                        egui::RichText::new(clock(len, rate)).monospace().color(Color32::from_rgb(220, 90, 70)),
-                                    )
-                                    .help("editor.short_track")
-                                } else {
-                                    ui.monospace(clock(len, rate))
-                                };
-                                if m.fade_in > 0.0 || m.fade_out > 0.0 {
-                                    r.on_hover_text(format!(
-                                        "Fades in over {:.2} s and out over {:.2} s (drag the squares beside its splits)",
-                                        m.fade_in, m.fade_out
-                                    ));
-                                }
-                                ui.horizontal(|ui| {
-                                    ui.spacing_mut().item_spacing.x = 2.0;
-                                    ui.add_sized([150.0, 18.0], egui::TextEdit::singleline(&mut m.title).hint_text("name"))
-                                        .help("editor.split_name");
-                                    ui.menu_button("…", |ui| {
-                                        if ui.button("Insert a name here (the rest move down)").help("editor.name_shift").clicked() {
-                                            name_op = Some((i, NameOp::Insert));
-                                            ui.close();
-                                        }
-                                        if ui.button("Remove this name (the rest move up)").help("editor.name_shift").clicked() {
-                                            name_op = Some((i, NameOp::Remove));
-                                            ui.close();
-                                        }
-                                        ui.separator();
-                                        for name in EXTRA_NAMES {
-                                            if ui.button(name).clicked() {
-                                                name_op = Some((i, NameOp::Set(name.to_string())));
-                                                ui.close();
-                                            }
-                                        }
-                                        if !songs.is_empty() {
-                                            ui.separator();
-                                            ui.menu_button("Setlist song", |ui| {
-                                                egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
-                                                    for song in songs.iter() {
-                                                        if ui.button(song).clicked() {
-                                                            name_op = Some((i, NameOp::Set(song.clone())));
-                                                            ui.close();
-                                                        }
-                                                    }
-                                                });
-                                            });
-                                        }
-                                    })
-                                    .response
-                                    .help("editor.name_menu");
-                                });
-                                ui.add_sized([90.0, 18.0], egui::TextEdit::singleline(&mut m.performer));
-                                if i > 0 && ui.small_button("Remove").on_hover_text("Remove this split").clicked() {
-                                    delete = Some(i);
-                                }
-                                ui.end_row();
+                            ui.add_sized([90.0, 18.0], egui::TextEdit::singleline(&mut m.performer));
+                            if i > 0 && ui.small_button("Remove").on_hover_text("Remove this split").clicked() {
+                                delete = Some(i);
                             }
-                        });
+                            ui.end_row();
+                        }
                     });
                 });
+            });
         }
 
         // ---- track lanes: controls on the left, the waveform on the right

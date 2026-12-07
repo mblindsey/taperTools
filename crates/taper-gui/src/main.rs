@@ -26,6 +26,7 @@ mod glfix;
 mod help;
 mod meta;
 mod mixer;
+mod panes;
 mod processing;
 mod project;
 mod render_tab;
@@ -44,9 +45,11 @@ fn main() -> eframe::Result {
     // Started by the plugin scanner to look at one plugin in isolation.
     // (It ends the process itself and never returns.)
     taper_core::plugins::run_scan_child();
+    // Pane sizes and the window's size, as the user left them.
+    let layout = panes::Layout::load();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1360.0, 900.0])
+            .with_inner_size(layout.window_size())
             .with_min_inner_size([760.0, 480.0])
             .with_drag_and_drop(true),
         ..Default::default()
@@ -66,6 +69,7 @@ fn main() -> eframe::Result {
             // Previews of album art (file:// pictures).
             egui_extras::install_image_loaders(&cc.egui_ctx);
             let mut app = App::new();
+            app.layout = layout;
             // Plugins that must be created on the main thread get there
             // through the frame loop (see App::ui).
             let (tx, rx) = channel::<Box<dyn FnOnce() + Send>>();
@@ -317,6 +321,8 @@ struct App {
     /// Tools section is first drawn, and again after a change).
     menus_status: Option<taper_core::integrate::Status>,
     cd: cd::CdState,
+    /// Pane sizes, which panes are open and the window's size (see [`panes`]).
+    layout: panes::Layout,
 }
 
 impl App {
@@ -394,6 +400,7 @@ impl App {
             status: String::new(),
             menus_status: None,
             cd: Default::default(),
+            layout: Default::default(),
         }
     }
 
@@ -612,7 +619,8 @@ impl eframe::App for App {
             });
         });
 
-        egui::Panel::bottom("log").resizable(true).default_size(130.0).show(ui, |ui| {
+        let mut layout = std::mem::take(&mut self.layout);
+        layout.show(ui, &panes::LOG, |ui| {
             ui.horizontal(|ui| {
                 if let Some(job) = &self.job {
                     ui.spinner();
@@ -645,6 +653,7 @@ impl eframe::App for App {
                 }
             });
         });
+        self.layout = layout;
 
         egui::CentralPanel::default().show(ui, |ui| match self.tab {
             Tab::Files => self.files_tab(ui, &ctx),
@@ -661,6 +670,8 @@ impl eframe::App for App {
             ctx.request_repaint_after(std::time::Duration::from_millis(15));
         }
         self.fx_window(&ctx);
+        self.layout.track_window(&ctx);
+        self.layout.save_if_changed();
         help::end_frame(&ctx, self.tab.help_key());
     }
 
@@ -768,8 +779,9 @@ impl App {
 
     fn files_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         if !self.files.is_empty() {
-            egui::Panel::bottom("files-recording").resizable(true).default_size(240.0).show(ui, |ui| {
-                egui::ScrollArea::vertical().id_salt("files-bottom").show(ui, |ui| {
+            let mut layout = std::mem::take(&mut self.layout);
+            layout.show(ui, &panes::FILES_RECORDING, |ui| {
+                egui::ScrollArea::vertical().id_salt("files-bottom").auto_shrink(false).show(ui, |ui| {
                     self.recording_section(ui, ctx);
                     if !self.polywav_files().is_empty() {
                         ui.separator();
@@ -777,6 +789,7 @@ impl App {
                     }
                 });
             });
+            self.layout = layout;
         }
         ui.horizontal(|ui| {
             if ui.button("Add files…").help("files.add_files").clicked() {

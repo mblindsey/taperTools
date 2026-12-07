@@ -262,7 +262,7 @@ impl App {
                     }
                 });
             }
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.checkbox(&mut p.width_on, "Stereo width").help("process.width");
                 ui.add_enabled(p.width_on, egui::Slider::new(&mut p.width, 0.0..=3.0).fixed_decimals(2))
                     .help("process.width");
@@ -278,7 +278,7 @@ impl App {
 
             ui.separator();
             help::section(ui, "Plugins (VST3, CLAP, AU)", "process.plugins");
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.checkbox(&mut p.master_fx_on, "Master chain on").help("mixer.fx_chain_on");
                 if ui.button("Open in a window").help("mixer.fx").clicked() {
                     open_fx = Some(FxTarget::Master);
@@ -440,7 +440,7 @@ impl App {
         );
         let busy = self.busy();
         let wavs = self.polywav_files();
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let label = self.poly.file.as_ref().map_or("choose a file".to_string(), |f| f.display().to_string());
             egui::ComboBox::from_label("file")
                 .selected_text(label)
@@ -517,7 +517,7 @@ impl App {
         });
         let chosen: Vec<usize> =
             self.poly.channels.iter().enumerate().filter(|(_, c)| c.selected).map(|(i, _)| i).collect();
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if ui.button("All").help("polywav.select").clicked() {
                 self.poly.channels.iter_mut().for_each(|c| c.selected = true);
             }
@@ -528,7 +528,7 @@ impl App {
             ui.radio_value(&mut self.poly.together, true, "one file with these channels (e.g. a stereo pair)")
                 .help("polywav.together");
         });
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if ui
                 .add_enabled(!chosen.is_empty(), egui::Button::new("Edit these channels in the Editor"))
                 .help("polywav.use_in_editor")
@@ -543,13 +543,13 @@ impl App {
             }
             ui.weak("Polywav parts split at the 2 GB limit come along too.");
         });
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label("ISO tracks as").help("polywav.export");
             ui.radio_value(&mut self.poly.iso_flac, true, "FLAC").help("polywav.export");
             ui.radio_value(&mut self.poly.iso_flac, false, "WAV").help("polywav.export");
         });
         pick_dir_button(ui, "ISO folder:", "polywav.out_dir", &mut self.poly.iso_dir);
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if ui
                 .add_enabled(!busy && !chosen.is_empty(), egui::Button::new("Export ISO tracks"))
                 .help("polywav.export")
@@ -599,7 +599,7 @@ fn chain_ui(
     busy: bool,
 ) -> bool {
     let mut scan = false;
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         if ui
             .add_enabled(!busy, egui::Button::new(if scanned { "Rescan" } else { "Find plugins" }))
             .help("process.find_plugins")
@@ -655,7 +655,7 @@ fn chain_ui(
     let mut swap = None;
     let n = slots.len();
     for (i, (slot, live)) in slots.iter_mut().zip(live.iter_mut()).enumerate() {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let mut on = !slot.bypass;
             if ui.checkbox(&mut on, "").help("process.plugin_bypass").changed() {
                 slot.bypass = !on;
@@ -904,7 +904,10 @@ impl App {
                     ui.weak(format!("{} plugin{}, {active} on", slots.len(), if slots.len() == 1 { "" } else { "s" }));
                 });
                 ui.separator();
-                egui::ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
+                // The note below stays in view however long the chain gets.
+                let note_h = 4.0 * ui.text_style_height(&egui::TextStyle::Body);
+                let list_h = (ui.available_height() - note_h).max(80.0);
+                egui::ScrollArea::vertical().auto_shrink([false, true]).max_height(list_h).show(ui, |ui| {
                     ui.add_enabled_ui(true, |ui| {
                         scan = chain_ui(
                             ui,
