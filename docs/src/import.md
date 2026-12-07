@@ -122,7 +122,11 @@ Now and then people trade a CD-R as an image instead of as files:
   skipped, and audio hidden before track 1 is kept as track 00. Some
   burning programs saved the audio with its bytes the wrong way round,
   which plays as loud static: TaperTools notices and corrects it, and says
-  so in the log. From the command line:
+  so in the log. A cue sheet that doesn't match its image (a track that
+  starts past the end of the `.bin`, or before the track ahead of it) is
+  refused, with the track named in the log, rather than written out as
+  empty tracks: the image may be cut short, or the cue sheet may belong to
+  another copy. From the command line:
   `taper import show.cue --to ~/Music/Shows -f flac`.
 - **A data disc image** (`.iso`): open it with your system first
   (double-click it on macOS or Windows; on Linux, open it with Disk Image

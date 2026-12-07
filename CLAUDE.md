@@ -64,6 +64,9 @@ cargo test --all
 cargo deny check licenses
 ```
 
+Don't add Claude-Session links or claude.ai session URLs to commit
+messages, PR titles or PR descriptions.
+
 ## Releases
 To release, bump `[workspace.package] version` in `Cargo.toml` and rename
 the CHANGELOG's Unreleased section to that version in one PR. On merge,
