@@ -526,14 +526,19 @@ fn read_retrying(f: &mut dyn ReadAt, offset: u64, buf: &mut [u8], retries: u32) 
     Err(last.unwrap_or_else(|| io::Error::other("unreadable")))
 }
 
-/// A free name beside `p`: `NAME (2).ext`, `NAME (3).ext`, ...
-fn free_name(p: &Path) -> PathBuf {
+/// Most numbered names [`free_name`] tries before giving up.
+const MAX_COPIES: u32 = 9999;
+
+/// A free name beside `p`: `NAME (2).ext`, `NAME (3).ext`, ... up to
+/// [`MAX_COPIES`]. `None` when every one is taken (a folder holding
+/// thousands of copies of one file), so the copy fails with a message
+/// instead of stopping the import.
+fn free_name(p: &Path) -> Option<PathBuf> {
     let stem = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let ext = p.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
-    (2..)
+    (2..=MAX_COPIES)
         .map(|i| p.with_file_name(format!("{stem} ({i}){ext}")))
         .find(|c| !c.exists() && !with_suffix(c, DAMAGED).exists())
-        .expect("some number is free")
 }
 
 fn with_suffix(p: &Path, suffix: &str) -> PathBuf {
@@ -647,7 +652,10 @@ pub fn copy_file(
     if !bad.is_empty() {
         let mut saved = with_suffix(dest, DAMAGED);
         if saved.exists() {
-            saved = with_suffix(&free_name(dest), DAMAGED);
+            match free_name(dest) {
+                Some(other) => saved = with_suffix(&other, DAMAGED),
+                None => return fail(&part, format!("no free name beside {}", dest.display())),
+            }
         }
         return match fs::rename(&part, &saved) {
             Ok(()) => CopyOutcome::Damaged { saved_as: saved, bad },
@@ -662,7 +670,9 @@ pub fn copy_file(
             let _ = fs::remove_file(&part);
             return CopyOutcome::AlreadyThere;
         }
-        let other = free_name(dest);
+        let Some(other) = free_name(dest) else {
+            return fail(&part, format!("no free name beside {}", dest.display()));
+        };
         return match fs::rename(&part, &other) {
             Ok(()) => CopyOutcome::KeptBoth { as_name: other, recovered },
             Err(e) => fail(&part, format!("can't rename {}: {e}", part.display())),
@@ -782,8 +792,12 @@ pub fn verify_show(folder: &Path, restore_names: bool, cancel: &dyn Fn() -> bool
             .collect()
     };
     // Second pass: look for missing files by their checksum among the
-    // files no list names.
+    // files no list names. Which files a list of each kind could name is
+    // worked out once per kind, not for every missing line (a show with
+    // hundreds of files and many missing would otherwise go over the whole
+    // folder again for each); a file found since is skipped by `listed`.
     let mut sums: HashMap<(PathBuf, &'static str), Option<String>> = HashMap::new();
+    let mut candidates: HashMap<&'static str, Vec<PathBuf>> = HashMap::new();
     for (l, r) in results {
         let kind = ChecksumKind::from_extension(&l).expect("listed by extension");
         let base = l.parent().map(Path::to_path_buf).unwrap_or_default();
@@ -800,21 +814,26 @@ pub fn verify_show(folder: &Path, restore_names: bool, cancel: &dyn Fn() -> bool
                             let expected = expected_of(&l, kind, &line.name);
                             let mut found = None;
                             if let Some(want) = expected {
-                                let candidates: Vec<PathBuf> = unlisted_files(&listed)
-                                    .into_iter()
-                                    .filter(|p| checksum::applies_to(kind, p))
-                                    .collect();
                                 let hits: Vec<PathBuf> = candidates
-                                    .into_iter()
+                                    .entry(kind.extension())
+                                    .or_insert_with(|| {
+                                        unlisted_files(&listed)
+                                            .into_iter()
+                                            .filter(|p| checksum::applies_to(kind, p))
+                                            .collect()
+                                    })
+                                    .iter()
+                                    .filter(|p| !listed.contains(&key(p)))
                                     .filter(|p| {
                                         if cancel() {
                                             return false;
                                         }
-                                        sums.entry((p.clone(), kind.extension()))
+                                        sums.entry(((*p).clone(), kind.extension()))
                                             .or_insert_with(|| checksum::compute(kind, p).ok())
                                             .as_deref()
                                             .is_some_and(|s| s.eq_ignore_ascii_case(&want))
                                     })
+                                    .cloned()
                                     .collect();
                                 if hits.len() == 1 {
                                     found = Some(hits[0].clone());
@@ -1320,6 +1339,37 @@ mod tests {
         assert!(dest.join("show/gd1977-05-08d1t02.shn").exists());
         assert!(text.contains("bonus.shn (not listed)"), "{text}");
         assert!(text.contains("Renamed") || r.scan.renamed.len() == 1);
+    }
+
+    /// A file found under another name for one missing line isn't offered
+    /// again for the next one, even when that line lists the same audio.
+    #[test]
+    fn a_file_found_for_one_missing_line_is_not_found_again() {
+        let t = tempfile::tempdir().unwrap();
+        let disc = t.path().join("D");
+        let a = data(4000, 1);
+        show(&disc.join("show"), &[("SHOW~1.SHN", a.clone())], "show.md5", &["show-a.shn"]);
+        // A second line for the same audio, whose file isn't on the disc.
+        let mut list = fs::read_to_string(disc.join("show/show.md5")).unwrap();
+        list.push_str(&format!("{} *show-b.shn\n", md5_hex(&a)));
+        put(&disc.join("show/show.md5"), list.as_bytes());
+        let dest = t.path().join("out");
+        let text = run(&RealDisc, &disc, &opts(&dest)).text();
+        assert!(text.contains("OK         show-a.shn (found as SHOW~1.SHN; renamed back)"), "{text}");
+        assert!(text.contains("MISSING    show-b.shn"), "{text}");
+        assert!(dest.join("show/show-a.shn").exists() && !dest.join("show/show-b.shn").exists());
+    }
+
+    #[test]
+    fn free_name_gives_up_instead_of_panicking() {
+        let t = tempfile::tempdir().unwrap();
+        let p = t.path().join("x.shn");
+        assert_eq!(free_name(&p), Some(t.path().join("x (2).shn")));
+        fs::write(&p, b"").unwrap();
+        for i in 2..=MAX_COPIES {
+            fs::write(t.path().join(format!("x ({i}).shn")), b"").unwrap();
+        }
+        assert_eq!(free_name(&p), None);
     }
 
     #[test]

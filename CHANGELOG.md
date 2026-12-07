@@ -1,5 +1,20 @@
 # Changes
 
+## Unreleased
+
+### Fixed: faster checks on big shows and batches
+- Checking a large batch before converting it (no two outputs on one file,
+  no output over another job's input) looks each folder up once. A
+  2,000-file batch that took over a minute to check now takes a moment.
+- Tools › Import from disc looks for missing files by checksum without
+  going over the whole show folder again for every missing line.
+
+### Fixed: disc import and CD ripping
+- Import from disc no longer stops if every `NAME (2)` to `NAME (9999)`
+  beside a file is taken: that file is reported as FAILED instead.
+- The rip log counts the reads meant to clear the drive's cache that
+  failed, since sectors corrected by re-reading are less certain then.
+
 ## 0.1.8
 
 ### Changed: simpler tabs
