@@ -350,12 +350,20 @@ pub fn write_file_new_or_replacing(dest: &Path, replace: bool, bytes: &[u8]) -> 
 /// Paths are compared as the file system sees them: through links, and
 /// ignoring letter case where the volume does (see `ignores_case`).
 pub fn check_batch_outputs(pairs: &[(&[PathBuf], PathBuf)]) -> Result<()> {
-    let key = |p: &Path| -> PathBuf {
+    use std::collections::HashMap;
+    // Files of a batch share folders, so each folder is looked up once: what
+    // a path resolves to (through links), and whether its volume ignores
+    // case. A 500-file batch then costs a few hundred lookups, not one per
+    // part of every path, again for every pair of jobs.
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let mut resolved_as: HashMap<PathBuf, Option<PathBuf>> = HashMap::new();
+    let mut case_free: HashMap<PathBuf, bool> = HashMap::new();
+    let mut key = |p: &Path| -> PathBuf {
         // Resolve as much of the path as exists (through links), so outputs
         // in folders not made yet still compare by where they will land.
         // Past the first missing part nothing can be a link, so `..` there
         // simply goes up.
-        let mut real = std::env::current_dir().unwrap_or_default();
+        let mut real = cwd.clone();
         let mut resolved = true;
         for c in p.components() {
             use std::path::Component;
@@ -368,9 +376,10 @@ pub fn check_batch_outputs(pairs: &[(&[PathBuf], PathBuf)]) -> Result<()> {
                 _ => {
                     real.push(c);
                     if resolved {
-                        match std::fs::canonicalize(&real) {
-                            Ok(r) => real = r,
-                            Err(_) => resolved = false,
+                        let r = resolved_as.entry(real.clone()).or_insert_with(|| std::fs::canonicalize(&real).ok());
+                        match r {
+                            Some(r) => real = r.clone(),
+                            None => resolved = false,
                         }
                     }
                 }
@@ -378,15 +387,28 @@ pub fn check_batch_outputs(pairs: &[(&[PathBuf], PathBuf)]) -> Result<()> {
         }
         // Folders that ignore case (the default on Windows and macOS, but
         // either can be set up the other way) compare names without it.
-        if real.parent().is_some_and(ignores_case) {
+        let folded =
+            real.parent().is_some_and(|d| *case_free.entry(d.to_path_buf()).or_insert_with(|| ignores_case(d)));
+        if folded {
             PathBuf::from(real.to_string_lossy().to_lowercase())
         } else {
             real
         }
     };
+    // Each path's key is worked out once, and looked up by key after.
     let outs: Vec<PathBuf> = pairs.iter().map(|(_, d)| key(d)).collect();
+    let mut first_out: HashMap<&Path, usize> = HashMap::new();
+    for (i, o) in outs.iter().enumerate() {
+        first_out.entry(o.as_path()).or_insert(i);
+    }
+    let mut readers: HashMap<PathBuf, Vec<(usize, &PathBuf)>> = HashMap::new();
+    for (j, (inputs, _)) in pairs.iter().enumerate() {
+        for input in inputs.iter() {
+            readers.entry(key(input)).or_default().push((j, input));
+        }
+    }
     for (i, out) in outs.iter().enumerate() {
-        if let Some(j) = outs[..i].iter().position(|o| o == out) {
+        if let Some(&j) = first_out.get(out.as_path()).filter(|&&j| j < i) {
             return Err(Error::msg(format!(
                 "{} and {} would both be written to {}: rename one, or use another output folder",
                 pairs[j].0.first().map(|p| p.display().to_string()).unwrap_or_default(),
@@ -394,17 +416,13 @@ pub fn check_batch_outputs(pairs: &[(&[PathBuf], PathBuf)]) -> Result<()> {
                 pairs[i].1.display()
             )));
         }
-        for (j, (inputs, _)) in pairs.iter().enumerate() {
-            if j == i {
-                continue;
-            }
-            if let Some(input) = inputs.iter().find(|p| key(p) == *out) {
-                return Err(Error::msg(format!(
-                    "{} would be written over {}, which is also being read: use another output folder or format",
-                    pairs[i].1.display(),
-                    input.display()
-                )));
-            }
+        // An output that is its own job's input is left to the operation.
+        if let Some((_, input)) = readers.get(out).and_then(|r| r.iter().find(|(j, _)| *j != i)) {
+            return Err(Error::msg(format!(
+                "{} would be written over {}, which is also being read: use another output folder or format",
+                pairs[i].1.display(),
+                input.display()
+            )));
         }
     }
     Ok(())
@@ -506,8 +524,11 @@ pub fn resolve_listed(base: &Path, listed: &str) -> Option<PathBuf> {
 /// Each part of the name is matched on its own, inside the folder found so
 /// far, so the result still can't lead outside `base`. When two files match
 /// a part (`a.flac` and `A.flac`), neither is chosen. `None` only for the
-/// unsafe names [`resolve_listed`] refuses; otherwise the path (which may not
-/// exist, for a missing file).
+/// unsafe names [`resolve_listed`] refuses; otherwise a path, which may not
+/// exist: when nothing matches, and also when a part matches more than one
+/// name, the result is the listed name as written (the
+/// [`resolve_listed`] path), so a caller must check that it exists before
+/// reading it, and report a file it can't find as missing.
 pub fn find_listed(base: &Path, listed: &str) -> Option<PathBuf> {
     let exact = resolve_listed(base, listed)?;
     if exact.exists() {
@@ -635,6 +656,28 @@ mod tests {
         // Distinct outputs, and in place, are fine.
         check_batch_outputs(&[(&a, d.join("out/a.flac")), (&b, d.join("out/b.flac")), (&f, d.join("out/song.flac"))])
             .unwrap();
+    }
+
+    /// A big batch (a box set's worth of files in deep folders) is checked
+    /// by looking each folder up once, and still finds a clash at its end.
+    #[test]
+    fn big_batches_are_checked_in_one_pass() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("tapes/1977/05/08/show");
+        let out = dir.path().join("out/1977/05/08/show");
+        std::fs::create_dir_all(&src).unwrap();
+        let inputs: Vec<[PathBuf; 1]> = (0..2000).map(|i| [src.join(format!("t{i:04}.wav"))]).collect();
+        let mut pairs: Vec<(&[PathBuf], PathBuf)> =
+            inputs.iter().enumerate().map(|(i, p)| (&p[..], out.join(format!("t{i:04}.flac")))).collect();
+        let t = std::time::Instant::now();
+        check_batch_outputs(&pairs).unwrap();
+        // The last job writes over the first job's input.
+        pairs[1999].1 = src.join("t0000.wav");
+        let e = check_batch_outputs(&pairs).unwrap_err();
+        assert!(e.to_string().contains("also being read"), "{e}");
+        // Checking each output against every input, re-resolving every
+        // path each time, took over a minute here in a debug build.
+        assert!(t.elapsed() < std::time::Duration::from_secs(20), "{:?}", t.elapsed());
     }
 
     #[test]

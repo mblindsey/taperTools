@@ -68,7 +68,10 @@ has in its memory. A sector is accepted when three reads agree. One that
 never settles is kept as the most common version and listed in the log as
 **suspicious** (with its time in the track); one the drive can't read at
 all is left silent and listed as **unreadable**. Either way the log says
-where to listen.
+where to listen. If some of the reads elsewhere on the disc fail (on a
+badly worn disc, say), the log counts them under **Reading**: the drive
+may then have answered a re-read from its memory, so the sectors it lists
+as corrected are less certain.
 
 Each track's **Check** in the log says how sure the copy is:
 

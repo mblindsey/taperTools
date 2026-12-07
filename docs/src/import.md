@@ -108,7 +108,9 @@ should be OK.
 Nothing already in a show folder is replaced. A file that's identical to
 the one being copied is skipped (**SAME**), so importing a disc twice is
 harmless; a different file of the same name (each disc's own info file,
-say) is kept beside it as `NAME (2).txt` (**KEPT BOTH**).
+say) is kept beside it as `NAME (2).txt` (**KEPT BOTH**), or `NAME (3).txt`
+and so on. In the unlikely case that `NAME (2)` to `NAME (9999)` are all
+taken, that one file is reported as **FAILED** and the import goes on.
 
 ## CD images {#cd-images}
 

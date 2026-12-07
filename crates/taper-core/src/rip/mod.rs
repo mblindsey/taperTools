@@ -413,6 +413,10 @@ pub struct ReadReport {
     pub unreadable: Vec<u32>,
     /// Re-reads made.
     pub rereads: u32,
+    /// Reads made to clear the drive's cache before a re-read that failed.
+    /// The drive may then have answered the re-read from its cache, so the
+    /// copies that agreed may be one read seen twice: the log says so.
+    pub flush_failures: u32,
     /// Whether C2 error pointers were used (asked for, and the drive has them).
     pub c2_used: bool,
     /// Sectors the drive flagged with C2 errors at least once.
@@ -468,17 +472,23 @@ fn c2_available(drive: &mut dyn Drive, lba: u32, opts: &ReadOptions) -> bool {
 }
 
 /// Reads sectors elsewhere on the disc, so the drive's cache no longer
-/// holds the ones about to be read again.
-fn flush_cache(drive: &mut dyn Drive, near: u32, first: u32, end: u32, sectors: u32) {
+/// holds the ones about to be read again. Best effort: a read that fails
+/// doesn't stop the rip, but the count of failed reads is returned for the
+/// log ([`ReadReport::flush_failures`]).
+fn flush_cache(drive: &mut dyn Drive, near: u32, first: u32, end: u32, sectors: u32) -> u32 {
     let span = end - first;
     let from = if near - first < span / 2 { end.saturating_sub(sectors).max(first) } else { first };
     let mut buf = vec![0u8; CHUNK as usize * SECTOR];
     let mut at = from;
+    let mut failed = 0;
     while at < (from + sectors).min(end) {
         let n = CHUNK.min(end - at);
-        let _ = drive.read_audio(at, &mut buf[..n as usize * SECTOR]);
+        if drive.read_audio(at, &mut buf[..n as usize * SECTOR]).is_err() {
+            failed += 1;
+        }
         at += n;
     }
+    failed
 }
 
 /// Reads sectors `first..end` into `out` (from its start), as
@@ -602,7 +612,7 @@ fn settle(
     let mut buf = vec![0u8; len];
     let mut tries = 0;
     while tries < opts.max_rereads && !votes.iter().all(settled) {
-        flush_cache(drive, lba, first, end, opts.cache_flush_sectors);
+        report.flush_failures += flush_cache(drive, lba, first, end, opts.cache_flush_sectors);
         let (bad, flagged) = read_chunk(drive, lba, &mut buf, c2);
         report.c2.extend(&flagged);
         if bad.is_empty() {
@@ -1208,6 +1218,13 @@ fn log_text(
         read.unreadable.len(),
         if read.c2_used { format!(", {} flagged with C2 errors", read.c2.len()) } else { String::new() }
     ));
+    if read.flush_failures > 0 {
+        s.push_str(&format!(
+            "  {} of the reads meant to clear the drive's cache before a re-read failed, so some re-reads may \
+             have come from the cache: sectors corrected by re-reading are less certain.\n",
+            read.flush_failures
+        ));
+    }
     for t in tracks {
         let label = if t.number == 0 { "Hidden".to_string() } else { format!("Track {:>2}", t.number) };
         s.push_str(&format!("\n{label}  {}\n", t.path.file_name().unwrap_or_default().to_string_lossy()));
@@ -1450,11 +1467,26 @@ mod tests {
         assert!(rep.suspicious.is_empty(), "{rep:?}");
         assert_eq!(rep.unreadable, vec![199]);
         assert!(rep.rereads > 0);
+        // Re-reading near the start clears the cache from the end of the
+        // disc, where 199 can't be read: those failures are counted.
+        assert!(rep.flush_failures > 0, "{rep:?}");
         let mut got = Vec::new();
         f.seek(SeekFrom::Start(0)).unwrap();
         f.read_to_end(&mut got).unwrap();
         assert_eq!(&got[..199 * SECTOR], &d.audio[..199 * SECTOR]);
         assert!(got[199 * SECTOR..].iter().all(|&b| b == 0));
+    }
+
+    #[test]
+    fn cache_clearing_reads_that_work_are_not_counted_as_failures() {
+        let mut d = SimDrive::new(&[200], 0);
+        d.flaky = vec![57, 130];
+        let dir = tempfile::tempdir().unwrap();
+        let mut f =
+            File::options().read(true).write(true).create(true).truncate(true).open(dir.path().join("raw")).unwrap();
+        let o = ReadOptions { cache_flush_sectors: 10, ..Default::default() };
+        let rep = read_secure(&mut d, 0, 200, &mut f, &o, &mut |_| {}, &|| false).unwrap();
+        assert!(rep.rereads > 0 && rep.flush_failures == 0, "{rep:?}");
     }
 
     #[test]
