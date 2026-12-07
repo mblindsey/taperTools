@@ -3,7 +3,7 @@
 use crate::format::{PcmFormat, CD_FRAMES_PER_SEC, SECTOR_BYTES};
 
 /// shntool-style length: `m:ss.ff` (CD frames) for CD-quality audio,
-/// `m:ss.nnn` (milliseconds) otherwise.
+/// `m:ss.nnn` (milliseconds) otherwise (see [`format_seconds_ms`]).
 pub fn format_length(data_len: u64, fmt: PcmFormat) -> String {
     if fmt.is_cd_quality() {
         // Round to the nearest CD frame, as shntool does.
@@ -11,11 +11,30 @@ pub fn format_length(data_len: u64, fmt: PcmFormat) -> String {
         let secs = frames / CD_FRAMES_PER_SEC;
         format!("{}:{:02}.{:02}", secs / 60, secs % 60, frames % CD_FRAMES_PER_SEC)
     } else {
-        let bps = fmt.bytes_per_sec().max(1);
-        let ms = ((data_len as u128 * 1000 + bps as u128 / 2) / bps as u128) as u64;
-        let secs = ms / 1000;
-        format!("{}:{:02}.{:03}", secs / 60, secs % 60, ms % 1000)
+        format_seconds_ms(exact_seconds(data_len, fmt))
     }
+}
+
+/// The length of `data_len` bytes of audio in seconds, as a float, the way
+/// shntool works it out for audio that isn't CD quality (and adds it up
+/// for a total).
+pub fn exact_seconds(data_len: u64, fmt: PcmFormat) -> f64 {
+    data_len as f64 / fmt.bytes_per_sec().max(1) as f64
+}
+
+/// `m:ss.nnn` for a length in seconds, rounded to the nearest millisecond
+/// from the floating-point value as shntool rounds it: so 1.0005 s, which
+/// is a hair under that as a float, is `0:01.000`, and 2.0005 s, a hair
+/// over, is `0:02.001`.
+pub fn format_seconds_ms(secs: f64) -> String {
+    let secs = secs.max(0.0);
+    // Whole seconds, then the fraction's milliseconds (rounding the
+    // fraction alone, not secs * 1000, is what keeps 1.0005 below the half).
+    let whole = secs.floor();
+    let ms = ((secs - whole) * 1000.0 + 0.5).floor() as u64;
+    let total_ms = whole as u64 * 1000 + ms;
+    let s = total_ms / 1000;
+    format!("{}:{:02}.{:03}", s / 60, s % 60, total_ms % 1000)
 }
 
 /// Cue sheet time `mm:ss:ff` for a byte offset in CD-quality audio.
@@ -95,6 +114,21 @@ pub fn parse_split_point(s: &str, fmt: PcmFormat) -> Result<u64, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Milliseconds round the way shntool's do (checked against shntool
+    /// 3.0.10 by tests/reference.rs in taper-cli).
+    #[test]
+    fn milliseconds_round_like_shntool() {
+        let r48 = PcmFormat { sample_rate: 48000, channels: 2, bits_per_sample: 24, float: false };
+        let r96 = PcmFormat { sample_rate: 96000, ..r48 };
+        // 1.0005 s is just under the half as a float; 2.0005 s just over.
+        assert_eq!(format_length(48024 * 6, r48), "0:01.000");
+        assert_eq!(format_length(192_048 * 6, r96), "0:02.001");
+        // A total is the lengths added as floats: 2.0005 + 1.003 = 3.003.
+        assert_eq!(format_seconds_ms(exact_seconds(192_048 * 6, r96) + exact_seconds(96288 * 6, r96)), "0:03.003");
+        // Rounding up carries into the seconds and minutes.
+        assert_eq!(format_seconds_ms(59.9999), "1:00.000");
+    }
 
     #[test]
     fn huge_times_are_refused_not_wrapped() {

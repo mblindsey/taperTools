@@ -3824,6 +3824,7 @@ version = "0.1.7"
 dependencies = [
  "anyhow",
  "clap",
+ "md-5",
  "taper-core",
  "tempfile",
 ]

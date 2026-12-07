@@ -1,0 +1,199 @@
+//! Same bytes on every platform: the outputs of taper's encoders and audio
+//! processing, from the same generated recordings, must be identical byte
+//! for byte on Linux, macOS and Windows (and on Intel and ARM). Their MD5s
+//! are saved in `tests/golden/outputs.md5`; CI runs this test on each
+//! platform against that one file.
+//!
+//! A failure means an output changed. If the change is intended (a new
+//! encoder version, a fix to a filter), write the new checksums with
+//!
+//! ```sh
+//! TAPERTOOLS_BLESS=1 cargo test -p taper-cli --test golden
+//! ```
+//!
+//! and say why in the PR. If only one platform fails, the outputs depend on
+//! the platform (floating point that differs between compilers or CPUs),
+//! which is a bug: a show rendered on a Mac must be the show rendered on
+//! Windows.
+
+mod support;
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::Path;
+
+use support::*;
+
+const GOLDEN: &str = "tests/golden/outputs.md5";
+
+/// What is made, as `(name, taper arguments)`, run in order in one folder.
+/// Names are the files whose checksums are compared.
+fn steps() -> Vec<(&'static str, Vec<&'static str>)> {
+    vec![
+        // Lossless encoders, at their defaults and at another level.
+        ("flac/cd.flac", vec!["convert", "-f", "flac", "-d", "flac", "cd.wav"]),
+        ("flac/hires.flac", vec!["convert", "-f", "flac", "-d", "flac", "hires.wav"]),
+        ("flac/mono.flac", vec!["convert", "-f", "flac", "-d", "flac", "mono.wav"]),
+        ("flac5/cd.flac", vec!["convert", "-f", "flac", "-l", "5", "-d", "flac5", "cd.wav"]),
+        ("flac-bwf/field.flac", vec!["convert", "-f", "flac", "-d", "flac-bwf", "--keep-meta", "flac", "field.wav"]),
+        ("wv/cd.wv", vec!["convert", "-f", "wv", "-d", "wv", "cd.wav"]),
+        ("wv/hires.wv", vec!["convert", "-f", "wv", "-d", "wv", "hires.wav"]),
+        ("wvf/cd.wv", vec!["convert", "-f", "wv", "--wv-mode", "fast", "-d", "wvf", "cd.wav"]),
+        ("ape/cd.ape", vec!["convert", "-f", "ape", "-d", "ape", "cd.wav"]),
+        ("ape/hires.ape", vec!["convert", "-f", "ape", "-d", "ape", "hires.wav"]),
+        ("ape4/cd.ape", vec!["convert", "-f", "ape", "--ape-level", "4", "-d", "ape4", "cd.wav"]),
+        ("shn/cd.shn", vec!["convert", "-f", "shn", "-d", "shn", "cd.wav"]),
+        ("shn/mono.shn", vec!["convert", "-f", "shn", "-d", "shn", "mono.wav"]),
+        ("tta/cd.tta", vec!["convert", "-f", "tta", "-d", "tta", "cd.wav"]),
+        ("tta/hires.tta", vec!["convert", "-f", "tta", "-d", "tta", "hires.wav"]),
+        ("alac/cd.m4a", vec!["convert", "-f", "alac", "-d", "alac", "cd.wav"]),
+        ("alac/hires.m4a", vec!["convert", "-f", "alac", "-d", "alac", "hires.wav"]),
+        ("aiff/hires.aiff", vec!["convert", "-f", "aiff", "-d", "aiff", "hires.wav"]),
+        // Checksum files.
+        ("flac/flac.ffp", vec!["checksum", "create", "-t", "ffp", "flac"]),
+        ("shn/shn.st5", vec!["checksum", "create", "-t", "st5", "shn"]),
+        // Sample-rate and bit-depth changes, with each dither.
+        ("cd16/hires-resampled.wav", vec!["resample", "-r", "44100", "-b", "16", "-d", "cd16", "hires.wav"]),
+        (
+            "cd16none/hires-resampled.wav",
+            vec!["resample", "-r", "44100", "-b", "16", "--dither", "none", "-d", "cd16none", "hires.wav"],
+        ),
+        (
+            "cd16shaped/hires-resampled.wav",
+            vec!["resample", "-r", "44100", "-b", "16", "--dither", "shaped", "-d", "cd16shaped", "hires.wav"],
+        ),
+        ("r48/cd-resampled.wav", vec!["resample", "-r", "48000", "-b", "24", "-d", "r48", "cd.wav"]),
+        ("cd-deemph.wav", vec!["deemph", "cd.wav"]),
+        // Processing: fades, EQ, loudness, width, recentering.
+        (
+            "proc/hires-processed.wav",
+            vec![
+                "process",
+                "--fade-in",
+                "0.3",
+                "--fade-out",
+                "0.4",
+                "--eq",
+                "highpass:40",
+                "--eq",
+                "peak:2.5k:-3:1.4",
+                "--normalize",
+                "lufs:-18",
+                "--true-peak",
+                "-1",
+                "-d",
+                "proc",
+                "hires.wav",
+            ],
+        ),
+        ("wide/cd-processed.wav", vec!["process", "--width", "1.4", "--gain", "-2", "-d", "wide", "cd.wav"]),
+        ("recenter/cd-processed.wav", vec!["process", "--recenter", "--recenter-bands", "-d", "recenter", "cd.wav"]),
+        // CD work: SBE fixing, joining, padding, trimming, splitting.
+        ("fixed/cd.wav", vec!["fix", "-d", "fixed", "--all", "cd.wav", "cd2.wav"]),
+        ("fixed/cd2.wav", vec![]),
+        ("joined.wav", vec!["join", "-o", "joined.wav", "cd.wav", "cd2.wav"]),
+        ("cd-padded.wav", vec!["pad", "cd.wav"]),
+        ("cd2-trimmed.wav", vec!["trim", "cd2.wav"]),
+        (
+            "split/split-01.wav",
+            vec!["split", "joined.wav", "--at", "0:01.30", "-d", "split", "-n", "split-%n", "-f", "wav"],
+        ),
+        ("split/split-02.wav", vec![]),
+        // A full render: tracks, tags, checksums.
+        (
+            "release/01 One.flac",
+            vec![
+                "render",
+                "field.wav",
+                "--at",
+                "0:01.500",
+                "--titles",
+                "titles.txt",
+                "--artist",
+                "Test Band",
+                "--date",
+                "2024-05-04",
+                "--venue",
+                "Made-up Hall",
+                "-b",
+                "16",
+                "-r",
+                "44100",
+                "-d",
+                "release",
+                "--no-project",
+            ],
+        ),
+        ("release/02 Two.flac", vec![]),
+        ("release/release.ffp", vec![]),
+    ]
+}
+
+/// The recordings everything is made from.
+fn fixtures(d: &Path) {
+    recording(&d.join("cd.wav"), Shape::CD, &[Part::Music(44100 + 1234)], 1, false);
+    recording(&d.join("cd2.wav"), Shape::CD, &[Part::Music(44100 / 2 + 77), Part::Silence(3000)], 2, false);
+    recording(&d.join("mono.wav"), Shape::new(48000, 1, 16), &[Part::Music(30000)], 3, false);
+    recording(&d.join("hires.wav"), Shape::new(96000, 2, 24), &[Part::Music(96000 + 555)], 4, false);
+    recording(
+        &d.join("field.wav"),
+        Shape::new(48000, 2, 24),
+        &[Part::Crowd(24000), Part::Music(60000), Part::Crowd(12000), Part::Music(50000)],
+        5,
+        true,
+    );
+    fs::write(d.join("titles.txt"), "One\nTwo\n").unwrap();
+}
+
+#[test]
+fn outputs_are_the_same_on_every_platform() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    fixtures(d);
+    let mut got: BTreeMap<String, String> = BTreeMap::new();
+    for input in ["cd.wav", "cd2.wav", "mono.wav", "hires.wav", "field.wav"] {
+        got.insert(format!("input/{input}"), md5_file(&d.join(input)));
+    }
+    for (name, args) in steps() {
+        if !args.is_empty() {
+            ok(&args, d);
+        }
+        let p = d.join(name);
+        assert!(p.exists(), "{name} was not made by the step before it");
+        got.insert(name.to_string(), md5_file(&p));
+    }
+    let text: String = got.iter().map(|(n, s)| format!("{s}  {n}\n")).collect();
+
+    let golden = Path::new(env!("CARGO_MANIFEST_DIR")).join(GOLDEN);
+    if std::env::var_os("TAPERTOOLS_BLESS").is_some() {
+        fs::create_dir_all(golden.parent().unwrap()).unwrap();
+        fs::write(&golden, &text).unwrap();
+        return;
+    }
+    let want: BTreeMap<String, String> = fs::read_to_string(&golden)
+        .unwrap_or_else(|e| panic!("{GOLDEN}: {e} (make it with TAPERTOOLS_BLESS=1)"))
+        .lines()
+        .filter_map(|l| l.split_once("  "))
+        .map(|(s, n)| (n.to_string(), s.to_string()))
+        .collect();
+    let mut problems = Vec::new();
+    for (n, s) in &got {
+        match want.get(n) {
+            Some(w) if w == s => {}
+            Some(w) => problems.push(format!("CHANGED  {n}  (saved {w}, made {s})")),
+            None => problems.push(format!("NEW      {n}  (not in {GOLDEN})")),
+        }
+    }
+    for n in want.keys().filter(|n| !got.contains_key(*n)) {
+        problems.push(format!("GONE     {n}"));
+    }
+    assert!(
+        problems.is_empty(),
+        "{} output(s) differ from {GOLDEN} on {} {}:\n{}\n\nIf the change is intended, run \
+         TAPERTOOLS_BLESS=1 cargo test -p taper-cli --test golden and commit the file.",
+        problems.len(),
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        problems.join("\n")
+    );
+}

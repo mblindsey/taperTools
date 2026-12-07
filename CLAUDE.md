@@ -47,6 +47,13 @@ byte parity.
 - Any new dependency must be compatible with `GPL-3.0-or-later` and pass
   `cargo deny check licenses` (`deny.toml`).
 
+## Tests
+See `TESTING.md`. Generate test audio (`crates/taper-cli/tests/support`);
+never commit recordings. A change that alters an encoder's or audio
+process's output must update `crates/taper-cli/tests/golden/outputs.md5`
+(`TAPERTOOLS_BLESS=1 cargo test -p taper-cli --test golden`) and say why;
+a golden failure on only one platform is a bug, not a checksum to update.
+
 ## Before opening a PR
 Run what CI runs (`.github/workflows/ci.yml`):
 

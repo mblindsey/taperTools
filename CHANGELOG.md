@@ -8,6 +8,31 @@
   never moved or replaced.
 - The CI workflow's third-party actions are pinned to exact commits.
 
+### Fixed: `taper len` matches shntool exactly
+- Lengths of audio that isn't CD quality are lined up and rounded as
+  shntool does (1.0005 s is `0:01.000`), its `cdr` column reads `cxx`, and
+  a compressed file's `problems` column shows `x` where truncation and
+  junk can't be told.
+- The total of a set that isn't all CD audio is a length (`m:ss.nnn`)
+  instead of a byte count, and one file gets a totals line too.
+- The same applies to Tools › shntool functions › len and the right-click
+  **Show lengths and problems**.
+
+### Fixed: importing FLACs with shortened names
+- **Import from disc** now finds FLACs whose names an ISO 9660 disc cut to
+  8.3 (`TRACK~1.FLA`) with an `.ffp` alone, and a show with both an `.ffp`
+  and an `.md5` no longer reports such files MISSING in one list after the
+  other renamed them back.
+
+### Added: automated tests on every platform
+- End-to-end tests of whole workflows (field recording to FLAC release, CD
+  sector boundary fixes, Shorten seek tables, ripping, BIN/CUE and data
+  disc import, resampling, render) on generated recordings; a check that
+  every encoder and audio process makes identical files on Linux, macOS
+  and Windows; parity checks against `flac`, `shntool`, WavPack and
+  `ffmpeg`; and an import from an ISO image mounted as a real disc on each
+  system. See TESTING.md.
+
 ## 0.1.7
 
 ### Scope: processing tapes already recorded

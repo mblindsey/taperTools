@@ -798,12 +798,23 @@ pub fn verify_show(folder: &Path, restore_names: bool, cancel: &dyn Fn() -> bool
                         Status::Error(e) => Check::Error(e.clone()),
                         Status::Missing => {
                             let expected = expected_of(&l, kind, &line.name);
+                            // Another list of the show may have found this
+                            // file under a shortened name and renamed it back
+                            // since this list was first read: check it now.
+                            let restored = resolve_listed(&base, &line.name).filter(|p| p.is_file());
+                            if let (Some(p), Some(want)) = (&restored, &expected) {
+                                let check = match checksum::compute(kind, p) {
+                                    Ok(s) if s.eq_ignore_ascii_case(want) => Check::Ok,
+                                    Ok(_) => Check::Mismatch,
+                                    Err(e) => Check::Error(e.to_string()),
+                                };
+                                v.push((line.name, check));
+                                continue;
+                            }
                             let mut found = None;
                             if let Some(want) = expected {
-                                let candidates: Vec<PathBuf> = unlisted_files(&listed)
-                                    .into_iter()
-                                    .filter(|p| checksum::applies_to(kind, p))
-                                    .collect();
+                                let candidates: Vec<PathBuf> =
+                                    unlisted_files(&listed).into_iter().filter(|p| could_be_listed(kind, p)).collect();
                                 let hits: Vec<PathBuf> = candidates
                                     .into_iter()
                                     .filter(|p| {
@@ -865,6 +876,21 @@ pub fn verify_show(folder: &Path, restore_names: bool, cancel: &dyn Fn() -> bool
         out.unlisted.push((p, r));
     }
     out
+}
+
+/// Whether a file a list doesn't name could be one of the files of a
+/// checksum list of `kind`. A FLAC whose name the disc shortened to 8.3
+/// (`TRACK~1.FLA`) has lost its `.flac`, so FLAC files are also known by
+/// their first bytes.
+fn could_be_listed(kind: ChecksumKind, p: &Path) -> bool {
+    if checksum::applies_to(kind, p) {
+        return true;
+    }
+    if kind != ChecksumKind::Ffp {
+        return false;
+    }
+    let mut head = [0u8; 4];
+    File::open(p).and_then(|mut f| f.read_exact(&mut head)).is_ok() && &head == b"fLaC"
 }
 
 /// The checksum `list` gives for `name`.
@@ -1320,6 +1346,43 @@ mod tests {
         assert!(dest.join("show/gd1977-05-08d1t02.shn").exists());
         assert!(text.contains("bonus.shn (not listed)"), "{text}");
         assert!(text.contains("Renamed") || r.scan.renamed.len() == 1);
+    }
+
+    /// A CD-R of FLACs read back with ISO 9660 8.3 names: `.flac` became
+    /// `.FLA`. An `.ffp` alone finds them by their audio's MD5, and with an
+    /// `.md5` too, whichever list renames them first, the other still
+    /// checks them under their restored names.
+    #[test]
+    fn finds_flacs_whose_names_lost_their_extension() {
+        let t = tempfile::tempdir().unwrap();
+        let src = t.path().join("src");
+        let mut names = Vec::new();
+        for i in 1..=2u8 {
+            let p = src.join(format!("tb24d1t0{i}.flac"));
+            fs::create_dir_all(&src).unwrap();
+            let spec = crate::ops::OutputSpec { format: crate::OutputFormat::Flac, ..Default::default() };
+            crate::ops::write_audio(&p, &spec, crate::PcmFormat::CD, None, |w| w.write(&data(2352 * 20, i))).unwrap();
+            names.push(p);
+        }
+        for (lists, disc_name) in [(&["ffp"][..], "ffp-only"), (&["ffp", "md5"][..], "both")] {
+            let disc = t.path().join(disc_name);
+            let show = disc.join("TB24");
+            for (i, p) in names.iter().enumerate() {
+                put(&show.join(format!("TB24D1~{}.FLA", i + 1)), &fs::read(p).unwrap());
+            }
+            for ext in lists {
+                let kind = ChecksumKind::from_extension(Path::new(&format!("x.{ext}"))).unwrap();
+                let text = checksum::create(kind, &names, &src.join(format!("tb24.{ext}")), |_| {}).unwrap();
+                put(&show.join(format!("TB24.{}", ext.to_uppercase())), text.as_bytes());
+            }
+            let dest = t.path().join(format!("out-{disc_name}"));
+            let r = run(&RealDisc, &disc, &opts(&dest));
+            let text = r.text();
+            assert!(r.shows[0].check.as_ref().unwrap().ok(), "{disc_name}: {text}");
+            assert!(!text.contains("MISSING"), "{disc_name}: {text}");
+            let show = dest.join(disc_name).join("TB24");
+            assert!(show.join("tb24d1t01.flac").exists() && show.join("tb24d1t02.flac").exists(), "{text}");
+        }
     }
 
     #[test]
