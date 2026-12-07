@@ -26,8 +26,11 @@ CD-RW, bit for bit and with error checking. It is not a tool for copying
 commercial CDs (or burned copies of them), so don't add lookups in
 commercial-disc databases (MusicBrainz, GnuDB/freedb, AccurateRip), ISRC or
 catalog-number handling, or other features aimed at commercial discs.
-Recordable DVD and Blu-ray discs are out of scope: shows on them are
-usually SHN or FLAC files, opened directly.
+Copying shows off data discs of any kind (CD-R/RW, DVD±R/RW, BD-R) and
+checking the copies against their checksum files is in scope (Tools ›
+Import from disc, `taper import`): those discs hold SHN, FLAC and other
+files, not disc audio. Ripping audio from DVD-Audio, SACD or Blu-ray is out
+of scope.
 
 ## Take extra care here
 These areas are easy to break and hard to notice. Read the surrounding code
