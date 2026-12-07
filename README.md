@@ -353,7 +353,8 @@ Contributors (and Claude) should follow the project rules in
 
 Dependabot (`.github/dependabot.yml`) opens weekly PRs that update the
 GitHub Actions the workflows use and the Rust crates in `Cargo.lock`. CI
-runs on each one, license check included.
+runs on each one, license check included. Every action is pinned to a full
+commit SHA, with its version in a comment beside it.
 
 ## Making a release
 

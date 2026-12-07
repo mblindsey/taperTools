@@ -8,8 +8,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
-    # Third-party actions are pinned to commit SHAs with the version in a
-    # trailing comment (`@<sha> # v2.9.3`); Dependabot updates both.
+    # Every action, GitHub's own included, is pinned to a full commit SHA
+    # with its version in a trailing comment (`@<sha> # v2.9.3`), so a moved
+    # tag can't change what runs. Dependabot updates both.
     ignore:
       # Pinned to a commit on its `stable` branch, which has no version
       # tags for Dependabot to follow (its only tag, v1, is an older
