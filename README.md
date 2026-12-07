@@ -9,7 +9,8 @@ TaperTools brings together the features of
 [CD Wave](http://www.milosoftware.com/en/index.php?body=cdwave.php). It is a new
 program: none of their code or binaries are included. Every codec is built
 into the binary (libFLAC, WavPack, LAME, libvorbis, libopus and pure-Rust
-Monkey's Audio, Shorten and TTA), so there is nothing else to install.
+Monkey's Audio, Shorten, TTA and Apple Lossless), so there is nothing else to
+install.
 
 There are two programs: `taper`, the command-line tool, and `tapertools`, the
 desktop app. The app follows the taping workflow: **1 Files** (add the
@@ -67,9 +68,9 @@ system warns you once:
 | Show details | `taper info FILES` | Includes the FLAC MD5 (ffp) |
 | Encode to FLAC | `taper encode FILES [-l 0-8] [--ffp] [--md5]` | Verifies while encoding; `--ffp`/`--md5` write checksum files per folder |
 | Decode to WAV | `taper decode FILES` | |
-| Convert between formats | `taper convert -f FORMAT FILES` | Reads WAV, AIFF, FLAC, WavPack, APE, SHN, TTA; writes those plus MP3, Ogg Vorbis and Opus. Tags and album art are copied (not into WAV/AIFF) |
+| Convert between formats | `taper convert -f FORMAT FILES` | Reads WAV, AIFF, FLAC, WavPack, APE, SHN, TTA and ALAC (`.m4a`); writes those plus MP3, Ogg Vorbis and Opus. Tags and album art are copied (not into WAV/AIFF). SHN files get a seek table appended, as `shorten` does (`--no-seek-table` leaves it out) |
 | Listening copies | `taper convert -f mp3 --mp3 V0 FILES` | MP3 V0-V9 or CBR (gapless LAME tag), `--vorbis-quality`, `--opus-kbps` |
-| Test files | `taper test FILES` | Full decode with MD5 check (FLAC, WavPack, APE) |
+| Test files | `taper test FILES` | Full decode with MD5 check (FLAC, WavPack, APE); a SHN's seek table is checked against its audio |
 | Checksum files | `taper checksum create -t md5\|ffp\|st5\|sfv FILES` | `.st5` matches `shntool hash -m` |
 | Verify checksum files | `taper checksum verify FILES` | |
 | Fix sector boundary errors | `taper fix FILES -d OUTDIR` | Output is byte-identical to `shntool fix` (`--forward` = `-f`, `--nearest` = `-u`, `--no-pad` = `-n`) |
@@ -82,6 +83,7 @@ system warns you once:
 | Trim silence | `taper trim FILES [--sector-aligned]` | |
 | Pad | `taper pad FILES [--begin]` | |
 | Strip headers | `taper strip FILES` | Canonical 44-byte WAV header, extra chunks removed |
+| Shorten seek tables | `taper skt add\|check\|remove FILES` | The tables players use to jump around a `.shn`, byte-identical to `shorten` 3.6.1's: appended to the file (`add`, like `shorten -k`) or in a `.skt` beside it (`add --skt`, like `shorten -s`); `remove` is `shorten -e`. `taper info` shows which a file has |
 | Torrents | `taper torrent create FOLDER -t URL [--private]`, `taper torrent info`, `taper torrent verify` | |
 | Tags | `taper tags show\|set\|copy\|remove FILES` | FLAC, WavPack, APE, MP3, M4A, Ogg, Opus, WAV, AIFF. Album art (`--cover`, `--no-cover`), taper fields (`--venue`, `--source`, `--lineage`, `--taper`, `--field KEY=VALUE`), `--number`, `--titles FILE`, `--from-cue` |
 | ReplayGain | `taper replaygain FILES [-n]` | ReplayGain 2.0 (EBU R128 loudness); album gain per folder |
@@ -103,8 +105,8 @@ system warns you once:
 
 **32-bit float audio** (common from field recorders such as the Zoom F-series
 and Sound Devices MixPre in 32-bit float mode) is kept exactly in WAV, AIFF-C
-and WavPack, and can be encoded to MP3, Ogg Vorbis or Opus. FLAC, APE, SHN and
-TTA can't store float, so convert with `taper resample -b 24` first (it
+and WavPack, and can be encoded to MP3, Ogg Vorbis or Opus. FLAC, APE, SHN,
+TTA and ALAC can't store float, so convert with `taper resample -b 24` first (it
 dithers). `taper resample -b 32f` goes the other way. 64-bit float WAV is read
 and written too.
 
@@ -112,7 +114,7 @@ Folders given as inputs are expanded to the audio files inside them, in the
 same order Finder and Explorer show them. Run `taper COMMAND --help` for every option.
 
 Common output options: `-d DIR` (output folder, default: next to the input),
-`-f wav|aiff|flac|wv|ape|shn|tta|mp3|ogg|opus`, `-l LEVEL` (FLAC 0-8, default 8), `--force` (replace existing files),
+`-f wav|aiff|flac|wv|ape|shn|tta|alac|mp3|ogg|opus`, `-l LEVEL` (FLAC 0-8, default 8), `--force` (replace existing files),
 `-j N` (files processed at once for `encode`/`decode`/`convert`/`test`).
 
 ### Mastering a set
@@ -259,11 +261,12 @@ taper torrent create flac16 -t https://tracker.example/announce --private
 
 1. **Command-line core** (done): WAV, AIFF and FLAC; checksums; all shntool
    functions (`len` with `--totals` and `--by-disc`); torrents.
-2. **More formats and tags** (done): SHN, APE, WavPack, TTA; MP3, Opus,
-   Vorbis; 32- and 64-bit float; tag editing with album art; ReplayGain,
-   de-emphasis, resampling, batch rename, MP3-source detection; fades, EQ,
-   LUFS/true-peak normalization, dither, polywav ISO tracks; VST3 plugins.
-   Still to come: SHN seek tables (.skt), ALAC, CLAP and Audio Unit plugins.
+2. **More formats and tags** (done): SHN (with seek tables), APE, WavPack,
+   TTA, ALAC; MP3, Opus, Vorbis; 32- and 64-bit float; tag editing with
+   album art; ReplayGain, de-emphasis, resampling, batch rename, MP3-source
+   detection; fades, EQ, LUFS/true-peak normalization, dither, polywav ISO
+   tracks; VST3 plugins.
+   Still to come: CLAP and Audio Unit plugins.
 3. **Info files and naming** (done, command line and app): etree-style info
    .txt generation, taper file naming, band abbreviation lookup, setlist
    lookup from setlist.fm and band fan sites (phish.net, elgoose.net,
@@ -311,9 +314,10 @@ or later (GPL-3.0-or-later). See [LICENSE](LICENSE).
 
 It includes code from other open-source projects, all under licenses that
 allow this: libFLAC, libogg, libvorbis (aoTuV), libopus and WavPack (BSD),
-LAME (LGPL), Rust codecs for Monkey's Audio, Shorten and TTA (MIT /
-Apache-2.0; the Monkey's Audio decoder is based on Matthew T. Ashland's
-BSD-licensed SDK), VST 3 bindings made from Steinberg's MIT-licensed VST 3
+LAME (LGPL), Rust codecs for Monkey's Audio, Shorten, TTA and Apple Lossless
+(MIT / Apache-2.0; the Monkey's Audio decoder is based on Matthew T. Ashland's
+BSD-licensed SDK; the ALAC encoder is a lightly changed copy of the
+`alac-encoder` crate, a port of Apple's Apache-licensed encoder), VST 3 bindings made from Steinberg's MIT-licensed VST 3
 SDK, the egui toolkit and its fonts, and several hundred Rust crates.
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists them with their
 copyright notices, the [licenses](licenses/) folder holds the license texts
