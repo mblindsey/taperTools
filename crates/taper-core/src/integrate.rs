@@ -767,9 +767,16 @@ pub fn gather_in(spool: &Path, paths: Vec<PathBuf>, quiet: Duration) -> Option<V
         // A name that isn't valid Unicode can't go through the spool file.
         return Some(paths);
     };
+    // A unique name: the time (some systems only count microseconds), the
+    // process, and a counter for starts within one process. Written under
+    // another name and renamed, so the leader never reads half a file.
+    static COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let nanos = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-    let mine = spool.join(format!("{nanos:024}-{}.path", std::process::id()));
-    if fs::write(&mine, &text).is_err() {
+    let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let stem = format!("{nanos:024}-{}-{n}", std::process::id());
+    let (tmp, mine) = (spool.join(format!("{stem}.tmp")), spool.join(format!("{stem}.path")));
+    if fs::write(&tmp, &text).is_err() || fs::rename(&tmp, &mine).is_err() {
+        let _ = fs::remove_file(&tmp);
         return Some(paths);
     }
     let leader = spool.join("leader");
