@@ -1,6 +1,12 @@
 # Changes
 
-## Unreleased
+## 0.1.9
+
+### Changed: Mac downloads build on Intel runners
+- The Intel Mac builds and the step that joins both Mac builds into the
+  universal downloads now run on GitHub's Intel Mac runners. The Apple
+  Silicon runners were too busy to take that step three times, which kept
+  0.1.8 from being published; 0.1.9 carries everything 0.1.8 had.
 
 ### Fixed: `taper len` matches shntool exactly
 - Lengths of audio that isn't CD quality are lined up and rounded as
@@ -46,6 +52,9 @@
 - Dependabot now opens weekly PRs for updated actions and Rust crates.
 
 ## 0.1.8
+
+Tagged but never published: its Mac downloads couldn't get a build runner.
+Everything below ships in 0.1.9.
 
 ### Changed: simpler tabs
 - The tabs no longer carry numbers: **Files**, **Show info**, **Editor**,
