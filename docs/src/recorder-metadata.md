@@ -74,7 +74,7 @@ What changes on the way:
 - **Time reference and marks** move with each track, as above. A track keeps
   only the marks inside it.
 - **Coding history** gets a line saying what TaperTools wrote, such as
-  `A=PCM,F=44100,W=16,M=stereo,T=TaperTools 0.1.6`, when the audio was
+  `A=PCM,F=44100,W=16,M=stereo,T=TaperTools 0.1.7`, when the audio was
   changed (processing, a new sample rate or bit depth). Cutting tracks
   doesn't change the audio, so it adds no line.
 - **The UMID** names the original take, so it stays only on a whole,

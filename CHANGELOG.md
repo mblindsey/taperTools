@@ -1,6 +1,13 @@
 # Changes
 
-## Unreleased
+## 0.1.7
+
+### Scope: processing tapes already recorded
+- TaperTools works on shows already recorded in the field, and doesn't
+  record. A Record tab (live recording from an audio interface) and a
+  lookup of commercial CDs (MusicBrainz, GnuDB, AccurateRip) were on the
+  development branch for a while after 0.1.6; both were taken out before
+  this release and are not in it.
 
 ### Added: import shows from data discs
 - **Tools › Import from disc** and **`taper import`** copy the shows on
