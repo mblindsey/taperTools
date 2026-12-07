@@ -2,3 +2,8 @@
 *.swp
 .DS_Store
 /docs/book
+
+# GUI test screenshots that differed (see TESTING.md)
+crates/taper-gui/tests/snapshots/*.new.png
+crates/taper-gui/tests/snapshots/*.diff.png
+crates/taper-gui/tests/snapshots/*.old.png

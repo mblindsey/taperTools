@@ -65,7 +65,9 @@ jobs:
       - name: Install reference tools (Linux)
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get install -y flac shntool wavpack ffmpeg
+          # mesa-vulkan-drivers: a software Vulkan driver, for the desktop
+          # app's headless GUI tests (crates/taper-gui/src/gui_tests.rs).
+          sudo apt-get install -y flac shntool wavpack ffmpeg mesa-vulkan-drivers
           echo "TAPERTOOLS_REQUIRE_REFERENCE_TOOLS=1" >> "$GITHUB_ENV"
       - name: Install reference tools (macOS)
         if: runner.os == 'macOS'
@@ -77,10 +79,23 @@ jobs:
       - name: Clippy
         run: cargo clippy --all-targets -- -D warnings
       # Includes the end-to-end feature tests (crates/taper-cli/tests/
-      # features.rs), the same-bytes-on-every-platform check (golden.rs) and
-      # the reference-tool parity checks (reference.rs). See TESTING.md.
+      # features.rs), the same-bytes-on-every-platform check (golden.rs),
+      # the reference-tool parity checks (reference.rs) and the desktop
+      # app's headless GUI tests (crates/taper-gui/src/gui_tests.rs). See
+      # TESTING.md.
       - name: Tests
         run: cargo test --all
+      # When a GUI screenshot differs, keep the new picture and the
+      # difference for a person to look at.
+      - name: Keep differing GUI screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gui-snapshots-${{ runner.os }}
+          path: |
+            crates/taper-gui/tests/snapshots/*.new.png
+            crates/taper-gui/tests/snapshots/*.diff.png
+          if-no-files-found: ignore
       # Import from disc with a real disc: an ISO 9660 image of a generated
       # show, mounted by the operating system as a read-only disc.
       - name: Disc image test

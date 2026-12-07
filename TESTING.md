@@ -22,6 +22,7 @@ cargo test --all
 | **Feature tests** | `crates/taper-cli/tests/features.rs` | Whole taper workflows through the real `taper` program, bit for bit (below) |
 | **Same bytes everywhere** | `crates/taper-cli/tests/golden.rs` | Every encoder and audio process makes identical files on every platform (below) |
 | **Reference programs** | `crates/taper-cli/tests/reference.rs` | taper agrees with `flac`, `shntool`, WavPack and `ffmpeg` (below) |
+| **Desktop app** | `crates/taper-gui/src/gui_tests.rs` | The app, clicked through headlessly, with screenshots compared (below) |
 | **Disc image** | `ci/disc-image-test.py` | Import from disc with an ISO image mounted as a real read-only disc (below) |
 | Guide | `.github/workflows/docs.yml` | The user guide builds; `cargo test -p taper-gui` checks every tooltip's link |
 
@@ -104,6 +105,41 @@ sudo apt-get install flac shntool wavpack ffmpeg   # or: brew install flac shnto
 TAPERTOOLS_REQUIRE_REFERENCE_TOOLS=1 cargo test -p taper-cli --test reference
 ```
 
+### Desktop app {#gui}
+
+`gui_tests.rs` runs the real desktop app with no window, driving it
+through its accessibility tree the way a person clicks (egui_kittest), and
+renders its frames with wgpu. It checks that:
+
+- every tab opens and draws, and looks as it did (screenshots in
+  `crates/taper-gui/tests/snapshots/`);
+- every section of the Tools tab opens;
+- files added to the Files tab are listed, with their SBEs found;
+- **Tools › Convert** encodes files to FLAC with an `.ffp`, bit for bit;
+- **Tools › Fix SBEs** finds SBEs with **Check** and writes sector-aligned
+  copies with **Fix**;
+- **Tools › Checksums** makes an `.md5`, and **Test files** passes;
+- the Editor opens a recording without a sound device.
+
+The tests run on all three platforms. Screenshots are compared on Linux
+only (Mesa's software Vulkan driver, `mesa-vulkan-drivers`, draws the same
+pixels on CI as on a developer's Linux machine); on macOS and Windows they
+are drawn but not compared. When a change is meant to change how the app
+looks, write the new screenshots on Linux, look at them, and commit them
+with the change:
+
+```sh
+UPDATE_SNAPSHOTS=1 cargo test -p taper-gui gui_tests
+```
+
+When a screenshot differs on CI, the run keeps the new picture and a
+picture of the difference as an artifact named `gui-snapshots-Linux`.
+
+The guide's own pictures (`docs/src/images/`) are still made by hand (see
+the guide's [contributing page](docs/src/contributing.md#screenshots)):
+these tests show when the app changed, which is the reminder to update
+them.
+
 ### Disc image {#disc-image}
 
 `ci/disc-image-test.py` burns a generated show of FLACs with `.ffp` and
@@ -128,7 +164,9 @@ release: a real CD drive and worn or scratched discs (ripping and import's
 re-reads), your own VST 3, CLAP and Audio Unit plugins (the tests use a
 small gain plugin built from `crates/test-plugin`), audio playback through
 real speakers or headphones, uploads to the Live Music Archive and cloud
-folders, and the desktop app's look on your screen.
+folders, file and folder pickers (the tests set what a picker would
+return), and the desktop app on a real screen (high-DPI scaling, system
+fonts for other languages, dragging files from the file manager).
 
 ## Writing a new test {#writing}
 
@@ -139,3 +177,5 @@ folders, and the desktop app's look on your screen.
   files, unless the bytes themselves are the point.
 - A new encoder option or audio process should get a line in `golden.rs`.
 - A new shntool-style command should get a parity check in `reference.rs`.
+- A new button or section in the app should be clicked in `gui_tests.rs`,
+  and its job's result checked, not only that it drew.
