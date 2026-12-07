@@ -56,7 +56,7 @@ enum Cmd {
         #[arg(required = true)]
         files: Vec<PathBuf>,
     },
-    /// Convert audio files between WAV, AIFF, FLAC, WavPack, APE, SHN and TTA
+    /// Convert audio files between WAV, AIFF, FLAC, WavPack, APE, SHN, TTA and ALAC
     Convert(ConvertArgs),
     /// Encode to FLAC (same as `convert -f flac`)
     Encode(ConvertArgs),
@@ -547,7 +547,7 @@ struct OutArgs {
     /// Output folder (default: next to each input)
     #[arg(short = 'd', long)]
     dir: Option<PathBuf>,
-    /// Output format: wav, aiff, flac, wv, ape, shn, tta, or (for listening copies) mp3, ogg, opus
+    /// Output format: wav, aiff, flac, wv, ape, shn, tta, alac, or (for listening copies) mp3, ogg, opus
     #[arg(short = 'f', long)]
     format: Option<OutputFormat>,
     /// FLAC compression level, 0 (fast) to 8 (small)
@@ -1216,13 +1216,7 @@ fn each_file_to(
 
 fn test_one(f: &Path) -> Result<&'static str> {
     let kind = audio::detect(f)?;
-    let outcome = audio::test_file(f)?;
-    if kind == audio::AudioKind::Shn {
-        if let taper_core::shorten::Check::Mismatch(_, why) = taper_core::shorten::check(f)? {
-            bail!("the seek table does not match the audio ({why}); `taper skt add` makes a new one");
-        }
-    }
-    Ok(match outcome {
+    Ok(match audio::test_file(f)? {
         VerifyOutcome::Ok => "OK",
         // Decoded cleanly, but there was no stored MD5 to compare against.
         VerifyOutcome::NoMd5 => match kind {

@@ -9,7 +9,7 @@ this:
 
 - **Codecs:** libFLAC, libogg, libvorbis (aoTuV), libopus and WavPack (BSD
   licenses), LAME (LGPL), and Rust decoders and encoders for Monkey's Audio,
-  Shorten and TTA (MIT and Apache-2.0).
+  Shorten, TTA and Apple Lossless (MIT and Apache-2.0).
 - **Plugins:** VST 3 hosting through the `vst3` crate, made from Steinberg's
   VST 3 SDK (MIT), and CLAP hosting through the `clap-sys` crate, made from
   the CLAP headers (MIT). Audio Units are hosted through macOS's own

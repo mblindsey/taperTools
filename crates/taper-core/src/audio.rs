@@ -385,6 +385,8 @@ pub fn read_full(r: &mut dyn PcmRead, buf: &mut [u8]) -> Result<usize> {
 /// Monkey's Audio checks its file MD5 and every frame's CRC; TTA checks frame
 /// CRCs; Shorten and ALAC (which have no checksum) and WAV/AIFF are checked
 /// for a clean decode, a length matching the header, and a complete header.
+/// A Shorten file's seek table, appended or in a `.skt` beside it, must
+/// match its audio (see [`crate::shorten::check`]).
 pub fn test_file(path: &Path) -> Result<flac::VerifyOutcome> {
     use flac::VerifyOutcome;
     let drain = |r: &mut dyn PcmRead| -> Result<u64> {
@@ -411,9 +413,20 @@ pub fn test_file(path: &Path) -> Result<flac::VerifyOutcome> {
             }
             Ok(if md5_ok { VerifyOutcome::Ok } else { VerifyOutcome::Md5Mismatch })
         }
-        AudioKind::Tta | AudioKind::Shn => {
+        AudioKind::Tta => {
             let mut r = open(path)?;
             drain(r.as_mut())?;
+            Ok(VerifyOutcome::NoMd5)
+        }
+        AudioKind::Shn => {
+            let mut r = open(path)?;
+            drain(r.as_mut())?;
+            if let crate::shorten::Check::Mismatch(_, why) = crate::shorten::check(path)? {
+                return Err(Error::format(
+                    path,
+                    format!("the seek table does not match the audio ({why}); `taper skt add` makes a new one"),
+                ));
+            }
             Ok(VerifyOutcome::NoMd5)
         }
         AudioKind::Alac => {

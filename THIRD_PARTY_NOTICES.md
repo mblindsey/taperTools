@@ -36,7 +36,9 @@ with `cargo build --release`.
 | --- | --- | --- | --- |
 | `ape-decoder` (OMBS.IO) | Reads Monkey's Audio (.ape) | MIT OR Apache-2.0 | Its authors state it is based on the Monkey's Audio SDK by Matthew T. Ashland, which is BSD-3-Clause. That notice is in [licenses/MonkeysAudio-BSD-3-Clause.txt](licenses/MonkeysAudio-BSD-3-Clause.txt). |
 | `oxideav-ape` (Mark Karpeles) | Writes Monkey's Audio | MIT | A clean-room implementation, by its own description. |
-| `oxideav-shorten` (Mark Karpeles) | Reads and writes Shorten (.shn) | MIT | A clean-room implementation from a written specification, by its own description. It contains no code from Tony Robinson's `shorten` program, whose license restricts commercial use. |
+| `oxideav-shorten` (Mark Karpeles) | Writes Shorten (.shn) | MIT | A clean-room implementation from a written specification, by its own description. It contains no code from Tony Robinson's `shorten` program, whose license restricts commercial use. TaperTools reads Shorten, and makes and checks Shorten seek tables, with its own decoder (`crates/taper-core/src/shorten.rs`, GPL-3.0-or-later), which also contains no `shorten` code: its tables are checked against files `shorten` 3.6.1 made. |
+| `alac` (Edward Barnard) | Reads Apple Lossless (ALAC) | MIT OR Apache-2.0 | |
+| `alac-encoder` 0.3.0 (Linus Unnebäck), vendored in `crates/alac-encoder` | Writes Apple Lossless | Apache-2.0 OR MIT | A Rust port of Apple's ALAC encoder, which Apple published under the Apache License 2.0. TaperTools' copy has small changes, listed in its `VENDORED.md`; its license files are in that folder. |
 | `oxideav-tta` (Mark Karpeles) | Reads True Audio (.tta) | MIT | |
 | `lofty` | Tags | MIT OR Apache-2.0 | |
 

@@ -14,7 +14,7 @@ your recorder. From here you open the recording in the
   sub-folders.
 
 TaperTools reads WAV, AIFF, FLAC, WavPack (.wv), Monkey's Audio (.ape),
-Shorten (.shn) and TTA. You can also open files by dropping them on the
+Shorten (.shn), TTA and Apple Lossless (ALAC, in .m4a). You can also open files by dropping them on the
 TaperTools app icon.
 
 ## Choosing which files to work on {#choosing-files}

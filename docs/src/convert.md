@@ -7,8 +7,8 @@ The usual jobs:
 - **WAV to FLAC** for trading and archiving.
 - **FLAC to MP3** (or Ogg or Opus) for listening on a phone or in the car.
 
-Only lossless files (WAV, AIFF, FLAC, WavPack, APE, SHN, TTA) can be
-converted. Tags and album art are copied to the new files, except into WAV
+Only lossless files (WAV, AIFF, FLAC, WavPack, APE, SHN, TTA, and Apple
+Lossless in `.m4a`) can be converted. Tags and album art are copied to the new files, except into WAV
 and AIFF. Your original files are left as they are.
 
 ## Output format {#output-format}
@@ -21,7 +21,8 @@ with.
 | --- | --- |
 | **FLAC** | The standard for trading live music. About half the size of WAV. |
 | WAV, AIFF | Uncompressed. For CD burning or editing software that wants them. |
-| WavPack, APE, SHN, TTA | Older or less common lossless formats. Use FLAC unless someone asks for these. |
+| ALAC | Apple Lossless, in an `.m4a` file. For Apple Music and iPhones, which don't play FLAC everywhere. Holds tags and album art. |
+| WavPack, APE, SHN, TTA | Older or less common lossless formats. Use FLAC unless someone asks for these. SHN files get a [seek table](#shn-seek-tables). |
 
 **Lossy** formats throw away detail you're unlikely to hear to make files
 much smaller. They're fine for listening, but **never trade or archive
@@ -61,6 +62,31 @@ From -1 (smallest) to 10 (best). 5 or 6 sounds transparent to most people.
 
 In kilobits per second. 128 to 160 kbps is very good for music. Opus sounds
 good at lower bit rates than MP3.
+
+## SHN seek tables {#shn-seek-tables}
+
+A Shorten file can only be played from the start: to jump into the middle,
+a player has to decode everything before it. A **seek table** fixes that by
+noting, every 100 blocks (about every 0.6 seconds of CD audio), where a player can pick
+up. Players such as foobar2000 use it to skip around long `.shn` files.
+
+`shorten` 3.x appends one to every file it makes, and so does TaperTools.
+The tables are byte for byte the ones `shorten` 3.6.1 writes. A table can
+also sit in a separate `.skt` file beside the `.shn`, which is how older
+circulations often carry them. Players that don't know about tables just
+ignore them, and they never change the audio or its checksums (`.st5`,
+`.md5` of the audio).
+
+On the command line:
+
+- `taper skt add FILES` makes a table and appends it (like `shorten -k`),
+  replacing any that is there. `--skt` writes a `.skt` file instead (like
+  `shorten -s`).
+- `taper skt check FILES` checks each file's table against its audio.
+  [Test files](verify.md#test-files) does this too.
+- `taper skt remove FILES` takes tables off, appended or `.skt` (like
+  `shorten -e`).
+- `taper convert -f shn --no-seek-table` writes SHN files without one.
 
 ## Checksums {#checksums}
 
