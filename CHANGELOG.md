@@ -1,5 +1,14 @@
 # Changes
 
+## Unreleased
+
+### Changed: build actions on Node 24
+- The GitHub Actions the CI, release and docs workflows use are updated to
+  their latest major versions, which run on Node 24 (Node 20 is
+  deprecated on GitHub's runners). Every third-party action, including the
+  one that installs mdBook for the guide, is pinned to an exact commit.
+- Dependabot now opens weekly PRs for updated actions and Rust crates.
+
 ## 0.1.8
 
 ### Changed: simpler tabs

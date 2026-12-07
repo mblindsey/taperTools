@@ -1,0 +1,29 @@
+# Dependabot opens weekly PRs that update the GitHub Actions in
+# .github/workflows/ and the Rust crates in Cargo.lock. Every PR runs the
+# full CI (tests, clippy, `cargo deny check licenses`), so a new crate
+# version whose license isn't GPL-compatible fails before it can merge.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    # Third-party actions are pinned to commit SHAs with the version in a
+    # trailing comment (`@<sha> # v2.9.3`); Dependabot updates both.
+    ignore:
+      # Pinned to a commit on its `stable` branch, which has no version
+      # tags for Dependabot to follow (its only tag, v1, is an older
+      # toolchain setup). Update this pin by hand.
+      - dependency-name: dtolnay/rust-toolchain
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      # Minor and patch updates in one PR; a new major version gets its own.
+      cargo-minor:
+        update-types: [minor, patch]
