@@ -12,6 +12,14 @@
   it can hold is refused before any memory is set aside for them.
 - Writing ALAC copies the audio less.
 
+### Changed: build actions on Node 24
+- The GitHub Actions the CI, release and docs workflows use are updated to
+  their latest major versions, which run on Node 24 (Node 20 is
+  deprecated on GitHub's runners). Every action, GitHub's own and the one
+  that installs mdBook for the guide included, is pinned to an exact
+  commit, so a moved version tag can't change what a workflow runs.
+- Dependabot now opens weekly PRs for updated actions and Rust crates.
+
 ## 0.1.8
 
 ### Changed: simpler tabs
