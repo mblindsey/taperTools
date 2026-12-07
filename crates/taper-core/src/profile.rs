@@ -61,6 +61,9 @@ pub struct Store {
     pub profiles: Vec<Profile>,
     /// Your own band abbreviations, which win over the built-in list.
     pub abbreviations: std::collections::BTreeMap<String, String>,
+    /// CD drives' read offsets (samples), by the name the drive reports,
+    /// saved when set or found so each rip uses them.
+    pub drive_offsets: std::collections::BTreeMap<String, i32>,
 }
 
 /// The folder TaperTools keeps its settings in.

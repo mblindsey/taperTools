@@ -103,6 +103,7 @@ system warns you once:
 | Taper naming | `taper name FOLDER --artist ... --date ... [--rename-folder]` | `gd1977-05-08d1t01.flac` tracks and `gd1977-05-08.sbd.miller.flac16` folders; `--two-digit-year`, `-n` previews |
 | Right-click menus | `taper integrate install\|uninstall\|status [--app PATH]` | Adds TaperTools to Finder (Quick Actions), Explorer and Linux file managers: open, lengths, test, verify checksums, encode to FLAC, make .ffp/.md5. Also in the app under Tools. See [the guide](https://mblindsey.github.io/taperTools/right-click.html) |
 | CD lookup | `taper disc id FILES`, `taper disc lookup FILES [--tag N]` | MusicBrainz, freedb and AccurateRip disc IDs of a CD's tracks (or one file with `--cue`), and the artist, album and track names from MusicBrainz and GnuDB (with your email address, which GnuDB requires). `--tag N` writes match N's tags |
+| Rip a CD | `taper rip [--offset N] [--find-offset] [--burst] [-f FORMAT] [-d DIR]` | Secure ripping: two reads and re-reads where they differ, drive read offset correction (found from AccurateRip with `--find-offset`), AccurateRip check of every track, names and tags from MusicBrainz/GnuDB, a log, cue sheet and `.ffp`. Linux, macOS and Windows |
 | Info file | `taper infofile FOLDER [--venue ... --city ...] [--checksums] [--write-tags]` | Etree-style .txt from tags, file names, lengths, your profile and the setlist and show notes (`--setlist-url LINK` to pick the page) |
 
 **32-bit float audio** (common from field recorders such as the Zoom F-series
@@ -290,8 +291,8 @@ taper torrent create flac16 -t https://tracker.example/announce --private
    checksums, cue sheet and info file in one pass (also `taper render`);
    Show info holds the tags, album art (drag and drop), profile and setlist;
    Tools has Convert, checksums, Fix SBEs, Edit tags, ReplayGain, resample,
-   rename, torrents, CD lookup and the shntool functions, and adds
-   right-click menus to Finder, Explorer and Linux file managers.
+   rename, torrents, CD lookup and ripping and the shntool functions, and
+   adds right-click menus to Finder, Explorer and Linux file managers.
 5. **Waveform editor** (first version done): track lanes and a mixer dock,
    waveform with zoom, playback with the live mixer, EQ, FX chains (plugins
    open in their own windows on macOS, Windows and Linux) and stereo
@@ -307,11 +308,12 @@ taper torrent create flac16 -t https://tracker.example/announce --private
    collection or its absence, FLAC/WAV/AIFF and an info file for the
    Taper's Section), plus copying to a NAS or cloud-synced folder and
    torrents.
-7. **CD extraction and desktop integration** (lookup and right-click menus
-   done): disc IDs and MusicBrainz/GnuDB lookup of ripped tracks
-   (`taper disc`, Tools › CD lookup); right-click menus in Finder (Quick
-   Actions), Explorer and Linux file managers (GNOME Files, Caja, Nemo,
-   Dolphin) for the everyday checks. Still to come: secure ripping.
+7. **CD extraction and desktop integration** (first version done): secure
+   ripping with read offset correction and AccurateRip checks (`taper rip`,
+   Tools › Rip a CD); disc IDs and MusicBrainz/GnuDB lookup (`taper disc`,
+   Tools › CD lookup); right-click menus in Finder (Quick Actions), Explorer
+   and Linux file managers (GNOME Files, Caja, Nemo, Dolphin). Still to
+   come: hidden track 1 audio, ISRCs and C2 error pointers when ripping.
 
 ## Building from source
 
@@ -351,6 +353,6 @@ TaperTools is an independent project, not affiliated with or endorsed by the
 authors of xACT, Trader's Little Helper, CD Wave or shntool. It contains none
 of their code, icons, images or text; where it matches shntool's output it
 does so by reimplementing the same behavior. VST® is a registered trademark
-of Steinberg Media Technologies GmbH. setlist.fm, phish.net, MusicBrainz, GnuDB, the Internet
+of Steinberg Media Technologies GmbH. setlist.fm, phish.net, MusicBrainz, GnuDB, AccurateRip, the Internet
 Archive and the cloud storage services named here are trademarks of their
 owners and are named only to say what TaperTools works with.

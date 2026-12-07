@@ -47,3 +47,17 @@ doesn't exist, or if the code uses a tooltip name missing from
 `tooltips.toml`. To preview the guide, install
 [mdBook](https://rust-lang.github.io/mdBook/) and run
 `mdbook serve docs --open`.
+
+## Making screenshots {#screenshots}
+
+The guide's pictures are screenshots of the real app. A few environment
+variables set it up without the real world's moving parts:
+
+| Variable | What it does |
+| --- | --- |
+| `TAPERTOOLS_TAB` | Opens on a tab: `editor`, `render`, `upload`, `show` or `tools` |
+| `TAPERTOOLS_CONFIG_DIR` | Keeps settings and profiles in this folder instead of your own |
+| `TAPERTOOLS_MUSICBRAINZ_URL` | Asks this MusicBrainz server instead of musicbrainz.org (a mirror, or a local stand-in with example data) |
+| `TAPERTOOLS_DEMO_DRIVE` | Adds a "demo" CD drive that plays a folder of CD-quality WAV files (one per track) as a disc |
+
+Use made-up bands and shows in screenshots, never real people's details.
