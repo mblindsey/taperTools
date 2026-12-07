@@ -6,7 +6,8 @@ TaperTools, come back, fix something and render again without starting over:
 - the files on the Files tab, and how the recording is put together (which
   files are joined end to end, which play side by side, which polywav
   channels);
-- the splits, with every track's name and performer;
+- the splits, with every track's name, performer and fades, and the
+  trimmed head and tail;
 - the processing: fades, the track mixer, EQ, plugins (with all their
   settings), recentering, stereo width and level;
 - the Show info details and setlist, and which profile is used;
@@ -71,9 +72,10 @@ taper render show.ttproj --dry-run     # list what it would write
 ```
 
 Options change only what they name: `-f` the format, `-d` the folder, `-b`
-and `-r` the bit depth and sample rate, `--force` replaces tracks already
-there. Everything else (the splits, the processing, the show details) comes
-from the project; change those in the app.
+and `-r` the bit depth and sample rate, `--start` and `--end` the trims,
+`--force` replaces tracks already there. Everything else (the splits and
+their fades, the processing, the show details) comes from the project;
+change those in the app.
 
 `taper render` can also start from the recording's files, without a
 project: `taper render ZOOM0001.WAV ZOOM0001_002.WAV --at 4:12 9:30

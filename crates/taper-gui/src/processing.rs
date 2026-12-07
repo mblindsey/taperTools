@@ -210,7 +210,10 @@ impl App {
                     .response
                     .help("process.curve");
             });
-            ui.weak("At the very start and end of the show (heard when you render, not while playing).");
+            ui.weak(
+                "At the start and end of the show, after any trim; also dragged on the waveform. \
+                 Heard when you render, not while playing.",
+            );
 
             ui.separator();
             help::section(ui, "Tracks", "process.tracks");

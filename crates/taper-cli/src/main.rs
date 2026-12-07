@@ -410,11 +410,13 @@ end to end (sample for sample, as a recorder split them at the 2 GB limit), appl
 tracks at the splits and writes them, then their tags, checksum files, info file and a project file to open \
 in the app later. The recording's own files are only read.\n\n\
 With a project file, everything comes from the project as the app saved it; the options here change \
-only what they name. With audio files, give the splits with --at, --points or --cue (none makes one track).\n\n\
+only what they name. With audio files, give the splits with --at, --points or --cue (none makes one track). \
+--start and --end trim the head and tail off the show (with a project, they replace its trims).\n\n\
 Examples:\n  taper render \"1977-05-08 Grateful Dead.ttproj\"\n  \
 taper render show.ttproj -f mp3 -d ~/Music/mp3s --no-project\n  \
-taper render ZOOM0001.WAV ZOOM0001_002.WAV --at 4:12 9:30.5 --titles songs.txt --artist \"The Band\" --date 2024-05-04\n  \
+taper render ZOOM0001.WAV ZOOM0001_002.WAV --at 4:12 9:30.500 --titles songs.txt --artist \"The Band\" --date 2024-05-04\n  \
 taper render SD_0001.wav --channels 7,8 --cue show.cue -b 16 --dither shaped\n  \
+taper render show.wav --at 4:12 9:30.500 --start 0:21.400 --end 118:02\n  \
 taper render show.ttproj --dry-run")]
 struct RenderArgs {
     /// A project file (.ttproj) saved by the app, or the recording's audio files in play order
@@ -436,6 +438,12 @@ struct RenderArgs {
     /// Audio files: split by a cue sheet (its titles name the tracks)
     #[arg(long, group = "how")]
     cue: Option<PathBuf>,
+    /// Trim the head: the show (and its first track) starts here (m:ss, m:ss.ff or m:ss.nnn)
+    #[arg(long)]
+    start: Option<String>,
+    /// Trim the tail: the show (and its last track) ends here
+    #[arg(long)]
+    end: Option<String>,
     /// A text file with one track name per line (end a name with > for a segue)
     #[arg(long)]
     titles: Option<PathBuf>,
@@ -2164,6 +2172,7 @@ fn render_project(a: &RenderArgs) -> Result<taper_core::project::Project> {
                     frame: if i == 0 { 0 } else { starts.get(i - 1).copied().unwrap_or(0) },
                     title: t.title.clone().unwrap_or_default(),
                     performer: t.performer.clone().unwrap_or_default(),
+                    ..Default::default()
                 })
                 .collect();
             if let Some(perf) = &sheet.performer {
@@ -2189,6 +2198,18 @@ fn render_project(a: &RenderArgs) -> Result<taper_core::project::Project> {
         p.splits = marks;
         p
     };
+    if a.start.is_some() || a.end.is_some() {
+        let first = p.recording.first().ok_or_else(|| anyhow!("the project has no recording"))?;
+        let fmt = audio::info(first)?.format;
+        let block = fmt.block_align() as u64;
+        let parse = |l: &str| parse_split_point(l, fmt).map(|b| b / block).map_err(|e| anyhow!(e));
+        if let Some(s) = &a.start {
+            p.trim.start = parse(s).context("--start")?;
+        }
+        if let Some(e) = &a.end {
+            p.trim.end = Some(parse(e).context("--end")?);
+        }
+    }
     if let Some(t) = &a.titles {
         let text = std::fs::read_to_string(t).with_context(|| t.display().to_string())?;
         let mut names = text.lines().map(str::trim);
@@ -2290,12 +2311,17 @@ fn render_cmd(a: RenderArgs) -> Result<bool> {
         println!("writes:    {}", p.render.format_line(Some(fmt)).unwrap_or_default());
         println!("into:      {}", folder.display());
         let marks = p.marks();
+        let show_end = p.trim.end_in(rec_frames);
+        if p.trim.is_set(rec_frames) {
+            println!("trimmed:   the show runs {} to {}", len(p.trim.start), len(show_end));
+        }
         for (i, (m, path)) in marks.iter().zip(p.track_paths(&folder)).enumerate() {
-            let end = marks.get(i + 1).map_or(rec_frames, |n| n.frame);
+            let start = if i == 0 { m.frame.max(p.trim.start) } else { m.frame };
+            let end = marks.get(i + 1).map_or(show_end, |n| n.frame);
             println!(
                 "{:>9}  {:>9}  {}{}",
-                len(m.frame),
-                len(end.saturating_sub(m.frame)),
+                len(start),
+                len(end.saturating_sub(start)),
                 path.file_name().unwrap_or_default().to_string_lossy(),
                 if path.exists() && !p.render.overwrite { "  (already there: --force replaces it)" } else { "" }
             );
