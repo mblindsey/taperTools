@@ -1137,6 +1137,16 @@ impl App {
         }
         self.show.poll_setlist();
         let mut layout = std::mem::take(&mut self.layout);
+        // ---- which panes are open: a row across the top left of the tab,
+        // above the panes, so the toggles are where the eye starts and stay
+        // put whichever panes are open.
+        ui.horizontal_wrapped(|ui| {
+            ui.weak("Show:");
+            layout.toggle(ui, &panes::PROCESSING, "Processing").help("editor.processing");
+            layout.toggle(ui, &panes::MIXER, "Mixer").help("mixer.show");
+            layout.toggle(ui, &panes::SPLITS, "Split list").help("editor.show_splits");
+            layout.toggle(ui, &panes::LOG, "Log").help("app.show_log");
+        });
         layout.show(ui, &panes::PROCESSING, |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.strong("Processing").help("editor.processing");
@@ -1451,10 +1461,6 @@ impl App {
             }
             ui.separator();
             ui.checkbox(&mut ed.audition, "Hear the processing").help("editor.audition");
-            ui.separator();
-            layout.toggle(ui, &panes::PROCESSING, "Processing").help("editor.processing");
-            layout.toggle(ui, &panes::MIXER, "Mixer").help("mixer.show");
-            layout.toggle(ui, &panes::SPLITS, "Split list").help("editor.show_splits");
             if let Some(p) = &ed.player {
                 ui.weak(&p.device);
                 if let Some(w) = p.warning() {

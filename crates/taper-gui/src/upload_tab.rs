@@ -1,4 +1,4 @@
-//! The Upload tab, step 4: share the folder Render made. Upload it to
+//! The Upload tab, after Render: share the folder Render made. Upload it to
 //! archive.org (the Live Music Archive, or the Taper's Section for
 //! taper-friendly bands without an LMA collection), copy it to another folder (a NAS, a drive, or a
 //! Dropbox / Google Drive / Box / OneDrive folder, which their apps then
@@ -65,7 +65,7 @@ impl App {
     pub(crate) fn upload_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         help::heading(ui, "Upload", "tab.upload");
         ui.label(
-            "Step 4: share the finished show folder. Upload it to archive.org (the Live Music Archive or the Taper's \
+            "Share the finished show folder. Upload it to archive.org (the Live Music Archive or the Taper's \
              Section), copy it to another folder (a NAS, a USB drive, or your Dropbox, Google Drive, Box or OneDrive folder), or make a .torrent of it.",
         );
         let folder = self.upload_folder();

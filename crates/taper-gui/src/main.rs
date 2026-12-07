@@ -589,11 +589,11 @@ impl eframe::App for App {
         egui::Panel::top("tabs").show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 for (t, name) in [
-                    (Tab::Files, "1 Files"),
-                    (Tab::Editor, "2 Editor"),
-                    (Tab::Render, "3 Render"),
-                    (Tab::Upload, "4 Upload"),
+                    (Tab::Files, "Files"),
                     (Tab::Show, "Show info"),
+                    (Tab::Editor, "Editor"),
+                    (Tab::Render, "Render"),
+                    (Tab::Upload, "Upload"),
                     (Tab::Tools, "Tools"),
                 ] {
                     ui.selectable_value(&mut self.tab, t, name).help(t.help_key());
@@ -1511,15 +1511,14 @@ impl App {
             rate_combo(ui, "tools-rate", &mut self.tools.rate, false).help("tools.rate");
             ui.label("at");
             egui::ComboBox::from_id_salt("bits")
-                .selected_text(self.tools.bits.clone())
+                .selected_text(render_tab::bits_label(&self.tools.bits))
                 .show_ui(ui, |ui| {
-                    for b in ["16", "24", "32", "32f"] {
-                        ui.selectable_value(&mut self.tools.bits, b.to_string(), b);
+                    for b in render_tab::BIT_DEPTHS {
+                        ui.selectable_value(&mut self.tools.bits, b.to_string(), render_tab::bits_label(b));
                     }
                 })
                 .response
                 .help("tools.bits");
-            ui.label("bits");
             if ui
                 .add_enabled(!busy && !files.is_empty(), egui::Button::new("Resample"))
                 .help("tools.resample")

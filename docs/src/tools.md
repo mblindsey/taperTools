@@ -59,8 +59,10 @@ Change the [sample rate](glossary.md#sample-rate) and
 `-resampled` added to the names. Going down in bit depth adds
 [dither](glossary.md#dither) automatically.
 
-`32f` is 32-bit floating point, the format of recorders that "can't clip".
-FLAC can't store it, so resample to 24 bits before making FLACs.
+**32-bit float** is floating point, the format of recorders that "can't
+clip"; **32-bit integer** is 32-bit whole numbers. FLAC can't store 32-bit
+float, so resample to 24-bit before making FLACs. (On the command line
+these are `32` and `32f`.)
 
 For more control (and fades, EQ and loudness at the same time), use the
 [Render](render.md#sample-rate) tab, as part of rendering a show.

@@ -29,6 +29,10 @@ doc = "getting-started.md#getting-help"
 tip = "Stop the job that is running. Files already finished are kept; the one in progress may be left incomplete."
 doc = "getting-started.md#the-log"
 
+[app.show_log]
+tip = "Show or hide the log at the bottom of the window: what each job did, and anything that went wrong. Drag its top edge to resize it, or right-click for Reset layout."
+doc = "getting-started.md#the-log"
+
 [app.clear_log]
 tip = "Empty the log below. This doesn't change any files."
 doc = "getting-started.md#the-log"
@@ -36,11 +40,11 @@ doc = "getting-started.md#the-log"
 # ------------------------------------------------------------------ tabs
 
 [tab.files]
-tip = "Step 1. Add the recording: one WAV for the whole show, the parts a recorder split at the 2 GB limit, or a polywav. Then choose how the files make up the recording and open it in the Editor."
+tip = "Add the recording: one WAV for the whole show, the parts a recorder split at the 2 GB limit, or a polywav. Then choose how the files make up the recording and open it in the Editor."
 doc = "files.md#files-tab"
 
 [tab.editor]
-tip = "Step 2. Listen to the recording, fix the sound (fades, track mixer, EQ, plugins, level) and mark where each song starts. Nothing is written here: Render makes the new files."
+tip = "Listen to the recording, fix the sound (fades, track mixer, EQ, plugins, level) and mark where each song starts. Nothing is written here: Render makes the new files."
 doc = "editor.md#editor-tab"
 
 [tab.polywav]
@@ -52,11 +56,11 @@ tip = "One-off jobs on files you already have: convert (say FLAC to MP3), make o
 doc = "tools.md#tools-tab"
 
 [tab.render]
-tip = "Step 3. Choose the finished files' format, bit depth, sample rate and dither, and what goes with them (tags, checksums, info file), then render the tracks. Your originals are never changed."
+tip = "Choose the finished files' format, bit depth, sample rate and dither, and what goes with them (tags, checksums, info file), then render the tracks. Your originals are never changed."
 doc = "render.md#render-tab"
 
 [tab.upload]
-tip = "Step 4. Share the finished show folder: upload it to the Live Music Archive, copy it to a NAS, a drive or your Dropbox / Google Drive / Box / OneDrive folder, or make a .torrent."
+tip = "Share the finished show folder: upload it to the Live Music Archive, copy it to a NAS, a drive or your Dropbox / Google Drive / Box / OneDrive folder, or make a .torrent."
 doc = "upload.md#upload-tab"
 
 [tab.show]
@@ -67,7 +71,7 @@ doc = "show-info.md#show-tab"
 tip = "Save your name, gear and credits once as a profile, and they fill in every show. Keep as many profiles as you like, for example one per recording rig."
 doc = "profiles.md#profiles-tab"
 
-# ------------------------------------------------------------------ Files tab (step 1)
+# ------------------------------------------------------------------ Files tab
 
 [files.add_files]
 tip = "Choose audio files to add to the list. You can also drag files or folders anywhere onto the window."
@@ -113,7 +117,7 @@ doc = "files.md#two-gb-parts"
 tip = "Open this recording in the Editor, to listen, fix the sound and mark the songs."
 doc = "files.md#the-recording"
 
-# ------------------------------------------------------------------ Editor tab (step 2)
+# ------------------------------------------------------------------ Editor tab
 
 [editor.open]
 tip = "Open files that aren't in the Files tab. Parts a recorder split at the 2 GB limit are joined into one track."
@@ -758,8 +762,8 @@ and about half the size of WAV. MP3, Ogg and Opus are much smaller but lossy, fo
 doc = "render.md#format"
 
 [render.bits]
-tip = """Bits per sample. 16 is CD quality, 24 is what most recorders use, 32f is floating point.
-\"same\" keeps the recording's own."""
+tip = """Bits per sample. 16-bit is CD quality, 24-bit is what most recorders use, 32-bit float is floating point
+and 32-bit integer is whole numbers. \"as recorded\" keeps the recording's own."""
 doc = "render.md#bit-depth"
 
 [render.rate]
@@ -820,7 +824,7 @@ doc = "render.md#replace-files"
 tip = "Write the tracks, with every change from the Editor, Render and Show info tabs. Your original files are not changed."
 doc = "render.md#rendering"
 
-# ------------------------------------------------------------------ Upload tab (step 4)
+# ------------------------------------------------------------------ Upload tab
 
 [upload.folder]
 tip = "The show folder to share. Until you choose one, it's the folder Render wrote the tracks to."

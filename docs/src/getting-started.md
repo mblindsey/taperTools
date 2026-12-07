@@ -1,32 +1,30 @@
 # Getting started {#getting-started}
 
 TaperTools follows the path a show takes from your recorder to a finished
-set of tracks. The main tabs are numbered in that order:
+set of tracks. The tabs run left to right in that order:
 
 1. **[Files](files.md)**: add what came off the recorder. Usually that's one
    WAV for the whole show, several WAVs because the recorder started a new
    file at the 2 GB limit, or a multitrack **polywav**. Drag files or whole
    folders onto the window, or use **Add files…** / **Add folder…**, then
    press **Open in the Editor**.
-2. **[Editor](editor.md)**: make it sound right and cut it into tracks. Add
+2. **[Show info](show-info.md)**: the show's details (artist, date, venue,
+   source, lineage...), your saved taper profiles and the setlist. Render
+   writes them into the tags and the info file.
+3. **[Editor](editor.md)**: make it sound right and cut it into tracks. Add
    fades, balance the mics, EQ, plugins and normalization, listen as you
    go, add a split at the start of each song, and trim off the tape that
    ran before and after the show.
-3. **[Render](render.md)**: write the finished tracks, usually as FLAC, with
+4. **[Render](render.md)**: write the finished tracks, usually as FLAC, with
    the bit depth and sample rate you want, their tags, checksums and the
    info file.
-4. **[Upload](upload.md)**: share the finished folder. Upload it to the
+5. **[Upload](upload.md)**: share the finished folder. Upload it to the
    Live Music Archive or its Taper's Section, copy it to a NAS or your
    Dropbox / Google Drive / Box / OneDrive folder, or make a .torrent.
 
-Alongside those:
-
-- **[Show info](show-info.md)** holds the show's details (artist, date,
-  venue, source, lineage...), your saved taper profiles and the setlist.
-  Render writes them into the tags and the info file.
-- **[Tools](tools.md)** has quick one-off jobs that aren't part of a show's
-  path, such as making MP3s from FLACs you made earlier, checking a
-  download's checksums or fixing SBEs.
+Last comes **[Tools](tools.md)**, with quick one-off jobs that aren't part
+of a show's path, such as making MP3s from FLACs you made earlier, checking
+a download's checksums or fixing SBEs.
 
 **Nothing you do in the Editor changes a file.** Splits, joins, EQ,
 plugins, level and every other setting are only instructions until you
@@ -62,7 +60,8 @@ The panel at the bottom shows what each job did, one line per file.
 Lines starting with **OK** worked; lines starting with **FAILED** (in red)
 didn't, and say why. While a job runs you'll see a progress bar and a
 **Stop** button. **Clear log** empties the panel; it doesn't touch any files.
-You can drag the top edge of the log to make it bigger (see [Panes](#panes)).
+You can drag the top edge of the log to make it bigger, and hide or show it
+with **Log** at the top left of the Editor (see [Panes](#panes)).
 
 ## Panes {#panes}
 
@@ -74,12 +73,13 @@ to suit you. They all work the same way:
   divider lights up and the pointer changes when you're over it.
 - **Double-click the divider** to put that pane back to its starting size.
 - **Drag a pane past its smallest size** to close it; drag the edge it
-  closed to (or use its button in the Editor's toolbar) to open it again.
+  closed to (or use its button in the **Show:** row at the top left of the
+  Editor) to open it again.
 - A pane never takes the room the rest of the window needs. In a small
   window the panes give up room first, and what's inside them wraps or
   scrolls instead of being cut off.
-- **Right-click Processing, Mixer or Split list** in the Editor's toolbar
-  and choose **Reset layout** to put every pane back to its starting size
+- **Right-click Processing, Mixer, Split list or Log** in the Editor's
+  **Show:** row and choose **Reset layout** to put every pane back to its starting size
   and open, and the window back to its starting size.
 
 TaperTools remembers each pane's size, which panes you closed and the
