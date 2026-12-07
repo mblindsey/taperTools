@@ -681,6 +681,17 @@ impl ShowCheck {
     }
 }
 
+/// A path as a key for "is this file listed": on Windows and macOS, whose
+/// file systems normally ignore case, `A.FLAC` and `a.flac` are one file.
+fn key(p: &Path) -> String {
+    let s = p.to_string_lossy();
+    if cfg!(any(windows, target_os = "macos")) {
+        s.to_lowercase()
+    } else {
+        s.into_owned()
+    }
+}
+
 fn files_under(dir: &Path, out: &mut Vec<PathBuf>, depth: usize) {
     let Ok(rd) = fs::read_dir(dir) else { return };
     for e in rd.flatten() {
@@ -703,7 +714,7 @@ pub fn verify_show(folder: &Path, restore_names: bool, cancel: &dyn Fn() -> bool
     let mut out = ShowCheck::default();
     // First pass: what each list names, and which files those are.
     let mut results = Vec::new();
-    let mut listed: HashSet<PathBuf> = HashSet::new();
+    let mut listed: HashSet<String> = HashSet::new();
     for l in &lists {
         if cancel() {
             return out;
@@ -712,16 +723,16 @@ pub fn verify_show(folder: &Path, restore_names: bool, cancel: &dyn Fn() -> bool
         if let Ok(lines) = &r {
             for v in lines {
                 if v.status != Status::Missing {
-                    listed.insert(v.path.clone());
+                    listed.insert(key(&v.path));
                 }
             }
         }
         results.push((l.clone(), r));
     }
-    let unlisted_files = |listed: &HashSet<PathBuf>| -> Vec<PathBuf> {
+    let unlisted_files = |listed: &HashSet<String>| -> Vec<PathBuf> {
         all.iter()
             .filter(|p| {
-                !listed.contains(*p)
+                !listed.contains(&key(p))
                     && ChecksumKind::from_extension(p).is_none()
                     && !p.to_string_lossy().ends_with(DAMAGED)
                     && p.exists()
@@ -770,7 +781,7 @@ pub fn verify_show(folder: &Path, restore_names: bool, cancel: &dyn Fn() -> bool
                             }
                             match found {
                                 Some(f) => {
-                                    listed.insert(f.clone());
+                                    listed.insert(key(&f));
                                     let mut renamed = false;
                                     if restore_names {
                                         if let Some(to) = resolve_listed(&base, &line.name) {
@@ -780,7 +791,7 @@ pub fn verify_show(folder: &Path, restore_names: bool, cancel: &dyn Fn() -> bool
                                                 && fs::rename(&f, &to).is_ok()
                                             {
                                                 renamed = true;
-                                                listed.insert(to);
+                                                listed.insert(key(&to));
                                             }
                                         }
                                     }
@@ -1253,7 +1264,9 @@ mod tests {
         // case; and an ISO 9660 disc shortened one name to 8.3 with a version.
         show(
             &disc.join("show"),
-            &[("gd77d1t01.shn", a), ("GD77D1~2.SHN;1", b), ("gd77d1t03.shn", c)],
+            // (Not GD77D1~2: on Windows that is the short name the system
+            // itself gives gd77d1t03.shn, so it would be kept beside it.)
+            &[("gd77d1t01.shn", a), ("GD1977~1.SHN;1", b), ("gd77d1t03.shn", c)],
             "show.md5",
             &["GD77D1T01.SHN", "gd1977-05-08d1t02.shn", "gd77d1t03.shn"],
         );
@@ -1262,7 +1275,7 @@ mod tests {
         let r = run(&RealDisc, &disc, &opts(&dest));
         let text = r.text();
         assert!(text.contains("OK         GD77D1T01.SHN\n"), "{text}");
-        assert!(text.contains("OK         gd1977-05-08d1t02.shn (found as GD77D1~2.SHN; renamed back)"), "{text}");
+        assert!(text.contains("OK         gd1977-05-08d1t02.shn (found as GD1977~1.SHN; renamed back)"), "{text}");
         assert!(dest.join("show/gd1977-05-08d1t02.shn").exists());
         assert!(text.contains("bonus.shn (not listed)"), "{text}");
         assert!(text.contains("Renamed") || r.scan.renamed.len() == 1);
