@@ -1,6 +1,6 @@
 # Upload {#upload-tab}
 
-Upload is step 4: once [Render](render.md) has written the finished show
+Upload comes after Render: once [Render](render.md) has written the finished show
 folder, this tab shares it. You can:
 
 - **upload it to archive.org**, to the Live Music Archive or, for

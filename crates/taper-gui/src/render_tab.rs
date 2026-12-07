@@ -36,6 +36,22 @@ pub(crate) struct RenderState {
     pub bwf_wav: bool,
 }
 
+/// The bit depths offered, as kept in settings and projects ("32" is
+/// integer, "32f" floating point).
+pub(crate) const BIT_DEPTHS: [&str; 4] = ["16", "24", "32", "32f"];
+
+/// How a bit depth setting reads in a list: "16-bit", "32-bit integer",
+/// "32-bit float", or "as recorded" for "same". 32-bit is spelled out
+/// because both kinds exist and plain "32" next to "32f" puzzled people.
+pub(crate) fn bits_label(bits: &str) -> String {
+    match bits {
+        "same" => "as recorded".into(),
+        "32" => "32-bit integer".into(),
+        "32f" => "32-bit float".into(),
+        b => format!("{b}-bit"),
+    }
+}
+
 impl Default for RenderState {
     fn default() -> Self {
         // The starting values are the project file's, so the two agree.
@@ -184,11 +200,11 @@ impl App {
                 }
                 ui.label("Bit depth").help("render.bits");
                 egui::ComboBox::from_id_salt("render-bits")
-                    .selected_text(if r.bits == "same" { "as recorded".to_string() } else { r.bits.clone() })
+                    .selected_text(bits_label(&r.bits))
                     .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut r.bits, "same".to_string(), "as recorded");
-                        for b in ["16", "24", "32", "32f"] {
-                            ui.selectable_value(&mut r.bits, b.to_string(), b);
+                        ui.selectable_value(&mut r.bits, "same".to_string(), bits_label("same"));
+                        for b in BIT_DEPTHS {
+                            ui.selectable_value(&mut r.bits, b.to_string(), bits_label(b));
                         }
                     })
                     .response

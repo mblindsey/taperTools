@@ -2,7 +2,8 @@
 
 The **Processing** panel on the left of the [Editor](editor.md) changes
 the sound: fades, balancing the mics, EQ, plugins and loudness. Turn it on
-and off with **Processing** in the Editor's toolbar.
+and off with **Processing** in the **Show:** row at the top left of the
+Editor.
 
 Nothing here writes a file. You hear most of it as the Editor plays (with
 [Hear the processing](editor.md#hear-process-settings) on), and
