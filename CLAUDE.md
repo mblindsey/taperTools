@@ -57,6 +57,13 @@ cargo test --all
 cargo deny check licenses
 ```
 
+## Releases
+To release, bump `[workspace.package] version` in `Cargo.toml` and rename
+the CHANGELOG's Unreleased section to that version in one PR. On merge,
+`release.yml` tags `v<version>` and calls `ci.yml` to build and publish
+(`v0.x` = pre-release). Don't push tags or edit releases by hand from a
+session; never retag an existing version: bump to a new one instead.
+
 ## Docs stay in sync
 Every change updates, in the same PR, everything it affects: `README.md`,
 the user guide in `docs/` (also used for F1 / Cmd+? help), code comments,
