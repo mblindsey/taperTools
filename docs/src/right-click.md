@@ -17,6 +17,7 @@ until you ask for it.
 | **Verify checksums** | `.md5`, `.ffp`, `.st5`, `.sfv` files, folders | Checks every file the checksum files list. On a folder, every checksum file in it |
 | **Encode to FLAC (with .ffp)** | audio files, folders | Writes a FLAC copy next to each file that isn't FLAC already, and an `.ffp` per folder. Existing files are never replaced |
 | **Make .ffp and .md5** | audio files, folders | Writes `FOLDER.ffp` (FLAC files only) and `FOLDER.md5` in each folder, replacing ones of the same name |
+| **Import from disc** | folders, discs | Opens [Import from disc](import.md) with the disc or folder chosen, ready to copy its shows (it doesn't start copying until you click Import) |
 
 Each item opens a TaperTools window, adds the files to the Files tab and
 runs the job; the results appear in the log at the bottom, with problems in
@@ -59,7 +60,7 @@ items and says whether they are installed.
   - Dolphin (KDE): right-click, then **TaperTools**.
   - Other file managers, such as Thunar, can run the same commands as a
     custom action: `tapertools --action ID -- %F`, where ID is `open`,
-    `len`, `test`, `verify`, `flac` or `checksums`.
+    `len`, `test`, `verify`, `flac`, `checksums` or `import`.
 
 ## Removing the menus {#removing-the-menus}
 
@@ -69,5 +70,5 @@ Click **Remove** in **Tools › Right-click menus**, or run
 | System | What is added, and removed again |
 | --- | --- |
 | macOS | `~/Library/Services/TaperTools - *.workflow` |
-| Windows | Registry keys under `HKEY_CURRENT_USER\Software\Classes`: the TaperTools verb on audio files, checksum files and folders, and the `TaperTools.*Menu` keys holding its items |
+| Windows | Registry keys under `HKEY_CURRENT_USER\Software\Classes`: the TaperTools verb on audio files, checksum files, folders and drives, and the `TaperTools.*Menu` keys holding its items |
 | Linux | `~/.local/share/nautilus/scripts/TaperTools`, `~/.config/caja/scripts/TaperTools`, `~/.local/share/nemo/actions/tapertools-*.nemo_action`, `~/.local/share/kio/servicemenus/tapertools-*.desktop` |

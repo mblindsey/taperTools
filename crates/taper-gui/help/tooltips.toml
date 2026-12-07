@@ -1347,3 +1347,58 @@ tip = """These tracks were mastered with pre-emphasis (a treble boost that playe
 as on the disc and flagged in the cue sheet: the faithful archive. On, the boost is removed, so they sound
 right anywhere."""
 doc = "rip.md#pre-emphasis"
+
+[tools.import]
+tip = """Copy the shows on a data disc (CD-R, DVD, BD-R of .shn, .flac or other files) to a folder, retrying spots
+that don't read, then check the copies against the shows' checksum files."""
+doc = "import.md#import-from-disc"
+
+[import.source]
+tip = """The disc to copy from. Mounted CD, DVD and Blu-ray data discs are listed; any folder can be chosen with
+Choose folder (a disc image you mounted, or a folder copied from a disc earlier)."""
+doc = "import.md#choosing-the-disc"
+
+[import.image]
+tip = """An audio CD image someone ripped and traded (.bin with its .cue sheet): write its tracks out as files, cut
+exactly at the cue sheet's track marks so they play gaplessly. For a data disc image (.iso), open it with your system
+first, then choose the disc that appears."""
+doc = "import.md#cd-images"
+
+[import.image_format]
+tip = "The format of the tracks written from a CD image. FLAC is the usual choice for trading."
+doc = "import.md#cd-images"
+
+[import.shows]
+tip = """The shows found on the disc: each top-level folder with audio in it, or the whole disc when its audio is at
+the top. Untick any you don't want."""
+doc = "import.md#what-counts-as-a-show"
+
+[import.no_checksums]
+tip = """No .md5, .ffp, .st5 or .sfv file came with this show, so the copies can't be compared with the originals.
+Its audio is decoded instead, which checks the MD5 that FLAC, WavPack and APE files store."""
+doc = "import.md#checking-the-copies"
+
+[import.dest]
+tip = """The folder each show's folder is made in. A show folder that's already there (from another disc of the
+set) is added to; nothing in it is replaced."""
+doc = "import.md#multi-disc-sets"
+
+[import.retries]
+tip = """How many more times a spot that doesn't read is tried, first as a block and then sector by sector. More
+retries can save a weak disc, but each one can take the drive several seconds."""
+doc = "import.md#unreadable-spots"
+
+[import.verify]
+tip = """After copying, check every file against the checksum files that came with the show, and decode audio
+files no checksum file lists."""
+doc = "import.md#checking-the-copies"
+
+[import.restore_names]
+tip = """Old discs shortened long names (8.3 names on ISO 9660, 64 characters on Joliet). A copy found by its
+checksum under another name is renamed back to the name its checksum file lists."""
+doc = "import.md#names"
+
+[import.import]
+tip = """Copy the ticked shows, then check them. The log lists every file that needed retries, couldn't be read,
+or doesn't match; problems are in red."""
+doc = "import.md#import-from-disc"

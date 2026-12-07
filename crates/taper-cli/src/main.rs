@@ -296,6 +296,9 @@ enum Cmd {
     Integrate(IntegrateCmd),
     /// Rip a CD of live music (such as a traded CD-R) securely: every sector read twice, re-read where it differs
     Rip(RipArgs),
+    /// Copy shows off a data disc (CD-R, DVD, BD-R of .shn/.flac/... files), retrying unreadable
+    /// sectors, then check the copies against the shows' .md5/.ffp/.st5/.sfv files
+    Import(ImportArgs),
     /// Show TaperTools' license and the notices of the code it includes
     Licenses,
 }
@@ -757,6 +760,37 @@ enum ChecksumCmd {
         #[arg(required = true)]
         files: Vec<PathBuf>,
     },
+}
+
+#[derive(Args)]
+struct ImportArgs {
+    /// The disc (its folder, such as /Volumes/NAME, /media/you/NAME or E:\), or an audio CD image's
+    /// .cue sheet (BIN/CUE) to write its tracks out. Default: the one data disc mounted now
+    source: Option<PathBuf>,
+    /// For a CD image: the format of the tracks
+    #[arg(short = 'f', long, default_value = "flac")]
+    format: OutputFormat,
+    /// The folder to make the show folders in
+    #[arg(long, required_unless_present = "list")]
+    to: Option<PathBuf>,
+    /// List the mounted data discs and the shows on SOURCE, then exit
+    #[arg(long)]
+    list: bool,
+    /// Only this show (repeat for several); default: every show on the disc
+    #[arg(long = "show")]
+    shows: Vec<String>,
+    /// Times an unreadable block, then each of its sectors, is read again
+    #[arg(long, default_value_t = 4)]
+    retries: u32,
+    /// Unreadable sectors in one file before the rest of it is given up on
+    #[arg(long, default_value_t = 256)]
+    max_bad_sectors: u32,
+    /// Don't check the copies against their checksum files
+    #[arg(long)]
+    no_verify: bool,
+    /// Don't rename files found by their checksum back to the names their checksum file lists
+    #[arg(long)]
+    keep_names: bool,
 }
 
 #[derive(Args)]
@@ -1286,7 +1320,95 @@ fn run(cmd: Cmd) -> Result<bool> {
         Cmd::Skt(c) => skt_cmd(c),
         Cmd::Integrate(c) => integrate_cmd(c),
         Cmd::Rip(a) => rip_cmd(a),
+        Cmd::Import(a) => import_cmd(a),
     }
+}
+
+fn import_cmd(a: ImportArgs) -> Result<bool> {
+    use taper_core::discimport::{self, ImportOptions, Progress, RealDisc};
+    let source = match a.source {
+        Some(s) => s,
+        None => {
+            let discs = discimport::data_discs();
+            match discs.as_slice() {
+                [one] => one.clone(),
+                [] if a.list => {
+                    println!("No data discs mounted.");
+                    return Ok(true);
+                }
+                [] => bail!("no data disc found: insert one, or name its folder"),
+                _ => bail!(
+                    "several data discs are mounted; name one: {}",
+                    discs.iter().map(|d| d.display().to_string()).collect::<Vec<_>>().join(", ")
+                ),
+            }
+        }
+    };
+    if taper_core::util::has_ext(&source, &["iso", "nrg", "ccd", "img", "bin", "mdf"]) {
+        bail!(
+            "{}: open disc images with your system first (double-click an .iso on macOS or Windows; on Linux \
+             open it with Disk Image Mounter), then import the disc that appears. For an audio CD image, give its \
+             .cue sheet",
+            source.display()
+        );
+    }
+    if taper_core::util::has_ext(&source, &["cue"]) {
+        let to = a.to.context("--to is needed")?;
+        let stem = source.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "CD".into());
+        let spec = OutputSpec { format: a.format, dir: Some(to.join(stem)), ..Default::default() };
+        let (files, notes) = taper_core::cdimage::extract(&source, &spec, &mut |d, t| eprintln!("  track {d} of {t}"))?;
+        for n in notes {
+            println!("{n}");
+        }
+        for f in &files {
+            println!("Wrote {}", f.display());
+        }
+        return Ok(true);
+    }
+    if a.list {
+        for d in discimport::data_discs() {
+            println!("Disc: {}", d.display());
+        }
+        let scan = discimport::scan(&source)?;
+        println!("{}:", source.display());
+        for s in &scan.shows {
+            println!(
+                "  {}  ({} files, {} audio, {} checksum files, {} MB)",
+                s.name,
+                s.files.len(),
+                s.audio,
+                s.checksums,
+                s.bytes.div_ceil(1 << 20)
+            );
+        }
+        for (p, why) in &scan.unreadable {
+            println!("  can't read {}: {why}", p.display());
+        }
+        return Ok(scan.unreadable.is_empty());
+    }
+    let opts = ImportOptions {
+        dest: a.to.context("--to is needed")?,
+        retries: a.retries,
+        max_bad_sectors: a.max_bad_sectors,
+        verify: !a.no_verify,
+        restore_names: !a.keep_names,
+        only: a.shows,
+    };
+    let mut last_pct = u64::MAX;
+    let mut progress = |p: Progress| match p {
+        Progress::Show(s) => eprintln!("Copying {s}..."),
+        Progress::Note(n) => eprintln!("  {n}"),
+        Progress::Bytes(d, t) => {
+            let pct = (d * 100).checked_div(t).unwrap_or(100);
+            if pct != last_pct && pct % 10 == 0 {
+                last_pct = pct;
+                eprintln!("  {pct}%");
+            }
+        }
+    };
+    let report = discimport::import(&RealDisc, &source, &opts, &mut progress, &|| false)?;
+    print!("{}", report.text());
+    Ok(report.ok())
 }
 
 fn integrate_cmd(c: IntegrateCmd) -> Result<bool> {

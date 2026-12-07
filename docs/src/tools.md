@@ -20,6 +20,7 @@ files, or all of them). Open a section by clicking its name:
   Explorer's or your Linux file manager's right-click menu
 - [Rip a CD](rip.md): secure, bit-exact ripping of live music from CD-R
   and CD-RW, with CD-Text, gaps and hidden tracks kept
+  discs, retrying unreadable spots, and check them against their checksums
 
 Some of these overlap with what [Render](render.md) does for a show; here
 they work on files that already exist.

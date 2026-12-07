@@ -103,6 +103,7 @@ system warns you once:
 | Taper naming | `taper name FOLDER --artist ... --date ... [--rename-folder]` | `gd1977-05-08d1t01.flac` tracks and `gd1977-05-08.sbd.miller.flac16` folders; `--two-digit-year`, `-n` previews |
 | Right-click menus | `taper integrate install\|uninstall\|status [--app PATH]` | Adds TaperTools to Finder (Quick Actions), Explorer and Linux file managers: open, lengths, test, verify checksums, encode to FLAC, make .ffp/.md5. Also in the app under Tools. See [the guide](https://mblindsey.github.io/taperTools/right-click.html) |
 | Rip a CD | `taper rip [--offset N] [--speed X] [--deemphasize] [--burst] [-f FORMAT] [-d DIR]` | Secure, bit-exact ripping of live music from CD-R and CD-RW: every sector read twice and re-read where the reads differ, C2 error pointers, read offset correction, slower reads for CD-RW; names and tags from the disc's CD-Text; gaps and hidden audio before track 1 kept (and in the cue sheet); pre-emphasis flagged or removed; a log, cue sheet and `.ffp`. Linux, macOS and Windows. For archiving live recordings, not for copying commercial CDs |
+| Import from disc | `taper import [DISC] --to DIR [--list] [--show NAME] [--retries N]`, `taper import IMAGE.cue --to DIR [-f FORMAT]` | Copies the shows on a data disc (CD-R/RW, DVD±R/RW, BD-R of `.shn`, `.flac`, ... files) to DIR, re-reading spots that don't read and saving unreadable files only as `NAME.damaged`, then checks every copy against the show's `.md5`/`.ffp`/`.st5`/`.sfv` (case-insensitive names, shortened ISO 9660/Joliet names found by checksum and renamed back). Discs of a multi-disc set merge into one folder. Also writes out the tracks of an audio CD image (BIN/CUE) gaplessly. See [the guide](https://mblindsey.github.io/taperTools/import.html) |
 | Info file | `taper infofile FOLDER [--venue ... --city ...] [--checksums] [--write-tags]` | Etree-style .txt from tags, file names, lengths, your profile and the setlist and show notes (`--setlist-url LINK` to pick the page) |
 
 **32-bit float audio** (common from field recorders such as the Zoom F-series
@@ -300,7 +301,7 @@ taper torrent create flac16 -t https://tracker.example/announce --private
    checksums, cue sheet and info file in one pass (also `taper render`);
    Show info holds the tags, album art (drag and drop), profile and setlist;
    Tools has Convert, checksums, Fix SBEs, Edit tags, ReplayGain, resample,
-   rename, torrents, CD ripping and the shntool functions, and
+   rename, torrents, CD ripping, import from disc and the shntool functions, and
    adds right-click menus to Finder, Explorer and Linux file managers.
 5. **Waveform editor** (first version done): track lanes and a mixer dock,
    waveform with zoom, playback with the live mixer, EQ, FX chains (plugins
@@ -325,6 +326,10 @@ taper torrent create flac16 -t https://tracker.example/announce --private
    Finder (Quick Actions), Explorer and Linux file managers (GNOME Files,
    Caja, Nemo, Dolphin). Ripping is for archiving live music: TaperTools
    doesn't look discs up in databases of commercial CDs.
+   Importing shows from aging data discs (CD-R, DVD, BD-R) with retries
+   over unreadable spots and checks against the shows' checksum files, and
+   audio CD images (BIN/CUE) (`taper import`, Tools › Import from disc).
+   Still to come: reading `.iso`, CloneCD and Nero images directly.
 
 ## Building from source
 

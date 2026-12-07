@@ -21,6 +21,7 @@
   - [Info file for a finished folder](info-file.md)
   - [Right-click menus](right-click.md)
   - [Rip a CD](rip.md)
+  - [Import from disc](import.md)
 
 ---
 

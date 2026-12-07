@@ -127,6 +127,16 @@ impl App {
     pub(crate) fn run_menu_launch(&mut self, ctx: &egui::Context, l: MenuLaunch) {
         let MenuLaunch { action, paths } = l;
         match action.id {
+            "import" => {
+                // Copying needs a destination, so this opens the section
+                // with the disc chosen rather than starting at once.
+                self.tab = Tab::Tools;
+                self.open_section = Some("tools.import");
+                match paths.into_iter().find(|p| p.is_dir()) {
+                    Some(p) => self.import_from(p),
+                    None => self.status = "Choose a disc or folder to import".into(),
+                }
+            }
             "verify" => {
                 let mut list = expand_inputs(&paths, CHECKSUM_EXTENSIONS, false).unwrap_or_default();
                 list.retain(|p| ChecksumKind::from_extension(p).is_some());

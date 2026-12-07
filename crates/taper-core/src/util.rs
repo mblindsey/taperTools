@@ -497,6 +497,47 @@ pub fn resolve_listed(base: &Path, listed: &str) -> Option<PathBuf> {
     Some(p)
 }
 
+/// [`resolve_listed`], then, when no file has exactly that name, the one file
+/// whose name differs only in upper and lower case.
+///
+/// Checksum files made on Windows, and discs burned there, often disagree
+/// on case (`GD77-05-08D1T01.FLAC` listed, `gd77-05-08d1t01.flac` on disk).
+/// Windows and macOS don't mind, but Linux and case-sensitive volumes do.
+/// Each part of the name is matched on its own, inside the folder found so
+/// far, so the result still can't lead outside `base`. When two files match
+/// a part (`a.flac` and `A.flac`), neither is chosen. `None` only for the
+/// unsafe names [`resolve_listed`] refuses; otherwise the path (which may not
+/// exist, for a missing file).
+pub fn find_listed(base: &Path, listed: &str) -> Option<PathBuf> {
+    let exact = resolve_listed(base, listed)?;
+    if exact.exists() {
+        return Some(exact);
+    }
+    let mut cur = base.to_path_buf();
+    for part in listed.split(['/', '\\']).filter(|p| !p.is_empty() && *p != ".") {
+        let next = cur.join(part);
+        if next.exists() {
+            cur = next;
+            continue;
+        }
+        let want = part.to_lowercase();
+        let mut found = None;
+        for e in std::fs::read_dir(&cur).ok()?.flatten() {
+            if e.file_name().to_string_lossy().to_lowercase() == want {
+                if found.is_some() {
+                    return Some(exact);
+                }
+                found = Some(e.path());
+            }
+        }
+        match found {
+            Some(f) => cur = f,
+            None => return Some(exact),
+        }
+    }
+    Some(cur)
+}
+
 /// Make `s` safe to use as one file name on Windows, macOS and Linux.
 ///
 /// Names built from tags, cue sheets, setlists or a polywav file's track
