@@ -191,6 +191,7 @@ jobs:
             <key>CFBundleShortVersionString</key><string>${GITHUB_REF_NAME#v}</string>
             <key>LSMinimumSystemVersion</key><string>11.0</string>
             <key>NSHighResolutionCapable</key><true/>
+            <key>NSMicrophoneUsageDescription</key><string>TaperTools records from your audio interface on the Record tab.</string>
           </dict></plist>
           PLIST
           sed -i '' 's/^          //' TaperTools.app/Contents/Info.plist

@@ -84,6 +84,13 @@ mixed. See [Polarity](process.md#polarity).
 A single WAV file holding many channels, as written by multitrack field
 recorders. See [Polywav files](polywav.md).
 
+## RF64 {#rf64}
+
+A WAV file for audio over 4 GB, the most a plain WAV can describe: the same
+layout with 64-bit sizes in an extra `ds64` chunk. Also called BW64.
+TaperTools reads RF64 files, and the [Record](record.md#files-and-splitting)
+tab writes one when a take isn't split into parts.
+
 ## Sample rate {#sample-rate}
 
 How many times per second the sound is measured. **44,100 Hz** (44.1 kHz)

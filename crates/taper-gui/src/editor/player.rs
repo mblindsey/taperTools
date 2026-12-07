@@ -28,6 +28,7 @@ use taper_core::effects::ProcessOptions;
 use taper_core::plugins::PluginPool;
 use taper_core::preview::Preview;
 
+use super::meter::ClipWatch;
 use super::source::SeekSource;
 
 enum Cmd {
@@ -216,40 +217,6 @@ impl Player {
     }
 }
 
-/// Full scale for a 16-bit file (32767/32768): the loudest value most
-/// recordings can hold. 24-bit and float full scale is at or above it.
-const FULL_SCALE: f32 = 32767.0 / 32768.0;
-
-/// Tracks runs of full-scale samples on the two output channels.
-#[derive(Default)]
-struct ClipWatch {
-    /// Full-scale (or louder) samples in a row, per channel.
-    run: [u32; 2],
-    /// This run has been counted already.
-    counted: [bool; 2],
-}
-
-impl ClipWatch {
-    /// Feed one sample of channel `c` (before clamping). True when it makes
-    /// a clip: the third full-scale sample in a row (the usual digital
-    /// meter "over"), or any sample louder than full scale, which the output
-    /// is about to flatten. Each run counts once.
-    fn is_clip(&mut self, c: usize, v: f32) -> bool {
-        let a = v.abs();
-        if a < FULL_SCALE {
-            self.run[c] = 0;
-            self.counted[c] = false;
-            return false;
-        }
-        self.run[c] = self.run[c].saturating_add(1);
-        if !self.counted[c] && (a > 1.0 || self.run[c] >= taper_core::clip::MIN_RUN) {
-            self.counted[c] = true;
-            return true;
-        }
-        false
-    }
-}
-
 fn build<T: SizedSample + FromSample<f32> + Send + 'static>(
     device: &cpal::Device,
     config: &cpal::StreamConfig,
@@ -258,7 +225,7 @@ fn build<T: SizedSample + FromSample<f32> + Send + 'static>(
     shared: Arc<Shared>,
 ) -> Result<cpal::Stream, String> {
     let silence = T::from_sample(0.0f32);
-    let mut watch = ClipWatch::default();
+    let mut watch = ClipWatch::new(2);
     device
         .build_output_stream(
             *config,
@@ -471,24 +438,5 @@ fn decode(
         if !pending.is_empty() || shared.ended.load(Ordering::Relaxed) {
             std::thread::sleep(Duration::from_millis(4));
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn clip_watch_counts_runs_and_overs() {
-        let mut w = ClipWatch::default();
-        let feed = |w: &mut ClipWatch, vals: &[f32]| vals.iter().filter(|&&v| w.is_clip(0, v)).count();
-        // A lone full-scale peak is not a clip; three in a row is one.
-        assert_eq!(feed(&mut w, &[0.5, FULL_SCALE, 0.5]), 0);
-        assert_eq!(feed(&mut w, &[FULL_SCALE, -1.0, FULL_SCALE, FULL_SCALE, 0.0]), 1);
-        // Anything over full scale is a clip at once, counted once per run.
-        assert_eq!(feed(&mut w, &[0.0, 1.2, 1.3, 1.1, 1.4, 0.2]), 1);
-        assert_eq!(feed(&mut w, &[1.01, 0.0, -1.01]), 2);
-        // Channels are separate.
-        assert!(!w.is_clip(1, FULL_SCALE));
     }
 }
