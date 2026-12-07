@@ -128,7 +128,7 @@ tip = "Use every channel of the recording again, after editing just some of a po
 doc = "editor.md#opening-a-recording"
 
 [editor.processing]
-tip = "Show or hide the processing panel: fades, the track mixer, EQ, plugins and level. Nothing is written until you render."
+tip = "Show or hide the processing panel: fades, the track mixer, EQ, plugins and level. Nothing is written until you render. Right-click for Reset layout."
 doc = "process.md#process-tab"
 
 [editor.start]
@@ -215,14 +215,14 @@ polarity-flipped (wired backwards), which recentering can't fix: press Ø (polar
 doc = "editor.md#recenter-gauge"
 
 [editor.show_splits]
-tip = "Show or hide the split list: the tracks Render will write, with their titles."
+tip = "Show or hide the split list: the tracks Render will write, with their titles. Right-click for Reset layout."
 doc = "editor.md#layout"
 
 # The mixer dock, track lanes and FX chains.
 
 [mixer.show]
 tip = """Show or hide the mixer: a strip for each track and one for the master. What you set here is heard as you play and used
-when you render."""
+when you render. Right-click for Reset layout."""
 doc = "editor.md#mixer-dock"
 
 [mixer.track_name]

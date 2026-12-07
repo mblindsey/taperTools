@@ -62,7 +62,28 @@ The panel at the bottom shows what each job did, one line per file.
 Lines starting with **OK** worked; lines starting with **FAILED** (in red)
 didn't, and say why. While a job runs you'll see a progress bar and a
 **Stop** button. **Clear log** empties the panel; it doesn't touch any files.
-You can drag the top edge of the log to make it bigger.
+You can drag the top edge of the log to make it bigger (see [Panes](#panes)).
+
+## Panes {#panes}
+
+The log, the Files tab's **Recording** section and the Editor's
+**Processing** panel, **Mixer** and **Split list** are panes you can size
+to suit you. They all work the same way:
+
+- **Drag the divider** between a pane and the rest of the window. The
+  divider lights up and the pointer changes when you're over it.
+- **Double-click the divider** to put that pane back to its starting size.
+- **Drag a pane past its smallest size** to close it; drag the edge it
+  closed to (or use its button in the Editor's toolbar) to open it again.
+- A pane never takes the room the rest of the window needs. In a small
+  window the panes give up room first, and what's inside them wraps or
+  scrolls instead of being cut off.
+- **Right-click Processing, Mixer or Split list** in the Editor's toolbar
+  and choose **Reset layout** to put every pane back to its starting size
+  and open, and the window back to its starting size.
+
+TaperTools remembers each pane's size, which panes you closed and the
+window's size between sessions, in `layout.toml` in its settings folder.
 
 ## Getting help {#getting-help}
 
