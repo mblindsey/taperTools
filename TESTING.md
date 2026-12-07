@@ -1,0 +1,141 @@
+# Testing TaperTools
+
+Everything below runs on every push and pull request, on Linux, macOS
+(Apple silicon) and Windows, in GitHub Actions (`.github/workflows/ci.yml`).
+The repository is public, so the runs cost nothing. No test needs a real
+recording, a disc drive or a disc: the audio is generated as the tests run,
+and stand-ins take the place of drives and discs.
+
+To run it all on your own computer:
+
+```sh
+cargo test --all
+```
+
+## What is tested {#what}
+
+| Kind | Where | What it checks |
+| --- | --- | --- |
+| Unit tests | `#[cfg(test)]` modules in `crates/*/src` | One function or module at a time |
+| Library tests | `crates/taper-core/tests/*.rs` | Formats, tags, BWF, effects, plugins, Shorten, disc import, fuzzed input |
+| Command tests | `crates/taper-cli/tests/cli.rs` | Each `taper` command and its options |
+| **Feature tests** | `crates/taper-cli/tests/features.rs` | Whole taper workflows through the real `taper` program, bit for bit (below) |
+| **Same bytes everywhere** | `crates/taper-cli/tests/golden.rs` | Every encoder and audio process makes identical files on every platform (below) |
+| **Reference programs** | `crates/taper-cli/tests/reference.rs` | taper agrees with `flac`, `shntool`, WavPack and `ffmpeg` (below) |
+| **Disc image** | `ci/disc-image-test.py` | Import from disc with an ISO image mounted as a real read-only disc (below) |
+| Guide | `.github/workflows/docs.yml` | The user guide builds; `cargo test -p taper-gui` checks every tooltip's link |
+
+### Feature tests {#features}
+
+Each test is a taper workflow from start to finish, run through the `taper`
+program the way a taper would, on small recordings made on the fly
+(`crates/taper-cli/tests/support/mod.rs`), and checks that the audio comes
+out exactly as it went in wherever that is the promise:
+
+- a 24-bit/48 kHz Broadcast WAV field recording split, encoded to FLAC with
+  `.ffp` and `.md5`, tested, verified, tagged, and joined back to the
+  original, sample for sample;
+- every lossless format (FLAC, WavPack, Monkey's Audio, Shorten, TTA, ALAC,
+  AIFF, WAV) to and from WAV at 16/44.1, 24/48, 24/96, mono and 32/192;
+- CD tracks with sector boundary errors found, fixed, joined, given a cue
+  sheet and split by it again;
+- Shorten files with appended and separate seek tables, converted to FLAC;
+- a CD-R ripped through the demo drive (`TAPERTOOLS_DEMO_DRIVE`, a folder
+  of WAV files played as a disc), compared with the disc bit for bit;
+- an audio CD image (BIN/CUE) imported track by track;
+- a show copied off a data disc with ISO 9660 8.3 names (`TB2024_1.FLA;1`),
+  its long names restored from the checksum files, and a damaged file
+  caught;
+- a 24/96 master resampled and dithered to CD, processed, de-emphasized,
+  and made into MP3, Ogg Vorbis and Opus;
+- `taper render` of a field recording into tagged, checksummed tracks.
+
+The generated recordings use integer arithmetic only, so they are the same
+bytes on every platform.
+
+### Same bytes on every platform {#golden}
+
+`golden.rs` runs about 40 jobs (every lossless encoder, resampling with each
+dither, de-emphasis, EQ, loudness and true-peak limiting, width,
+recentering, SBE fixing, join, pad, trim, split, a full render, checksum
+files) on fixed generated recordings and compares the MD5 of every output
+with `crates/taper-cli/tests/golden/outputs.md5`. CI runs it on Linux and
+Windows (Intel) and macOS (ARM) against that one file, so a show rendered on
+a Mac is byte for byte the show rendered on Windows. Two things that differ
+on purpose are evened out first: taper's version where a file names it (a
+FLAC's coding history), so a release changes nothing, and the line endings
+of checksum files (CRLF on Windows).
+
+When a change is meant to change an output (a new encoder version, a fix to
+a filter), write the new checksums and commit them with the change, saying
+why in the pull request:
+
+```sh
+TAPERTOOLS_BLESS=1 cargo test -p taper-cli --test golden
+```
+
+If it fails on only one platform, the output depends on the platform (most
+often floating-point math that a compiler or CPU does differently): that is
+a bug to fix, not a checksum to update. Listening copies (MP3, Ogg, Opus)
+aren't in the list: Ogg and Opus files carry a random stream number.
+
+### Reference programs {#reference}
+
+`reference.rs` checks taper against the programs tapers have trusted for
+decades:
+
+- taper's FLAC and WavPack files decode to the same samples in `flac` and
+  `wvunpack`, the `.ffp` holds the MD5 `metaflac` reads, and files the
+  reference encoders write decode the same in taper;
+- `ffmpeg` decodes taper's Monkey's Audio, TTA, ALAC and Shorten files to
+  the same samples, and the listening copies are the right length;
+- `taper len` prints exactly what `shntool len` prints (CD and other rates,
+  mono, FLAC, lengths at the rounding points, mixed sets);
+- `taper fix` (every mode), `join`, `pad`, `trim`, `split` by cue sheet and
+  `.st5` files are byte for byte the same as `shntool fix`, `join`, `pad`,
+  `trim`, `split` and `hash`.
+
+A test whose program isn't installed is skipped, with a note. CI installs
+them on Linux, where `TAPERTOOLS_REQUIRE_REFERENCE_TOOLS=1` makes a missing
+one a failure, and on macOS where it can. To run them yourself:
+
+```sh
+sudo apt-get install flac shntool wavpack ffmpeg   # or: brew install flac shntool wavpack ffmpeg
+TAPERTOOLS_REQUIRE_REFERENCE_TOOLS=1 cargo test -p taper-cli --test reference
+```
+
+### Disc image {#disc-image}
+
+`ci/disc-image-test.py` burns a generated show of FLACs with `.ffp` and
+`.md5` files into an ISO 9660 image with old-style 8.3 names (using
+`pycdlib`), has the operating system mount it as a read-only disc
+(`mount -o loop` on Linux, `hdiutil` on macOS, `Mount-DiskImage` on
+Windows), and checks that `taper import --list` finds the disc, that the
+import restores the long names and verifies, and that a disc with a
+damaged file fails with a MISMATCH. Mounting needs administrator rights,
+which GitHub's runners have. To run it on your computer:
+
+```sh
+pip install pycdlib
+cargo build -p taper-cli
+python3 ci/disc-image-test.py target/debug/taper
+```
+
+## What still needs a person {#manual}
+
+Some things can't be stood in for, and are worth checking by hand before a
+release: a real CD drive and worn or scratched discs (ripping and import's
+re-reads), your own VST 3, CLAP and Audio Unit plugins (the tests use a
+small gain plugin built from `crates/test-plugin`), audio playback through
+real speakers or headphones, uploads to the Live Music Archive and cloud
+folders, and the desktop app's look on your screen.
+
+## Writing a new test {#writing}
+
+- Make audio with `support::recording` (or `support::pcm`): never add
+  recordings to the repository, and never use files from your own folders.
+- Use made-up bands and shows, never real people's details.
+- Compare audio with `support::wav_pcm` (the samples) rather than whole
+  files, unless the bytes themselves are the point.
+- A new encoder option or audio process should get a line in `golden.rs`.
+- A new shntool-style command should get a parity check in `reference.rs`.

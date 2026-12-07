@@ -15,6 +15,49 @@
 - The rip log counts the reads meant to clear the drive's cache that
   failed, since sectors corrected by re-reading are less certain then.
 
+### Fixed: `taper len` matches shntool exactly
+- Lengths of audio that isn't CD quality are lined up and rounded as
+  shntool does (1.0005 s is `0:01.000`), its `cdr` column reads `cxx`, and
+  a compressed file's `problems` column shows `x` where truncation and
+  junk can't be told.
+- The total of a set that isn't all CD audio is a length (`m:ss.nnn`)
+  instead of a byte count, and one file gets a totals line too.
+- The same applies to Tools › shntool functions › len and the right-click
+  **Show lengths and problems**.
+
+### Fixed: importing FLACs with shortened names
+- **Import from disc** now finds FLACs whose names an ISO 9660 disc cut to
+  8.3 (`TRACK~1.FLA`) with an `.ffp` alone, and a show with both an `.ffp`
+  and an `.md5` no longer reports such files MISSING in one list after the
+  other renamed them back.
+
+### Added: automated tests on every platform
+- End-to-end tests of whole workflows (field recording to FLAC release, CD
+  sector boundary fixes, Shorten seek tables, ripping, BIN/CUE and data
+  disc import, resampling, render) on generated recordings; a check that
+  every encoder and audio process makes identical files on Linux, macOS
+  and Windows; parity checks against `flac`, `shntool`, WavPack and
+  `ffmpeg`; and an import from an ISO image mounted as a real disc on each
+  system. See TESTING.md.
+
+### Fixed: sturdier ALAC and CD image reading
+- A BIN/CUE whose cue sheet puts a track past the end of the image, or
+  out of order, is now refused with the track named, instead of writing
+  empty track files.
+- Audio hidden before track 1 of a CD image is now kept however long the
+  pregap is; before, only its first 64 MB was checked for silence.
+- A damaged or hostile `.m4a` whose sample table claims more packets than
+  it can hold is refused before any memory is set aside for them.
+- Writing ALAC copies the audio less.
+
+### Changed: build actions on Node 24
+- The GitHub Actions the CI, release and docs workflows use are updated to
+  their latest major versions, which run on Node 24 (Node 20 is
+  deprecated on GitHub's runners). Every action, GitHub's own and the one
+  that installs mdBook for the guide included, is pinned to an exact
+  commit, so a moved version tag can't change what a workflow runs.
+- Dependabot now opens weekly PRs for updated actions and Rust crates.
+
 ## 0.1.8
 
 ### Changed: simpler tabs

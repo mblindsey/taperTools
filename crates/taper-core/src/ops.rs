@@ -132,10 +132,11 @@ pub struct LenRow {
 
 impl LenRow {
     /// `cdr` column: c = not CD quality, b = not on a sector boundary, s = too short to burn.
+    /// For audio that isn't CD quality, `b` and `s` don't apply and show as `x`, as in shntool.
     pub fn cdr_flags(&self) -> String {
         let i = &self.info;
         if !i.format.is_cd_quality() {
-            return "c--".into();
+            return "cxx".into();
         }
         format!(
             "-{}{}",
@@ -152,14 +153,18 @@ impl LenRow {
         format!("{}{}", if i.non_canonical { 'h' } else { '-' }, if i.extra_chunks { 'e' } else { '-' })
     }
     /// `problems` column: 3 = ID3v2 tag, a = not block-aligned, t = truncated, j = junk appended.
+    /// shntool can't tell whether a compressed file is truncated or has junk
+    /// after it, and shows `x` there; so does taper, unless it found one.
     pub fn problem_flags(&self) -> String {
         let i = &self.info;
+        let compressed = !matches!(i.kind, audio::AudioKind::Wav | audio::AudioKind::Aiff);
+        let unknown = if compressed { 'x' } else { '-' };
         format!(
             "{}{}-{}{}",
             if i.id3v2 { '3' } else { '-' },
             if !i.block_aligned() { 'a' } else { '-' },
-            if i.truncated { 't' } else { '-' },
-            if i.trailing_bytes > 0 { 'j' } else { '-' }
+            if i.truncated { 't' } else { unknown },
+            if i.trailing_bytes > 0 { 'j' } else { unknown }
         )
     }
     /// CD-quality audio whose length isn't a whole number of CD sectors.
@@ -180,7 +185,8 @@ pub enum LenReport {
     /// A line per file, then the total (`shntool len`).
     #[default]
     Files,
-    /// Only the total for the whole set (`shntool len -t`).
+    /// Only the total for the whole set (xACT's "totals only"; note that
+    /// `shntool len -t` does the opposite: it leaves the totals line out).
     Totals,
     /// A subtotal per disc, worked out from `d1t01`-style names, then the total.
     ByDisc,
@@ -211,39 +217,56 @@ const LEN_HEADER: &str = "    length     expanded size    cdr  WAVE problems  fm
 #[derive(Default)]
 struct LenTotals {
     len: u64,
+    /// The lengths in seconds, added up as shntool does (as floats), for a
+    /// total that isn't all CD audio.
+    secs: f64,
     size: u64,
     expanded: u64,
-    fmt: Option<PcmFormat>,
-    mixed: bool,
+    /// Whether any file isn't CD quality: then the total is `m:ss.nnn`.
+    not_cd: bool,
     n: usize,
 }
 
 impl LenTotals {
     fn add(&mut self, i: &AudioInfo) {
         self.len += i.data_len;
+        self.secs += crate::timefmt::exact_seconds(i.data_len, i.format);
         self.size += i.file_size;
         self.expanded += i.data_len + 44;
-        match self.fmt {
-            None => self.fmt = Some(i.format),
-            Some(f) if f != i.format => self.mixed = true,
-            _ => {}
-        }
+        self.not_cd |= !i.format.is_cd_quality();
         self.n += 1;
     }
     fn line(&self, label: &str) -> String {
-        let f = self.fmt.unwrap_or(PcmFormat::CD);
-        let len = if self.mixed { format!("{} B", self.len) } else { format_length(self.len, f) };
+        let len = if self.not_cd {
+            crate::timefmt::format_seconds_ms(self.secs)
+        } else {
+            format_length(self.len, PcmFormat::CD)
+        };
         let ratio = self.size as f64 / self.expanded.max(1) as f64;
         let files = if self.n == 1 { "1 file".to_string() } else { format!("{} files", self.n) };
-        format!("{:>12} {:>14} B                            {:>6.4}  ({label}{files})\n", len, self.expanded, ratio)
+        format!(
+            "{} B                            {:>6.4}  ({label}{files})\n",
+            len_and_size(&len, !self.not_cd, self.expanded),
+            ratio
+        )
+    }
+}
+
+/// The length and expanded-size columns, lined up as shntool does: an
+/// `m:ss.ff` length sits one place left of an `m:ss.nnn` one, so the
+/// seconds line up whichever a row has.
+fn len_and_size(len: &str, cd: bool, expanded: u64) -> String {
+    if cd {
+        format!("{len:>12} {expanded:>14}")
+    } else {
+        format!("{len:>13}{expanded:>14}")
     }
 }
 
 fn len_line(path: &Path, i: &AudioInfo, r: &LenRow) -> String {
     format!(
-        "{:>12} {:>14} B   {:>3}   {:>2}   {:>5}    {:<4} {:>6.4}  {}\n",
-        format_length(i.data_len, i.format),
-        i.data_len + 44,
+        "{} B   {:>3}   {:>2}   {:>5}   {:>4}  {:>6.4}  {}\n",
+        len_and_size(&format_length(i.data_len, i.format), i.format.is_cd_quality(), i.data_len + 44),
         r.cdr_flags(),
         r.wave_flags(),
         r.problem_flags(),
@@ -280,7 +303,8 @@ pub fn format_len_report(rows: &[(PathBuf, Result<LenRow>)], report: LenReport) 
                     Err(e) => s.push_str(&len_error(e)),
                 }
             }
-            if all.n > 1 || (report == LenReport::Totals && all.n > 0) {
+            // shntool prints the totals line even for one file.
+            if all.n > 0 {
                 s.push_str(&all.line(""));
             }
         }

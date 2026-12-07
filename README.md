@@ -348,8 +348,20 @@ cargo build --release      # target/release/taper and target/release/tapertools
 cargo test
 ```
 
+`cargo test` includes end-to-end tests of whole taper workflows on
+generated recordings, a check that every encoder and audio process makes
+the same bytes on Linux, macOS and Windows, and checks against `flac`,
+`shntool`, WavPack and `ffmpeg` when they are installed. CI runs them all
+on each platform, along with an import from a real (mounted) disc image.
+[TESTING.md](TESTING.md) describes them and how to add one.
+
 Contributors (and Claude) should follow the project rules in
 [CLAUDE.md](CLAUDE.md).
+
+Dependabot (`.github/dependabot.yml`) opens weekly PRs that update the
+GitHub Actions the workflows use and the Rust crates in `Cargo.lock`. CI
+runs on each one, license check included. Every action is pinned to a full
+commit SHA, with its version in a comment beside it.
 
 ## Making a release
 
