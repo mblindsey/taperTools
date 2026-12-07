@@ -9,7 +9,10 @@
 //! pregap kept at the end of the track before it (as `shntool split` and
 //! a CD player do), so the tracks play back gaplessly. Audio before the
 //! first track's `INDEX 01` (hidden track one audio) is kept as track 00
-//! unless it is silence.
+//! unless it is silence (the whole pregap is checked, however long). Each
+//! track must start after the one before it and before the end of its
+//! file; a cue sheet that says otherwise doesn't match the image and is
+//! refused.
 //!
 //! Byte order: `FILE "x.bin" BINARY` is little-endian (as a WAV file),
 //! `MOTOROLA` big-endian. Some burning programs wrote big-endian BINs
@@ -116,17 +119,7 @@ pub fn tracks(cue: &Path) -> Result<Vec<ImageTrack>> {
             .filter(|p| p.exists())
             .ok_or_else(|| Error::format(cue, format!("the image file {} isn't there", raws[i].file)))?;
         let len = std::fs::metadata(&path).at(&path)?.len();
-        // Byte offsets: each stretch between INDEX 01s is in its track's sector size.
-        let mut at = 0u64;
-        let mut starts = Vec::new();
-        for k in i..j {
-            if k > i {
-                at += raws[k].index1.saturating_sub(raws[k - 1].index1) * raws[k - 1].sector;
-            } else {
-                at = raws[k].index1 * raws[k].sector;
-            }
-            starts.push(at.min(len));
-        }
+        let starts = track_starts(cue, &raws[i..j], len)?;
         if i == 0 && starts[0] > 0 && raws[0].audio {
             // Hidden audio before track 1.
             out.push(ImageTrack {
@@ -154,6 +147,49 @@ pub fn tracks(cue: &Path) -> Result<Vec<ImageTrack>> {
         i = j;
     }
     Ok(out)
+}
+
+/// Byte offsets in an image file `len` bytes long where its tracks (`raws`,
+/// all of one `FILE`) start. Each stretch between `INDEX 01`s is in the
+/// sector size of the track it belongs to.
+///
+/// Every track must start after the one before it and before the end of
+/// the file: a cue sheet that says otherwise doesn't match the image (or
+/// the image is cut short), and is refused rather than written out as
+/// empty or overlapping tracks.
+fn track_starts(cue: &Path, raws: &[Raw], len: u64) -> Result<Vec<u64>> {
+    let bad = |m: String| Err(Error::format(cue, m));
+    let mut starts: Vec<u64> = Vec::with_capacity(raws.len());
+    for (k, r) in raws.iter().enumerate() {
+        if r.sector == 0 {
+            return bad(format!("track {} has a sector size of 0", r.number));
+        }
+        let at = match k.checked_sub(1).map(|p| &raws[p]) {
+            None => r.index1.checked_mul(r.sector),
+            Some(prev) => {
+                if r.index1 <= prev.index1 {
+                    return bad(format!(
+                        "track {} doesn't start after track {} (its INDEX 01 is {})",
+                        r.number,
+                        prev.number,
+                        if r.index1 == prev.index1 { "the same" } else { "earlier" }
+                    ));
+                }
+                (r.index1 - prev.index1).checked_mul(prev.sector).and_then(|d| d.checked_add(starts[k - 1]))
+            }
+        };
+        match at {
+            Some(at) if at < len => starts.push(at),
+            _ => {
+                return bad(format!(
+                    "track {} starts past the end of {} ({len} bytes): the cue sheet doesn't match the \
+                     image, or the image is cut short",
+                    r.number, r.file
+                ))
+            }
+        }
+    }
+    Ok(starts)
 }
 
 /// How rough 16-bit stereo audio is: the mean step between samples. Music
@@ -233,9 +269,16 @@ pub fn extract(
         let mut f = File::open(&t.file).at(&t.file)?;
         f.seek(SeekFrom::Start(t.start)).at(&t.file)?;
         if t.number == 0 {
-            let mut buf = vec![0u8; len.min(64 << 20) as usize];
-            f.read_exact(&mut buf).at(&t.file)?;
-            if buf.iter().all(|&b| b == 0) {
+            // Read the whole pregap, a block at a time, to see if it is silence.
+            let mut buf = vec![0u8; 1 << 16];
+            let (mut left, mut silent) = (len, true);
+            while left > 0 && silent {
+                let n = left.min(buf.len() as u64) as usize;
+                f.read_exact(&mut buf[..n]).at(&t.file)?;
+                silent = buf[..n].iter().all(|&b| b == 0);
+                left -= n as u64;
+            }
+            if silent {
                 notes.push("The pregap before track 1 is silence: not kept.".into());
                 continue;
             }
@@ -336,6 +379,92 @@ mod tests {
             assert_eq!(read_pcm(&files[1]), two);
             assert_eq!(notes.iter().any(|n| n.contains("big-endian")), be != label, "{notes:?}");
         }
+    }
+
+    /// Writes `bin` and a cue sheet with `tracks` (INDEX 01 times) into a
+    /// new folder; returns it and the cue sheet's path.
+    fn image(bin: &[u8], index1s: &[&str]) -> (tempfile::TempDir, PathBuf) {
+        let t = tempfile::tempdir().unwrap();
+        std::fs::write(t.path().join("x.bin"), bin).unwrap();
+        let mut cue = String::from("FILE \"x.bin\" BINARY\n");
+        for (i, at) in index1s.iter().enumerate() {
+            cue += &format!("  TRACK {:02} AUDIO\n    INDEX 01 {at}\n", i + 1);
+        }
+        let p = t.path().join("x.cue");
+        std::fs::write(&p, cue).unwrap();
+        (t, p)
+    }
+
+    #[test]
+    fn refuses_index_01_past_the_end_of_the_image() {
+        // 100 sectors is 00:01:25; track 2 claims to start at 00:02:00.
+        let (_t, cue) = image(&music(100, 0.0), &["00:00:00", "00:02:00"]);
+        let e = tracks(&cue).unwrap_err().to_string();
+        assert!(e.contains("track 2 starts past the end"), "{e}");
+        // Exactly at the end would be an empty track: refused too.
+        let (_t, cue) = image(&music(100, 0.0), &["00:00:00", "00:01:25"]);
+        assert!(tracks(&cue).unwrap_err().to_string().contains("past the end"));
+        // Even track 1 can claim too much.
+        let (_t, cue) = image(&music(100, 0.0), &["00:02:00"]);
+        assert!(tracks(&cue).unwrap_err().to_string().contains("track 1 starts past the end"));
+        // One sector before the end is a (short) track.
+        let (_t, cue) = image(&music(100, 0.0), &["00:00:00", "00:01:24"]);
+        let tr = tracks(&cue).unwrap();
+        assert_eq!((tr[1].start, tr[1].end), (99 * 2352, 100 * 2352));
+    }
+
+    #[test]
+    fn refuses_tracks_out_of_order_or_on_top_of_each_other() {
+        let (_t, cue) = image(&music(100, 0.0), &["00:00:00", "00:00:50", "00:00:40"]);
+        let e = tracks(&cue).unwrap_err().to_string();
+        assert!(e.contains("track 3 doesn't start after track 2"), "{e}");
+        let (_t, cue) = image(&music(100, 0.0), &["00:00:00", "00:00:50", "00:00:50"]);
+        assert!(tracks(&cue).unwrap_err().to_string().contains("doesn't start after"));
+    }
+
+    #[test]
+    fn huge_index_times_dont_overflow() {
+        // A minutes field this large times 75 x 2352 bytes doesn't fit in 64 bits.
+        let huge = format!("{}:00:00", u64::MAX / 60 / 75);
+        let (_t, cue) = image(&music(10, 0.0), &["00:00:00", &huge]);
+        assert!(tracks(&cue).unwrap_err().to_string().contains("past the end"));
+        let (_t, cue) = image(&music(10, 0.0), &[&huge]);
+        assert!(tracks(&cue).unwrap_err().to_string().contains("past the end"));
+    }
+
+    #[test]
+    fn refuses_a_zero_sector_size() {
+        let t = tempfile::tempdir().unwrap();
+        std::fs::write(t.path().join("x.bin"), music(10, 0.0)).unwrap();
+        std::fs::write(t.path().join("x.cue"), "FILE x.bin BINARY\nTRACK 1 MODE1/0\nINDEX 1 00:00:01\n").unwrap();
+        assert!(tracks(&t.path().join("x.cue")).unwrap_err().to_string().contains("sector size of 0"));
+    }
+
+    #[test]
+    fn hidden_audio_late_in_a_long_pregap_is_kept() {
+        // Over 64 MiB of silence, then a sector of music, before track 1.
+        let pregap = 28_600; // sectors: 67.3 MB
+        let mut bin = vec![0u8; (pregap - 1) * 2352];
+        bin.extend(music(1, 0.0));
+        let one = music(20, 0.5);
+        bin.extend(&one);
+        let at = format!("{:02}:{:02}:{:02}", pregap / 75 / 60, pregap / 75 % 60, pregap % 75);
+        let (t, cue) = image(&bin, &[&at]);
+        let spec = OutputSpec { format: crate::OutputFormat::Wav, dir: Some(t.path().join("o")), ..Default::default() };
+        let (files, notes) = extract(&cue, &spec, &mut |_, _| {}).unwrap();
+        assert_eq!(files.len(), 2, "{notes:?}");
+        assert!(files[0].ends_with("00.wav"));
+        assert_eq!(read_pcm(&files[0]), bin[..pregap * 2352]);
+        assert_eq!(read_pcm(&files[1]), one);
+
+        // All silence: left out.
+        let mut bin = vec![0u8; pregap * 2352];
+        bin.extend(&one);
+        let (t, cue) = image(&bin, &[&at]);
+        let spec = OutputSpec { format: crate::OutputFormat::Wav, dir: Some(t.path().join("o")), ..Default::default() };
+        let (files, notes) = extract(&cue, &spec, &mut |_, _| {}).unwrap();
+        assert_eq!(files.len(), 1);
+        assert!(notes.iter().any(|n| n.contains("silence")), "{notes:?}");
     }
 
     #[test]
