@@ -324,22 +324,7 @@ impl TrackMeter {
         self.level > FLOOR_DB || self.hold > FLOOR_DB
     }
 
-    /// Turn the clip light on (a clip counted elsewhere).
-    pub fn light(&mut self) {
-        self.over = true;
-    }
-
-    /// Turn the clip light off.
-    pub fn reset(&mut self) {
-        self.over = false;
-    }
-
     pub fn show(&mut self, ui: &mut egui::Ui, height: f32) -> egui::Response {
-        self.show_with_help(ui, height, "mixer.track_meter")
-    }
-
-    /// [`show`](Self::show) with another tooltip (the Record tab's inputs).
-    pub fn show_with_help(&mut self, ui: &mut egui::Ui, height: f32, help: &str) -> egui::Response {
         let bar_w = 8.0;
         let led_h = 8.0;
         let (rect, resp) = ui.allocate_exact_size(Vec2::new(bar_w + 12.0, height.max(60.0)), Sense::click());
@@ -355,7 +340,7 @@ impl TrackMeter {
         if resp.clicked() {
             self.over = false;
         }
-        resp.help(help)
+        resp.help("mixer.track_meter")
     }
 }
 
@@ -363,8 +348,8 @@ impl TrackMeter {
 /// recordings can hold. 24-bit and float full scale is at or above it.
 pub const FULL_SCALE: f32 = 32767.0 / 32768.0;
 
-/// Tracks runs of full-scale samples per channel, for the clip lights of
-/// playback (the player) and of recording inputs (the Record tab).
+/// Tracks runs of full-scale samples per channel, for the player's clip
+/// lights.
 pub struct ClipWatch {
     /// Full-scale (or louder) samples in a row, per channel.
     run: Vec<u32>,

@@ -29,8 +29,6 @@
 //! - [`effects`]: the mastering chain (mixer, recentering, width, EQ, plugins,
 //!   fades, normalization) behind `taper process` and the Process tab.
 //! - [`recenter`]: automatic recentering of an off-center stereo image.
-//! - [`record`]: writing a live recording safely (crash-safe WAV/RF64 and
-//!   polywav files, split at a size like a field recorder, recovery).
 //! - [`plugins`]: hosting VST3, CLAP and (on macOS) Audio Unit effect plugins.
 //! - [`spectrum`]: spotting lossy-sourced "lossless" files.
 //!
@@ -89,7 +87,6 @@ pub mod preview;
 pub mod profile;
 pub mod project;
 pub mod recenter;
-pub mod record;
 pub mod render;
 pub mod resample;
 pub mod setlists;
