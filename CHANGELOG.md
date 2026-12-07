@@ -1,5 +1,17 @@
 # Changes
 
+## Unreleased
+
+### Fixed: sturdier ALAC and CD image reading
+- A BIN/CUE whose cue sheet puts a track past the end of the image, or
+  out of order, is now refused with the track named, instead of writing
+  empty track files.
+- Audio hidden before track 1 of a CD image is now kept however long the
+  pregap is; before, only its first 64 MB was checked for silence.
+- A damaged or hostile `.m4a` whose sample table claims more packets than
+  it can hold is refused before any memory is set aside for them.
+- Writing ALAC copies the audio less.
+
 ## 0.1.8
 
 ### Changed: simpler tabs
