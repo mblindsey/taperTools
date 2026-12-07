@@ -52,8 +52,45 @@ TaperTools uses the word only to say which plugin format it loads, and does
 not use the VST logo.
 
 The small gain plugin in `crates/test-plugin` is used only by the tests and
-is not shipped. It is adapted from the `vst3` crate's example, © Micah
-Johnston, MIT OR Apache-2.0.
+is not shipped. Its VST3 side is adapted from the `vst3` crate's example, ©
+Micah Johnston, MIT OR Apache-2.0; its CLAP side was written for the tests
+(MIT OR Apache-2.0).
+
+## CLAP
+
+TaperTools hosts CLAP effect plugins through the `clap-sys` crate (MIT OR
+Apache-2.0, © Micah Johnston and Robbert van der Helm), Rust bindings of the CLAP
+headers. CLAP itself is published by Free Audio under the MIT license:
+
+```
+MIT License
+
+Copyright (c) 2021 Alexandre BIQUE
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## Audio Units
+
+On macOS, TaperTools hosts Audio Unit effects through Apple's AudioToolbox
+and CoreAudioKit frameworks, which are part of macOS. No Apple code is
+included in TaperTools.
 
 ## Fonts in the desktop app
 

@@ -1,4 +1,6 @@
-//! VST3 hosting against a tiny gain plugin built from crates/test-plugin.
+//! VST3 and CLAP hosting against a tiny gain plugin built from
+//! crates/test-plugin (one library that is both a VST3 and a CLAP plugin),
+//! and, on macOS, Audio Unit hosting against Apple's own effects.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -13,6 +15,28 @@ use taper_core::PcmFormat;
 
 /// Build the test plugin (once) and return a single-file .vst3 for it.
 fn gain_plugin() -> PathBuf {
+    test_plugin_as("Gain.vst3")
+}
+
+/// The same library as a single-file .clap.
+fn clap_plugin() -> PathBuf {
+    test_plugin_as("Gain.clap")
+}
+
+fn test_plugin_as(name: &str) -> PathBuf {
+    let built = built_test_plugin();
+    let out = built.parent().unwrap().join("bundle").join(name);
+    static COPY: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _g = COPY.lock().unwrap_or_else(|e| e.into_inner());
+    if !out.exists() {
+        std::fs::create_dir_all(out.parent().unwrap()).unwrap();
+        std::fs::copy(&built, &out).unwrap();
+    }
+    out
+}
+
+/// Build the test plugin (once) and return the library cargo made.
+fn built_test_plugin() -> PathBuf {
     static P: OnceLock<PathBuf> = OnceLock::new();
     P.get_or_init(|| {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -32,11 +56,9 @@ fn gain_plugin() -> PathBuf {
         } else {
             "libtapertools_test_plugin.so"
         };
-        let dir = target.join("bundle");
-        std::fs::create_dir_all(&dir).unwrap();
-        let out = dir.join("Gain.vst3");
-        std::fs::copy(target.join("debug").join(lib), &out).unwrap();
-        out
+        // A fresh copy for this run's bundles (the build may have changed).
+        let _ = std::fs::remove_dir_all(target.join("debug/bundle"));
+        target.join("debug").join(lib)
     })
     .clone()
 }
@@ -213,4 +235,163 @@ fn live_preview_keeps_plugins_loaded_between_changes() {
         assert!((x - y).abs() < 1e-6, "{x} {y}");
     }
     p.release(&mut pool);
+}
+
+#[test]
+fn clap_scan_params_state_and_process() {
+    let file = clap_plugin();
+    let (list, failed) = plugins::scan_in_process(std::slice::from_ref(&file));
+    assert!(failed.is_empty(), "{failed:?}");
+    let mine: Vec<_> = list.iter().filter(|p| p.path == file).collect();
+    // The instrument in the same file is left out.
+    let names: Vec<&str> = mine.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, ["Gain (CLAP)", "Delayed Gain (CLAP)"]);
+    assert!(mine.iter().all(|p| p.format == plugins::Format::Clap && p.vendor == "TaperTools tests"));
+    let gain = mine[0].clone();
+    let delayed = mine[1].clone();
+    assert_eq!(plugins::find(file.to_str().unwrap(), &[]).unwrap(), gain);
+
+    // Parameters are 0..1 here and 0..2 in the plugin.
+    let mut p = plugins::load(&gain).unwrap();
+    let params = p.params();
+    assert_eq!(params.len(), 1);
+    assert_eq!(params[0].name, "Gain");
+    assert_eq!(params[0].default, 0.5);
+    assert_eq!(p.param(0), 0.5);
+    p.set_param(0, 0.25);
+    assert_eq!(p.param(0), 0.25);
+    assert_eq!(p.param_text(0, 0.25), "0.50x");
+    let state = p.save_state().unwrap();
+    drop(p);
+    let mut p = plugins::load(&gain).unwrap();
+    assert_eq!(p.param(0), 0.5);
+    p.load_state(&state).unwrap();
+    assert_eq!(p.param(0), 0.25);
+    drop(p);
+
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("in.wav");
+    write_float(&f, 2, 10_000, |i, c| ((i % 100) as f32 / 100.0) * if c == 0 { 1.0 } else { -1.0 });
+    let spec = OutputSpec { dir: Some(dir.path().join("out")), overwrite: true, ..Default::default() };
+    let run = |slots: Vec<PluginSlot>| {
+        let opts = ProcessOptions { plugins: slots, ..Default::default() };
+        let res = effects::process(
+            std::slice::from_ref(&f),
+            &opts,
+            |_| Ok(spec.clone()),
+            |f, s| s.path_for(f, ""),
+            |_| Ok(()),
+        )
+        .unwrap();
+        read_float(&res[0].output)
+    };
+    let a = read_float(&f);
+    // Saved settings (gain 0.5), as a project restores them.
+    let mut slot = PluginSlot::new(gain.clone());
+    slot.state = Some(state);
+    let b = run(vec![slot]);
+    assert_eq!(a.len(), b.len());
+    for (x, y) in a.iter().zip(&b) {
+        assert!((x * 0.5 - y).abs() < 1e-6, "{x} {y}");
+    }
+    // 100 frames of latency, made up for: unity gain gives the input back,
+    // the same length and lined up.
+    let c = run(vec![PluginSlot::new(delayed.clone())]);
+    assert_eq!(a, c);
+    // Both in a chain, the latency plugin first.
+    let mut half = PluginSlot::new(gain);
+    half.params.push((0, 0.25));
+    let d = run(vec![PluginSlot::new(delayed), half]);
+    assert_eq!(a.len(), d.len());
+    for (x, y) in a.iter().zip(&d) {
+        assert!((x * 0.5 - y).abs() < 1e-6, "{x} {y}");
+    }
+}
+
+#[test]
+fn clap_live_changes_reach_a_running_plugin() {
+    use taper_core::effects::{Mixer, Track};
+    use taper_core::plugins::PluginPool;
+    use taper_core::preview::Preview;
+    let file = clap_plugin();
+    let (list, _) = plugins::scan_in_process(std::slice::from_ref(&file));
+    let info = list.iter().find(|p| p.path == file && p.name == "Gain (CLAP)").expect("listed").clone();
+    let fmt = PcmFormat::float(48_000, 2, 32);
+    let input: Vec<f32> = (0..4096).flat_map(|i| [(i % 50) as f32 / 100.0, -0.25]).collect();
+    let mut slot = PluginSlot::new(info);
+    slot.params.push((0, 0.25));
+    let opts = |slot: &PluginSlot| ProcessOptions {
+        mixer: Some(Mixer { tracks: vec![Track::new(0), Track::new(1)], mono: false }),
+        plugins: vec![slot.clone()],
+        ..Default::default()
+    };
+    let mut pool = PluginPool::default();
+    let mut p = Preview::new_live(fmt, &opts(&slot), 48_000, &mut pool).unwrap();
+    let mut out = Vec::new();
+    p.process(&input, &mut out).unwrap();
+    for (x, y) in input.iter().zip(&out) {
+        assert!((x * 0.5 - y).abs() < 1e-6, "{x} {y}");
+    }
+    // Changed while it runs: the change goes with the next block.
+    p.release(&mut pool);
+    slot.params = vec![(0, 1.0)];
+    let mut p = Preview::new_live(fmt, &opts(&slot), 48_000, &mut pool).unwrap();
+    assert!(pool.is_empty(), "the running plugin was reused");
+    let mut out = Vec::new();
+    p.process(&input, &mut out).unwrap();
+    for (x, y) in input.iter().zip(&out) {
+        assert!((x * 2.0 - y).abs() < 1e-6, "{x} {y}");
+    }
+    p.release(&mut pool);
+}
+
+/// Apple's own Audio Unit effects come with every Mac, so the AU host is
+/// tested against AUDelay.
+#[cfg(target_os = "macos")]
+#[test]
+fn audio_units_from_macos() {
+    let (list, failed) = plugins::scan_in_process(&[]);
+    assert!(!failed.iter().any(|(p, _)| p == Path::new(plugins::AUDIO_UNITS)), "{failed:?}");
+    let delay = list
+        .iter()
+        .find(|p| p.format == plugins::Format::AudioUnit && p.id == "aufx:dely:appl")
+        .unwrap_or_else(|| panic!("AUDelay listed: {list:?}"))
+        .clone();
+    assert_eq!(delay.name, "AUDelay");
+    assert_eq!(delay.vendor, "Apple");
+
+    let mut p = plugins::load(&delay).unwrap();
+    let params = p.params();
+    assert!(!params.is_empty());
+    let id = params.iter().find(|p| !p.read_only).expect("a parameter to set").id;
+    p.set_param(id, 0.25);
+    assert!((p.param(id) - 0.25).abs() < 1e-4, "{}", p.param(id));
+    assert!(!p.param_text(id, 0.25).is_empty());
+    let state = p.save_state().unwrap();
+    drop(p);
+    let mut p = plugins::load(&delay).unwrap();
+    p.load_state(&state).unwrap();
+    assert!((p.param(id) - 0.25).abs() < 1e-4, "{}", p.param(id));
+    drop(p);
+
+    // Through the chain: the same length out, and not silence.
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("in.wav");
+    write_float(&f, 2, 48_000, |i, _| if i % 4800 < 100 { 0.5 } else { 0.0 });
+    let opts = ProcessOptions { plugins: vec![PluginSlot::new(delay)], ..Default::default() };
+    let spec = OutputSpec { dir: Some(dir.path().join("out")), overwrite: true, ..Default::default() };
+    let res =
+        effects::process(std::slice::from_ref(&f), &opts, |_| Ok(spec.clone()), |f, s| s.path_for(f, ""), |_| Ok(()))
+            .unwrap();
+    let a = read_float(&f);
+    let b = read_float(&res[0].output);
+    assert_eq!(a.len(), b.len());
+    assert!(b.iter().all(|v| v.is_finite()));
+    assert!(b.iter().any(|v| v.abs() > 0.01));
+
+    // An ID macOS doesn't have is refused, not guessed at.
+    let mut fake = list.iter().find(|p| p.format == plugins::Format::AudioUnit).unwrap().clone();
+    fake.id = "aufx:zzzz:zzzz".into();
+    let e = plugins::load(&fake).map(|_| ()).unwrap_err().to_string();
+    assert!(e.contains("isn't installed"), "{e}");
 }
