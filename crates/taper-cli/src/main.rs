@@ -199,7 +199,7 @@ enum Cmd {
         #[arg(short, long)]
         list: bool,
     },
-    /// List VST3 effect plugins and their parameters (use them with `taper process --plugin`)
+    /// List effect plugins (VST3, CLAP, and Audio Units on macOS) and their parameters (use them with `taper process --plugin`)
     #[command(subcommand)]
     Plugins(PluginsCmd),
     /// Work with polyphonic WAV files from multitrack recorders (ISO tracks)
@@ -356,7 +356,7 @@ struct ProcessArgs {
     /// Mix to mono
     #[arg(long)]
     mono: bool,
-    /// VST3 plugin (repeatable, in order): "NAME|PARAM=VALUE|..." with values 0-1; see `taper plugins`
+    /// Effect plugin, VST3, CLAP or Audio Unit (repeatable, in order): "NAME|PARAM=VALUE|..." with values 0-1; see `taper plugins`
     #[arg(long, allow_hyphen_values = true)]
     plugin: Vec<String>,
     /// Stereo width: 0 mono, 1 unchanged, 1.5 wider, up to 3
@@ -2291,15 +2291,24 @@ fn plugins_cmd(c: PluginsCmd) -> Result<bool> {
         PluginsCmd::List { path } => {
             let (list, failed) = plugins::scan(&path);
             for p in &list {
-                println!("{:<32} {:<20} {:<5} {}", p.name, p.vendor, p.format.name(), p.path.display());
+                // Audio Units have no file of their own: show their ID.
+                let place =
+                    if p.format == plugins::Format::AudioUnit { p.id.clone() } else { p.path.display().to_string() };
+                println!("{:<32} {:<20} {:<5} {}", p.name, p.vendor, p.format.name(), place);
             }
             for (p, e) in &failed {
                 eprintln!("skipped {}: {e}", p.display());
             }
             if list.is_empty() {
-                println!("No VST3 effect plugins found. Folders searched:");
-                for d in plugins::default_dirs(plugins::Format::Vst3) {
-                    println!("  {}", d.display());
+                println!("No effect plugins found. Folders searched:");
+                let mut formats = vec![plugins::Format::Vst3, plugins::Format::Clap];
+                if cfg!(target_os = "macos") {
+                    formats.push(plugins::Format::AudioUnit);
+                }
+                for f in formats {
+                    for d in plugins::default_dirs(f) {
+                        println!("  {:<5} {}", f.name(), d.display());
+                    }
                 }
             }
             Ok(true)

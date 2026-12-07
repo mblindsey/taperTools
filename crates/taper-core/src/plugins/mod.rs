@@ -1,5 +1,8 @@
 //! Audio plugins (VST3 and CLAP, plus Audio Units on macOS) as effects in
-//! the processing chain. Plugins run offline: as fast as the computer
+//! the processing chain. Each format has its own module ([`vst3`],
+//! [`clap`], `au`); they share the [`Plugin`] and [`PluginUi`] traits, the
+//! helper processes, the trusted-path rule and the plugin windows
+//! (`window`). Plugins run offline: as fast as the computer
 //! allows, in blocks, with their latency compensated so track lengths don't
 //! change.
 //!
@@ -12,7 +15,8 @@
 //! any bug in it can crash us. Three things limit the damage:
 //!
 //! - **Scanning happens in helper processes.** [`scan`] starts a copy of
-//!   the program (with [`SCAN_ARG`]) for each plugin bundle, four at a time.
+//!   the program (with [`SCAN_ARG`]) for each plugin bundle (and one for
+//!   the whole list of Audio Units on macOS), four at a time.
 //!   A plugin that crashes or hangs while being listed only takes its helper
 //!   down and is reported as skipped. The helper prints its result and ends
 //!   with [`exit_now`], skipping plugins' own clean-up code, which some
@@ -26,16 +30,21 @@ use std::path::{Path, PathBuf};
 
 use crate::error::{Error, Result};
 
+#[cfg(target_os = "macos")]
+pub mod au;
+pub mod clap;
 pub mod vst3;
+mod window;
 
 /// Plugin standard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Format {
     /// Steinberg VST3 (`.vst3` bundles).
     Vst3,
-    /// CLAP (`.clap`), not hosted yet.
+    /// CLAP (`.clap` files, or bundles on macOS).
     Clap,
-    /// Apple Audio Units (macOS), not hosted yet.
+    /// Apple Audio Units (macOS only), found through the system's list of
+    /// installed components rather than by file.
     AudioUnit,
 }
 
@@ -69,7 +78,8 @@ pub struct PluginInfo {
     pub name: String,
     /// The company or author.
     pub vendor: String,
-    /// The plugin's own categories (VST3 sub-categories like `Fx|EQ`).
+    /// The plugin's own categories (VST3 sub-categories like `Fx|EQ`, CLAP
+    /// features like `audio-effect|reverb`).
     pub category: String,
 }
 
@@ -255,12 +265,37 @@ fn find_bundles(dirs: &[PathBuf], ext: &str) -> Vec<PathBuf> {
 /// The plugin bundles to look at: `extra` bundles and folders, then the
 /// standard folders.
 pub fn bundles(extra: &[PathBuf]) -> Vec<PathBuf> {
-    let mut vst3_dirs: Vec<PathBuf> = extra.to_vec();
-    vst3_dirs.extend(default_dirs(Format::Vst3));
-    let mut bundles: Vec<PathBuf> = extra.iter().filter(|p| has_ext(p, "vst3")).cloned().collect();
-    bundles.extend(find_bundles(&vst3_dirs, "vst3"));
+    let mut bundles: Vec<PathBuf> = Vec::new();
+    for (format, ext) in [(Format::Vst3, "vst3"), (Format::Clap, "clap")] {
+        let mut dirs: Vec<PathBuf> = extra.to_vec();
+        dirs.extend(default_dirs(format));
+        bundles.extend(extra.iter().filter(|p| has_ext(p, ext)).cloned());
+        bundles.extend(find_bundles(&dirs, ext));
+    }
     dedup_paths(&mut bundles);
+    // Audio Units come from macOS's own list, read (like a bundle) in a
+    // helper of its own.
+    if cfg!(target_os = "macos") {
+        bundles.push(PathBuf::from(AUDIO_UNITS));
+    }
     bundles
+}
+
+/// Stands in [`bundles`]' list for macOS's list of installed Audio Units.
+pub const AUDIO_UNITS: &str = "(macOS Audio Units)";
+
+/// The effect plugins in one bundle or file: CLAP for `.clap`, VST3
+/// otherwise (and every Audio Unit for [`AUDIO_UNITS`]).
+fn list_bundle(path: &Path) -> Result<Vec<PluginInfo>> {
+    #[cfg(target_os = "macos")]
+    if path == Path::new(AUDIO_UNITS) {
+        return au::list();
+    }
+    if has_ext(path, "clap") {
+        clap::list(path)
+    } else {
+        vst3::list(path)
+    }
 }
 
 /// List the effect plugins in this process. A plugin that crashes while
@@ -270,7 +305,7 @@ pub fn scan_in_process(extra: &[PathBuf]) -> (Vec<PluginInfo>, Vec<(PathBuf, Str
     let mut found = Vec::new();
     let mut failed = Vec::new();
     for b in bundles(extra) {
-        match vst3::list(&b) {
+        match list_bundle(&b) {
             Ok(list) => found.extend(list),
             Err(e) => failed.push((b, e.to_string())),
         }
@@ -301,7 +336,7 @@ pub fn run_scan_child() -> Option<i32> {
         return None;
     }
     let bundle = PathBuf::from(args.next()?);
-    let code = match vst3::list(&bundle) {
+    let code = match list_bundle(&bundle) {
         Ok(list) => {
             let json = serde_json::to_string(&list).unwrap_or_else(|_| "[]".into());
             println!("{SCAN_MARK}{json}");
@@ -321,8 +356,11 @@ const SCAN_MARK: &str = "TAPERTOOLS-SCAN:";
 
 /// True once a plugin's code has been loaded into this process.
 pub fn any_loaded() -> bool {
-    vst3::any_loaded()
+    LOADED.load(std::sync::atomic::Ordering::Relaxed)
 }
+
+/// Set by each format as it loads a plugin's code (see [`any_loaded`]).
+pub(crate) static LOADED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// End the process right away, without running the clean-up code of loaded
 /// plugins (C++ static destructors and the like), which some plugins crash
@@ -705,10 +743,7 @@ fn run_check_child(json: Option<std::ffi::OsString>) -> ! {
 
 /// Everything TaperTools does with a plugin, once, on silence.
 fn try_plugin(info: &PluginInfo) -> Result<()> {
-    let mut p: Box<dyn Plugin> = match info.format {
-        Format::Vst3 => Box::new(vst3::Vst3Plugin::load(info)?),
-        f => return Err(Error::msg(format!("{f} plugins aren't supported in this build yet"))),
-    };
+    let mut p = create(info)?;
     let params = p.params();
     if let Some(pi) = params.iter().find(|p| !p.read_only) {
         let v = p.param(pi.id);
@@ -748,7 +783,7 @@ pub fn find(query: &str, extra: &[PathBuf]) -> Result<PluginInfo> {
     if as_path.exists() {
         // A bundle named outright: open just that one.
         allow_paths(std::slice::from_ref(&as_path));
-        let list = vst3::list(&as_path)?;
+        let list = list_bundle(&as_path)?;
         return list.into_iter().next().ok_or_else(|| Error::msg(format!("{query} has no effect plugins")));
     }
     let (list, _) = scan(extra);
@@ -787,13 +822,16 @@ pub fn allow_paths(paths: &[PathBuf]) {
 }
 
 /// Whether the plugin at `path` is one TaperTools may load: inside a
-/// standard plugin folder (or `TAPERTOOLS_PLUGIN_PATH`, `VST3_PATH`), or a
-/// bundle or folder the person named this run ([`allow_paths`]).
+/// standard plugin folder for its format (or `TAPERTOOLS_PLUGIN_PATH`,
+/// `VST3_PATH`, `CLAP_PATH`), or a bundle or folder the person named this
+/// run ([`allow_paths`]).
 ///
 /// A project file says which plugins to load, and project files travel
 /// with show folders. Loading a plugin runs its code, so a project from
 /// someone else must not be able to name a library anywhere else (in the
-/// show folder itself, or on a network share) and have it run.
+/// show folder itself, or on a network share) and have it run. Audio Units
+/// don't need this: [`load`] creates them by ID from macOS's own list of
+/// installed components, and never opens a path a project names.
 pub fn is_trusted_path(path: &Path, format: Format) -> bool {
     let Ok(path) = std::fs::canonicalize(path) else { return false };
     let canon = |d: &PathBuf| std::fs::canonicalize(d).ok();
@@ -802,10 +840,12 @@ pub fn is_trusted_path(path: &Path, format: Format) -> bool {
     standard.iter().chain(allowed.iter()).any(|d| path.starts_with(d))
 }
 
-/// Load a plugin instance. Only plugins in the plugin folders (see
-/// [`is_trusted_path`]) are loaded.
+/// Load a plugin instance. Only VST3 and CLAP plugins in the plugin folders
+/// (see [`is_trusted_path`]) and installed Audio Units are loaded.
 pub fn load(info: &PluginInfo) -> Result<Box<dyn Plugin>> {
-    if !is_trusted_path(&info.path, info.format) {
+    // Audio Units are created by ID from macOS's list of installed
+    // components, never from a path, so there is no path to check.
+    if info.format != Format::AudioUnit && !is_trusted_path(&info.path, info.format) {
         return Err(Error::msg(format!(
             "{} wasn't loaded: it's at {}, outside the plugin folders. TaperTools only loads plugins installed \
              in the usual plugin folders, so a project from someone else can't run a program on this computer. \
@@ -816,12 +856,19 @@ pub fn load(info: &PluginInfo) -> Result<Box<dyn Plugin>> {
     }
     check(info)?;
     let info = info.clone();
-    on_main_thread(move || -> Result<Box<dyn Plugin>> {
-        match info.format {
-            Format::Vst3 => Ok(Box::new(vst3::Vst3Plugin::load(&info)?)),
-            f => Err(Error::msg(format!("{f} plugins aren't supported in this build yet"))),
-        }
-    })
+    on_main_thread(move || create(&info))
+}
+
+/// Create an instance of the plugin, in whichever format it is.
+fn create(info: &PluginInfo) -> Result<Box<dyn Plugin>> {
+    match info.format {
+        Format::Vst3 => Ok(Box::new(vst3::Vst3Plugin::load(info)?)),
+        Format::Clap => Ok(Box::new(clap::ClapPlugin::load(info)?)),
+        #[cfg(target_os = "macos")]
+        Format::AudioUnit => Ok(Box::new(au::AuPlugin::load(info)?)),
+        #[allow(unreachable_patterns)]
+        f => Err(Error::msg(format!("{f} plugins aren't supported on this system"))),
+    }
 }
 
 // ---------------------------------------------------------------- main thread
@@ -840,6 +887,28 @@ static MAIN_RUNNER: std::sync::OnceLock<(std::thread::ThreadId, Runner)> = std::
 /// line, where everything runs on the main thread.
 pub fn set_main_thread_runner(runner: impl Fn(Box<dyn FnOnce() + Send>) + Send + Sync + 'static) {
     let _ = MAIN_RUNNER.set((std::thread::current().id(), Box::new(runner)));
+}
+
+/// Queue `f` to run on the main thread later, without waiting, when a GUI
+/// has registered a runner (see [`set_main_thread_runner`]). Returns false,
+/// and drops `f`, when there's none (the command line, where the caller is
+/// on the main thread already and can run it itself at a safe moment).
+pub(crate) fn post_to_main_thread(f: Box<dyn FnOnce() + Send>) -> bool {
+    match MAIN_RUNNER.get() {
+        Some((_, runner)) => {
+            runner(Box::new(move || {
+                // Plugin code: a panic must not take down the GUI.
+                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+            }));
+            true
+        }
+        None => false,
+    }
+}
+
+/// Whether [`post_to_main_thread`] can queue work.
+pub(crate) fn post_to_main_thread_available() -> bool {
+    MAIN_RUNNER.get().is_some()
 }
 
 /// Run `f` on the main thread (see [`set_main_thread_runner`]) and wait for it.
