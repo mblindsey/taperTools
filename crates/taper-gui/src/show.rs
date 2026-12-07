@@ -46,6 +46,9 @@ pub(crate) struct ShowState {
     found: Vec<(String, bool)>,
     /// The text as last filled from `found`, to tell whether it was edited.
     filled: String,
+    /// What the recorder wrote into the recording's first file (BWF,
+    /// iXML, markers, timecode), shown for reference.
+    pub recorder: Option<taper_core::bwf::RecorderMeta>,
     rx: Option<Receiver<Lookup>>,
 }
 
@@ -57,6 +60,29 @@ fn fill_empty(field: &mut String, v: Option<String>) {
     }
 }
 
+/// One line for the info file's notes: the recorder, when it started, and
+/// the start timecode.
+fn recorder_note(m: &taper_core::bwf::RecorderMeta) -> Option<String> {
+    let mut parts = Vec::new();
+    if let Some(r) = m.recorder() {
+        parts.push(format!("Recorded on {r}"));
+    }
+    if let Some(b) = m.bext.as_ref().filter(|b| !b.origination_time.is_empty()) {
+        parts.push(format!("started {} {}", b.origination_date, b.origination_time).replace("  ", " "));
+    }
+    if let (Some(tc), Some(rate)) = (m.start_timecode(), m.timecode_rate()) {
+        parts.push(format!("timecode {tc} ({})", rate.label()));
+    }
+    if parts.is_empty() {
+        return None;
+    }
+    let mut s = parts.join(", ");
+    if let Some(c) = s.get_mut(0..1) {
+        c.make_ascii_uppercase();
+    }
+    Some(s)
+}
+
 fn opt(v: &str) -> Option<String> {
     let t = v.trim();
     (!t.is_empty()).then(|| t.to_string())
@@ -64,8 +90,9 @@ fn opt(v: &str) -> Option<String> {
 
 impl ShowState {
     /// Fill empty fields from a recording's tags, or the date from a
-    /// taper-style file or folder name.
+    /// taper-style file or folder name or the date the recorder wrote.
     pub fn prefill(&mut self, path: &Path) {
+        self.recorder = taper_core::bwf::read_lenient(path);
         let tags = taper_core::tags::read(path).unwrap_or_default();
         let extra = |k: &str| tags.extra.iter().find(|(kk, _)| kk.eq_ignore_ascii_case(k)).map(|(_, v)| v.clone());
         fill_empty(&mut self.artist, tags.album_artist.clone().or(tags.artist.clone()));
@@ -77,7 +104,8 @@ impl ShowState {
             .into_iter()
             .flatten()
             .find_map(|n| taper_core::naming::parse(&n.to_string_lossy()).and_then(|(s, _)| s.date));
-        let date = tags.date.as_deref().and_then(ShowDate::parse).or(named).map(|d| d.long());
+        let recorded = self.recorder.as_ref().and_then(|m| m.date()).and_then(|d| ShowDate::parse(&d));
+        let date = tags.date.as_deref().and_then(ShowDate::parse).or(named).or(recorded).map(|d| d.long());
         fill_empty(&mut self.date, date);
     }
 
@@ -197,6 +225,8 @@ impl App {
     }
 
     pub(crate) fn show_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        // Opens the recording (as the Editor does) to read what the recorder wrote.
+        self.ensure_recording(ctx);
         help::heading(ui, "Show info", "tab.show");
         ui.label(
             "Details for the info file and the tags. Nothing is written here: Render writes them with the tracks. \
@@ -275,6 +305,33 @@ impl App {
             });
             if let Some(e) = art_problem {
                 s.setlist_note = format!("Not used as album art: {e}");
+            }
+
+            if let Some(m) = &s.recorder {
+                ui.separator();
+                help::section(ui, "From the recorder", "show.recorder");
+                ui.weak("What the recorder wrote into the recording (Broadcast WAV and iXML). Render keeps it in FLAC files, with each track's own timecode.");
+                egui::Grid::new("recorder-grid").num_columns(2).spacing([12.0, 4.0]).show(ui, |ui| {
+                    for (k, v) in m.describe() {
+                        ui.label(k);
+                        ui.add(egui::Label::new(egui::RichText::new(v).monospace()).wrap());
+                        ui.end_row();
+                    }
+                });
+                if let Some(line) = recorder_note(m) {
+                    let have = s.notes.lines().any(|l| l.trim() == line);
+                    if ui
+                        .add_enabled(!have, egui::Button::new("Add to notes"))
+                        .on_hover_text(format!("Adds “{line}” to the notes, for the info file"))
+                        .help("show.recorder")
+                        .clicked()
+                    {
+                        if !s.notes.trim().is_empty() && !s.notes.ends_with('\n') {
+                            s.notes.push('\n');
+                        }
+                        s.notes += &line;
+                    }
+                }
             }
 
             ui.separator();

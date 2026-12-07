@@ -58,13 +58,21 @@ struct Opened {
     format: PcmFormat,
     frames: u64,
     joins: Vec<u64>,
+    markers: Vec<(u64, String)>,
 }
 
 /// Open `rec` and measure it (on a background thread: see [`EditorState::load`]).
 fn open_and_measure(rec: &Recording) -> Result<Opened, String> {
     let src = open_recording(rec)?;
     let joins = rec.layout.iter().flat_map(|t| taper_core::layout::part_starts(t).unwrap_or_default()).collect();
-    Ok(Opened { format: src.format, frames: src.frames, joins })
+    // Marks the recorder placed (its mark button), across the first track's files.
+    let markers = rec
+        .layout
+        .first()
+        .and_then(|t| taper_core::bwf::RecorderMeta::read_joined(t).ok().flatten())
+        .map(|m| m.markers.into_iter().map(|k| (k.frame, k.label)).collect())
+        .unwrap_or_default();
+    Ok(Opened { format: src.format, frames: src.frames, joins, markers })
 }
 
 struct Loaded {
@@ -78,6 +86,8 @@ struct Loaded {
     joins: Vec<u64>,
     /// The levels Find gaps works from, read the first time it's asked.
     levels: Option<LevelJob>,
+    /// Marks the recorder placed (frame, label), offered as splits.
+    markers: Vec<(u64, String)>,
 }
 
 /// A change to the split names from a split's menu.
@@ -285,6 +295,8 @@ pub(crate) struct EditorState {
     /// you're on.
     suggestions: Vec<Gap>,
     suggested: Option<usize>,
+    /// Labels of suggestions that are recorder marks, by frame.
+    marker_labels: Vec<(u64, String)>,
     /// A meter for each mixer track.
     track_meters: Vec<meter::TrackMeter>,
     /// The mixer dock and the split list are showing.
@@ -341,6 +353,7 @@ impl Default for EditorState {
             finding: false,
             suggestions: Vec::new(),
             suggested: None,
+            marker_labels: Vec::new(),
             track_meters: Vec::new(),
             show_mixer: true,
             show_splits: true,
@@ -716,10 +729,11 @@ impl EditorState {
             return;
         }
         match res {
-            Ok(Opened { format, frames, joins }) => {
+            Ok(Opened { format, frames, joins, markers }) => {
                 let peaks = PeakJob::start(rec.clone(), format.channels as usize, frames, ctx.clone());
                 let clips = ClipJob::start(rec.clone(), ctx.clone());
-                self.file = Some(Loaded { rec: rec.clone(), format, frames, peaks, clips, joins, levels: None });
+                self.file =
+                    Some(Loaded { rec: rec.clone(), format, frames, peaks, clips, joins, levels: None, markers });
                 self.clear_suggestions();
                 self.meter.reset();
                 self.fit(self.last_width);
@@ -741,6 +755,10 @@ impl EditorState {
                     if rec.files().count() == 1 && self.marks.len() == 1 && cue_path.is_file() {
                         self.import_cue(&cue_path);
                     }
+                }
+                // No splits yet: offer the recorder's marks.
+                if self.marks.len() == 1 && self.file.as_ref().is_some_and(|f| !f.markers.is_empty()) {
+                    self.suggest_markers();
                 }
             }
             Err(e) => {
@@ -850,6 +868,40 @@ impl EditorState {
         self.suggestions.clear();
         self.suggested = None;
         self.finding = false;
+        self.marker_labels.clear();
+    }
+
+    /// Offer the marks the recorder placed (when the taper pressed its mark
+    /// button) as suggested splits, to hear and accept or dismiss.
+    fn suggest_markers(&mut self) {
+        let Some(f) = &self.file else { return };
+        let markers: Vec<(u64, String)> = f
+            .markers
+            .iter()
+            .filter(|(fr, _)| *fr > 0 && *fr < f.frames && !self.marks.iter().any(|m| m.frame == *fr))
+            .cloned()
+            .collect();
+        self.clear_suggestions();
+        self.suggestions = markers
+            .iter()
+            .map(|&(fr, _)| Gap { start: fr, end: fr, split: fr, quietest_db: 0.0, bass_only: false })
+            .collect();
+        self.marker_labels = markers;
+        self.message = match self.suggestions.len() {
+            0 => "The recorder's marks are all splits already".into(),
+            n => format!(
+                "{n} mark{} from the recorder, the dashed lines: hear each one, then accept or dismiss it",
+                if n == 1 { "" } else { "s" }
+            ),
+        };
+        if !self.suggestions.is_empty() {
+            self.go_to_suggestion(0);
+        }
+    }
+
+    /// The recorder's label for a suggestion at `frame`, when it is a mark.
+    fn marker_label(&self, frame: u64) -> Option<&str> {
+        self.marker_labels.iter().find(|(f, _)| *f == frame).map(|(_, l)| l.as_str())
     }
 
     /// Find gaps: read the levels in the background (once), then suggest.
@@ -890,6 +942,7 @@ impl EditorState {
             max_splits: (self.gap_setlist && songs > 0).then(|| songs.saturating_sub(self.marks.len())),
         };
         let r = silence::find_gaps(&env, &settings, &keep);
+        self.marker_labels.clear();
         self.suggestions = r.gaps;
         self.suggested = None;
         self.message = match self.suggestions.len() {
@@ -1600,6 +1653,15 @@ impl App {
             if ed.finding {
                 ui.spinner();
             }
+            let marks = ed.file.as_ref().map_or(0, |f| f.markers.len());
+            if marks > 0
+                && ui
+                    .add_enabled(ready, egui::Button::new(format!("Recorder marks ({marks})")))
+                    .help("editor.recorder_marks")
+                    .clicked()
+            {
+                ed.suggest_markers();
+            }
             ui.label("sensitivity");
             ui.add(egui::Slider::new(&mut ed.gap_sens, 1.0..=10.0).step_by(1.0).fixed_decimals(0))
                 .help("editor.gap_sensitivity");
@@ -1620,12 +1682,13 @@ impl App {
                 let text = match cur {
                     Some(i) => {
                         let g = ed.suggestions[i];
-                        format!(
-                            "Suggested split {} of {n} at {}{}",
-                            i + 1,
-                            clock(g.split, rate),
-                            if g.bass_only { " (crowd or talk, the band stopped)" } else { " (quiet)" }
-                        )
+                        let why = match ed.marker_label(g.split) {
+                            Some("") => " (the recorder's mark)".to_string(),
+                            Some(l) => format!(" (the recorder's mark “{l}”)"),
+                            None if g.bass_only => " (crowd or talk, the band stopped)".into(),
+                            None => " (quiet)".into(),
+                        };
+                        format!("Suggested split {} of {n} at {}{why}", i + 1, clock(g.split, rate))
                     }
                     None => format!("{n} suggested split{}", if n == 1 { "" } else { "s" }),
                 };

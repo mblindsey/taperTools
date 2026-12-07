@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::audio;
+use crate::bwf::KeepMeta;
 use crate::checksum::{self, ChecksumKind};
 use crate::dsp::Dither;
 use crate::effects::{EqBand, FadeCurve, Mixer, Normalize, ProcessOptions, Track};
@@ -448,6 +449,9 @@ pub struct RenderSettings {
     pub tags: bool,
     pub save_project: bool,
     pub overwrite: bool,
+    /// Keep the recorder's metadata (BWF `bext`, iXML, markers, timecode)
+    /// in WAV output too, as Broadcast WAV. FLAC always keeps it.
+    pub bwf_wav: bool,
 }
 
 impl Default for RenderSettings {
@@ -470,6 +474,7 @@ impl Default for RenderSettings {
             tags: true,
             save_project: true,
             overwrite: false,
+            bwf_wav: false,
         }
     }
 }
@@ -495,8 +500,14 @@ impl RenderSettings {
     }
 
     pub fn spec(&self, dir: Option<PathBuf>) -> OutputSpec {
-        let mut spec =
-            OutputSpec { format: self.output_format(), dir, overwrite: self.overwrite, ..Default::default() };
+        let keep_meta = if self.bwf_wav { KeepMeta::All } else { KeepMeta::Flac };
+        let mut spec = OutputSpec {
+            format: self.output_format(),
+            dir,
+            overwrite: self.overwrite,
+            keep_meta,
+            ..Default::default()
+        };
         spec.write.flac.level = self.flac_level.min(8);
         spec.write.lossy.mp3 = self.mp3.parse::<Mp3Mode>().unwrap_or(Mp3Mode::Vbr(0));
         spec.write.lossy.vorbis_quality = self.vorbis_quality;

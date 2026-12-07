@@ -24,13 +24,14 @@
 //! - [`cue`]: cue sheets. [`timefmt`]: `m:ss.ff` style times.
 //! - [`silence`]: finding the gaps between songs, to place splits.
 //! - [`polywav`]: multichannel field-recorder files (pick, split, track names).
+//! - [`bwf`]: recorder metadata (Broadcast WAV `bext`, iXML, marks and
+//!   timecode): read from WAV, RF64 and FLAC, and carried, adjusted for each
+//!   track, into WAV and FLAC output.
 //! - [`resample`] and [`dsp`]: sample-rate conversion, dither, loudness and
 //!   true-peak meters, filters.
 //! - [`effects`]: the mastering chain (mixer, recentering, width, EQ, plugins,
 //!   fades, normalization) behind `taper process` and the Process tab.
 //! - [`recenter`]: automatic recentering of an off-center stereo image.
-//! - [`record`]: writing a live recording safely (crash-safe WAV/RF64 and
-//!   polywav files, split at a size like a field recorder, recovery).
 //! - [`plugins`]: hosting VST3, CLAP and (on macOS) Audio Unit effect plugins.
 //! - [`spectrum`]: spotting lossy-sourced "lossless" files.
 //!
@@ -69,6 +70,7 @@ pub mod aiff;
 pub mod alac;
 pub mod audio;
 pub mod bands;
+pub mod bwf;
 pub mod cdimage;
 pub mod checksum;
 pub mod clip;
@@ -94,7 +96,6 @@ pub mod preview;
 pub mod profile;
 pub mod project;
 pub mod recenter;
-pub mod record;
 pub mod render;
 pub mod resample;
 pub mod rip;

@@ -22,6 +22,30 @@
 - **Import from disc** is in the right-click menus, on folders and discs.
 - Verifying checksum files now matches names regardless of case.
 
+### Added: recorder metadata and timecode (Broadcast WAV, iXML, RF64)
+- TaperTools reads what field recorders write besides the audio: the
+  Broadcast WAV `bext` chunk (recorder, start date and time, time
+  reference, UMID, loudness, coding history, EBU Tech 3285 v0-2), iXML
+  (project, scene, take, tape, notes, input names, timecode rate and
+  drop-frame flag) and marks (`cue` with `LIST`/`adtl` labels), from WAV,
+  RF64/BW64 and FLAC. `taper info` prints it, with the start timecode
+  (drop-frame counted per SMPTE 12M).
+- FLAC output keeps it the way `flac --keep-foreign-metadata` does, so
+  `flac -d --keep-foreign-metadata` gives back a Broadcast WAV; WAV output
+  keeps it with `--keep-meta all` or Render's **Keep recorder metadata
+  (BWF)**. Plain WAV output stays the canonical 44-byte header.
+- Each split track, trimmed, padded or joined file gets its own time
+  reference (where it starts, to the sample) and the marks inside it;
+  resampling rescales it; processing adds a coding history line and drops
+  the loudness and UMID; picked channels keep their iXML names. Render,
+  the Editor, Process, polywav ISO export, `convert`, `split`, `join`,
+  `trim`, `pad`, `resample` and `deemph` all carry it. `strip` and `fix`
+  drop it.
+- WAV output past 4 GB is written as RF64 instead of failing.
+- **Show info** shows it under **From the recorder**, fills the date from
+  it, and **Add to notes** puts the recorder and start time in the info
+  file. The **Editor** offers the recorder's marks as suggested splits.
+
 ### Added: secure CD ripping
 - **Tools › Rip a CD** and **`taper rip`** rip audio CDs securely: every
   sector is read twice, and where the reads differ that stretch is read
@@ -64,26 +88,6 @@
   prefix exceeded safety cap": the decoder TaperTools used refused large
   jumps in the audio that real files have. Shorten is now read with
   TaperTools' own decoder, checked against FFmpeg.
-
-### Added: recording from an audio interface
-- A new **Record** tab records a show straight from an audio interface:
-  choose the device, sample rate and bit depth (16-bit, 24-bit or 32-bit
-  float), tick and name the inputs. Each input has a live peak meter with
-  a latching clip light, before and during recording.
-- Takes are WAV files (a polywav for more than two inputs, with the input
-  names in iXML and the start time in `bext`). The header is updated and
-  the file flushed to disk every two seconds, so a crash loses at most
-  that; **Recover** repairs an interrupted take.
-- Like a field recorder, a take starts a new file at 2 GB or 4 GB with no
-  gap (the Files tab joins the parts), or stays one RF64 file.
-- Free space is shown as recording time, and a take stops cleanly before
-  the disk fills. Dropouts (the disk falling behind) and an interface that
-  stops sending audio are reported.
-- **S** or **M** drops a marker; markers become splits in the Editor and are
-  saved as `name-markers.txt` for `taper split --points`.
-- Recording carries on while you use other tabs (a red **REC** clock in the
-  tab bar), and closing the window while recording asks first.
-- The macOS app now asks for microphone access (needed for any audio input).
 
 ### Added: trims and fades on the waveform
 - **Trim** the tape that ran before and after the show: drag the brackets

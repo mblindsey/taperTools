@@ -79,6 +79,13 @@ Whether the waveform goes up or down first. Flipping polarity turns it
 upside down. Two mics with opposite polarity cancel each other out when
 mixed. See [Polarity](process.md#polarity).
 
+## Broadcast WAV (BWF) {#bwf}
+
+A WAV file with a `bext` chunk: who recorded it, when, the timecode and the
+coding history, as field recorders write. Often with **iXML** too, which adds
+the scene, take, input names and timecode rate. See
+[Recorder metadata and timecode](recorder-metadata.md).
+
 ## Polywav {#polywav}
 
 A single WAV file holding many channels, as written by multitrack field
@@ -88,8 +95,8 @@ recorders. See [Polywav files](polywav.md).
 
 A WAV file for audio over 4 GB, the most a plain WAV can describe: the same
 layout with 64-bit sizes in an extra `ds64` chunk. Also called BW64.
-TaperTools reads RF64 files, and the [Record](record.md#files-and-splitting)
-tab writes one when a take isn't split into parts.
+Some field recorders write one for a long take; TaperTools reads them, and
+a Broadcast WAV it writes becomes one past 4 GB.
 
 ## Sample rate {#sample-rate}
 
@@ -110,6 +117,12 @@ gap or click between tracks. See [Fix SBEs](fix-sbes.md).
 **Lineage** is everything that happened after (recorder > card > software >
 FLAC). Together they tell traders exactly how a recording was made. See
 [Taper fields](tags.md#taper-fields).
+
+## Timecode {#timecode}
+
+A clock written into a recording (`hours:minutes:seconds:frames`), for
+lining audio up with video. See
+[Timecode](recorder-metadata.md#timecode).
 
 ## True peak {#true-peak}
 

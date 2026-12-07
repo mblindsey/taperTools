@@ -3,9 +3,9 @@
 [Welcome](index.md)
 
 - [Getting started](getting-started.md)
-- [Record](record.md)
 - [1. Files](files.md)
   - [Polywav files](polywav.md)
+  - [Recorder metadata and timecode](recorder-metadata.md)
 - [2. Editor](editor.md)
   - [Processing](process.md)
 - [3. Render](render.md)

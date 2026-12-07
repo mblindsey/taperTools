@@ -352,7 +352,13 @@ pub fn parse_mac_mounts(text: &str) -> Vec<PathBuf> {
 
 #[cfg(windows)]
 fn discs_impl() -> Vec<PathBuf> {
-    use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives};
+    // kernel32, which every Windows program links; declared here rather
+    // than adding a dependency for two calls.
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetLogicalDrives() -> u32;
+        fn GetDriveTypeW(root: *const u16) -> u32;
+    }
     // GetDriveTypeW's answer for CD, DVD and Blu-ray drives.
     const DRIVE_CDROM: u32 = 5;
     // SAFETY: no arguments.
@@ -373,6 +379,41 @@ fn discs_impl() -> Vec<PathBuf> {
 #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 fn discs_impl() -> Vec<PathBuf> {
     Vec::new()
+}
+
+/// Free space at `path`, where the system says.
+#[cfg(unix)]
+fn free_space(path: &Path) -> Option<u64> {
+    use std::os::unix::ffi::OsStrExt;
+    let c = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
+    // SAFETY: statvfs only writes the struct it is given.
+    let mut s: libc::statvfs = unsafe { std::mem::zeroed() };
+    if unsafe { libc::statvfs(c.as_ptr(), &mut s) } != 0 {
+        return None;
+    }
+    // The fields' types differ between systems (u32 on macOS).
+    #[allow(clippy::useless_conversion)]
+    let (avail, size) = (u64::from(s.f_bavail), u64::from(s.f_frsize));
+    Some(avail.saturating_mul(size))
+}
+
+#[cfg(windows)]
+fn free_space(path: &Path) -> Option<u64> {
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetDiskFreeSpaceExW(dir: *const u16, avail: *mut u64, total: *mut u64, free: *mut u64) -> i32;
+    }
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let mut avail = 0u64;
+    // SAFETY: the path is NUL-terminated; the call writes only `avail`.
+    let ok = unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut avail, std::ptr::null_mut(), std::ptr::null_mut()) };
+    (ok != 0).then_some(avail)
+}
+
+#[cfg(not(any(unix, windows)))]
+fn free_space(_: &Path) -> Option<u64> {
+    None
 }
 
 // ---------------------------------------------------------------- copying
@@ -1014,7 +1055,7 @@ pub fn import(
         }
     }
     let total = scan.bytes();
-    if let Some(free) = crate::record::free_space(&dest) {
+    if let Some(free) = free_space(&dest) {
         // Room for the copies, with a little to spare.
         if free < total + total / 100 {
             return Err(Error::msg(format!(
