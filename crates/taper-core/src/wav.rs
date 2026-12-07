@@ -293,12 +293,66 @@ impl crate::audio::PcmRead for WavReader {
     }
 }
 
-/// Writes a canonical 44-byte-header WAV file; sizes are patched in `finish`.
+/// Writes a WAV file; sizes are patched in `finish`.
+///
+/// [`create`](WavWriter::create) writes the canonical 44-byte header.
+/// [`create_with`](WavWriter::create_with) also writes recorder metadata
+/// (`bext`, `iXML`, markers: see [`crate::bwf`]), and leaves a `JUNK` chunk
+/// at the start where a `ds64` chunk fits, so a file that ends up past
+/// 4 GB becomes RF64 (EBU Tech 3306) instead of failing.
 pub struct WavWriter {
     out: BufWriter<File>,
     path: PathBuf,
     written: u64,
     format: PcmFormat,
+    /// `None`: the canonical header. Otherwise the extended layout.
+    extended: Option<Extended>,
+}
+
+struct Extended {
+    /// Offset of the `data` chunk's size field.
+    data_size_at: u64,
+    /// Chunks that go after the audio.
+    tail: Vec<u8>,
+    /// Past this RIFF size the file becomes RF64 (lowered by tests).
+    limit: u64,
+}
+
+/// Size of a `ds64` body with no table: RIFF size, data size, sample count
+/// (8 bytes each) and the table length (4).
+pub(crate) const DS64_LEN: u32 = 28;
+
+/// The `fmt ` chunk body for `f`: plain PCM (or float) for mono and stereo
+/// up to 16 bits, as every program reads; `WAVE_FORMAT_EXTENSIBLE` for more
+/// channels or bits, as the format requires.
+pub(crate) fn fmt_body(f: PcmFormat) -> Vec<u8> {
+    let mut b = Vec::new();
+    let plain_tag = if f.float { WAVE_FORMAT_IEEE_FLOAT } else { WAVE_FORMAT_PCM };
+    let extensible = f.channels > 2 || (f.bits_per_sample > 16 && !f.float);
+    let put16 = |b: &mut Vec<u8>, x: u16| b.extend_from_slice(&x.to_le_bytes());
+    let put32 = |b: &mut Vec<u8>, x: u32| b.extend_from_slice(&x.to_le_bytes());
+    put16(&mut b, if extensible { WAVE_FORMAT_EXTENSIBLE } else { plain_tag });
+    put16(&mut b, f.channels);
+    put32(&mut b, f.sample_rate);
+    put32(&mut b, f.bytes_per_sec() as u32);
+    put16(&mut b, f.block_align() as u16);
+    put16(&mut b, f.bits_per_sample);
+    if extensible {
+        put16(&mut b, 22);
+        put16(&mut b, f.bits_per_sample);
+        // Speaker positions: mono is centre, stereo is left/right; a polywav's
+        // channels are separate mics with no position (0), as recorders write.
+        let mask: u32 = match f.channels {
+            1 => 0x4,
+            2 => 0x3,
+            _ => 0,
+        };
+        put32(&mut b, mask);
+        // KSDATAFORMAT_SUBTYPE_PCM / _IEEE_FLOAT: the tag then a fixed GUID tail.
+        put16(&mut b, plain_tag);
+        b.extend_from_slice(&[0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71]);
+    }
+    b
 }
 
 /// The 44-byte canonical header for `data_len` bytes of PCM in `format`.
@@ -328,12 +382,57 @@ pub fn canonical_header(format: PcmFormat, data_len: u64) -> Result<[u8; 44]> {
 }
 
 impl WavWriter {
-    /// Create `path` (replacing any existing file) with a placeholder header.
+    /// Create `path` (replacing any existing file) with a placeholder
+    /// canonical header.
     pub fn create(path: &Path, format: PcmFormat) -> Result<Self> {
         let f = File::create(path).at(path)?;
         let mut out = BufWriter::with_capacity(1 << 16, f);
         out.write_all(&canonical_header(format, 0)?).at(path)?;
-        Ok(WavWriter { out, path: path.to_path_buf(), written: 0, format })
+        Ok(WavWriter { out, path: path.to_path_buf(), written: 0, format, extended: None })
+    }
+
+    /// Create `path` carrying `meta` (when given), able to grow past 4 GB as
+    /// RF64. With no metadata, this is [`create`](Self::create) unless
+    /// `total_bytes_hint` says the audio won't fit in a plain WAV.
+    pub fn create_with(
+        path: &Path,
+        format: PcmFormat,
+        meta: Option<&crate::bwf::RecorderMeta>,
+        total_bytes_hint: Option<u64>,
+    ) -> Result<Self> {
+        let too_big = total_bytes_hint.is_some_and(|n| n + (n & 1) + 36 > u32::MAX as u64);
+        if meta.is_none() && !too_big {
+            return Self::create(path, format);
+        }
+        let (before, tail) = meta.map(|m| m.wav_chunks()).unwrap_or_default();
+        let mut h = Vec::new();
+        h.extend_from_slice(b"RIFF");
+        h.extend_from_slice(&0u32.to_le_bytes());
+        h.extend_from_slice(b"WAVE");
+        // Room for a ds64 chunk, should the file pass 4 GB.
+        h.extend_from_slice(b"JUNK");
+        h.extend_from_slice(&DS64_LEN.to_le_bytes());
+        h.extend_from_slice(&[0u8; DS64_LEN as usize]);
+        let fmt = fmt_body(format);
+        h.extend_from_slice(b"fmt ");
+        h.extend_from_slice(&(fmt.len() as u32).to_le_bytes());
+        h.extend_from_slice(&fmt);
+        h.extend_from_slice(&before);
+        h.extend_from_slice(b"data");
+        let data_size_at = h.len() as u64;
+        h.extend_from_slice(&0u32.to_le_bytes());
+        let f = File::create(path).at(path)?;
+        let mut out = BufWriter::with_capacity(1 << 16, f);
+        out.write_all(&h).at(path)?;
+        let extended = Some(Extended { data_size_at, tail, limit: u32::MAX as u64 });
+        Ok(WavWriter { out, path: path.to_path_buf(), written: 0, format, extended })
+    }
+
+    #[cfg(test)]
+    fn set_rf64_limit(&mut self, limit: u64) {
+        if let Some(e) = &mut self.extended {
+            e.limit = limit;
+        }
     }
 }
 
@@ -348,10 +447,41 @@ impl crate::audio::PcmWrite for WavWriter {
         if self.written & 1 == 1 {
             self.out.write_all(&[0]).at(&path)?;
         }
-        let header = canonical_header(self.format, self.written)?;
-        self.out.seek(SeekFrom::Start(0)).at(&path)?;
-        self.out.write_all(&header).at(&path)?;
+        let Some(ext) = self.extended.take() else {
+            let header = canonical_header(self.format, self.written)?;
+            self.out.seek(SeekFrom::Start(0)).at(&path)?;
+            self.out.write_all(&header).at(&path)?;
+            self.out.flush().at(&path)?;
+            return Ok(());
+        };
+        self.out.write_all(&ext.tail).at(&path)?;
         self.out.flush().at(&path)?;
+        let end = self.out.stream_position().at(&path)?;
+        let riff = end - 8;
+        let f = self.out.get_mut();
+        if riff >= ext.limit {
+            // Past 4 GB: the JUNK chunk becomes ds64 and the file RF64.
+            let mut ds = Vec::with_capacity(36);
+            ds.extend_from_slice(b"ds64");
+            ds.extend_from_slice(&DS64_LEN.to_le_bytes());
+            ds.extend_from_slice(&riff.to_le_bytes());
+            ds.extend_from_slice(&self.written.to_le_bytes());
+            ds.extend_from_slice(&(self.written / self.format.block_align() as u64).to_le_bytes());
+            ds.extend_from_slice(&0u32.to_le_bytes());
+            f.seek(SeekFrom::Start(12)).at(&path)?;
+            f.write_all(&ds).at(&path)?;
+            f.seek(SeekFrom::Start(ext.data_size_at)).at(&path)?;
+            f.write_all(&u32::MAX.to_le_bytes()).at(&path)?;
+            f.seek(SeekFrom::Start(0)).at(&path)?;
+            f.write_all(b"RF64").at(&path)?;
+            f.write_all(&u32::MAX.to_le_bytes()).at(&path)?;
+        } else {
+            f.seek(SeekFrom::Start(4)).at(&path)?;
+            f.write_all(&(riff as u32).to_le_bytes()).at(&path)?;
+            f.seek(SeekFrom::Start(ext.data_size_at)).at(&path)?;
+            f.write_all(&(self.written as u32).to_le_bytes()).at(&path)?;
+        }
+        f.flush().at(&path)?;
         Ok(())
     }
 }
@@ -409,5 +539,32 @@ mod tests {
         std::fs::write(&p, &v).unwrap();
         let e = parse_layout(&p).unwrap_err().to_string();
         assert!(e.contains("ds64"), "{e}");
+    }
+
+    #[test]
+    fn an_extended_file_past_the_limit_becomes_rf64() {
+        use crate::audio::PcmWrite;
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("a.wav");
+        let f = PcmFormat::CD;
+        let mut w = WavWriter::create_with(&p, f, None, Some(u32::MAX as u64)).unwrap();
+        assert!(w.extended.is_some(), "a known-big output reserves room for ds64");
+        w.set_rf64_limit(1000);
+        let mut w: Box<dyn PcmWrite> = Box::new(w);
+        w.write(&[3u8; 4000]).unwrap();
+        w.finish().unwrap();
+        let l = parse_layout(&p).unwrap();
+        assert!(l.rf64);
+        assert_eq!((l.data_len, l.format), (4000, f));
+        let b = std::fs::read(&p).unwrap();
+        assert_eq!(&b[12..16], b"ds64");
+        assert_eq!(u64::from_le_bytes(b[20..28].try_into().unwrap()), b.len() as u64 - 8);
+
+        // Small and with no metadata: the canonical header, as before.
+        let q = dir.path().join("b.wav");
+        let mut w: Box<dyn PcmWrite> = Box::new(WavWriter::create_with(&q, f, None, Some(4000)).unwrap());
+        w.write(&[3u8; 4000]).unwrap();
+        w.finish().unwrap();
+        assert!(parse_layout(&q).unwrap().canonical);
     }
 }

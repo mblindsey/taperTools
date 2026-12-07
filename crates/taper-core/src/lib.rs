@@ -24,6 +24,9 @@
 //! - [`cue`]: cue sheets. [`timefmt`]: `m:ss.ff` style times.
 //! - [`silence`]: finding the gaps between songs, to place splits.
 //! - [`polywav`]: multichannel field-recorder files (pick, split, track names).
+//! - [`bwf`]: recorder metadata (Broadcast WAV `bext`, iXML, marks and
+//!   timecode): read from WAV, RF64 and FLAC, and carried, adjusted for each
+//!   track, into WAV and FLAC output.
 //! - [`resample`] and [`dsp`]: sample-rate conversion, dither, loudness and
 //!   true-peak meters, filters.
 //! - [`effects`]: the mastering chain (mixer, recentering, width, EQ, plugins,
@@ -66,6 +69,7 @@ pub mod aiff;
 pub mod alac;
 pub mod audio;
 pub mod bands;
+pub mod bwf;
 pub mod checksum;
 pub mod clip;
 pub mod cue;

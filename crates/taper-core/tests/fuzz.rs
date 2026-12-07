@@ -107,6 +107,15 @@ fn read_everything(path: &Path) {
     let _ = audio::test_file(path);
     let _ = taper_core::tags::read(path);
     let _ = taper_core::polywav::track_names(path);
+    if let Ok(Some(m)) = taper_core::bwf::RecorderMeta::read(path) {
+        let _ = m.describe();
+        let f = PcmFormat { sample_rate: 44100, channels: 2, bits_per_sample: 16, float: false };
+        let seg = taper_core::bwf::Segment { start: 37, same_audio: false, ..taper_core::bwf::Segment::whole(f, 999) };
+        let mut out = m.for_output(&seg);
+        out.pick_channels(&[1, 0]);
+        let _ = out.wav_chunks();
+        let _ = out.flac_blocks(f, 3996);
+    }
     let _ = taper_core::checksum::compute(taper_core::checksum::ChecksumKind::Ffp, path);
     if let Ok(bytes) = std::fs::read(path) {
         let _ = taper_core::shorten::decode(&bytes);
@@ -138,10 +147,48 @@ fn guarded(label: String, f: impl FnOnce() + Send + 'static) -> Result<(), Strin
 fn fuzz_format(of: OutputFormat, seed: u64) {
     let dir = tempfile::tempdir().unwrap();
     let orig = std::fs::read(sample_file(dir.path(), of)).unwrap();
+    fuzz_bytes(&orig, of, seed);
+}
+
+/// A sample file carrying recorder metadata (`bext`, iXML, marks).
+fn sample_bwf_file(dir: &Path, of: OutputFormat) -> PathBuf {
+    use taper_core::bwf::{Bext, Marker, RecorderMeta};
+    let fmt = PcmFormat { sample_rate: 48000, channels: 2, bits_per_sample: 24, float: false };
+    let meta = RecorderMeta {
+        sample_rate: 48000,
+        bext: Some(Bext {
+            originator: "Recorder".into(),
+            origination_date: "2025-07-14".into(),
+            origination_time: "20:00:00".into(),
+            time_reference: 3_456_000_000,
+            version: 2,
+            umid: vec![7; 64],
+            coding_history: "A=PCM,F=48000,W=24,M=stereo,T=Recorder".into(),
+            ..Default::default()
+        }),
+        ixml: Some(
+            "<BWFXML><SPEED><TIMECODE_RATE>30000/1001</TIMECODE_RATE><TIMECODE_FLAG>DF</TIMECODE_FLAG></SPEED>\
+             <TRACK_LIST><TRACK><CHANNEL_INDEX>1</CHANNEL_INDEX><NAME>L</NAME></TRACK></TRACK_LIST></BWFXML>"
+                .into(),
+        ),
+        markers: vec![Marker { frame: 100, length: 50, label: "Mark".into(), note: "n".into() }],
+        other: Vec::new(),
+    };
+    let path = dir.join(format!("bwf.{}", of.extension()));
+    let data: Vec<u8> = (0..6 * 4000u32).map(|i| (i.wrapping_mul(2654435761) >> 13) as u8).collect();
+    let mut w =
+        audio::create_with(&path, of, fmt, Some(data.len() as u64), &WriteOptions::default(), Some(&meta)).unwrap();
+    w.write(&data).unwrap();
+    w.finish().unwrap();
+    path
+}
+
+fn fuzz_bytes(orig: &[u8], of: OutputFormat, seed: u64) {
+    let dir = tempfile::tempdir().unwrap();
     let mut rng = Rng(seed);
     let mut failures = Vec::new();
     for case in 0..cases() {
-        let bytes = damage(&orig, &mut rng);
+        let bytes = damage(orig, &mut rng);
         let path = dir.path().join(format!("case{case}.{}", of.extension()));
         std::fs::write(&path, &bytes).unwrap();
         let keep = path.clone();
@@ -154,6 +201,19 @@ fn fuzz_format(of: OutputFormat, seed: u64) {
         let _ = std::fs::remove_file(&path);
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn damaged_broadcast_wav_and_flac() {
+    let dir = tempfile::tempdir().unwrap();
+    for (of, seed) in [(OutputFormat::Wav, 21), (OutputFormat::Flac, 22)] {
+        let orig = std::fs::read(sample_bwf_file(dir.path(), of)).unwrap();
+        // The metadata must be there to be damaged.
+        assert!(taper_core::bwf::RecorderMeta::read(&dir.path().join(format!("bwf.{}", of.extension())))
+            .unwrap()
+            .is_some());
+        fuzz_bytes(&orig, of, seed);
+    }
 }
 
 #[test]

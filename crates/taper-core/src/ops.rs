@@ -22,6 +22,7 @@ use std::path::{Path, PathBuf};
 use md5::{Digest, Md5};
 
 use crate::audio::{self, AudioInfo, PcmRead, PcmWrite, WriteOptions};
+use crate::bwf::{KeepMeta, RecorderMeta, Segment};
 use crate::error::{Error, Result};
 use crate::format::{OutputFormat, PcmFormat, SECTOR_BYTES};
 use crate::timefmt::format_length;
@@ -40,11 +41,20 @@ pub struct OutputSpec {
     pub write: WriteOptions,
     /// Replace existing files.
     pub overwrite: bool,
+    /// Which outputs carry the recorder metadata (BWF `bext`, iXML,
+    /// markers) of the files they are made from.
+    pub keep_meta: KeepMeta,
 }
 
 impl Default for OutputSpec {
     fn default() -> Self {
-        OutputSpec { format: OutputFormat::Wav, dir: None, write: WriteOptions::default(), overwrite: false }
+        OutputSpec {
+            format: OutputFormat::Wav,
+            dir: None,
+            write: WriteOptions::default(),
+            overwrite: false,
+            keep_meta: KeepMeta::default(),
+        }
     }
 }
 
@@ -53,6 +63,20 @@ impl OutputSpec {
     /// the input's name plus `suffix`, and this format's extension.
     pub fn path_for(&self, input: &Path, suffix: &str) -> PathBuf {
         crate::util::output_path(input, self.dir.as_deref(), suffix, self.format.extension())
+    }
+
+    /// Whether this output carries recorder metadata.
+    pub fn carries_meta(&self) -> bool {
+        self.keep_meta.applies(self.format)
+    }
+
+    /// The recorder metadata of `input`, when this output carries it.
+    pub fn source_meta(&self, input: &Path) -> Option<RecorderMeta> {
+        if self.carries_meta() {
+            crate::bwf::read_lenient(input)
+        } else {
+            None
+        }
     }
 }
 
@@ -64,6 +88,20 @@ pub fn write_audio(
     hint: Option<u64>,
     f: impl FnOnce(&mut dyn PcmWrite) -> Result<()>,
 ) -> Result<()> {
+    write_audio_meta(dest, spec, format, hint, None, f)
+}
+
+/// [`write_audio`], carrying `meta` when `spec` says this output keeps
+/// recorder metadata (see [`crate::bwf`]).
+pub fn write_audio_meta(
+    dest: &Path,
+    spec: &OutputSpec,
+    format: PcmFormat,
+    hint: Option<u64>,
+    meta: Option<&RecorderMeta>,
+    f: impl FnOnce(&mut dyn PcmWrite) -> Result<()>,
+) -> Result<()> {
+    let meta = meta.filter(|m| spec.carries_meta() && !m.is_empty());
     if dest.exists() && !spec.overwrite {
         return Err(Error::msg(format!("{} already exists (use --force to replace it)", dest.display())));
     }
@@ -75,7 +113,7 @@ pub fn write_audio(
     // Without --force, a file that appears at `dest` while this one is being
     // written is left alone too (see `publish`).
     crate::util::write_new_or_replacing(dest, spec.overwrite, |tmp| {
-        let mut w = audio::create(tmp, spec.format, format, hint, &spec.write)?;
+        let mut w = audio::create_with(tmp, spec.format, format, hint, &spec.write, meta)?;
         f(w.as_mut())?;
         w.finish()
     })
@@ -353,17 +391,26 @@ pub fn format_info(path: &Path, i: &AudioInfo) -> String {
             if fl.md5_is_set() { fl.md5_hex() } else { "not set".into() }
         ));
     }
+    // What the recorder wrote: BWF, iXML, markers, timecode.
+    if let Some(m) = crate::bwf::read_lenient(path) {
+        for (k, v) in m.describe() {
+            s.push_str(&format!("{:<27}{v}\n", format!("{k}:")));
+        }
+    }
     s
 }
 
 // ---------------------------------------------------------------- convert / strip
 
-/// Decode `input` and write it in `spec.format` (canonical headers, no extra chunks).
+/// Decode `input` and write it in `spec.format`: canonical headers with no
+/// extra chunks, except the recorder metadata `spec.keep_meta` keeps
+/// (`taper strip` keeps none).
 pub fn convert(input: &Path, dest: &Path, spec: &OutputSpec) -> Result<()> {
     let mut r = audio::open(input)?;
     let fmt = r.format();
     let len = r.data_len();
-    write_audio(dest, spec, fmt, Some(len), |w| {
+    let meta = spec.source_meta(input).map(|m| m.for_output(&Segment::whole(fmt, len / fmt.block_align() as u64)));
+    write_audio_meta(dest, spec, fmt, Some(len), meta.as_ref(), |w| {
         audio::copy_pcm(r.as_mut(), w, None)?;
         Ok(())
     })
@@ -408,7 +455,13 @@ pub fn join(inputs: &[PathBuf], dest: &Path, pad: JoinPad, spec: &OutputSpec) ->
         0
     };
     let zeros = vec![0u8; padding as usize];
-    write_audio(dest, spec, fmt, Some(total + padding), |w| {
+    let align = fmt.block_align() as u64;
+    let meta = if spec.carries_meta() { RecorderMeta::read_joined(inputs).ok().flatten() } else { None };
+    let meta = meta.map(|m| {
+        let start = if pad == JoinPad::Beginning { -((padding / align) as i64) } else { 0 };
+        m.for_output(&Segment { start, ..Segment::whole(fmt, (total + padding) / align) })
+    });
+    write_audio_meta(dest, spec, fmt, Some(total + padding), meta.as_ref(), |w| {
         if pad == JoinPad::Beginning {
             w.write(&zeros)?;
         }
@@ -528,11 +581,16 @@ pub fn split(input: &Path, points: &[u64], names: &SplitNames, spec: &OutputSpec
     }
     bounds.push(total);
     let dir = spec.dir.clone().unwrap_or_else(|| input.parent().map(Path::to_path_buf).unwrap_or_default());
+    let meta = spec.source_meta(input);
+    let align = fmt.block_align() as u64;
     let mut written = Vec::new();
     for i in 0..bounds.len() - 1 {
         let len = bounds[i + 1] - bounds[i];
         let dest = dir.join(format!("{}.{}", names.name(i), spec.format.extension()));
-        write_audio(&dest, spec, fmt, Some(len), |w| {
+        // Each track's own time reference (where it starts) and markers.
+        let seg = Segment { start: (bounds[i] / align) as i64, ..Segment::whole(fmt, len / align) };
+        let meta = meta.as_ref().map(|m| m.for_output(&seg));
+        write_audio_meta(&dest, spec, fmt, Some(len), meta.as_ref(), |w| {
             let got = audio::copy_pcm(r.as_mut(), w, Some(len))?;
             if got != len {
                 return Err(Error::format(input, "audio ended before the last split point"));
@@ -663,7 +721,10 @@ pub fn trim(
     let (s, e) = trim_range(input, begin, end, sector_aligned)?;
     let mut r = audio::open(input)?;
     let fmt = r.format();
-    write_audio(dest, spec, fmt, Some(e - s), |w| {
+    let align = fmt.block_align() as u64;
+    let seg = Segment { start: (s / align) as i64, ..Segment::whole(fmt, (e - s) / align) };
+    let meta = spec.source_meta(input).map(|m| m.for_output(&seg));
+    write_audio_meta(dest, spec, fmt, Some(e - s), meta.as_ref(), |w| {
         skip(r.as_mut(), s)?;
         audio::copy_pcm(r.as_mut(), w, Some(e - s))?;
         Ok(())
@@ -697,7 +758,12 @@ pub fn pad(input: &Path, dest: &Path, at_beginning: bool, spec: &OutputSpec) -> 
     let len = r.data_len();
     let padding = (SECTOR_BYTES - len % SECTOR_BYTES) % SECTOR_BYTES;
     let zeros = vec![0u8; padding as usize];
-    write_audio(dest, spec, fmt, Some(len + padding), |w| {
+    let align = fmt.block_align() as u64;
+    // Silence before the audio moves the start (and the timecode) earlier.
+    let start = if at_beginning { -((padding / align) as i64) } else { 0 };
+    let seg = Segment { start, ..Segment::whole(fmt, (len + padding) / align) };
+    let meta = spec.source_meta(input).map(|m| m.for_output(&seg));
+    write_audio_meta(dest, spec, fmt, Some(len + padding), meta.as_ref(), |w| {
         if at_beginning {
             w.write(&zeros)?;
         }
@@ -1010,7 +1076,9 @@ pub fn resample_dithered(
         .then(|| crate::resample::Resampler::new(src.sample_rate, out.sample_rate, src.channels as usize));
     let out_frames = rs.as_ref().map_or(frames, |rs| rs.output_len(frames));
     let mut q = crate::dsp::Quantizer::with_dither(out, dither);
-    write_audio(dest, spec, out, Some(out_frames * out.block_align() as u64), |w| {
+    let seg = Segment { same_audio: false, ..Segment::whole(out, out_frames) };
+    let meta = spec.source_meta(input).map(|m| m.for_output(&seg));
+    write_audio_meta(dest, spec, out, Some(out_frames * out.block_align() as u64), meta.as_ref(), |w| {
         let mut tmp = Vec::new();
         let mut bytes = Vec::new();
         read_floats(r.as_mut(), |chunk| {
@@ -1043,7 +1111,9 @@ pub fn deemphasize(input: &Path, dest: &Path, spec: &OutputSpec) -> Result<()> {
     let len = r.data_len();
     let mut de = crate::dsp::Deemphasis::new(fmt);
     let mut q = crate::dsp::Quantizer::new(fmt);
-    write_audio(dest, spec, fmt, Some(len), |w| {
+    let seg = Segment { same_audio: false, ..Segment::whole(fmt, len / fmt.block_align() as u64) };
+    let meta = spec.source_meta(input).map(|m| m.for_output(&seg));
+    write_audio_meta(dest, spec, fmt, Some(len), meta.as_ref(), |w| {
         let mut work = Vec::new();
         let mut bytes = Vec::new();
         read_floats(r.as_mut(), |chunk| {

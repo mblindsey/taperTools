@@ -150,6 +150,7 @@ impl From<&RenderState> for SavedRender {
             tags: r.tags,
             save_project: r.save_project,
             overwrite: r.overwrite,
+            bwf_wav: r.bwf_wav,
         }
     }
 }
@@ -174,6 +175,7 @@ impl From<SavedRender> for RenderState {
             tags: v.tags,
             save_project: v.save_project,
             overwrite: v.overwrite,
+            bwf_wav: v.bwf_wav,
         }
     }
 }

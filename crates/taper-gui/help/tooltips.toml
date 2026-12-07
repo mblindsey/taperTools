@@ -303,6 +303,10 @@ doc = "editor.md#trims"
 tip = "Put back a change you undid (Shift+Cmd+Z on a Mac, Shift+Ctrl+Z elsewhere)."
 doc = "editor.md#undo"
 
+[editor.recorder_marks]
+tip = "Offer the marks your recorder placed (when you pressed its mark button) as suggested splits: dashed lines to hear, then accept or dismiss. Nothing changes until you accept."
+doc = "editor.md#recorder-marks"
+
 [editor.find_gaps]
 tip = """Suggest splits in the gaps between songs: dashed lines for you to hear, then accept or dismiss.
 Nothing changes until you accept. Finds applause and crowd noise too, not just silence: a gap is where
@@ -808,6 +812,10 @@ doc = "render.md#cue-sheet"
 tip = "Also save the project into the folder, so you can open it later, fix a mistake and render again."
 doc = "render.md#save-project"
 
+[render.bwf]
+tip = "Make the WAV tracks Broadcast WAVs carrying what the recorder wrote (the bext and iXML chunks, marks and timecode), each track with its own timecode. Off, they are plain 44-byte-header WAVs, as shntool and CD burners expect. FLAC tracks always keep it."
+doc = "render.md#recorder-metadata"
+
 [render.overwrite]
 tip = "Replace track files already in the output folder. When off, Render stops rather than write over them. Your recording's own files are never replaced."
 doc = "render.md#replace-files"
@@ -1229,6 +1237,10 @@ doc = "show-info.md#setlist"
 [show.songs]
 tip = "The setlist, one song per line. Edit it freely; end a line with > for a segue."
 doc = "show-info.md#setlist"
+
+[show.recorder]
+tip = "What the recorder wrote into the recording: the recorder, when the take started, its timecode, iXML scene, take and input names, and its marks. For reference; Render keeps it in FLAC tracks. Add to notes puts the recorder and start time in the info file."
+doc = "show-info.md#recorder"
 
 [show.preview]
 tip = "The info file Render will write, from these details, your profile, the splits and the setlist. Read-only: change the boxes above."

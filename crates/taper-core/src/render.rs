@@ -10,6 +10,7 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::bwf::{RecorderMeta, Segment};
 use crate::dsp::{self, Loudness, LoudnessMeter, Quantizer, TruePeakMeter};
 use crate::effects::{pick_gain, FadeCurve, ProcessOptions, Source, Stage};
 use crate::error::{Error, Result};
@@ -234,6 +235,7 @@ impl Feed {
 /// to end), for a render that changes nothing. `bounds[0]` frames of a
 /// trimmed head are skipped; with `to_eof` the last track runs on to the
 /// end of the files, otherwise it stops at the last bound.
+#[allow(clippy::too_many_arguments)]
 fn render_copy(
     files: &[PathBuf],
     out: PcmFormat,
@@ -241,6 +243,7 @@ fn render_copy(
     to_eof: bool,
     spec: &OutputSpec,
     dests: &[PathBuf],
+    meta: &dyn Fn(usize, bool) -> Option<RecorderMeta>,
     mut progress: impl FnMut(Phase, u64, u64) -> Result<()>,
 ) -> Result<Vec<RenderedTrack>> {
     let align = out.block_align() as u64;
@@ -282,7 +285,8 @@ fn render_copy(
         let open_end = to_eof && i + 1 == dests.len();
         let len = bounds[i + 1] - bounds[i];
         let mut frames = 0u64;
-        ops::write_audio(dest, spec, out, Some(len * align), |w| {
+        let meta = meta(i, true);
+        ops::write_audio_meta(dest, spec, out, Some(len * align), meta.as_ref(), |w| {
             loop {
                 let want = if open_end { CHUNK as u64 } else { (CHUNK as u64).min(len - frames) };
                 if want == 0 {
@@ -457,12 +461,35 @@ pub fn render_edit(
         }
     }
 
+    // The recording's metadata, for each track: its own time reference
+    // (where it starts) and markers. Track names stay only when the
+    // channels are the recording's own.
+    let source = if spec.carries_meta() { RecorderMeta::read_joined(&layout[0]).ok().flatten() } else { None };
+    // Channels picked from one track (no mixing) are still named.
+    let picked = opts.channels.as_ref().filter(|_| layout.len() == 1 && opts.mixer.is_none());
+    let same_channels = layout.len() == 1 && opts.mixer.is_none();
+    let meta = |i: usize, same_audio: bool| {
+        source.as_ref().map(|m| {
+            let mut m = m.for_output(&Segment {
+                start: bounds[i] as i64,
+                frames: bounds[i + 1] - bounds[i],
+                format: out,
+                same_audio,
+                same_channels,
+            });
+            if let Some(c) = picked {
+                m.pick_channels(c);
+            }
+            m
+        })
+    };
+
     // Nothing to change: copy the recording's own samples, byte for byte
     // (trimming only leaves some out). The float path below is exact for
     // 8-24-bit audio and 32-bit float, but not for 32-bit integer or 64-bit
     // float sources.
     if opts.is_noop() && !edit.has_fades() && layout.len() == 1 && out == staged {
-        return render_copy(&layout[0], out, &bounds, to_eof, spec, &dests, progress);
+        return render_copy(&layout[0], out, &bounds, to_eof, spec, &dests, &meta, progress);
     }
 
     // How many frames of track `i` to ask for next, `done` of `len` written.
@@ -532,7 +559,8 @@ pub fn render_edit(
         let len = bounds[i + 1] - bounds[i];
         let gain = 10f64.powf(gains[i] / 20.0);
         let mut frames = 0u64;
-        ops::write_audio(&dests[i], spec, out, Some(len * align), |w| {
+        let meta = meta(i, false);
+        ops::write_audio_meta(&dests[i], spec, out, Some(len * align), meta.as_ref(), |w| {
             loop {
                 let want = want(i, frames, len);
                 if want == 0 {

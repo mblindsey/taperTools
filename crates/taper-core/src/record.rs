@@ -225,12 +225,9 @@ impl TakeSettings {
 /// Extension of the "still recording" marker file.
 pub const MARKER_EXT: &str = "recording";
 
-const WAVE_FORMAT_PCM: u16 = 1;
-const WAVE_FORMAT_IEEE_FLOAT: u16 = 3;
-const WAVE_FORMAT_EXTENSIBLE: u16 = 0xFFFE;
 /// Size of a `ds64` body with no table: RIFF size, data size, sample count
 /// (8 bytes each) and the table length (4).
-const DS64_LEN: u32 = 28;
+const DS64_LEN: u32 = crate::wav::DS64_LEN;
 
 /// One file of a take being written.
 struct PartWriter {
@@ -246,9 +243,6 @@ struct PartWriter {
     rf64: bool,
 }
 
-fn put_u16(v: &mut Vec<u8>, x: u16) {
-    v.extend_from_slice(&x.to_le_bytes());
-}
 fn put_u32(v: &mut Vec<u8>, x: u32) {
     v.extend_from_slice(&x.to_le_bytes());
 }
@@ -267,67 +261,22 @@ fn xml_escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
-/// Fixed-size, NUL-padded ASCII field for `bext`.
-fn ascii_field(v: &mut Vec<u8>, s: &str, len: usize) {
-    let mut b: Vec<u8> = s.bytes().filter(|c| c.is_ascii() && !c.is_ascii_control()).take(len).collect();
-    b.resize(len, 0);
-    v.extend_from_slice(&b);
-}
-
-/// The `fmt ` chunk body. Plain PCM for mono/stereo 16-bit (what every
-/// tool reads), `WAVE_FORMAT_EXTENSIBLE` for more channels or bits.
-fn fmt_body(f: PcmFormat) -> Vec<u8> {
-    let mut b = Vec::new();
-    let plain_tag = if f.float { WAVE_FORMAT_IEEE_FLOAT } else { WAVE_FORMAT_PCM };
-    let extensible = f.channels > 2 || (f.bits_per_sample > 16 && !f.float);
-    put_u16(&mut b, if extensible { WAVE_FORMAT_EXTENSIBLE } else { plain_tag });
-    put_u16(&mut b, f.channels);
-    put_u32(&mut b, f.sample_rate);
-    put_u32(&mut b, f.bytes_per_sec() as u32);
-    put_u16(&mut b, f.block_align() as u16);
-    put_u16(&mut b, f.bits_per_sample);
-    if extensible {
-        put_u16(&mut b, 22);
-        put_u16(&mut b, f.bits_per_sample);
-        // Speaker positions: mono is centre, stereo is left/right; a polywav's
-        // channels are separate mics with no position (0), as recorders write.
-        let mask: u32 = match f.channels {
-            1 => 0x4,
-            2 => 0x3,
-            _ => 0,
-        };
-        put_u32(&mut b, mask);
-        // KSDATAFORMAT_SUBTYPE_PCM / _IEEE_FLOAT: the tag then a fixed GUID tail.
-        put_u16(&mut b, plain_tag);
-        b.extend_from_slice(&[0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71]);
-    }
-    b
-}
-
 /// The `bext` (Broadcast WAV) chunk body: who, when, and the start time as
 /// samples since midnight, as field recorders write it.
 fn bext_body(s: &TakeSettings) -> Vec<u8> {
-    let f = s.format;
-    let mut b = Vec::new();
-    ascii_field(&mut b, &s.description, 256);
-    ascii_field(&mut b, "TaperTools", 32);
-    ascii_field(&mut b, &s.name, 32);
-    ascii_field(&mut b, &s.started.date(), 10);
-    ascii_field(&mut b, &s.started.time(), 8);
-    let time_ref = s.started.seconds_since_midnight() * f.sample_rate as u64;
-    b.extend_from_slice(&time_ref.to_le_bytes());
-    put_u16(&mut b, 1); // version
-    b.extend_from_slice(&[0u8; 64]); // UMID
-    b.extend_from_slice(&[0u8; 10]); // loudness fields (unset)
-    b.extend_from_slice(&[0u8; 180]); // reserved
-    let mode = match f.channels {
-        1 => "mono",
-        2 => "stereo",
-        _ => "multitrack",
-    };
-    let bits = if f.float { format!("{}F", f.bits_per_sample) } else { f.bits_per_sample.to_string() };
-    b.extend_from_slice(format!("A=PCM,F={},W={bits},M={mode},T=TaperTools\r\n", f.sample_rate).as_bytes());
-    b
+    crate::bwf::Bext {
+        description: s.description.clone(),
+        originator: "TaperTools".into(),
+        originator_reference: s.name.clone(),
+        origination_date: s.started.date(),
+        origination_time: s.started.time(),
+        time_reference: s.started.seconds_since_midnight() * s.format.sample_rate as u64,
+        version: 1,
+        umid: vec![0; 64],
+        loudness: Default::default(),
+        coding_history: crate::bwf::coding_history_line(s.format),
+    }
+    .to_bytes()
 }
 
 /// The `iXML` chunk body: a track list naming each channel.
@@ -366,7 +315,7 @@ impl PartWriter {
         h.extend_from_slice(b"WAVE");
         // Room for a ds64 chunk, should this file pass 4 GB.
         chunk(&mut h, b"JUNK", &[0u8; DS64_LEN as usize]);
-        chunk(&mut h, b"fmt ", &fmt_body(s.format));
+        chunk(&mut h, b"fmt ", &crate::wav::fmt_body(s.format));
         chunk(&mut h, b"bext", &bext_body(s));
         chunk(&mut h, b"iXML", &ixml_body(s, part));
         h.extend_from_slice(b"data");
