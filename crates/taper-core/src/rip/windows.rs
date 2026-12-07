@@ -41,7 +41,8 @@ extern "system" {
         returned: *mut u32,
         overlapped: *mut c_void,
     ) -> i32;
-    fn CloseHandle(h: Handle) -> i32;
+    // Takes isize, as plugins/mod.rs declares it: Rust requires one signature per extern function.
+    fn CloseHandle(h: isize) -> i32;
     fn GetLogicalDrives() -> u32;
     fn GetDriveTypeW(root: *const u16) -> u32;
 }
@@ -70,7 +71,7 @@ unsafe impl Send for WinDrive {}
 impl Drop for WinDrive {
     fn drop(&mut self) {
         // SAFETY: `h` is a handle this value opened and owns.
-        unsafe { CloseHandle(self.h) };
+        unsafe { CloseHandle(self.h as isize) };
     }
 }
 
