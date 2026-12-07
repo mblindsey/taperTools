@@ -879,7 +879,7 @@ mod tests {
             .map(|f| String::from_utf8(f.contents.clone()).unwrap())
             .unwrap();
         assert!(nemo.contains("Exec=\"/opt/Taper Tools/tapertools\" --action flac -- %F\n"), "{nemo}");
-        assert!(nemo.contains("Extensions=wav;wave;aif;aiff;aifc;flac;wv;ape;shn;tta;dir;\n"));
+        assert!(nemo.contains("Extensions=wav;wave;aif;aiff;aifc;flac;wv;ape;shn;tta;m4a;dir;\n"));
         let dolphin =
             plan.files.iter().find(|f| f.path.ends_with("kio/servicemenus/tapertools-checksums.desktop")).unwrap();
         assert!(dolphin.executable);

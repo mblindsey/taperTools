@@ -19,7 +19,8 @@ use crate::error::{Error, IoContext, Result};
 
 /// Extensions of lossy audio. The Live Music Archive and the Taper's Section
 /// refuse them (archive.org makes its own MP3s), so [`lma::files`] reports
-/// them.
+/// them. An `.m4a` can also be Apple Lossless, which `lma::files` tells
+/// apart and reports on its own.
 pub const LOSSY_EXTENSIONS: &[&str] = &["mp3", "ogg", "oga", "opus", "m4a", "aac", "wma"];
 
 /// Every file in `folder` and its subfolders, as paths relative to it, in

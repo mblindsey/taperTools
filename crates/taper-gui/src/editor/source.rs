@@ -4,14 +4,17 @@
 //! more files end to end (a recorder that stopped at the 2 GB limit), and
 //! the tracks play side by side. [`SeekSource`] reads them as one stream.
 //!
-//! WAV and FLAC files seek directly. The other compressed formats have no
-//! seek in their decoders yet, so they are reopened and decoded up to the
-//! position (quick near the start, slower an hour in).
+//! WAV, FLAC and ALAC files seek directly (ALAC packets decode on their
+//! own, so a seek decodes just the one holding the position). The other
+//! compressed formats have no seek in their decoders yet, so they are
+//! reopened and decoded up to the position (quick near the start, slower an
+//! hour in).
 
 use std::fs::File;
 use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
+use taper_core::alac::AlacReader;
 use taper_core::audio::{self, AudioKind, PcmRead};
 use taper_core::flac::FlacReader;
 use taper_core::resample::pcm_to_f32;
@@ -20,6 +23,7 @@ use taper_core::{wav, PcmFormat};
 enum Inner {
     Wav { file: BufReader<File>, data_offset: u64 },
     Flac { reader: FlacReader },
+    Alac { reader: AlacReader },
     Stream { reader: Box<dyn PcmRead> },
 }
 
@@ -46,6 +50,18 @@ impl FileSource {
                 format,
                 frames: reader.data_len() / format.block_align() as u64,
                 inner: Inner::Flac { reader },
+                pos: 0,
+                raw: Vec::new(),
+            });
+        }
+        if kind == AudioKind::Alac {
+            let reader = AlacReader::open(path).map_err(s)?;
+            let format = reader.format();
+            return Ok(FileSource {
+                path: path.into(),
+                format,
+                frames: reader.data_len() / format.block_align() as u64,
+                inner: Inner::Alac { reader },
                 pos: 0,
                 raw: Vec::new(),
             });
@@ -85,6 +101,7 @@ impl FileSource {
                 file.seek(SeekFrom::Start(*data_offset + frame * align)).map_err(|e| e.to_string())?;
             }
             Inner::Flac { reader } => reader.seek_frame(frame).map_err(|e| e.to_string())?,
+            Inner::Alac { reader } => reader.seek_frame(frame).map_err(|e| e.to_string())?,
             Inner::Stream { reader } => {
                 if frame < self.pos {
                     *reader = audio::open(&self.path).map_err(|e| e.to_string())?;
@@ -118,6 +135,7 @@ impl FileSource {
             let n = match &mut self.inner {
                 Inner::Wav { file, .. } => file.read(&mut self.raw[got..]).map_err(|e| e.to_string())?,
                 Inner::Flac { reader } => reader.read(&mut self.raw[got..]).map_err(|e| e.to_string())?,
+                Inner::Alac { reader } => reader.read(&mut self.raw[got..]).map_err(|e| e.to_string())?,
                 Inner::Stream { reader } => reader.read(&mut self.raw[got..]).map_err(|e| e.to_string())?,
             };
             if n == 0 {

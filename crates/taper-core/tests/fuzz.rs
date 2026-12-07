@@ -108,6 +108,10 @@ fn read_everything(path: &Path) {
     let _ = taper_core::tags::read(path);
     let _ = taper_core::polywav::track_names(path);
     let _ = taper_core::checksum::compute(taper_core::checksum::ChecksumKind::Ffp, path);
+    if let Ok(bytes) = std::fs::read(path) {
+        let _ = taper_core::shorten::decode(&bytes);
+    }
+    let _ = taper_core::shorten::check(path);
 }
 
 /// Run `f` on a thread with a time limit; report a panic or a hang.
@@ -185,6 +189,53 @@ fn damaged_tta() {
 #[test]
 fn damaged_ape() {
     fuzz_format(OutputFormat::Ape, 0x4150_4507);
+}
+
+#[test]
+fn damaged_alac() {
+    fuzz_format(OutputFormat::Alac, 0x414c_4108);
+}
+
+/// ALAC keeps its index (`moov`) at the end of the file, out of reach of
+/// most of the damage above: damage the last few hundred bytes too.
+#[test]
+fn damaged_alac_index() {
+    fuzz_tail(OutputFormat::Alac, 0x6d6f_6f76);
+}
+
+/// The same for the seek table appended to a Shorten file.
+#[test]
+fn damaged_shn_seek_table() {
+    fuzz_tail(OutputFormat::Shn, 0x5345_454b);
+}
+
+/// Damage only the last 600 bytes of a sample file.
+fn fuzz_tail(of: OutputFormat, seed: u64) {
+    let dir = tempfile::tempdir().unwrap();
+    let orig = std::fs::read(sample_file(dir.path(), of)).unwrap();
+    let mut rng = Rng(seed);
+    let mut failures = Vec::new();
+    for case in 0..cases() {
+        let mut v = orig.clone();
+        let tail = v.len().min(600);
+        for _ in 0..1 + rng.below(4) {
+            let i = v.len() - 1 - rng.below(tail);
+            if rng.below(3) == 0 && i + 4 <= v.len() {
+                let val: u32 = [0, 1, 0x7FFF_FFFF, 0xFFFF_FFFF][rng.below(4)];
+                v[i..i + 4].copy_from_slice(&val.to_be_bytes());
+            } else {
+                v[i] = rng.next() as u8;
+            }
+        }
+        let path = dir.path().join(format!("case{case}.{}", of.extension()));
+        std::fs::write(&path, &v).unwrap();
+        let p = path.clone();
+        if let Err(e) = guarded(format!("{} tail case {case}", of.extension()), move || read_everything(&p)) {
+            failures.push(e);
+        }
+        let _ = std::fs::remove_file(&path);
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 /// Text formats: cue sheets, checksum lists, torrents, setlist JSON, web

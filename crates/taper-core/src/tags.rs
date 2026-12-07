@@ -1,6 +1,7 @@
 //! Reading and writing metadata tags (via the `lofty` crate): Vorbis comments
-//! in FLAC/Ogg, ID3v2 in MP3/AIFF/WAV, MP4 atoms in M4A, APEv2 in APE and
-//! WavPack. Shorten and TTA files carry no tags TaperTools can edit.
+//! in FLAC/Ogg, ID3v2 in MP3/AIFF/WAV, MP4 atoms in M4A (ALAC, or AAC from
+//! elsewhere), APEv2 in APE and WavPack. Shorten and TTA files carry no tags
+//! TaperTools can edit.
 //!
 //! Each format has its own tag system, and the same field has different names
 //! in each (the title is `TITLE` in Vorbis comments, `TIT2` in ID3v2, `©nam` in
@@ -121,7 +122,8 @@ pub fn supported(path: &Path) -> bool {
             | crate::audio::AudioKind::Wav
             | crate::audio::AudioKind::Aiff
             | crate::audio::AudioKind::Ape
-            | crate::audio::AudioKind::WavPack)
+            | crate::audio::AudioKind::WavPack
+            | crate::audio::AudioKind::Alac)
     ) || crate::util::has_ext(path, &["mp3", "m4a", "mp4", "ogg", "opus"])
 }
 

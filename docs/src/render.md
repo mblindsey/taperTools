@@ -31,8 +31,8 @@ in the Editor (or on the Files tab) and come back.
 ## File format {#format}
 
 Usually **FLAC**: lossless, about half the size of WAV, and what trading
-sites expect. WAV, AIFF, WavPack, APE, SHN and TTA are the other lossless
-formats; MP3, Ogg Vorbis and Opus are lossy, for listening copies only. See
+sites expect. WAV, AIFF, WavPack, APE, SHN, TTA and ALAC (Apple Lossless)
+are the other lossless formats; MP3, Ogg Vorbis and Opus are lossy, for listening copies only. See
 [Output format](convert.md#output-format) for when to use which, and
 [FLAC level](convert.md#flac-level), [MP3 mode](convert.md#mp3-mode),
 [Vorbis quality](convert.md#vorbis-quality) and
@@ -98,7 +98,7 @@ the number of tracks), and the show's artist, album title, date, genre,
 venue, city, source, lineage, taper, notes (as the comment) and album art,
 from the [Show info](show-info.md) tab. Gaps in source, lineage and taper
 are filled from your [profile](profiles.md). Tags, album art included, are
-written for FLAC, WAV, AIFF, APE, WavPack, MP3, Ogg and Opus files
+written for FLAC, WAV, AIFF, APE, WavPack, ALAC, MP3, Ogg and Opus files
 ([where the art goes in each](tags.md#album-art-formats)); SHN and TTA
 can't hold them.
 

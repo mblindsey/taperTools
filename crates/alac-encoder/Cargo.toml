@@ -1,0 +1,15 @@
+# A copy of alac-encoder 0.3.0 (https://github.com/LinusU/rust-alac-encoder),
+# Linus Unnebäck's Rust port of Apple's open-source ALAC encoder, with the
+# changes TaperTools needs (see VENDORED.md). Not published.
+[package]
+name = "alac-encoder"
+version = "0.3.0+taper.1"
+authors = ["Linus Unnebäck <linus@folkdatorn.se>"]
+edition = "2021"
+rust-version = "1.80"
+description = "Rust port of Apple's open source ALAC library (TaperTools copy: 16/20/24/32-bit input, no unsafe)"
+license = "Apache-2.0 OR MIT"
+publish = false
+
+[dependencies]
+log = "0.4.14"

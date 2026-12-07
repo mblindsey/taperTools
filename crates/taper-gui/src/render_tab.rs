@@ -148,10 +148,10 @@ impl App {
             egui::Grid::new("render-format").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
                 ui.label("Format").help("render.format");
                 egui::ComboBox::from_id_salt("render-fmt")
-                    .selected_text(r.format.extension().to_uppercase())
+                    .selected_text(r.format.label())
                     .show_ui(ui, |ui| {
                         for f in FORMATS {
-                            ui.selectable_value(&mut r.format, f, f.extension().to_uppercase());
+                            ui.selectable_value(&mut r.format, f, f.label());
                         }
                     })
                     .response
@@ -304,10 +304,7 @@ impl App {
         }
         let fmt = self.planned_output_format()?;
         if fmt.float && !self.render.format.holds_float() {
-            return Some(format!(
-                "{} can't hold 32-bit float audio: pick 16 or 24 bits",
-                self.render.format.extension().to_uppercase()
-            ));
+            return Some(format!("{} can't hold 32-bit float audio: pick 16 or 24 bits", self.render.format.label()));
         }
         if self.editor.planned_tracks().len() > 99 && fmt.is_cd_quality() {
             return Some("A CD holds at most 99 tracks.".into());

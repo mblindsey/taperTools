@@ -921,7 +921,7 @@ impl App {
         egui::Grid::new("convert").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
             ui.label("Output format").help("convert.format");
             egui::ComboBox::from_id_salt("fmt")
-                .selected_text(c.format.extension().to_uppercase())
+                .selected_text(c.format.label())
                 .show_ui(ui, |ui| {
                     for f in [
                         OutputFormat::Flac,
@@ -931,11 +931,12 @@ impl App {
                         OutputFormat::Ape,
                         OutputFormat::Shn,
                         OutputFormat::Tta,
+                        OutputFormat::Alac,
                         OutputFormat::Mp3,
                         OutputFormat::Ogg,
                         OutputFormat::Opus,
                     ] {
-                        ui.selectable_value(&mut c.format, f, f.extension().to_uppercase());
+                        ui.selectable_value(&mut c.format, f, f.label());
                     }
                 })
                 .response
@@ -1606,6 +1607,7 @@ impl App {
                 Ok(audio::AudioKind::Ape) => OutputFormat::Ape,
                 Ok(audio::AudioKind::Shn) => OutputFormat::Shn,
                 Ok(audio::AudioKind::Tta) => OutputFormat::Tta,
+                Ok(audio::AudioKind::Alac) => OutputFormat::Alac,
                 _ => OutputFormat::Flac,
             };
             OutputSpec { format, ..base.clone() }

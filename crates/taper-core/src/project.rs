@@ -408,7 +408,7 @@ impl Show {
 }
 
 /// Output formats offered for rendering, lossless first.
-pub const FORMATS: [OutputFormat; 10] = [
+pub const FORMATS: [OutputFormat; 11] = [
     OutputFormat::Flac,
     OutputFormat::Wav,
     OutputFormat::Aiff,
@@ -416,6 +416,7 @@ pub const FORMATS: [OutputFormat; 10] = [
     OutputFormat::Ape,
     OutputFormat::Shn,
     OutputFormat::Tta,
+    OutputFormat::Alac,
     OutputFormat::Mp3,
     OutputFormat::Ogg,
     OutputFormat::Opus,
@@ -516,7 +517,7 @@ impl RenderSettings {
         };
         Some(format!(
             "{}, {depth}{rate} kHz, {} channel{}",
-            format.extension().to_uppercase(),
+            format.label(),
             f.channels,
             if f.channels == 1 { "" } else { "s" }
         ))

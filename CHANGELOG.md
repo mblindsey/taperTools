@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+### Added: Apple Lossless (ALAC)
+- TaperTools reads and writes **Apple Lossless** in `.m4a` files: Convert,
+  Render and `taper convert -f alac` write it (16-, 24- and 32-bit, up to 8
+  channels), and every tool reads it, including the Editor. FFmpeg decodes
+  our files and we decode FFmpeg's, bit for bit.
+- Tags and album art are written to and copied into ALAC files (the `covr`
+  atom), as for AAC `.m4a`.
+- An AAC `.m4a` is still refused as lossy. Upload's checks now tell the two
+  apart: ALAC is lossless but not a format the Live Music Archive or the
+  Taper's Section takes, so it's reported with a "convert to FLAC" note.
+
+### Added: Shorten seek tables
+- SHN files get the **seek table** players use to jump around a long
+  `.shn`, appended as `shorten` 3.x does by default. The tables are
+  byte-identical to those of `shorten` 3.6.1. `--no-seek-table` leaves it
+  out.
+- **`taper skt add|check|remove FILES`** makes tables (appended, or a `.skt`
+  file with `--skt`), checks them against the audio, and removes them, like
+  `shorten -k`, `-s` and `-e`.
+- `taper info` shows a SHN's table; **Test files** and `taper test` fail a
+  SHN whose table doesn't match its audio.
+
+### Fixed: some Shorten files would not open
+- Shorten files made by `shorten` itself could fail with "header uvar
+  prefix exceeded safety cap": the decoder TaperTools used refused large
+  jumps in the audio that real files have. Shorten is now read with
+  TaperTools' own decoder, checked against FFmpeg.
+
 ### Added: recording from an audio interface
 - A new **Record** tab records a show straight from an audio interface:
   choose the device, sample rate and bit depth (16-bit, 24-bit or 32-bit

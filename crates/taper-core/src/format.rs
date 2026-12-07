@@ -110,6 +110,8 @@ pub enum OutputFormat {
     Shn,
     /// True Audio (`.tta`).
     Tta,
+    /// Apple Lossless (ALAC) in an MPEG-4 file (`.m4a`), for Apple's players.
+    Alac,
     /// MP3 via LAME (lossy).
     Mp3,
     /// Ogg Vorbis.
@@ -129,9 +131,28 @@ impl OutputFormat {
             OutputFormat::Ape => "ape",
             OutputFormat::Shn => "shn",
             OutputFormat::Tta => "tta",
+            OutputFormat::Alac => "m4a",
             OutputFormat::Mp3 => "mp3",
             OutputFormat::Ogg => "ogg",
             OutputFormat::Opus => "opus",
+        }
+    }
+
+    /// The name shown in menus and messages: the extension in capitals
+    /// ("FLAC", "SHN"), except "ALAC", whose files end in `.m4a`.
+    pub fn label(&self) -> &'static str {
+        match self {
+            OutputFormat::Wav => "WAV",
+            OutputFormat::Aiff => "AIFF",
+            OutputFormat::Flac => "FLAC",
+            OutputFormat::WavPack => "WV",
+            OutputFormat::Ape => "APE",
+            OutputFormat::Shn => "SHN",
+            OutputFormat::Tta => "TTA",
+            OutputFormat::Alac => "ALAC",
+            OutputFormat::Mp3 => "MP3",
+            OutputFormat::Ogg => "OGG",
+            OutputFormat::Opus => "OPUS",
         }
     }
 
@@ -167,11 +188,12 @@ impl FromStr for OutputFormat {
             "ape" | "mac" => Ok(OutputFormat::Ape),
             "shn" | "shorten" => Ok(OutputFormat::Shn),
             "tta" => Ok(OutputFormat::Tta),
+            "alac" | "m4a" => Ok(OutputFormat::Alac),
             "mp3" => Ok(OutputFormat::Mp3),
             "ogg" | "vorbis" => Ok(OutputFormat::Ogg),
             "opus" => Ok(OutputFormat::Opus),
             other => Err(format!(
-                "unknown output format '{other}' (use wav, aiff, flac, wv, ape, shn, tta, mp3, ogg or opus)"
+                "unknown output format '{other}' (use wav, aiff, flac, wv, ape, shn, tta, alac, mp3, ogg or opus)"
             )),
         }
     }

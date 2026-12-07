@@ -43,6 +43,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "alac"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "498a34d3cad5f3b23cc217ab489424ebcfffed186e30ad5ac02624e50df2c2b8"
+
+[[package]]
+name = "alac-encoder"
+version = "0.3.0+taper.1"
+dependencies = [
+ "log",
+]
+
+[[package]]
 name = "alsa"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3819,6 +3832,8 @@ dependencies = [
 name = "taper-core"
 version = "0.1.6"
 dependencies = [
+ "alac",
+ "alac-encoder",
  "ape-decoder",
  "cc",
  "clap-sys",

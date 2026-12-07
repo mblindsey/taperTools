@@ -327,6 +327,16 @@ pub fn files(folder: &Path, destination: Destination) -> Result<Files> {
     for f in super::folder_files(folder)? {
         let ext = f.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
         let name = f.to_string_lossy().to_string();
+        // An .m4a may be Apple Lossless: lossless, but not a format either
+        // place takes (and archive.org would treat it as lossy).
+        if ext == "m4a" && crate::alac::is_alac(&folder.join(&f)) {
+            out.problems.push(format!(
+                "{name} is Apple Lossless (ALAC): the {place} takes FLAC{}. Convert it to FLAC first (Tools › \
+                 Convert).",
+                if ts { ", WAV or AIFF" } else { ", WAV, AIFF or SHN" }
+            ));
+            continue;
+        }
         if super::LOSSY_EXTENSIONS.contains(&ext.as_str()) {
             out.problems.push(format!(
                 "{name} is lossy audio: the {place} takes lossless files only and archive.org makes its own \
