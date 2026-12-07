@@ -22,6 +22,7 @@
   - [Right-click menus](right-click.md)
   - [CD lookup](cd-lookup.md)
   - [Rip a CD](rip.md)
+  - [Import from disc](import.md)
 
 ---
 

@@ -62,3 +62,8 @@ else.
 log says **OK**, **FAILED** (the file doesn't match: it's damaged or was
 changed) or **FAILED missing** (the file isn't there). Do this with every
 show you download before you share it on.
+
+Names are matched regardless of upper and lower case, since checksum files
+made on Windows often differ from the files' names only in case. To copy
+shows off old CD-Rs and DVDs and check them in one go, use
+[Import from disc](import.md).

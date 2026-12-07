@@ -103,9 +103,10 @@ system warns you once:
 | Band abbreviation | `taper abbr "Grateful Dead" [--online] [--set gd]` | Your list, a built-in list, then the Live Music Archive's own item names |
 | Setlist | `taper setlist "Goose" 2023-12-31`, `taper setlist --url LINK`, `taper setlist --sources` | From the band's fan site when TaperTools knows one (phish.net, elgoose.net, jerrybase.com, davematthewsband.com, livefootsteps.org, cure-concerts.de ...), then setlist.fm; or from any show page you link. Saved on your computer once found (setlist.fm answers for 7 days, as its terms ask) |
 | Taper naming | `taper name FOLDER --artist ... --date ... [--rename-folder]` | `gd1977-05-08d1t01.flac` tracks and `gd1977-05-08.sbd.miller.flac16` folders; `--two-digit-year`, `-n` previews |
-| Right-click menus | `taper integrate install\|uninstall\|status [--app PATH]` | Adds TaperTools to Finder (Quick Actions), Explorer and Linux file managers: open, lengths, test, verify checksums, encode to FLAC, make .ffp/.md5. Also in the app under Tools. See [the guide](https://mblindsey.github.io/taperTools/right-click.html) |
+| Right-click menus | `taper integrate install\|uninstall\|status [--app PATH]` | Adds TaperTools to Finder (Quick Actions), Explorer and Linux file managers: open, lengths, test, verify checksums, encode to FLAC, make .ffp/.md5, import from disc. Also in the app under Tools. See [the guide](https://mblindsey.github.io/taperTools/right-click.html) |
 | CD lookup | `taper disc id FILES`, `taper disc lookup FILES [--tag N]` | MusicBrainz, freedb and AccurateRip disc IDs of a CD's tracks (or one file with `--cue`), and the artist, album and track names from MusicBrainz and GnuDB (with your email address, which GnuDB requires). `--tag N` writes match N's tags |
 | Rip a CD | `taper rip [--offset N] [--find-offset] [--burst] [-f FORMAT] [-d DIR]` | Secure ripping: two reads and re-reads where they differ, drive read offset correction (found from AccurateRip with `--find-offset`), AccurateRip check of every track, names and tags from MusicBrainz/GnuDB, a log, cue sheet and `.ffp`. Linux, macOS and Windows |
+| Import from disc | `taper import [DISC] --to DIR [--list] [--show NAME] [--retries N]`, `taper import IMAGE.cue --to DIR [-f FORMAT]` | Copies the shows on a data disc (CD-R/RW, DVD±R/RW, BD-R of `.shn`, `.flac`, ... files) to DIR, re-reading spots that don't read and saving unreadable files only as `NAME.damaged`, then checks every copy against the show's `.md5`/`.ffp`/`.st5`/`.sfv` (case-insensitive names, shortened ISO 9660/Joliet names found by checksum and renamed back). Discs of a multi-disc set merge into one folder. Also writes out the tracks of an audio CD image (BIN/CUE) gaplessly. See [the guide](https://mblindsey.github.io/taperTools/import.html) |
 | Info file | `taper infofile FOLDER [--venue ... --city ...] [--checksums] [--write-tags]` | Etree-style .txt from tags, file names, lengths, your profile and the setlist and show notes (`--setlist-url LINK` to pick the page) |
 
 **32-bit float audio** (common from field recorders such as the Zoom F-series
@@ -317,7 +318,7 @@ taper torrent create flac16 -t https://tracker.example/announce --private
    checksums, cue sheet and info file in one pass (also `taper render`);
    Show info holds the tags, album art (drag and drop), profile and setlist;
    Tools has Convert, checksums, Fix SBEs, Edit tags, ReplayGain, resample,
-   rename, torrents, CD lookup and ripping and the shntool functions, and
+   rename, torrents, CD lookup and ripping, import from disc and the shntool functions, and
    adds right-click menus to Finder, Explorer and Linux file managers.
 5. **Waveform editor** (first version done): track lanes and a mixer dock,
    waveform with zoom, playback with the live mixer, EQ, FX chains (plugins
@@ -340,9 +341,13 @@ taper torrent create flac16 -t https://tracker.example/announce --private
 7. **CD extraction and desktop integration** (first version done): secure
    ripping with read offset correction and AccurateRip checks (`taper rip`,
    Tools › Rip a CD); disc IDs and MusicBrainz/GnuDB lookup (`taper disc`,
-   Tools › CD lookup); right-click menus in Finder (Quick Actions), Explorer
+   Tools › CD lookup); importing shows from aging data discs (CD-R, DVD,
+   BD-R) with retries over unreadable spots and checks against the shows'
+   checksum files, and audio CD images (BIN/CUE) (`taper import`, Tools ›
+   Import from disc); right-click menus in Finder (Quick Actions), Explorer
    and Linux file managers (GNOME Files, Caja, Nemo, Dolphin). Still to
-   come: hidden track 1 audio, ISRCs and C2 error pointers when ripping.
+   come: hidden track 1 audio, ISRCs and C2 error pointers when ripping;
+   reading `.iso`, CloneCD and Nero images directly.
 
 ## Building from source
 

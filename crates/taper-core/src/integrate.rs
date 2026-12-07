@@ -10,7 +10,7 @@
 //! | System | What is written |
 //! | --- | --- |
 //! | macOS | `~/Library/Services/TaperTools - NAME.workflow` (Automator Quick Actions) |
-//! | Windows | `HKEY_CURRENT_USER\Software\Classes`: a TaperTools submenu on audio files, checksum files and folders |
+//! | Windows | `HKEY_CURRENT_USER\Software\Classes`: a TaperTools submenu on audio files, checksum files, folders and drives |
 //! | Linux | GNOME Files and Caja scripts, Nemo actions, a Dolphin service menu |
 //!
 //! The content of every file is worked out by pure functions ([`plan`]), so
@@ -36,6 +36,9 @@ pub enum Targets {
     Audio,
     /// Checksum files (`.md5`, `.ffp`, `.st5`, `.sfv`).
     Checksums,
+    /// Only folders, and discs (a mounted disc is a folder to Finder and
+    /// Linux file managers, and a drive to Explorer).
+    Folders,
 }
 
 /// One item of the right-click menu.
@@ -89,6 +92,12 @@ pub const ACTIONS: &[MenuAction] = &[
         label: "Make .ffp and .md5",
         help: "Writes an .ffp (FLAC files) and an .md5 for each folder.",
         targets: Targets::Audio,
+    },
+    MenuAction {
+        id: "import",
+        label: "Import from disc",
+        help: "Opens Tools > Import from disc with this disc or folder, ready to copy and check its shows.",
+        targets: Targets::Folders,
     },
 ];
 
@@ -213,6 +222,7 @@ fn mac_info_plist(title: &str, targets: Targets) -> String {
     let types: &[&str] = match targets {
         Targets::Audio => &["public.audio", "public.folder"],
         Targets::Checksums => &["public.plain-text", "public.data", "public.folder"],
+        Targets::Folders => &["public.folder", "public.volume"],
     };
     let types: String = types.iter().map(|t| format!("\t\t\t\t<string>{t}</string>\n")).collect();
     format!(
@@ -425,6 +435,7 @@ fn sh_quote(s: &str) -> String {
 const WIN_MENU_AUDIO: &str = "TaperTools.AudioMenu";
 const WIN_MENU_CHECKSUMS: &str = "TaperTools.ChecksumMenu";
 const WIN_MENU_FOLDER: &str = "TaperTools.FolderMenu";
+const WIN_MENU_DRIVE: &str = "TaperTools.DriveMenu";
 /// The verb added to each file type and to folders.
 const WIN_VERB: &str = "TaperTools";
 
@@ -433,6 +444,8 @@ fn win_targets() -> Vec<(String, &'static str)> {
         AUDIO_EXTENSIONS.iter().map(|e| (format!("SystemFileAssociations\\.{e}"), WIN_MENU_AUDIO)).collect();
     v.extend(CHECKSUM_EXTENSIONS.iter().map(|e| (format!("SystemFileAssociations\\.{e}"), WIN_MENU_CHECKSUMS)));
     v.push(("Directory".into(), WIN_MENU_FOLDER));
+    // A disc in its drive is a drive to Explorer, not a folder.
+    v.push(("Drive".into(), WIN_MENU_DRIVE));
     v
 }
 
@@ -446,10 +459,11 @@ fn reg_str(s: &str) -> String {
 pub fn windows_reg_text(app: &Path, install: bool) -> String {
     let root = "HKEY_CURRENT_USER\\Software\\Classes";
     let mut out = String::from("Windows Registry Editor Version 5.00\r\n\r\n");
-    let menus: [(&str, &[Targets]); 3] = [
+    let menus: [(&str, &[Targets]); 4] = [
         (WIN_MENU_AUDIO, &[Targets::Audio]),
         (WIN_MENU_CHECKSUMS, &[Targets::Checksums]),
-        (WIN_MENU_FOLDER, &[Targets::Audio, Targets::Checksums]),
+        (WIN_MENU_FOLDER, &[Targets::Audio, Targets::Checksums, Targets::Folders]),
+        (WIN_MENU_DRIVE, &[Targets::Audio, Targets::Checksums, Targets::Folders]),
     ];
     for (menu, kinds) in menus {
         if !install {
@@ -505,6 +519,7 @@ fn linux_mime(t: Targets) -> &'static str {
         Targets::Audio => "audio/*;inode/directory;",
         // Checksum files have no MIME type of their own: most are plain text.
         Targets::Checksums => "text/plain;application/octet-stream;inode/directory;",
+        Targets::Folders => "inode/directory;",
     }
 }
 
@@ -513,6 +528,7 @@ fn nemo_extensions(t: Targets) -> String {
     let exts: &[&str] = match t {
         Targets::Audio => AUDIO_EXTENSIONS,
         Targets::Checksums => CHECKSUM_EXTENSIONS,
+        Targets::Folders => &[],
     };
     let mut s: String = exts.iter().map(|e| format!("{e};")).collect();
     s.push_str("dir;");
@@ -567,7 +583,11 @@ fn plan_linux(app: &Path, home: &Path) -> Plan {
     }
     // Dolphin (KDE): service menus, one file per kind of target so each
     // shows only where it applies, both in a TaperTools submenu.
-    for (name, t) in [("tapertools-audio", Targets::Audio), ("tapertools-checksums", Targets::Checksums)] {
+    for (name, t) in [
+        ("tapertools-audio", Targets::Audio),
+        ("tapertools-checksums", Targets::Checksums),
+        ("tapertools-folders", Targets::Folders),
+    ] {
         let items: Vec<&MenuAction> = ACTIONS.iter().filter(|a| a.targets == t).collect();
         let mut text = format!(
             "[Desktop Entry]\nType=Service\nMimeType={}\nActions={}\nX-KDE-Submenu=TaperTools\nX-KDE-Priority=TopLevel\n",
@@ -856,6 +876,7 @@ mod tests {
         assert_eq!(ids.len(), ACTIONS.len());
         assert!(action("verify").is_some_and(|a| a.targets == Targets::Checksums));
         assert!(action("nope").is_none());
+        assert!(action("import").is_some_and(|a| a.targets == Targets::Folders));
     }
 
     #[test]
@@ -885,6 +906,12 @@ mod tests {
         assert!(dolphin.executable);
         let d = String::from_utf8(dolphin.contents.clone()).unwrap();
         assert!(d.contains("Actions=tt_verify;\n"), "{d}");
+        let folders =
+            plan.files.iter().find(|f| f.path.ends_with("kio/servicemenus/tapertools-folders.desktop")).unwrap();
+        let d = String::from_utf8(folders.contents.clone()).unwrap();
+        assert!(d.contains("MimeType=inode/directory;\nActions=tt_import;\n"), "{d}");
+        let nemo = plan.files.iter().find(|f| f.path.ends_with("nemo/actions/tapertools-import.nemo_action")).unwrap();
+        assert!(String::from_utf8(nemo.contents.clone()).unwrap().contains("Extensions=dir;\n"));
         assert!(d.contains("X-KDE-Submenu=TaperTools"));
         // Everything written is removed again on uninstall.
         for f in &plan.files {
@@ -946,6 +973,10 @@ mod tests {
         let un = windows_reg_text(app, false);
         assert!(un.contains("[-HKEY_CURRENT_USER\\Software\\Classes\\TaperTools.AudioMenu]"));
         assert!(un.contains("[-HKEY_CURRENT_USER\\Software\\Classes\\Directory\\shell\\TaperTools]"));
+        // A disc in its drive gets the menu too, as a drive.
+        assert_eq!(text.matches("TaperTools.DriveMenu\\shell\\").count(), ACTIONS.len() * 2);
+        assert!(text.contains("[HKEY_CURRENT_USER\\Software\\Classes\\Drive\\shell\\TaperTools]"));
+        assert!(un.contains("[-HKEY_CURRENT_USER\\Software\\Classes\\Drive\\shell\\TaperTools]"));
         assert!(!un.contains("command"));
         let bytes = plan(System::Windows, app, Path::new("C:\\Users\\u")).reg_install.unwrap();
         assert_eq!(&bytes[..4], &[0xFF, 0xFE, b'W', 0]);

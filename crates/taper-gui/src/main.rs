@@ -21,6 +21,7 @@ use taper_core::{infofile, OutputFormat};
 
 mod art;
 mod cd;
+mod disc_import;
 mod editor;
 mod glfix;
 mod help;
@@ -119,6 +120,8 @@ enum Msg {
     DriveOffset(i32),
     /// Files to add to the Files tab (a rip's tracks).
     AddFiles(Vec<PathBuf>),
+    /// What's on a data disc, for Import from disc.
+    ImportScan(taper_core::discimport::DiscScan),
 }
 
 struct Job {
@@ -321,6 +324,10 @@ struct App {
     /// Tools section is first drawn, and again after a change).
     menus_status: Option<taper_core::integrate::Status>,
     cd: cd::CdState,
+    dimport: disc_import::ImportState,
+    /// A Tools section to open when the tab is next drawn (a right-click
+    /// launch that needs one).
+    open_section: Option<&'static str>,
 }
 
 impl App {
@@ -400,6 +407,8 @@ impl App {
             status: String::new(),
             menus_status: None,
             cd: Default::default(),
+            dimport: Default::default(),
+            open_section: None,
         }
     }
 
@@ -537,6 +546,10 @@ impl App {
                     }
                 }
                 Msg::AddFiles(paths) => added = paths,
+                Msg::ImportScan(scan) => {
+                    self.dimport.ticked = vec![true; scan.shows.len()];
+                    self.dimport.scan = Some(scan);
+                }
                 Msg::Done { ok } => finished = Some(ok),
             }
         }
@@ -651,11 +664,12 @@ impl eframe::App for App {
             });
             egui::ScrollArea::vertical().stick_to_bottom(true).auto_shrink(false).show(ui, |ui| {
                 for l in &self.log {
-                    let color = if l.starts_with("FAILED") || l.starts_with("LOSSY?") {
-                        egui::Color32::from_rgb(220, 80, 80)
-                    } else {
-                        ui.visuals().text_color()
-                    };
+                    let color =
+                        if ["FAILED", "LOSSY?", "DAMAGED", "MISMATCH", "MISSING"].iter().any(|w| l.starts_with(w)) {
+                            egui::Color32::from_rgb(220, 80, 80)
+                        } else {
+                            ui.visuals().text_color()
+                        };
                     ui.label(egui::RichText::new(l).monospace().color(color));
                 }
             });
@@ -1453,7 +1467,7 @@ impl App {
              for example making MP3s from FLACs you made earlier, or checking a download's checksums.",
         );
         egui::ScrollArea::vertical().id_salt("tools").auto_shrink(false).show(ui, |ui| {
-            let sections: [(&str, &str, ToolSection); 11] = [
+            let sections: [(&str, &str, ToolSection); 12] = [
                 ("Convert", "tools.convert", App::convert_section),
                 ("Checksums and checks", "tools.verify", App::verify_section),
                 ("Fix sector boundary errors (SBEs)", "tools.fix", App::fix_section),
@@ -1469,10 +1483,13 @@ impl App {
                 ("Right-click menus", "tools.menus", App::menus_section),
                 ("CD lookup (MusicBrainz, GnuDB)", "tools.cd_lookup", App::cd_lookup_section),
                 ("Rip a CD", "tools.rip", App::rip_section),
+                ("Import from disc (CD-R, DVD, BD-R of files)", "tools.import", App::import_section),
             ];
+            let open = self.open_section.take();
             for (title, key, f) in sections {
                 egui::CollapsingHeader::new(egui::RichText::new(title).strong())
                     .id_salt(key)
+                    .open((open == Some(key)).then_some(true))
                     .show(ui, |ui| f(self, ui, ctx))
                     .header_response
                     .help(key);

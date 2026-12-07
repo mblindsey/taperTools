@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+### Added: import shows from data discs
+- **Tools › Import from disc** and **`taper import`** copy the shows on
+  aging data discs (CD-R/RW, DVD±R/RW, BD-R of `.shn`, `.flac`, `.ape`, ...
+  files) to a folder. A disc of several shows gives a folder per show.
+- Spots that don't read are read again, then sector by sector, so all that
+  can be saved is. A file with unreadable parts is saved only as
+  `NAME.damaged`, with the byte positions of the bad parts in the log.
+- Every copy is then checked against the show's `.md5`, `.ffp`, `.st5` and
+  `.sfv` files (OK, MISMATCH, MISSING, DAMAGED), and audio no checksum file
+  lists is decoded to check its stored MD5.
+- Old burns' names are handled: case is ignored, ISO 9660 / Joliet names
+  shortened by the disc are found by their checksum and renamed back, and
+  `;1` versions and characters the system can't use are fixed.
+- The discs of a multi-disc set merge into one show folder; nothing there
+  is replaced (identical files are skipped, different ones kept beside).
+- Audio CD images (`.bin` + `.cue`) are written out as tracks, cut
+  gaplessly at the cue sheet's marks, with the byte order checked.
+- **Import from disc** is in the right-click menus, on folders and discs.
+- Verifying checksum files now matches names regardless of case.
+
 ### Added: secure CD ripping
 - **Tools › Rip a CD** and **`taper rip`** rip audio CDs securely: every
   sector is read twice, and where the reads differ that stretch is read

@@ -21,6 +21,8 @@ files, or all of them). Open a section by clicking its name:
 - [CD lookup](cd-lookup.md): disc IDs, and the artist, album and track
   names from MusicBrainz and GnuDB
 - [Rip a CD](rip.md): secure ripping, checked against AccurateRip
+- [Import from disc](import.md): copy shows off CD-R, DVD and BD-R data
+  discs, retrying unreadable spots, and check them against their checksums
 
 Some of these overlap with what [Render](render.md) does for a show; here
 they work on files that already exist.

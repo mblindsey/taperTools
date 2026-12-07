@@ -12,8 +12,9 @@
 //! bit-for-bit the same recording as the original circulation.
 //!
 //! Checksum files come from anywhere, so the names they list are resolved
-//! with [`crate::util::resolve_listed`], which refuses names that lead
-//! outside the checksum file's own folder.
+//! with [`crate::util::find_listed`], which refuses names that lead
+//! outside the checksum file's own folder, and finds a file whose name
+//! differs only in case (common with lists made on Windows).
 
 use std::fs::File;
 use std::io::Read;
@@ -22,7 +23,7 @@ use std::path::{Path, PathBuf};
 use md5::{Digest, Md5};
 
 use crate::error::{Error, IoContext, Result};
-use crate::util::{hex, rel_slash, resolve_listed};
+use crate::util::{find_listed, hex, rel_slash};
 use crate::{flac, ops};
 
 /// The checksum file formats TaperTools reads and writes.
@@ -261,7 +262,7 @@ pub fn verify(path: &Path, mut progress: impl FnMut(&VerifyLine)) -> Result<Vec<
     let base = path.parent().map(Path::to_path_buf).unwrap_or_default();
     let mut out = Vec::new();
     for e in entries {
-        let Some(file) = resolve_listed(&base, &e.name) else {
+        let Some(file) = find_listed(&base, &e.name) else {
             // A name like `../../x`: refuse it rather than read outside the folder.
             let line = VerifyLine {
                 name: e.name,

@@ -48,6 +48,9 @@
 //!   band fan sites and pasted links. [`profile`]: saved taper profiles and settings.
 //! - [`integrate`]: right-click menus in Finder, Explorer and Linux file
 //!   managers that start the desktop app on the chosen files.
+//! - [`discimport`]: import shows from data discs (CD-R, DVD, BD-R):
+//!   copy with retries over unreadable sectors, then check the copies
+//!   against the show's checksum files.
 //! - [`disc`]: audio CD tables of contents, their MusicBrainz, freedb and
 //!   AccurateRip IDs, and MusicBrainz / GnuDB lookups.
 //! - [`util`]: small helpers (natural sorting, safe file names, ...).
@@ -66,10 +69,12 @@ pub mod aiff;
 pub mod alac;
 pub mod audio;
 pub mod bands;
+pub mod cdimage;
 pub mod checksum;
 pub mod clip;
 pub mod cue;
 pub mod disc;
+pub mod discimport;
 pub mod dsp;
 pub mod effects;
 pub mod error;

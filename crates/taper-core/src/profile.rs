@@ -56,6 +56,8 @@ pub struct Profile {
 pub struct Store {
     /// Name of the profile used when none is given.
     pub default: Option<String>,
+    /// The folder Tools › Import from disc last copied shows into.
+    pub import_dest: Option<PathBuf>,
     /// Saved profiles.
     #[serde(rename = "profile")]
     pub profiles: Vec<Profile>,
