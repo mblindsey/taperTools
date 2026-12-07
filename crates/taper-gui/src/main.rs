@@ -115,6 +115,10 @@ enum Msg {
     Plugins(Vec<taper_core::plugins::PluginInfo>),
     /// Matches from a CD lookup.
     Disc(Vec<taper_core::disc::DiscInfo>),
+    /// A drive's read offset, found from AccurateRip.
+    DriveOffset(i32),
+    /// Files to add to the Files tab (a rip's tracks).
+    AddFiles(Vec<PathBuf>),
 }
 
 struct Job {
@@ -506,6 +510,7 @@ impl App {
     fn poll_job(&mut self) {
         let Some(job) = &mut self.job else { return };
         let mut finished = None;
+        let mut added = Vec::new();
         while let Ok(m) = job.rx.try_recv() {
             match m {
                 Msg::Line(l) => self.log.push(l),
@@ -524,6 +529,14 @@ impl App {
                     self.cd.matches = found;
                     self.cd.chosen = 0;
                 }
+                Msg::DriveOffset(o) => {
+                    self.cd.offset = o;
+                    if !self.cd.offset_for.is_empty() {
+                        self.store.drive_offsets.insert(self.cd.offset_for.clone(), o);
+                        let _ = self.store.save();
+                    }
+                }
+                Msg::AddFiles(paths) => added = paths,
                 Msg::Done { ok } => finished = Some(ok),
             }
         }
@@ -533,6 +546,9 @@ impl App {
             // Lengths and problems may have changed: files whose size or
             // time changed are read again, in the background.
             self.meta.request(self.files.iter().map(|f| f.path.clone()));
+        }
+        if !added.is_empty() {
+            self.add_paths(added);
         }
     }
 }
@@ -681,9 +697,14 @@ impl eframe::App for App {
 }
 
 fn pick_dir_button(ui: &mut egui::Ui, label: &str, key: &str, slot: &mut Option<PathBuf>) {
+    pick_dir_button_or(ui, label, key, slot, "next to each file");
+}
+
+/// [`pick_dir_button`], saying `default` while no folder is chosen.
+fn pick_dir_button_or(ui: &mut egui::Ui, label: &str, key: &str, slot: &mut Option<PathBuf>, default: &str) {
     ui.horizontal(|ui| {
         ui.label(label).help(key);
-        let text = slot.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "next to each file".into());
+        let text = slot.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| default.into());
         ui.monospace(text);
         if ui.button("Choose…").help(key).clicked() {
             if let Some(d) = rfd::FileDialog::new().pick_folder() {
@@ -1432,7 +1453,7 @@ impl App {
              for example making MP3s from FLACs you made earlier, or checking a download's checksums.",
         );
         egui::ScrollArea::vertical().id_salt("tools").auto_shrink(false).show(ui, |ui| {
-            let sections: [(&str, &str, ToolSection); 10] = [
+            let sections: [(&str, &str, ToolSection); 11] = [
                 ("Convert", "tools.convert", App::convert_section),
                 ("Checksums and checks", "tools.verify", App::verify_section),
                 ("Fix sector boundary errors (SBEs)", "tools.fix", App::fix_section),
@@ -1447,6 +1468,7 @@ impl App {
                 ),
                 ("Right-click menus", "tools.menus", App::menus_section),
                 ("CD lookup (MusicBrainz, GnuDB)", "tools.cd_lookup", App::cd_lookup_section),
+                ("Rip a CD", "tools.rip", App::rip_section),
             ];
             for (title, key, f) in sections {
                 egui::CollapsingHeader::new(egui::RichText::new(title).strong())

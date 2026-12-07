@@ -53,6 +53,11 @@ pub fn natural_cmp(a: &str, b: &str) -> Ordering {
     }
 }
 
+/// The user's Music folder (where CD rips go by default), or the home folder.
+pub fn music_dir() -> Option<PathBuf> {
+    dirs::audio_dir().or_else(dirs::home_dir)
+}
+
 /// Sort paths in natural order (`t2` before `t10`), case-insensitively.
 pub fn natural_sort_paths(v: &mut [PathBuf]) {
     v.sort_by(|a, b| natural_cmp(&a.to_string_lossy(), &b.to_string_lossy()));

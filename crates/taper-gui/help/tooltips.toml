@@ -1292,6 +1292,54 @@ tip = """Write the chosen release's artist, album, date, track titles and number
 (comments, album art, taper fields) are kept."""
 doc = "cd-lookup.md#choosing-a-match"
 
+[tools.rip]
+tip = """Rip an audio CD securely: read twice, re-read where the reads differ, correct the drive's read offset and
+check every track against AccurateRip."""
+doc = "rip.md#rip-a-cd"
+
+[rip.drive]
+tip = """The CD drive to rip from. On a Mac only drives with a disc in them are listed; click Look again after
+inserting one."""
+doc = "rip.md#drive"
+
+[rip.offset]
+tip = """Every drive model starts reading a fixed number of samples early or late. Enter its correction from
+AccurateRip's drive list, or click Find offset with a popular CD in the drive. It's remembered per drive."""
+doc = "rip.md#read-offset"
+
+[rip.find_offset]
+tip = """Work out the drive's read offset from the CD in it, by matching two of its tracks against AccurateRip at
+every possible offset. Use a popular commercial CD (one many people have ripped)."""
+doc = "rip.md#read-offset"
+
+[rip.format]
+tip = "The format of the ripped tracks. FLAC is the usual choice for trading: lossless, tagged, with an .ffp."
+doc = "rip.md#ripping"
+
+[rip.burst]
+tip = """Read the disc once instead of twice: about twice as fast. Without the second read, only AccurateRip can
+tell whether a track was read correctly."""
+doc = "rip.md#secure-reading"
+
+[rip.accuraterip]
+tip = """Compare each track's checksum with the ones other people's rips of the same disc gave. Only the disc's
+IDs are sent."""
+doc = "rip.md#accuraterip"
+
+[rip.out_dir]
+tip = "The folder the disc's own folder is made in. Without a choice, your Music folder."
+doc = "rip.md#ripping"
+
+[rip.lookup]
+tip = """Look the disc in the drive up in MusicBrainz (and GnuDB, with your profile's email) to name and tag the
+tracks. Choose the matching release before ripping."""
+doc = "rip.md#ripping"
+
+[rip.rip]
+tip = """Rip the disc: tracks, a cue sheet, a log and (for FLAC) an .ffp go into a new folder named after the
+disc. The tracks are added to the Files tab."""
+doc = "rip.md#ripping"
+
 # ------------------------------------------------------------------ Record tab
 
 [record.tab]

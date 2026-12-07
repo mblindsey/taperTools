@@ -20,6 +20,7 @@ files, or all of them). Open a section by clicking its name:
   Explorer's or your Linux file manager's right-click menu
 - [CD lookup](cd-lookup.md): disc IDs, and the artist, album and track
   names from MusicBrainz and GnuDB
+- [Rip a CD](rip.md): secure ripping, checked against AccurateRip
 
 Some of these overlap with what [Render](render.md) does for a show; here
 they work on files that already exist.
