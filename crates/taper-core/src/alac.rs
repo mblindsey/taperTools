@@ -54,6 +54,17 @@ pub const FRAMES_PER_PACKET: u32 = 4096;
 /// needs a few hundred kilobytes of index; this allows days.
 const MAX_MOOV: u64 = 256 << 20;
 
+/// Most packets an index may list. At 4096 frames a packet this is about
+/// 16 days of 48 kHz audio (4 days at 192 kHz); it keeps a damaged or
+/// hostile sample table from asking for gigabytes of index (about 28 bytes
+/// a packet) before the tables are cross-checked.
+const MAX_PACKETS: u64 = 1 << 24;
+
+/// Most top-level atoms looked at. A real file has a handful (`ftyp`,
+/// `moov`, `mdat`, perhaps `free`, `wide`, `uuid`); a file of millions of
+/// tiny atoms would otherwise cost a seek and read for each.
+const MAX_TOP_LEVEL_ATOMS: usize = 10_000;
+
 // ---------------------------------------------------------------- atoms
 
 /// One atom (box): its type, where its contents start and how long they are.
@@ -129,7 +140,7 @@ fn top_level(f: &mut (impl Read + Seek), file_len: u64) -> std::io::Result<Vec<A
         }
         out.push(Atom { kind, body: pos + hdr, len: size - hdr });
         pos += size;
-        if out.len() > 10_000 {
+        if out.len() >= MAX_TOP_LEVEL_ATOMS {
             break;
         }
     }
@@ -237,15 +248,25 @@ fn index_from_track(path: &Path, entry: &[u8], stbl: &[u8], file_len: u64) -> Re
     let stsz = child(stbl, b"stsz").ok_or_else(|| bad("no sample size table"))?;
     let fixed_size = be32(stsz, 4).ok_or_else(|| bad("sample size table is cut short"))?;
     let count = be32(stsz, 8).ok_or_else(|| bad("sample size table is cut short"))? as u64;
-    // Every packet takes at least a byte, so more packets than bytes is damage.
-    if count > file_len {
+    // Check the count against what holds it before allocating for it: with
+    // one size for every packet, the packets must fit in the file; with a
+    // size each, the sizes must fit in the table.
+    let holds = if fixed_size != 0 {
+        count.saturating_mul(fixed_size as u64) <= file_len
+    } else {
+        count.saturating_mul(4) <= stsz.len().saturating_sub(12) as u64
+    };
+    if !holds {
         return Err(bad("the sample size table claims more packets than the file can hold"));
+    }
+    if count > MAX_PACKETS {
+        return Err(bad("the sample size table lists implausibly many packets"));
     }
     let count = count as usize;
     let sizes: Vec<u32> = if fixed_size != 0 {
         vec![fixed_size; count]
     } else {
-        let t = stsz.get(12..12 + count * 4).ok_or_else(|| bad("sample size table is cut short"))?;
+        let t = &stsz[12..12 + count * 4];
         t.chunks_exact(4).map(|c| u32::from_be_bytes(c.try_into().unwrap())).collect()
     };
 
@@ -288,7 +309,8 @@ fn index_from_track(path: &Path, entry: &[u8], stbl: &[u8], file_len: u64) -> Re
         return Err(bad("the sample tables disagree on the number of packets"));
     }
 
-    // Frames per packet, from the time-to-sample table.
+    // Frames per packet, from the time-to-sample table. `t` can't overflow:
+    // at most MAX_PACKETS packets of at most 65536 frames is under 2^40.
     let stts = child(stbl, b"stts").ok_or_else(|| bad("no time-to-sample table"))?;
     let runs = be32(stts, 4).ok_or_else(|| bad("time-to-sample table is cut short"))? as usize;
     let mut starts = Vec::with_capacity(count + 1);
@@ -504,9 +526,10 @@ impl AlacWriter {
         })
     }
 
-    /// Encode `frames_bytes` of PCM (at most one packet's worth) and write it.
-    fn encode(&mut self, len: usize) -> Result<()> {
-        let n = self.encoder.encode(&self.input, &self.buf[..len], &mut self.packet);
+    /// Encode `self.buf[from..from + len]` (at most one packet's worth of
+    /// PCM) and write it.
+    fn encode(&mut self, from: usize, len: usize) -> Result<()> {
+        let n = self.encoder.encode(&self.input, &self.buf[from..from + len], &mut self.packet);
         self.out.write_all(&self.packet[..n]).at(&self.path)?;
         self.sizes.push(n as u32);
         self.last_frames = (len / self.format.block_align() as usize) as u32;
@@ -519,16 +542,14 @@ impl PcmWrite for AlacWriter {
     fn write(&mut self, data: &[u8]) -> Result<()> {
         let packet_bytes = FRAMES_PER_PACKET as usize * self.format.block_align() as usize;
         self.buf.extend_from_slice(data);
-        if self.buf.len() >= packet_bytes {
-            let mut done = 0;
-            while self.buf.len() - done >= packet_bytes {
-                // encode() reads from the front of buf, so move each packet there.
-                if done > 0 {
-                    self.buf.copy_within(done..done + packet_bytes, 0);
-                }
-                self.encode(packet_bytes)?;
-                done += packet_bytes;
-            }
+        // Encode every whole packet where it lies, then keep only the
+        // part-packet left over: one move per write, however long.
+        let mut done = 0;
+        while self.buf.len() - done >= packet_bytes {
+            self.encode(done, packet_bytes)?;
+            done += packet_bytes;
+        }
+        if done > 0 {
             self.buf.drain(..done);
         }
         Ok(())
@@ -541,7 +562,7 @@ impl PcmWrite for AlacWriter {
         }
         if !self.buf.is_empty() {
             let len = self.buf.len();
-            self.encode(len)?;
+            self.encode(0, len)?;
         }
         let frames = self.sizes.len().saturating_sub(1) as u64 * FRAMES_PER_PACKET as u64
             + if self.sizes.is_empty() { 0 } else { self.last_frames as u64 };
@@ -849,6 +870,64 @@ mod tests {
         std::fs::write(&p, [ftyp, moov].concat()).unwrap();
         let e = crate::audio::detect(&p).unwrap_err().to_string();
         assert!(e.contains("lossy"), "{e}");
+    }
+
+    #[test]
+    fn one_big_write_and_packet_sized_writes_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        let format = PcmFormat::int(44100, 2, 16);
+        let data = pcm(format, 5 * FRAMES_PER_PACKET as usize + 77);
+        let packet = FRAMES_PER_PACKET as usize * format.block_align() as usize;
+        for (name, size) in [("whole", data.len()), ("packets", packet), ("packet+1", packet + 1)] {
+            let path = dir.path().join(format!("{name}.m4a"));
+            let mut w: Box<dyn PcmWrite> = Box::new(AlacWriter::create(&path, format).unwrap());
+            for chunk in data.chunks(size) {
+                w.write(chunk).unwrap();
+            }
+            w.finish().unwrap();
+            let mut r = AlacReader::open(&path).unwrap();
+            let mut buf = vec![0u8; data.len() + 8];
+            let n = crate::audio::read_full(&mut r, &mut buf).unwrap();
+            assert_eq!(&buf[..n], &data[..], "{name}");
+        }
+    }
+
+    /// A small valid ALAC file with the `stsz` table's fixed size and
+    /// packet count overwritten; padded to `pad_to` bytes.
+    fn with_stsz(dir: &Path, fixed: u32, count: u32, pad_to: u64) -> PathBuf {
+        let path = dir.join(format!("stsz-{fixed}-{count}.m4a"));
+        let format = PcmFormat::int(44100, 2, 16);
+        write(&path, format, &pcm(format, 3 * FRAMES_PER_PACKET as usize));
+        let mut b = std::fs::read(&path).unwrap();
+        let at = b.windows(4).position(|w| w == b"stsz").unwrap();
+        b[at + 8..at + 12].copy_from_slice(&fixed.to_be_bytes());
+        b[at + 12..at + 16].copy_from_slice(&count.to_be_bytes());
+        std::fs::write(&path, b).unwrap();
+        let f = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+        if pad_to > f.metadata().unwrap().len() {
+            f.set_len(pad_to).unwrap();
+        }
+        path
+    }
+
+    #[test]
+    fn packet_count_is_checked_before_allocating() {
+        let dir = tempfile::tempdir().unwrap();
+        let len = std::fs::metadata(with_stsz(dir.path(), 0, 3, 0)).unwrap().len();
+        // One size for all: count x size must fit in the file, not just count.
+        let e = read_index(&with_stsz(dir.path(), 1000, len as u32 / 2, 0)).unwrap_err().to_string();
+        assert!(e.contains("more packets than the file can hold"), "{e}");
+        // A size each: the sizes must fit in the table.
+        let e = read_index(&with_stsz(dir.path(), 0, len as u32 / 2, 0)).unwrap_err().to_string();
+        assert!(e.contains("more packets than the file can hold"), "{e}");
+        // Even when the file is big enough, a count past MAX_PACKETS is refused
+        // (a sparse 17 MB file, padded after moov).
+        let big = MAX_PACKETS + (1 << 20);
+        let e = read_index(&with_stsz(dir.path(), 1, MAX_PACKETS as u32 + 1, big)).unwrap_err().to_string();
+        assert!(e.contains("implausibly many packets"), "{e}");
+        // Under the cap, a too-large count fails the cross-check, not the allocator.
+        let e = read_index(&with_stsz(dir.path(), 1, 1 << 20, big)).unwrap_err().to_string();
+        assert!(e.contains("disagree on the number of packets"), "{e}");
     }
 
     #[test]
