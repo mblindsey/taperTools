@@ -52,8 +52,9 @@
 //! - [`discimport`]: import shows from data discs (CD-R, DVD, BD-R):
 //!   copy with retries over unreadable sectors, then check the copies
 //!   against the show's checksum files.
-//! - [`disc`]: audio CD tables of contents, their MusicBrainz, freedb and
-//!   AccurateRip IDs, and MusicBrainz / GnuDB lookups.
+//! - [`disc`]: audio CD tables of contents and the names of a disc's tracks.
+//!   [`rip`]: secure ripping of live recordings from CD-R: re-reads, C2
+//!   error pointers, CD-Text, pregaps and hidden tracks.
 //! - [`util`]: small helpers (natural sorting, safe file names, ...).
 //!
 //! # Untrusted input

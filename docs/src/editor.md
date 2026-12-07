@@ -70,8 +70,13 @@ The Editor is laid out like a recording program's main window:
 ![The Editor: track lanes, the mixer dock and the split list](images/editor-lanes-and-mixer.png)
 
 **Processing**, **Mixer** and **Split list** in the toolbar show and hide
-the panel, the dock and the list, to give the waveform more room. Drag the
-edge of any of them to resize it.
+the panel, the dock and the list, to give the waveform more room (they
+slide in and out). Drag the edge of any of them to resize it, double-click
+the edge to put it back to its starting size, or drag it past its smallest
+size to close it. Right-click any of the three buttons for **Reset
+layout**. The track lanes always keep room for the waveform, and the sizes
+are remembered the next time you open TaperTools. See
+[Panes](getting-started.md#panes).
 
 The tracks here are the same as the processing panel's [track
 mixer](process.md#track-mixer): change something in one place and it changes
