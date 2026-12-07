@@ -177,5 +177,5 @@ the breaks rather than adding silence.
 ### strip {#shntool-strip}
 
 Rewrites WAVs with a plain 44-byte header and without extra chunks (such as
-broadcast WAV or recorder metadata), as `-stripped` WAV copies. Some old
-burning and trading tools only accept plain WAVs.
+[broadcast WAV or recorder metadata](recorder-metadata.md)), as `-stripped`
+WAV copies. Some old burning and trading tools only accept plain WAVs.

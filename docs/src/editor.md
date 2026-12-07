@@ -346,6 +346,18 @@ On the command line, `taper gaps FILE` prints the same suggestions as split
 points, with each gap noted, for you to check and edit before
 `taper split FILE --points`.
 
+### Recorder marks {#recorder-marks}
+
+If you pressed your recorder's mark button during the show (between songs,
+say), its marks are in the file, and the Editor offers them the same way:
+when you open a recording with no splits yet, each mark is a suggested split,
+labelled "the recorder's mark" with its name, to hear and accept or dismiss
+like any other. **Recorder marks (N)** brings them back after a Find gaps.
+Marks from every part of a recorder's 2 GB set are placed on the whole show.
+See [Recorder metadata and timecode](recorder-metadata.md#what-recorders-write).
+
+![Recorder marks: the take's first mark offered as a suggested split, with the bar above naming it](images/editor-recorder-marks.png)
+
 ## Snap to CD frames {#snap-to-cd-frames}
 
 Audio CDs are divided into frames of 1/75 of a second. If a track break

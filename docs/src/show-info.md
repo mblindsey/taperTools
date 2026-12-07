@@ -7,7 +7,8 @@ puts these details into the tracks' tags and the info file.
 
 Fill in what you know and leave the rest empty; empty fields are left out.
 When you open a recording, empty fields are filled from its tags, and the
-date from a taper-style name such as `gd1977-05-08`, where they can be.
+date from a taper-style name such as `gd1977-05-08` or, failing that, from
+the date the recorder wrote into the file, where they can be.
 
 ![Show info: the show's details, filled in for the tags and the info file](images/show-info.png)
 
@@ -52,6 +53,22 @@ stored in each and which players show it. Keep it under about 500 KB,
 because every track carries its own copy.
 
 ![Album art on Show info: a poster picked for the show, shown with its file name and size](images/show-info-album-art.png)
+
+## From the recorder {#recorder}
+
+When the recording's first file is a Broadcast WAV (or a FLAC keeping one),
+this section shows what the recorder wrote into it: the recorder, when the
+take started, its timecode, the iXML project, scene, take and notes, the
+input names, the coding history and the marks. See
+[Recorder metadata and timecode](recorder-metadata.md) for what each one is.
+It's for reference: nothing here is edited, and Render keeps it in FLAC
+tracks with each track's own timecode.
+
+**Add to notes** adds one line to **Notes**, for the info file, such as
+"Recorded on ZOOM F6, started 2025-07-14 20:14:03, timecode 20:14:03;02
+(29.97 fps drop-frame)".
+
+![From the recorder on Show info: a Zoom F6 take's recorder, start time, drop-frame timecode, iXML scene and take, input names and two marks](images/show-info-recorder.png)
 
 ## Setlist {#setlist}
 

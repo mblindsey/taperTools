@@ -597,6 +597,11 @@ struct OutArgs {
     /// Replace files that already exist
     #[arg(long)]
     force: bool,
+    /// Recorder metadata (BWF bext, iXML, markers, timecode) to carry into
+    /// the output: drop, flac (FLAC only; WAV keeps the canonical 44-byte
+    /// header) or all (FLAC and Broadcast WAV)
+    #[arg(long, default_value = "flac", value_name = "WHICH")]
+    keep_meta: taper_core::bwf::KeepMeta,
 }
 
 impl OutArgs {
@@ -626,6 +631,7 @@ impl OutArgs {
                 },
             },
             overwrite: self.force,
+            keep_meta: self.keep_meta,
         }
     }
 }
@@ -1171,7 +1177,8 @@ fn run(cmd: Cmd) -> Result<bool> {
             )
         }
         Cmd::Strip { files, suffix, out } => {
-            let spec = out.spec(OutputFormat::Wav);
+            // Stripping is the point: no recorder metadata either.
+            let spec = OutputSpec { keep_meta: taper_core::bwf::KeepMeta::Drop, ..out.spec(OutputFormat::Wav) };
             each_file_to(
                 &files,
                 |f| Ok(Some(spec.path_for(f, &suffix))),

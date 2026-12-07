@@ -6,12 +6,10 @@
 //! [`ChannelSelect`] picks channels out of any source, so ISO tracks can be
 //! exported, converted or processed like ordinary files.
 
-use std::fs::File;
-use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 use crate::audio::{self, PcmRead};
-use crate::error::{Error, IoContext, Result};
+use crate::error::{Error, Result};
 use crate::format::PcmFormat;
 use crate::ops::{self, OutputSpec};
 
@@ -108,77 +106,11 @@ pub fn parse_channel_list(s: &str) -> std::result::Result<Vec<usize>, String> {
     Ok(out)
 }
 
-/// Track names from a WAV file's iXML chunk, by 0-based channel.
+/// Track names from a WAV file's iXML chunk (or a FLAC file keeping one),
+/// by 0-based channel.
 pub fn track_names(path: &Path) -> Result<Vec<(usize, String)>> {
-    let Some(xml) = read_ixml(path)? else { return Ok(Vec::new()) };
-    let mut names = Vec::new();
-    let mut rest = xml.as_str();
-    while let Some(start) = rest.find("<TRACK>") {
-        let after = &rest[start + 7..];
-        let end = after.find("</TRACK>").unwrap_or(after.len());
-        let block = &after[..end];
-        let tag = |t: &str| {
-            let open = format!("<{t}>");
-            let close = format!("</{t}>");
-            let i = block.find(&open)? + open.len();
-            let j = block[i..].find(&close)? + i;
-            Some(block[i..j].trim().to_string())
-        };
-        let idx = tag("CHANNEL_INDEX").or_else(|| tag("INTERLEAVE_INDEX")).and_then(|v| v.parse::<usize>().ok());
-        if let (Some(i), Some(n)) = (idx, tag("NAME")) {
-            if i > 0 && !n.is_empty() {
-                names.push((i - 1, xml_unescape(&n)));
-            }
-        }
-        rest = &after[end..];
-    }
-    Ok(names)
-}
-
-fn xml_unescape(s: &str) -> String {
-    s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
-}
-
-fn read_ixml(path: &Path) -> Result<Option<String>> {
-    let mut f = BufReader::new(File::open(path).at(path)?);
-    let mut head = [0u8; 12];
-    if f.read_exact(&mut head).is_err()
-        || !(&head[0..4] == b"RIFF" || &head[0..4] == b"RF64")
-        || &head[8..12] != b"WAVE"
-    {
-        return Ok(None);
-    }
-    let len = f.get_ref().metadata().at(path)?.len();
-    let mut pos = 12u64;
-    let mut data64 = None;
-    while pos + 8 <= len {
-        f.seek(SeekFrom::Start(pos)).at(path)?;
-        let mut ch = [0u8; 8];
-        if f.read_exact(&mut ch).is_err() {
-            break;
-        }
-        let mut size = u32::from_le_bytes([ch[4], ch[5], ch[6], ch[7]]) as u64;
-        if &ch[0..4] == b"ds64" {
-            let mut d = [0u8; 16];
-            f.read_exact(&mut d).at(path)?;
-            data64 = Some(u64::from_le_bytes(d[8..16].try_into().unwrap()));
-        }
-        if &ch[0..4] == b"data" && size == 0xFFFF_FFFF {
-            match data64 {
-                Some(d) => size = d,
-                None => break,
-            }
-        }
-        if &ch[0..4] == b"iXML" {
-            let mut b = vec![0u8; size.min(4 << 20) as usize];
-            f.read_exact(&mut b).at(path)?;
-            return Ok(Some(String::from_utf8_lossy(&b).trim_end_matches('\0').to_string()));
-        }
-        // Saturating: a damaged RF64 size near 2^64 must end the walk, not
-        // wrap around and restart it.
-        pos = pos.saturating_add(8).saturating_add(size).saturating_add(size & 1);
-    }
-    Ok(None)
+    let meta = crate::bwf::RecorderMeta::read(path)?;
+    Ok(meta.and_then(|m| m.ixml).map(|x| crate::bwf::ixml_track_names(&x)).unwrap_or_default())
 }
 
 /// Per-channel peak and RMS level in dBFS.
@@ -229,6 +161,7 @@ pub fn channel_levels(path: &Path) -> Result<Vec<ChannelLevel>> {
 /// Files are named `<stem>_<channels>[_<track name>].<ext>`.
 pub fn split(path: &Path, groups: &[Vec<usize>], spec: &OutputSpec) -> Result<Vec<PathBuf>> {
     let names = track_names(path).unwrap_or_default();
+    let meta = spec.source_meta(path);
     let name_of = |c: usize| names.iter().find(|(i, _)| *i == c).map(|(_, n)| n.clone());
     let mut out = Vec::new();
     for g in groups {
@@ -243,7 +176,14 @@ pub fn split(path: &Path, groups: &[Vec<usize>], spec: &OutputSpec) -> Result<Ve
         let mut r = open_channels(path, Some(g))?;
         let fmt = r.format();
         let len = r.data_len();
-        ops::write_audio(&dest, spec, fmt, Some(len), |w| {
+        // The same take, so the same timecode; the track list names the
+        // channels this file keeps.
+        let meta = meta.as_ref().map(|m| {
+            let mut m = m.for_output(&crate::bwf::Segment::whole(fmt, len / fmt.block_align() as u64));
+            m.pick_channels(g);
+            m
+        });
+        ops::write_audio_meta(&dest, spec, fmt, Some(len), meta.as_ref(), |w| {
             audio::copy_pcm(r.as_mut(), w, None)?;
             Ok(())
         })?;

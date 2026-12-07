@@ -1269,7 +1269,19 @@ pub fn process_items(
         let mut q = Quantizer::with_dither(out, opts.dither);
         let total = st.total;
         let (faded_in, faded_out) = (st.fade_in > 0, st.fade_out > 0);
-        ops::write_audio(&out_path, &spec, out, Some(total * out.block_align() as u64), |w| {
+        // The recorder's metadata (timecode, markers...) of the first input,
+        // with a coding history line for the processing.
+        let one = item.len() == 1 && opts.mixer.is_none();
+        let meta = spec.source_meta(f).map(|m| {
+            let seg =
+                crate::bwf::Segment { same_audio: false, same_channels: one, ..crate::bwf::Segment::whole(out, total) };
+            let mut m = m.for_output(&seg);
+            if let (true, Some(c)) = (one, &opts.channels) {
+                m.pick_channels(c);
+            }
+            m
+        });
+        ops::write_audio_meta(&out_path, &spec, out, Some(total * out.block_align() as u64), meta.as_ref(), |w| {
             let (mut chunk, mut work, mut bytes) = (Vec::new(), Vec::new(), Vec::new());
             let mut emit = |work: &mut Vec<f32>, w: &mut dyn audio::PcmWrite| -> Result<()> {
                 if gain != 1.0 {
