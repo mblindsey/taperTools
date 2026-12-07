@@ -21,6 +21,9 @@ set of tracks. The main tabs are numbered in that order:
 
 Alongside those:
 
+- **[Record](record.md)** records a show straight from an audio interface
+  into the Files list, if you record with a computer rather than a field
+  recorder.
 - **[Show info](show-info.md)** holds the show's details (artist, date,
   venue, source, lineage...), your saved taper profiles and the setlist.
   Render writes them into the tags and the info file.

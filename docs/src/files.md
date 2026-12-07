@@ -13,6 +13,9 @@ your recorder. From here you open the recording in the
 - **Add folder…** adds every audio file inside a folder, including
   sub-folders.
 
+A take recorded on the [Record](record.md) tab is added here when you stop
+recording.
+
 TaperTools reads WAV, AIFF, FLAC, WavPack (.wv), Monkey's Audio (.ape),
 Shorten (.shn) and TTA. You can also open files by dropping them on the
 TaperTools app icon.

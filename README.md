@@ -12,7 +12,8 @@ into the binary (libFLAC, WavPack, LAME, libvorbis, libopus and pure-Rust
 Monkey's Audio, Shorten and TTA), so there is nothing else to install.
 
 There are two programs: `taper`, the command-line tool, and `tapertools`, the
-desktop app. The app follows the taping workflow: **1 Files** (add the
+desktop app. The app follows the taping workflow: **Record** (straight from
+an audio interface, if you tape with a computer), **1 Files** (add the
 recording), **2 Editor** (split it into tracks, trim the head and tail, with
 fades, a track mixer, EQ and VST® 3, CLAP and Audio Unit plugins), **3 Render** (write the finished tracks with tags,
 checksums and an info file) and **4 Upload** (the Live Music Archive or its
@@ -25,6 +26,7 @@ one-off jobs.
 |---|---|
 | ![The Files tab](docs/src/images/files-tab.png) **1 Files**: a recorder's parts, joined into one recording | ![The Render tab](docs/src/images/render-tab.png) **3 Render**: format, tags, checksums and info file in one pass |
 | ![The Upload tab](docs/src/images/upload-lma.png) **4 Upload**: straight to the Live Music Archive or the Taper's Section | ![Tools › shntool functions](docs/src/images/tools-shntool-len-by-disc.png) **Tools**: shntool's jobs, such as len by disc |
+| ![The Record tab](docs/src/images/record-tab.png) **Record**: four inputs from an interface, with meters and markers | |
 
 ## User guide
 
@@ -257,6 +259,30 @@ Clips show as red bands on the waveform (and red ticks on the overview strip),
 and **Previous clip** / **Next clip** (Shift+C / C) move the playhead from one
 to the next. Hover over the summary for each channel's peak and true peak.
 
+### Recording (desktop app)
+
+The **Record** tab records from an audio interface (Core Audio on macOS,
+WASAPI on Windows, ALSA on Linux). Pick the interface, sample rate (44.1 to
+192 kHz, as the interface offers) and bit depth (16-bit, 24-bit or 32-bit
+float), tick the inputs to record and name them. Every input has a live
+peak meter with a latching clip light, before and during recording. Two
+inputs make a stereo WAV; more make one polywav with the names in its iXML
+chunk.
+
+Takes are written like a field recorder's: the WAV header is brought up to
+date and the file flushed to disk every two seconds, so a crash or power
+cut loses at most that, and **Recover** repairs an interrupted take with
+everything that reached the disk. A take starts a new file at 2 GB or 4 GB
+with no gap (`name_part02.wav`, ...; the Files tab joins them back), or
+stays one RF64 file past 4 GB. The tab shows the free space as recording
+time and stops the take cleanly before the disk fills, counts any dropouts
+if the disk falls behind, and keeps recording on any tab (a red **REC**
+clock in the tab bar). Press **S** or **M** while recording to drop a
+marker: the take opens in the Editor with the markers as splits, and they're
+saved as `name-markers.txt` for `taper split --points`. A finished take
+lands in the Files list. See the
+[guide](https://mblindsey.github.io/taperTools/record.html).
+
 ### Example: prepare a show for trading
 
 ```sh
@@ -280,8 +306,8 @@ taper torrent create flac16 -t https://tracker.example/announce --private
    .txt generation, taper file naming, band abbreviation lookup, setlist
    lookup from setlist.fm and band fan sites (phish.net, elgoose.net,
    jerrybase.com and more), saved taper profiles (name, email, gear).
-4. **Desktop app** (done): tabs that follow the taping workflow (1 Files,
-   2 Editor, 3 Render, 4 Upload, plus Show info and Tools) with drag and
+4. **Desktop app** (done): tabs that follow the taping workflow (Record,
+   1 Files, 2 Editor, 3 Render, 4 Upload, plus Show info and Tools) with drag and
    drop, a job queue, tooltips with Learn more links into the user guide,
    and projects (`.ttproj`) that save the whole show. Files joins a
    recorder's 2 GB parts and handles polywavs; Render writes tracks, tags,
@@ -298,7 +324,10 @@ taper torrent create flac16 -t https://tracker.example/announce --private
    or dismiss, trimming the head and tail and fading the show or single
    tracks by dragging on the waveform, cue sheet import/export. In
    progress: lower memory use with no stalls on long SHN/APE/TTA
-   recordings. Still to come: recording.
+   recordings. Recording from an audio interface (first version done):
+   input meters, crash-safe WAV/RF64/polywav takes split like a field
+   recorder's, disk-space and dropout warnings, markers. Still to come:
+   ASIO on Windows.
 6. **Archive.org upload** (done): uploads to the Live Music Archive and to
    its Taper's Section (taper-friendly bands without an LMA collection),
    with pre-upload checks (identifier free, no lossy files, the band's LMA
