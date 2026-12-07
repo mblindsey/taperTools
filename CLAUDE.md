@@ -1,13 +1,33 @@
 # TaperTools: rules for Claude
 
 ## Scope
-TaperTools is for live music: recording, editing, archiving and trading
-tapers' recordings. CD ripping exists only to archive live recordings
-stored on CD-R and CD-RW, bit for bit and with error checking. It is not a
-tool for copying commercial CDs (or burned copies of them), so don't add
-lookups in commercial-disc databases (MusicBrainz, GnuDB/freedb,
-AccurateRip), ISRC or catalog-number handling, or other features aimed at
-commercial discs. Recordable DVD and Blu-ray discs are out of scope.
+TaperTools processes concert tapes that were already recorded, in the field,
+with microphones and a recorder, and gets them ready to share. It does no
+live recording or input capture: no Record tab, no audio-interface input, no
+microphone access. Don't add any.
+
+The main path, which must work well: most shows today are recorded as WAV
+(often BWF, with bit depth and sample rate varying from show to show) and
+shared as FLAC.
+
+Why the format and integrity features matter: tapers have recorded to reel
+to reel, cassette, DAT, MiniDisc and now memory cards (CompactFlash, SD,
+SDHC, SDXC). Shows were traded on CD, where tracks that don't end on a CD
+sector boundary cause clicks and pops when burned back to back, so sector
+boundary checks and fixes (as CDWave did, long the gold standard) still
+matter. FLAC is today's standard for sharing; SHN came before it, and other
+formats came and went in between, so old tapes still turn up in SHN and
+other legacy formats. Utilities for older files (SHN, APE, TTA, WavPack,
+seek tables, CD sector boundary checks and the like) stay first-class:
+tapers still need them.
+
+CD ripping exists only to archive live recordings stored on CD-R and
+CD-RW, bit for bit and with error checking. It is not a tool for copying
+commercial CDs (or burned copies of them), so don't add lookups in
+commercial-disc databases (MusicBrainz, GnuDB/freedb, AccurateRip), ISRC or
+catalog-number handling, or other features aimed at commercial discs.
+Recordable DVD and Blu-ray discs are out of scope: shows on them are
+usually SHN or FLAC files, opened directly.
 
 ## Take extra care here
 These areas are easy to break and hard to notice. Read the surrounding code

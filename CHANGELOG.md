@@ -55,26 +55,6 @@
   jumps in the audio that real files have. Shorten is now read with
   TaperTools' own decoder, checked against FFmpeg.
 
-### Added: recording from an audio interface
-- A new **Record** tab records a show straight from an audio interface:
-  choose the device, sample rate and bit depth (16-bit, 24-bit or 32-bit
-  float), tick and name the inputs. Each input has a live peak meter with
-  a latching clip light, before and during recording.
-- Takes are WAV files (a polywav for more than two inputs, with the input
-  names in iXML and the start time in `bext`). The header is updated and
-  the file flushed to disk every two seconds, so a crash loses at most
-  that; **Recover** repairs an interrupted take.
-- Like a field recorder, a take starts a new file at 2 GB or 4 GB with no
-  gap (the Files tab joins the parts), or stays one RF64 file.
-- Free space is shown as recording time, and a take stops cleanly before
-  the disk fills. Dropouts (the disk falling behind) and an interface that
-  stops sending audio are reported.
-- **S** or **M** drops a marker; markers become splits in the Editor and are
-  saved as `name-markers.txt` for `taper split --points`.
-- Recording carries on while you use other tabs (a red **REC** clock in the
-  tab bar), and closing the window while recording asks first.
-- The macOS app now asks for microphone access (needed for any audio input).
-
 ### Added: trims and fades on the waveform
 - **Trim** the tape that ran before and after the show: drag the brackets
   at the ends of the Editor's waveform, or press **Trim start** ([) and
