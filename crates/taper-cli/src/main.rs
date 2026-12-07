@@ -44,7 +44,7 @@ enum Cmd {
     Len {
         #[arg(required = true)]
         files: Vec<PathBuf>,
-        /// Only show the total for the whole set (like `shntool len -t`)
+        /// Only show the total for the whole set (unlike `shntool len -t`, which hides the total)
         #[arg(short = 't', long, conflicts_with = "by_disc")]
         totals: bool,
         /// Show a subtotal per disc; names must say the disc, e.g. foobar2003-10-31d1t01

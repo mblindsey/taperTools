@@ -1,0 +1,322 @@
+//! Parity with the reference programs tapers have trusted for decades:
+//! `flac`/`metaflac`, `shntool`, `wavpack`/`wvunpack` and `ffmpeg`.
+//!
+//! Files taper writes must decode to the same samples in the reference
+//! decoders, files the reference encoders write must decode the same in
+//! taper, and taper's shntool-style commands (`len`, `fix`, `join`, `pad`,
+//! `trim`, `hash`) must give byte-identical results to shntool's.
+//!
+//! A test whose program isn't installed is skipped, with a note, unless
+//! `TAPERTOOLS_REQUIRE_REFERENCE_TOOLS=1` is set: then it fails. CI installs
+//! the programs on Linux and macOS and sets it there.
+
+mod support;
+
+use std::fs;
+use std::path::Path;
+
+use support::*;
+
+/// Whether `prog` can be used; otherwise skips (or fails, on CI).
+fn tool(prog: &str, arg: &str) -> bool {
+    if have(prog, arg) {
+        return true;
+    }
+    assert!(!require_reference_tools(), "{prog} is not installed, and TAPERTOOLS_REQUIRE_REFERENCE_TOOLS=1");
+    eprintln!("skipped: {prog} is not installed");
+    false
+}
+
+/// Recordings in the shapes tapers use, CD audio among them.
+fn shapes() -> [(Shape, &'static str); 3] {
+    [(Shape::CD, "cd"), (Shape::new(48000, 2, 24), "r48"), (Shape::new(96000, 2, 24), "r96")]
+}
+
+#[test]
+fn flac_reference_tools_agree() {
+    if !tool("flac", "--version") || !tool("metaflac", "--version") {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    for (shape, name) in shapes() {
+        let pcm = recording(&d.join(format!("{name}.wav")), shape, &[Part::Music(shape.rate + 99)], 7, true);
+        // taper's FLAC in the reference decoder.
+        ok(&["encode", "-d", "t", "--ffp", &format!("{name}.wav")], d);
+        let flac = format!("t/{name}.flac");
+        run("flac", &["-t", "-s", &flac], d);
+        run("flac", &["-d", "-s", "-f", "-o", &format!("t/{name}-ref.wav"), &flac], d);
+        assert!(wav_pcm(&d.join(format!("t/{name}-ref.wav"))) == pcm, "flac decodes taper's {name} differently");
+        // The MD5 in taper's .ffp is the one metaflac reads.
+        let md5 = run("metaflac", &["--show-md5sum", &flac], d);
+        let ffp = fs::read_to_string(d.join("t/t.ffp")).unwrap();
+        assert!(ffp.contains(&format!("{name}.flac:{}", md5.trim())), "{ffp}\nmetaflac: {md5}");
+
+        // The reference encoder's FLAC in taper.
+        run("flac", &["-s", "-f", "-8", "-o", &format!("{name}-ref.flac"), &format!("{name}.wav")], d);
+        ok(&["test", &format!("{name}-ref.flac")], d);
+        ok(&["decode", "-d", "back", &format!("{name}-ref.flac")], d);
+        assert!(wav_pcm(&d.join(format!("back/{name}-ref.wav"))) == pcm, "taper decodes flac's {name} differently");
+    }
+}
+
+#[test]
+fn wavpack_reference_tools_agree() {
+    if !tool("wavpack", "--version") || !tool("wvunpack", "--version") {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    for (shape, name) in shapes() {
+        let pcm = recording(&d.join(format!("{name}.wav")), shape, &[Part::Music(shape.rate / 2 + 11)], 8, false);
+        ok(&["convert", "-f", "wv", "-d", "t", &format!("{name}.wav")], d);
+        run("wvunpack", &["-q", "-y", "-v", &format!("t/{name}.wv")], d);
+        run("wvunpack", &["-q", "-y", &format!("t/{name}.wv"), "-o", &format!("t/{name}-ref.wav")], d);
+        assert!(wav_pcm(&d.join(format!("t/{name}-ref.wav"))) == pcm, "wvunpack decodes taper's {name} differently");
+
+        run("wavpack", &["-q", "-y", "-hh", &format!("{name}.wav"), "-o", &format!("{name}-ref.wv")], d);
+        ok(&["test", &format!("{name}-ref.wv")], d);
+        ok(&["decode", "-d", "back", &format!("{name}-ref.wv")], d);
+        assert!(wav_pcm(&d.join(format!("back/{name}-ref.wav"))) == pcm, "taper decodes wavpack's {name} differently");
+    }
+}
+
+/// Decodes `src` with ffmpeg to a WAV of `bits` and returns its PCM.
+fn ffmpeg_pcm(src: &Path, bits: u16, d: &Path) -> Vec<u8> {
+    let out = src.with_extension("ffmpeg.wav");
+    let codec = format!("pcm_s{bits}le");
+    run("ffmpeg", &["-v", "error", "-y", "-i", &src.to_string_lossy(), "-c:a", &codec, &out.to_string_lossy()], d);
+    wav_pcm(&out)
+}
+
+/// The formats no separate reference program is installed for (Monkey's
+/// Audio, TTA, ALAC, Shorten) decode the same in ffmpeg, and the listening
+/// copies are the right length.
+#[test]
+fn ffmpeg_decodes_what_taper_writes() {
+    if !tool("ffmpeg", "-version") || !tool("ffprobe", "-version") {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    for (shape, name) in shapes() {
+        let pcm = recording(&d.join(format!("{name}.wav")), shape, &[Part::Music(shape.rate / 2 + 5)], 9, false);
+        for (f, ext) in
+            [("flac", "flac"), ("ape", "ape"), ("tta", "tta"), ("alac", "m4a"), ("shn", "shn"), ("wv", "wv")]
+        {
+            if f == "shn" && shape.bits != 16 {
+                continue;
+            }
+            ok(&["convert", "-f", f, "-d", f, &format!("{name}.wav")], d);
+            let decoded = ffmpeg_pcm(&d.join(format!("{f}/{name}.{ext}")), shape.bits, d);
+            assert!(decoded == pcm, "ffmpeg decodes taper's {f} ({name}) differently");
+        }
+    }
+    // Listening copies: 2 seconds in, 2 seconds out (give or take encoder
+    // padding the format records).
+    recording(&d.join("song.wav"), Shape::CD, &[Part::Music(88200)], 10, false);
+    for f in ["mp3", "ogg", "opus"] {
+        ok(&["convert", "-f", f, "-d", f, "song.wav"], d);
+        let secs = run(
+            "ffprobe",
+            &["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", &format!("{f}/song.{f}")],
+            d,
+        );
+        let secs: f64 = secs.trim().parse().unwrap_or_else(|_| panic!("{f}: ffprobe said {secs:?}"));
+        assert!((secs - 2.0).abs() < 0.06, "{f} is {secs} s long, not 2 s");
+    }
+}
+
+/// CD tracks with sector-boundary errors, as shntool sees them.
+fn cd_tracks(d: &Path) -> Vec<String> {
+    let mut names = Vec::new();
+    for (i, frames) in [44100 * 2 + 100, 44100 + 7, 44100 + 588 * 5, 30000].into_iter().enumerate() {
+        let name = format!("t{:02}.wav", i + 1);
+        let parts = if i == 3 {
+            vec![Part::Silence(5000), Part::Music(frames), Part::Silence(4000)]
+        } else {
+            vec![Part::Music(frames)]
+        };
+        recording(&d.join(&name), Shape::CD, &parts, 20 + i as u32, false);
+        names.push(name);
+    }
+    names
+}
+
+#[test]
+fn shntool_len_is_matched_exactly() {
+    if !tool("shntool", "-v") {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let mut names = cd_tracks(d);
+    recording(&d.join("hires.wav"), Shape::new(96000, 2, 24), &[Part::Music(96000 * 3)], 1, false);
+    recording(&d.join("short.wav"), Shape::CD, &[Part::Music(300)], 2, false);
+    names.extend(["hires.wav".into(), "short.wav".into()]);
+    // The same report line for line, for the whole set and for each file
+    // alone (shntool prints a totals line even for one file).
+    let mut sets: Vec<Vec<String>> = vec![names.clone()];
+    sets.extend(names.iter().map(|n| vec![n.clone()]));
+    // Lengths that sit right at the rounding points of m:ss.ff and
+    // m:ss.nnn, in every shape, alone and added up in mixed sets.
+    let mut sweep = Vec::new();
+    for (i, (rate, ch, bits)) in
+        [(44100, 2, 16), (48000, 2, 24), (96000, 2, 24), (48000, 1, 16), (44100, 2, 24), (88200, 2, 16)]
+            .into_iter()
+            .enumerate()
+    {
+        let shape = Shape::new(rate, ch, bits);
+        for (j, frames) in
+            [rate / 2000, rate / 1000 * 61 + rate / 2000, rate * 59 + rate - 1, 588 * 75 + 294, 588 * 75 + 295, 1]
+                .into_iter()
+                .enumerate()
+        {
+            let name = format!("s{i}{j}.wav");
+            recording(&d.join(&name), shape, &[Part::Music(frames)], (i * 10 + j) as u32, false);
+            sweep.push(name);
+        }
+    }
+    sets.push(sweep.clone());
+    sets.extend(sweep.chunks(4).map(<[String]>::to_vec));
+    sets.extend(sweep.iter().map(|n| vec![n.clone()]));
+    // FLAC files too (shntool reads them through the flac program).
+    if have("flac", "--version") {
+        ok(&["encode", "-d", "flac", "t01.wav"], d);
+        sets.push(vec!["flac/t01.flac".into(), "t02.wav".into()]);
+    }
+    for set in &sets {
+        let mut a = vec!["len"];
+        a.extend(set.iter().map(String::as_str));
+        let theirs = run("shntool", &a, d);
+        let ours = ok(&a, d);
+        assert_eq!(ours.trim_end(), theirs.trim_end(), "taper len differs from shntool len for {set:?}");
+    }
+}
+
+#[test]
+fn shntool_fix_join_pad_trim_are_byte_identical() {
+    if !tool("shntool", "-v") {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let names = cd_tracks(d);
+    let args: Vec<&str> = names.iter().map(String::as_str).collect();
+
+    // fix, every way shntool can: names are NAME-fixed.wav there, and -k
+    // writes the first files too even when unchanged (taper's --all).
+    for (mode, s_flags, t_flags) in [
+        ("backward", &["-k"][..], &["--all"][..]),
+        ("forward", &["-k", "-f"], &["--all", "--forward"]),
+        ("nearest", &["-k", "-u"], &["--all", "--nearest"]),
+        ("no-pad", &["-k", "-n"], &["--all", "--no-pad"]),
+        ("skip-unchanged", &[], &[]),
+    ] {
+        let s_dir = format!("s-{mode}");
+        let t_dir = format!("t-{mode}");
+        fs::create_dir(d.join(&s_dir)).unwrap();
+        let mut s = vec!["fix", "-O", "always", "-d", &s_dir];
+        s.extend(s_flags);
+        s.extend(&args);
+        run("shntool", &s, d);
+        let mut t = vec!["fix", "-d", &t_dir];
+        t.extend(t_flags);
+        t.extend(&args);
+        ok(&t, d);
+        let theirs = files_with_ext(&d.join(&s_dir), "wav");
+        let ours = files_with_ext(&d.join(&t_dir), "wav");
+        assert_eq!(theirs.len(), ours.len(), "fix ({mode}) wrote {theirs:?} vs {ours:?}");
+        assert!(!theirs.is_empty());
+        for f in theirs {
+            let name = f.file_name().unwrap().to_string_lossy().replace("-fixed", "");
+            assert_eq!(md5_file(&f), md5_file(&d.join(&t_dir).join(&name)), "fix ({mode}) {name}");
+        }
+    }
+
+    // join
+    let mut s = vec!["join", "-O", "always"];
+    s.extend(&args);
+    run("shntool", &s, d);
+    let mut t = vec!["join", "-o", "taper-joined.wav"];
+    t.extend(&args);
+    ok(&t, d);
+    assert_eq!(md5_file(&d.join("joined.wav")), md5_file(&d.join("taper-joined.wav")), "join");
+
+    // pad (end, then start)
+    fs::create_dir(d.join("sp")).unwrap();
+    run("shntool", &["pad", "-O", "always", "-d", "sp", "t01.wav"], d);
+    ok(&["pad", "-d", "tp", "t01.wav"], d);
+    assert_eq!(md5_file(&d.join("sp/t01-padded.wav")), md5_file(&d.join("tp/t01-padded.wav")), "pad");
+    fs::create_dir(d.join("spb")).unwrap();
+    run("shntool", &["pad", "-O", "always", "-b", "-d", "spb", "t01.wav"], d);
+    ok(&["pad", "--begin", "-d", "tpb", "t01.wav"], d);
+    assert_eq!(md5_file(&d.join("spb/t01-padded.wav")), md5_file(&d.join("tpb/t01-padded.wav")), "pad -b");
+
+    // trim: both ends, then each end alone.
+    for (mode, s_flag, t_flag) in
+        [("both", None, None), ("begin", Some("-b"), Some("--begin-only")), ("end", Some("-e"), Some("--end-only"))]
+    {
+        let (sd, td) = (format!("st-{mode}"), format!("tt-{mode}"));
+        fs::create_dir(d.join(&sd)).unwrap();
+        let mut s = vec!["trim", "-O", "always", "-d", &sd];
+        s.extend(s_flag);
+        s.push("t04.wav");
+        run("shntool", &s, d);
+        let mut t = vec!["trim", "-d", &td];
+        t.extend(t_flag);
+        t.push("t04.wav");
+        ok(&t, d);
+        assert_eq!(
+            md5_file(&d.join(&sd).join("t04-trimmed.wav")),
+            md5_file(&d.join(&td).join("t04-trimmed.wav")),
+            "trim ({mode})"
+        );
+    }
+}
+
+/// `shntool hash` is the MD5 of the audio data alone: what taper's `.st5`
+/// files hold, and how tapers compared WAV and SHN copies of a show.
+#[test]
+fn shntool_hash_matches_st5() {
+    if !tool("shntool", "-v") {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let names = cd_tracks(d);
+    ok(&["checksum", "create", "-t", "st5", "-o", "set.st5", "."], d);
+    let st5 = fs::read_to_string(d.join("set.st5")).unwrap();
+    for n in &names {
+        let h = run("shntool", &["hash", "-m", n], d);
+        let sum = h.split_whitespace().next().unwrap();
+        assert!(st5.contains(sum), "shntool hash {n} = {sum}, not in:\n{st5}");
+        assert_eq!(sum, md5_bytes(&wav_pcm(&d.join(n))));
+    }
+}
+
+/// shntool's split by cue sheet and taper's give the same tracks, byte for byte.
+#[test]
+fn shntool_split_by_cue_is_byte_identical() {
+    if !tool("shntool", "-v") {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    recording(&d.join("show.wav"), Shape::CD, &[Part::Music(44100 * 9 + 123)], 31, false);
+    fs::write(
+        d.join("show.cue"),
+        "FILE \"show.wav\" WAVE\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n  TRACK 02 AUDIO\n    INDEX 01 00:03:20\n  TRACK 03 AUDIO\n    INDEX 01 00:06:51\n",
+    )
+    .unwrap();
+    fs::create_dir(d.join("s")).unwrap();
+    run("shntool", &["split", "-O", "always", "-f", "show.cue", "-d", "s", "-n", "%02d", "-t", "%n", "show.wav"], d);
+    ok(&["split", "show.wav", "--cue", "show.cue", "-d", "t", "-n", "%n", "-f", "wav"], d);
+    let theirs = files_with_ext(&d.join("s"), "wav");
+    let ours = files_with_ext(&d.join("t"), "wav");
+    assert_eq!(theirs.len(), 3, "{theirs:?}");
+    assert_eq!(ours.len(), 3, "{ours:?}");
+    for (s, t) in theirs.iter().zip(&ours) {
+        assert_eq!(md5_file(s), md5_file(t), "{} vs {}", s.display(), t.display());
+    }
+}

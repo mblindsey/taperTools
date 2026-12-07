@@ -58,13 +58,39 @@ jobs:
       - name: Install ALSA headers (audio playback)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+      # The reference programs crates/taper-cli/tests/reference.rs checks
+      # taper against: flac, shntool, WavPack and ffmpeg. On Linux they are
+      # required (a broken install fails the run instead of skipping the
+      # checks); on macOS they are a second opinion, skipped if missing.
+      - name: Install reference tools (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y flac shntool wavpack ffmpeg
+          echo "TAPERTOOLS_REQUIRE_REFERENCE_TOOLS=1" >> "$GITHUB_ENV"
+      - name: Install reference tools (macOS)
+        if: runner.os == 'macOS'
+        continue-on-error: true
+        run: brew install flac shntool wavpack
       - name: Format
         if: runner.os == 'Linux'
         run: cargo fmt --all --check
       - name: Clippy
         run: cargo clippy --all-targets -- -D warnings
+      # Includes the end-to-end feature tests (crates/taper-cli/tests/
+      # features.rs), the same-bytes-on-every-platform check (golden.rs) and
+      # the reference-tool parity checks (reference.rs). See TESTING.md.
       - name: Tests
         run: cargo test --all
+      # Import from disc with a real disc: an ISO 9660 image of a generated
+      # show, mounted by the operating system as a read-only disc.
+      - name: Disc image test
+        shell: bash
+        env:
+          PY: ${{ runner.os == 'Windows' && 'python' || 'python3' }}
+          EXE: ${{ runner.os == 'Windows' && '.exe' || '' }}
+        run: |
+          "$PY" -m pip install --quiet --break-system-packages pycdlib 2>/dev/null || "$PY" -m pip install --quiet pycdlib
+          "$PY" ci/disc-image-test.py "target/debug/taper$EXE"
 
   build:
     name: Build ${{ matrix.target }}

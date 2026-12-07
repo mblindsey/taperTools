@@ -348,6 +348,13 @@ cargo build --release      # target/release/taper and target/release/tapertools
 cargo test
 ```
 
+`cargo test` includes end-to-end tests of whole taper workflows on
+generated recordings, a check that every encoder and audio process makes
+the same bytes on Linux, macOS and Windows, and checks against `flac`,
+`shntool`, WavPack and `ffmpeg` when they are installed. CI runs them all
+on each platform, along with an import from a real (mounted) disc image.
+[TESTING.md](TESTING.md) describes them and how to add one.
+
 Contributors (and Claude) should follow the project rules in
 [CLAUDE.md](CLAUDE.md).
 

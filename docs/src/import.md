@@ -89,6 +89,10 @@ checksum files:
   still isn't found is looked for by its checksum among the files no list
   names. When one matches, it's reported OK, and with **Restore shortened
   names** ticked it's renamed back to the name its checksum file lists.
+  A FLAC shortened to `TRACK~1.FLA` has lost its `.flac`, so FLAC files
+  are also recognized by their contents for an `.ffp`. When a show has
+  several checksum files, a file one of them renamed back is checked by
+  the others under its restored name.
 - **Version numbers and odd characters**: `TRACK01.FLA;1` is copied as
   `TRACK01.FLA`, and characters your system can't have in a name (such as
   `:` on Windows) become `_`. The log lists every name changed.

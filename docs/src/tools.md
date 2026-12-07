@@ -119,10 +119,14 @@ command of the same name does the same job.
 
 ### len {#shntool-len}
 
-Each file's length, size and problems, as `shntool len` shows them: `b`
-for a sector boundary error, `s` for a CD track shorter than 4 seconds,
-`h` for a non-canonical WAV header, `e` for extra chunks, `t` for a
-truncated file and `j` for junk after the audio. Three reports:
+Each file's length, size and problems, as `shntool len` shows them,
+character for character: `c` for audio that isn't CD quality (then `b`
+and `s` don't apply and show as `x`), `b` for a sector boundary error,
+`s` for a CD track shorter than 4 seconds, `h` for a non-canonical WAV
+header, `e` for extra chunks, `t` for a truncated file and `j` for junk
+after the audio (`x` for a compressed file, where shntool can't tell).
+CD audio's lengths are `m:ss.ff` (CD frames); others are `m:ss.nnn`, and
+so is the total of a set that isn't all CD audio. Three reports:
 
 - **normal len output**: a line per file, then the total.
 - **len for the whole set**: only the total (`taper len --totals`).
