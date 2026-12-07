@@ -51,18 +51,21 @@ enum Cmd {
         #[arg(long)]
         by_disc: bool,
     },
-    /// Show detailed properties of audio files (like `shntool info`)
+    /// Show detailed properties of audio files (like `shntool info`), with what the recorder wrote
+    /// (Broadcast WAV, iXML, timecode, marks) and whether a SHN has a seek table
     Info {
         #[arg(required = true)]
         files: Vec<PathBuf>,
     },
-    /// Convert audio files between WAV, AIFF, FLAC, WavPack, APE, SHN, TTA and ALAC
+    /// Convert audio files between WAV, AIFF, FLAC, WavPack, APE, SHN, TTA and ALAC, or to MP3, Ogg
+    /// Vorbis and Opus for listening copies
     Convert(ConvertArgs),
     /// Encode to FLAC (same as `convert -f flac`)
     Encode(ConvertArgs),
     /// Decode to WAV (same as `convert -f wav`)
     Decode(ConvertArgs),
-    /// Test the integrity of audio files (FLAC: full decode with CRC and MD5 check)
+    /// Test the integrity of audio files: a full decode, checking the MD5 that FLAC, WavPack and APE
+    /// files store (and FLAC's CRCs), and a SHN's seek table against its audio
     Test {
         #[arg(required = true)]
         files: Vec<PathBuf>,
@@ -297,7 +300,8 @@ enum Cmd {
     /// Rip a CD of live music (such as a traded CD-R) securely: every sector read twice, re-read where it differs
     Rip(RipArgs),
     /// Copy shows off a data disc (CD-R, DVD, BD-R of .shn/.flac/... files), retrying unreadable
-    /// sectors, then check the copies against the shows' .md5/.ffp/.st5/.sfv files
+    /// sectors, then check the copies against the shows' .md5/.ffp/.st5/.sfv files; or write out the
+    /// tracks of an audio CD image (BIN/CUE)
     Import(ImportArgs),
     /// Show TaperTools' license and the notices of the code it includes
     Licenses,
@@ -473,7 +477,7 @@ struct RenderArgs {
     /// Output folder (default: the project's, or a folder named after the show next to the recording)
     #[arg(short = 'd', long)]
     dir: Option<PathBuf>,
-    /// Output format: flac, wav, aiff, wv, ape, shn, tta, or (for listening copies) mp3, ogg, opus
+    /// Output format: flac, wav, aiff, wv, ape, shn, tta, alac, or (for listening copies) mp3, ogg, opus
     #[arg(short = 'f', long)]
     format: Option<OutputFormat>,
     /// Sample format: 16, 24, 32 or 32f (default: as recorded)
@@ -794,6 +798,7 @@ struct ImportArgs {
 }
 
 #[derive(Args)]
+#[command(mut_arg("dir", |a| a.help("Folder to make the disc's folder in (default: the current folder)")))]
 struct RipArgs {
     /// List the CD drives and exit
     #[arg(long)]

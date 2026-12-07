@@ -52,7 +52,8 @@ again.
 The **Problems** column warns about things traders care about:
 
 - **SBE**: a [sector boundary error](glossary.md#sbe). The track won't burn
-  cleanly to an audio CD. Fix it on the [Fix SBEs](fix-sbes.md) tab.
+  cleanly to an audio CD. Fix it with Tools ›
+  [Fix sector boundary errors](fix-sbes.md).
 - **short**: a CD-quality track shorter than four seconds, which the CD
   standard doesn't allow.
 - **header** or **extra chunks**: the WAV file's header is laid out
@@ -68,9 +69,10 @@ the list is ready. Most shows come off the recorder in one of three ways:
 
 - **One WAV for the whole show.** Nothing to choose: open it.
 - **Several WAVs, because the recorder hit the 2 GB limit.** Memory cards
-  formatted FAT32 can't hold a file over 4 GB, and WAV files can't pass
-  4 GB either, so recorders stop a file just short of 2 GB (some at 4 GB)
-  and carry straight on in a new one. The files are one recording, cut at an
+  formatted FAT32 can't hold a file over 4 GB, and a plain WAV file can't
+  pass 4 GB either, so recorders stop a file just short of 2 GB (some at
+  4 GB) and carry straight on in a new one. (Some recorders write one
+  long [RF64](glossary.md#rf64) file instead, which TaperTools reads too.) The files are one recording, cut at an
   arbitrary point, often mid-song.
 - **A polywav**: one file holding every input of a multitrack recorder. See
   [Polywav files](polywav.md).

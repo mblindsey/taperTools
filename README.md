@@ -1,7 +1,7 @@
 # TaperTools
 
-Lossless audio utilities for recording and trading live concerts, in one
-self-contained program for Windows, macOS and Linux.
+Lossless audio utilities for tapers: getting recordings of live concerts
+ready to share, in one self-contained program for Windows, macOS and Linux.
 
 TaperTools brings together the features of
 [xACT](http://xact.scottcbrown.org/),
@@ -288,7 +288,9 @@ taper torrent create flac16 -t https://tracker.example/announce --private
    TTA, ALAC; MP3, Opus, Vorbis; 32- and 64-bit float; tag editing with
    album art; ReplayGain, de-emphasis, resampling, batch rename, MP3-source
    detection; fades, EQ, LUFS/true-peak normalization, dither, polywav ISO
-   tracks; VST3, CLAP and Audio Unit plugins.
+   tracks; VST3, CLAP and Audio Unit plugins; recorder metadata
+   (Broadcast WAV, iXML, marks, timecode) and RF64 kept through every
+   step.
 3. **Info files and naming** (done, command line and app): etree-style info
    .txt generation, taper file naming, band abbreviation lookup, setlist
    lookup from setlist.fm and band fan sites (phish.net, elgoose.net,
@@ -309,9 +311,10 @@ taper torrent create flac16 -t https://tracker.example/announce --private
    recentering, peak meters and clip finding, split markers, suggested
    splits in the gaps between songs (applause included) for you to accept
    or dismiss, trimming the head and tail and fading the show or single
-   tracks by dragging on the waveform, cue sheet import/export. In
-   progress: lower memory use with no stalls on long SHN/APE/TTA
-   recordings.
+   tracks by dragging on the waveform, cue sheet import/export, resizable
+   panes that remember their size. Long SHN, APE and TTA recordings are
+   read and written as they stream, without holding the whole show in
+   memory.
 6. **Archive.org upload** (done): uploads to the Live Music Archive and to
    its Taper's Section (taper-friendly bands without an LMA collection),
    with pre-upload checks (identifier free, no lossy files, the band's LMA
@@ -333,10 +336,11 @@ taper torrent create flac16 -t https://tracker.example/announce --private
 
 ## Building from source
 
-Install Rust (https://rustup.rs), CMake and a C compiler, then:
+Install Rust (https://rustup.rs), CMake and a C compiler (on Linux, also
+the ALSA headers: `libasound2-dev` on Debian and Ubuntu), then:
 
 ```sh
-cargo build --release      # binary at target/release/taper
+cargo build --release      # target/release/taper and target/release/tapertools
 cargo test
 ```
 

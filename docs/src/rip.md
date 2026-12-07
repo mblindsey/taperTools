@@ -149,9 +149,10 @@ instead of reading garbage. Try another drive.
 worn, scratched or fading CD-R too. After the rip the drive is set back
 to full speed.
 
-Recordable DVDs and Blu-ray discs of shows usually hold `.shn` or `.flac`
-files rather than audio tracks: copy those files off the disc and open
-them in TaperTools directly.
+Data discs of shows (CD-Rs, recordable DVDs and Blu-ray discs holding
+`.shn` or `.flac` files rather than audio tracks) aren't ripped: copy them
+off with [Import from disc](import.md), which retries unreadable spots and
+checks the copies against the show's checksum files.
 
 ## From the command line {#command-line}
 

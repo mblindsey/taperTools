@@ -1,4 +1,4 @@
-//! Secure CD ripping, for archiving live recordings from CD-R.
+//! Secure CD ripping, for archiving live recordings from CD-R and CD-RW.
 //!
 //! TaperTools rips CDs to archive live music that was stored or traded on
 //! CD-R, as faithfully as the disc allows. It isn't for copying commercial
