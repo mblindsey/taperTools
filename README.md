@@ -45,7 +45,8 @@ Every push to `main` builds binaries for:
 | Linux x64 / arm64 (static, any distribution) | `taper-linux-x86_64`, `taper-linux-arm64` |
 | Desktop app | `tapertools-windows-x86_64.exe`, `TaperTools-macos-universal.zip` (the app), `tapertools-linux-x86_64` (glibc, Ubuntu 22.04 or newer) |
 
-Tagged versions (`v0.1.0`, ...) are published on the Releases page. Builds of
+Tagged versions (`v0.1.0`, ...) are published on the Releases page; every
+`v0.x` version is a pre-release. Builds of
 other commits are under the Actions tab, in each run's artifacts.
 
 ### Opening it the first time
@@ -342,6 +343,19 @@ cargo test
 
 Contributors (and Claude) should follow the project rules in
 [CLAUDE.md](CLAUDE.md).
+
+## Making a release
+
+Releases are automatic. Open a PR that sets `version` under
+`[workspace.package]` in `Cargo.toml` to the new version and turns the
+CHANGELOG's **Unreleased** heading into that version. When it merges,
+`.github/workflows/release.yml` sees that tag `v<version>` doesn't exist
+yet, tags the merged commit, and runs the CI build and release jobs, which
+publish every download on the Releases page. Versions `0.x` are published
+as pre-releases; from `1.0.0` on they are full releases.
+
+It never moves or replaces a tag: if `v<version>` already exists, a push
+to main releases nothing. Pushing a `v*` tag by hand still works too.
 
 ## License
 

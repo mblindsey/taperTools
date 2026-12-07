@@ -1,5 +1,13 @@
 # Changes
 
+## Unreleased
+
+### Changed: releases are automatic
+- Merging a version bump to main tags `v<version>` and publishes the
+  downloads (see **Making a release** in the README). Existing tags are
+  never moved or replaced.
+- The CI workflow's third-party actions are pinned to exact commits.
+
 ## 0.1.7
 
 ### Scope: processing tapes already recorded
