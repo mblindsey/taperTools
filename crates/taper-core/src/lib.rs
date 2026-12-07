@@ -15,7 +15,7 @@
 //!   / [`audio::PcmWrite`] traits every format implements.
 //! - [`wav`], [`aiff`], [`flac`], [`wavpack`], [`alac`] (Apple Lossless in
 //!   `.m4a`), [`legacy`] (Shorten, Monkey's Audio, TTA) and [`lossy`] (MP3, Vorbis, Opus encoders): one module per
-//!   format.
+//!   format. [`shorten`]: Shorten seek tables (appended or `.skt`).
 //! - [`mod@format`]: [`PcmFormat`] and [`OutputFormat`].
 //!
 //! Working on files (the shntool-style operations):
@@ -30,7 +30,8 @@
 //! - [`resample`] and [`dsp`]: sample-rate conversion, dither, loudness and
 //!   true-peak meters, filters.
 //! - [`effects`]: the mastering chain (mixer, recentering, width, EQ, plugins,
-//!   fades, normalization) behind `taper process` and the Process tab.
+//!   fades, normalization) behind `taper process` and the Editor's
+//!   processing.
 //! - [`recenter`]: automatic recentering of an off-center stereo image.
 //! - [`plugins`]: hosting VST3, CLAP and (on macOS) Audio Unit effect plugins.
 //! - [`spectrum`]: spotting lossy-sourced "lossless" files.
@@ -53,8 +54,9 @@
 //!   copy with retries over unreadable sectors, then check the copies
 //!   against the show's checksum files.
 //! - [`disc`]: audio CD tables of contents and the names of a disc's tracks.
-//!   [`rip`]: secure ripping of live recordings from CD-R: re-reads, C2
-//!   error pointers, CD-Text, pregaps and hidden tracks.
+//!   [`rip`]: secure ripping of live recordings from CD-R and CD-RW:
+//!   re-reads, C2 error pointers, CD-Text, pregaps and hidden tracks.
+//!   [`cdimage`]: writing out the tracks of an audio CD image (BIN/CUE).
 //! - [`util`]: small helpers (natural sorting, safe file names, ...).
 //!
 //! # Untrusted input
