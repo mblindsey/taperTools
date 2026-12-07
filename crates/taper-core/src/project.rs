@@ -100,13 +100,49 @@ impl Recording {
     }
 }
 
-/// Where a track starts (in frames of the recording) and its name.
+/// Where a track starts (in frames of the recording), its name, and its
+/// own fades: the Editor's handles beside each split (seconds; 0 is none).
+/// `fade_in` is at the track's start and `fade_out` at its end, which is
+/// the next split (or the show's end).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Mark {
     pub frame: u64,
     pub title: String,
     pub performer: String,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub fade_in: f64,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub fade_out: f64,
+}
+
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
+}
+
+/// The head and tail trimmed off the show in the Editor, in frames of the
+/// recording: Render leaves out everything before `start` and after `end`.
+/// The first track starts at `start`, the last ends at `end`, and the
+/// show's fade in and out fall there.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Trim {
+    /// 0 keeps the whole head.
+    pub start: u64,
+    /// `None` keeps the whole tail.
+    pub end: Option<u64>,
+}
+
+impl Trim {
+    /// Whether anything is trimmed off a recording of `frames` frames.
+    pub fn is_set(&self, frames: u64) -> bool {
+        self.start > 0 || self.end.is_some_and(|e| e < frames)
+    }
+
+    /// Where the show ends in a recording of `frames` frames.
+    pub fn end_in(&self, frames: u64) -> u64 {
+        self.end.map_or(frames, |e| e.min(frames))
+    }
 }
 
 impl Mark {
@@ -502,6 +538,8 @@ pub struct Project {
     pub arrange: Arrange,
     pub recording: Recording,
     pub splits: Vec<Mark>,
+    /// The head and tail trimmed off (none in older projects).
+    pub trim: Trim,
     pub snap: bool,
     pub processing: Processing,
     pub recenter: RecenterSettings,
@@ -522,6 +560,7 @@ impl Default for Project {
             arrange: Arrange::Auto,
             recording: Recording::default(),
             splits: Vec::new(),
+            trim: Trim::default(),
             snap: true,
             processing: Processing::default(),
             recenter: RecenterSettings::default(),
@@ -678,6 +717,18 @@ impl Project {
         m
     }
 
+    /// How Render cuts the recording: the splits, the trims and each
+    /// track's own fades.
+    pub fn edit(&self) -> render::Edit {
+        let marks = self.marks();
+        render::Edit {
+            cuts: marks.iter().skip(1).map(|m| m.frame).collect(),
+            start: self.trim.start,
+            end: self.trim.end,
+            fades: marks.iter().map(|m| (m.fade_in, m.fade_out)).collect(),
+        }
+    }
+
     /// Where the tracks go: the folder chosen, or one next to the recording.
     pub fn output_folder(&self) -> Option<PathBuf> {
         if let Some(d) = &self.render.out_dir {
@@ -761,8 +812,8 @@ pub fn folder_checksum_path(dir: &Path, kind: ChecksumKind) -> PathBuf {
     dir.join(format!("{name}.{ext}"))
 }
 
-/// Render a project: write its tracks (the recording joined, processed and
-/// cut at the splits), then, as its render settings ask, their tags, the
+/// Render a project: write its tracks (the recording joined, trimmed,
+/// processed, cut at the splits and faded), then, as its render settings ask, their tags, the
 /// checksum files, a cue sheet, the info file and the project itself.
 /// The recording's own files are only read.
 ///
@@ -781,7 +832,7 @@ pub fn render(
     let folder = p.output_folder().ok_or_else(|| Error::msg("the project has no recording"))?;
     let opts = p.render_options().map_err(Error::msg)?;
     let marks = p.marks();
-    let cuts: Vec<u64> = marks.iter().skip(1).map(|m| m.frame).collect();
+    let edit = p.edit();
     let titles: Vec<Option<String>> = marks.iter().map(|m| opt(&m.title)).collect();
     let performers: Vec<Option<String>> =
         marks.iter().map(|m| opt(&m.performer).or_else(|| opt(&p.show.artist))).collect();
@@ -813,10 +864,10 @@ pub fn render(
 
     let mut progress = progress;
     let mut last = None;
-    let made = render::render(
+    let made = render::render_edit(
         &p.recording.layout,
         &opts,
-        &cuts,
+        &edit,
         &spec,
         |i| dests[i].clone(),
         |phase, done, total| {
@@ -1033,8 +1084,13 @@ mod tests {
         let mut p = Project {
             recording: Recording::joined(vec![a.clone(), b.clone()]),
             splits: vec![
-                Mark { frame: 0, title: "Intro".into(), performer: String::new() },
-                Mark { frame: 44100 * 2, title: "Scarlet Begonias >".into(), performer: String::new() },
+                Mark { frame: 0, title: "Intro".into(), performer: String::new(), ..Default::default() },
+                Mark {
+                    frame: 44100 * 2,
+                    title: "Scarlet Begonias >".into(),
+                    performer: String::new(),
+                    ..Default::default()
+                },
             ],
             ..Default::default()
         };

@@ -10,7 +10,8 @@ set of tracks. The main tabs are numbered in that order:
    press **Open in the Editor**.
 2. **[Editor](editor.md)**: make it sound right and cut it into tracks. Add
    fades, balance the mics, EQ, plugins and normalization, listen as you
-   go, and add a split at the start of each song.
+   go, add a split at the start of each song, and trim off the tape that
+   ran before and after the show.
 3. **[Render](render.md)**: write the finished tracks, usually as FLAC, with
    the bit depth and sample rate you want, their tags, checksums and the
    info file.

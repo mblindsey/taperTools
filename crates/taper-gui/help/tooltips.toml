@@ -278,8 +278,22 @@ tip = "Play from three seconds before the selected split, to check it lands in t
 doc = "editor.md#splits"
 
 [editor.undo]
-tip = "Take back the last change to the splits: adding, deleting, moving or importing them (Cmd+Z on a Mac, Ctrl+Z elsewhere)."
+tip = "Take back the last change to the splits, trims or fades: adding, deleting, moving or importing splits, or dragging a trim or fade (Cmd+Z on a Mac, Ctrl+Z elsewhere)."
 doc = "editor.md#undo"
+
+[editor.trim_start]
+tip = """Trim the head off the show at the playhead ([ key): Render leaves out everything before it, and the
+first track starts there. Or drag the bracket at the start of the waveform. Your recording isn't changed."""
+doc = "editor.md#trims"
+
+[editor.trim_end]
+tip = """Trim the tail off the show at the playhead (] key): Render leaves out everything after it, and the
+last track ends there. Or drag the bracket at the end of the waveform."""
+doc = "editor.md#trims"
+
+[editor.clear_trims]
+tip = "Put the trimmed head and tail back: the show runs the whole recording again."
+doc = "editor.md#trims"
 
 [editor.redo]
 tip = "Put back a change you undid (Shift+Cmd+Z on a Mac, Shift+Ctrl+Z elsewhere)."
@@ -583,11 +597,11 @@ tip = "Fade the start of the show in and the end out, to soften a hard start or 
 doc = "process.md#fades"
 
 [process.fade_in]
-tip = "Fade the start of the recording in, over this many seconds."
+tip = "Fade the start of the show in, over this many seconds (from the trimmed start, if you trimmed it). Or drag the square just inside the start of the waveform."
 doc = "process.md#fades"
 
 [process.fade_out]
-tip = "Fade the end of the recording out, over this many seconds."
+tip = "Fade the end of the show out, over this many seconds (to the trimmed end, if you trimmed it). Or drag the square just inside the end of the waveform."
 doc = "process.md#fades"
 
 [process.curve]
@@ -1229,3 +1243,47 @@ doc = "projects.md#saving-and-opening"
 [project.save_as]
 tip = "Save the project to a new file."
 doc = "projects.md#saving-and-opening"
+[tools.menus]
+tip = """Add a TaperTools menu to your file manager's right-click menu (Finder, Explorer, or GNOME Files,
+Nemo, Caja and Dolphin on Linux) for checking, testing and encoding files without opening the app first."""
+doc = "right-click.md#right-click-menus"
+
+[tools.menus_status]
+tip = "Whether the right-click menus are installed for your user, and which copy of TaperTools they start."
+doc = "right-click.md#adding-the-menus"
+
+[tools.menus_install]
+tip = """Add (or refresh) the right-click menus, pointing at this copy of TaperTools. Only your own user
+account is changed. Click it again if you move TaperTools to another folder."""
+doc = "right-click.md#adding-the-menus"
+
+[tools.menus_remove]
+tip = "Take the TaperTools items out of the right-click menus again."
+doc = "right-click.md#removing-the-menus"
+[profiles.gnudb_email]
+tip = """Optional. GnuDB only answers CD lookups that carry the user's own email address. Enter yours to look
+CDs up there as well as in MusicBrainz; it is sent to GnuDB with lookups and nowhere else."""
+doc = "profiles.md#gnudb-email"
+
+[tools.cd_lookup]
+tip = """Work out the disc IDs of a CD's tracks (the Files tab's files, in order) and look up the artist, album
+and track names in MusicBrainz and GnuDB."""
+doc = "cd-lookup.md#cd-lookup"
+
+[cd.lookup]
+tip = """Look the disc up. Only its table of contents (the tracks' lengths) is sent to MusicBrainz, and to GnuDB
+with your email address if your profile has one."""
+doc = "cd-lookup.md#looking-up-a-disc"
+
+[cd.gnudb]
+tip = "GnuDB only answers lookups that carry your own email address. Add it to your profile to ask GnuDB too."
+doc = "profiles.md#gnudb-email"
+
+[cd.match]
+tip = "Choose the release that matches your disc. The track names show below; the page link opens it in MusicBrainz."
+doc = "cd-lookup.md#choosing-a-match"
+
+[cd.write_tags]
+tip = """Write the chosen release's artist, album, date, track titles and numbers into the files. Other tags
+(comments, album art, taper fields) are kept."""
+doc = "cd-lookup.md#choosing-a-match"

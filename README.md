@@ -14,8 +14,8 @@ install.
 
 There are two programs: `taper`, the command-line tool, and `tapertools`, the
 desktop app. The app follows the taping workflow: **1 Files** (add the
-recording), **2 Editor** (split it into tracks, with fades, a track mixer, EQ
-and VST® 3, CLAP and Audio Unit plugins), **3 Render** (write the finished tracks with tags,
+recording), **2 Editor** (split it into tracks, trim the head and tail, with
+fades, a track mixer, EQ and VST® 3, CLAP and Audio Unit plugins), **3 Render** (write the finished tracks with tags,
 checksums and an info file) and **4 Upload** (the Live Music Archive or its
 Taper's Section, a NAS or cloud folder, or a torrent), plus **Show info** and **Tools** for
 one-off jobs.
@@ -101,6 +101,8 @@ system warns you once:
 | Band abbreviation | `taper abbr "Grateful Dead" [--online] [--set gd]` | Your list, a built-in list, then the Live Music Archive's own item names |
 | Setlist | `taper setlist "Goose" 2023-12-31`, `taper setlist --url LINK`, `taper setlist --sources` | From the band's fan site when TaperTools knows one (phish.net, elgoose.net, jerrybase.com, davematthewsband.com, livefootsteps.org, cure-concerts.de ...), then setlist.fm; or from any show page you link. Saved on your computer once found (setlist.fm answers for 7 days, as its terms ask) |
 | Taper naming | `taper name FOLDER --artist ... --date ... [--rename-folder]` | `gd1977-05-08d1t01.flac` tracks and `gd1977-05-08.sbd.miller.flac16` folders; `--two-digit-year`, `-n` previews |
+| Right-click menus | `taper integrate install\|uninstall\|status [--app PATH]` | Adds TaperTools to Finder (Quick Actions), Explorer and Linux file managers: open, lengths, test, verify checksums, encode to FLAC, make .ffp/.md5. Also in the app under Tools. See [the guide](https://mblindsey.github.io/taperTools/right-click.html) |
+| CD lookup | `taper disc id FILES`, `taper disc lookup FILES [--tag N]` | MusicBrainz, freedb and AccurateRip disc IDs of a CD's tracks (or one file with `--cue`), and the artist, album and track names from MusicBrainz and GnuDB (with your email address, which GnuDB requires). `--tag N` writes match N's tags |
 | Info file | `taper infofile FOLDER [--venue ... --city ...] [--checksums] [--write-tags]` | Etree-style .txt from tags, file names, lengths, your profile and the setlist and show notes (`--setlist-url LINK` to pick the page) |
 
 **32-bit float audio** (common from field recorders such as the Zoom F-series
@@ -205,9 +207,10 @@ taper render show.ttproj --dry-run                            # what it would wr
 Or give it the recording's files and the splits, without the app:
 
 ```sh
-taper render ZOOM0001.WAV ZOOM0001_002.WAV --at 4:12 9:30.5 \
+taper render ZOOM0001.WAV ZOOM0001_002.WAV --at 4:12 9:30.500 \
     --titles songs.txt --artist "The Band" --date 2024-05-04
 taper render SD_0001.wav --channels 7,8 --cue show.cue -b 16 --dither shaped
+taper render show.wav --at 4:12 9:30.500 --start 0:21.400 --end 118:02
 ```
 
 Files are joined end to end (`--side-by-side` puts each on its own track
@@ -215,7 +218,8 @@ instead, for separate mic files). Tracks go into a new folder named after the
 show, next to the recording (`-d` to choose), with tags, an `.ffp` and a
 project file to open in the app; `--md5`, `--write-cue`, `--no-info`,
 `--no-tags` and `--no-project` change what goes with them, and `--force`
-replaces tracks already there.
+replaces tracks already there. `--start` and `--end` trim the head and tail
+off the show.
 
 ### Splitting a show into tracks (desktop app)
 
@@ -231,7 +235,12 @@ stereo** fixes a recording that leans to one side, live while it plays, with a
 gauge showing the lean.
 
 Press S (or double-click) to start a new track, drag a split to move it, and
-Delete to remove it. Splits snap to CD frames (1/75 s) by default. A cue sheet
+Delete to remove it. Splits snap to CD frames (1/75 s) by default. Drag the
+brackets at the ends of the waveform (or press [ and ] at the playhead) to
+trim off the tape that ran before and after the show, and the small squares
+inside them, or beside a split, to fade the show or a single track in and
+out; the fades are drawn as curves over the lanes, and Undo takes any of it
+back. A cue sheet
 next to the file is loaded automatically; **Import cue…** and **Export cue…**
 read and write single-file cue sheets. The Render tab writes one file per
 track, named from the titles (`%n %t` by default).
@@ -281,24 +290,28 @@ taper torrent create flac16 -t https://tracker.example/announce --private
    checksums, cue sheet and info file in one pass (also `taper render`);
    Show info holds the tags, album art (drag and drop), profile and setlist;
    Tools has Convert, checksums, Fix SBEs, Edit tags, ReplayGain, resample,
-   rename, torrents and the shntool functions.
+   rename, torrents, CD lookup and the shntool functions, and adds
+   right-click menus to Finder, Explorer and Linux file managers.
 5. **Waveform editor** (first version done): track lanes and a mixer dock,
    waveform with zoom, playback with the live mixer, EQ, FX chains (plugins
    open in their own windows on macOS, Windows and Linux) and stereo
    recentering, peak meters and clip finding, split markers, suggested
    splits in the gaps between songs (applause included) for you to accept
-   or dismiss, cue sheet import/export. In progress: lower memory use with
-   no stalls on long SHN/APE/TTA recordings. Still to come: fade/trim
-   editing on the waveform, recording.
+   or dismiss, trimming the head and tail and fading the show or single
+   tracks by dragging on the waveform, cue sheet import/export. In
+   progress: lower memory use with no stalls on long SHN/APE/TTA
+   recordings. Still to come: recording.
 6. **Archive.org upload** (done): uploads to the Live Music Archive and to
    its Taper's Section (taper-friendly bands without an LMA collection),
    with pre-upload checks (identifier free, no lossy files, the band's LMA
    collection or its absence, FLAC/WAV/AIFF and an info file for the
    Taper's Section), plus copying to a NAS or cloud-synced folder and
    torrents.
-7. **CD extraction and desktop integration**: secure ripping,
-   MusicBrainz/GnuDB lookup, right-click menus in Explorer, Finder and Linux
-   file managers.
+7. **CD extraction and desktop integration** (lookup and right-click menus
+   done): disc IDs and MusicBrainz/GnuDB lookup of ripped tracks
+   (`taper disc`, Tools › CD lookup); right-click menus in Finder (Quick
+   Actions), Explorer and Linux file managers (GNOME Files, Caja, Nemo,
+   Dolphin) for the everyday checks. Still to come: secure ripping.
 
 ## Building from source
 
@@ -338,6 +351,6 @@ TaperTools is an independent project, not affiliated with or endorsed by the
 authors of xACT, Trader's Little Helper, CD Wave or shntool. It contains none
 of their code, icons, images or text; where it matches shntool's output it
 does so by reimplementing the same behavior. VST® is a registered trademark
-of Steinberg Media Technologies GmbH. setlist.fm, phish.net, the Internet
+of Steinberg Media Technologies GmbH. setlist.fm, phish.net, MusicBrainz, GnuDB, the Internet
 Archive and the cloud storage services named here are trademarks of their
 owners and are named only to say what TaperTools works with.
