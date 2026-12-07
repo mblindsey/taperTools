@@ -11,7 +11,10 @@ or making them for files you already have.
 sure it plays all the way through. FLAC, WavPack and APE files also store a
 fingerprint (an [MD5](glossary.md#checksum)) of their audio when they're
 made; TaperTools checks the audio still matches it. A file that fails was
-damaged in copying or downloading: get it again from the source.
+damaged in copying or downloading: get it again from the source. A SHN
+file's [seek table](convert.md#shn-seek-tables) is checked against its audio
+too: a table that doesn't match makes players jump to the wrong place, and
+`taper skt add` makes a new one.
 
 "Decoded cleanly (no stored MD5)" means the file played through but has no
 fingerprint to compare against, which is normal for some older encoders.

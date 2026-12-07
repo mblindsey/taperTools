@@ -39,7 +39,8 @@ The LMA's rules, in short:
   soundboards, say). Check the band's notes on its LMA page first.
 - **Lossless only.** FLAC, WAV, AIFF or SHN, made from lossless masters.
   Don't put MP3s in the folder: TaperTools refuses to upload a folder that
-  has them. No stream rips or commercial releases.
+  has them, or Apple Lossless (`.m4a`) files, which the LMA doesn't take.
+  No stream rips or commercial releases.
 - **Venue, source and the setlist are required.** Write "unknown" for a
   venue or source you don't know.
 
@@ -69,7 +70,7 @@ Its rules, and what TaperTools checks before uploading:
   if the band has one, upload to the Live Music Archive instead. A band the
   archive hasn't heard of is fine, as long as it allows taping and sharing.
 - **FLAC (preferred), WAV or AIFF only.** Lossy files are refused, and so
-  are SHN, APE, WavPack and TTA: convert them to FLAC first in
+  are SHN, APE, WavPack, TTA and Apple Lossless: convert them to FLAC first in
   [Convert](convert.md).
 - **An info file.** The folder must hold the info `.txt` that
   [Render](render.md) writes; it becomes the item's description.

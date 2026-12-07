@@ -11,8 +11,8 @@ Fill in the boxes you want to set and press **Write tags to N files**.
 **Empty boxes leave the files' existing tags alone**, unless
 [Replace all tags](#replace-all-tags) is ticked.
 
-Tags can be written to FLAC, WavPack, APE, MP3, M4A, Ogg, Opus, WAV and
-AIFF files.
+Tags can be written to FLAC, WavPack, APE, MP3, M4A (AAC or Apple
+Lossless), Ogg, Opus, WAV and AIFF files.
 
 ## Loading tags from a file {#loading-tags}
 
@@ -79,7 +79,7 @@ the window lands here; on any other tab it goes to
 |---|---|---|
 | FLAC | A `PICTURE` block (type "front cover") | Nearly every player |
 | MP3 | An ID3v2 `APIC` frame | Nearly every player |
-| M4A / MP4 | The `covr` atom | Apple Music, iTunes, most players |
+| M4A / MP4 (AAC or ALAC) | The `covr` atom | Apple Music, iTunes, most players |
 | Ogg Vorbis, Opus | A `METADATA_BLOCK_PICTURE` comment | Most players |
 | WavPack, APE | The APEv2 item `Cover Art (Front)` | foobar2000, some others |
 | WAV, AIFF | An ID3v2 chunk at the end of the file | Some players; many ignore it |

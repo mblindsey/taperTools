@@ -66,7 +66,7 @@ fn float_refused_where_it_cannot_be_stored() {
     let dir = tempfile::tempdir().unwrap();
     let src = dir.path().join("f.wav");
     float_wav(&src, PcmFormat::float(44100, 2, 32), 4410);
-    for of in [OutputFormat::Flac, OutputFormat::Ape, OutputFormat::Shn, OutputFormat::Tta] {
+    for of in [OutputFormat::Flac, OutputFormat::Ape, OutputFormat::Shn, OutputFormat::Tta, OutputFormat::Alac] {
         let out = dir.path().join(format!("o.{}", of.extension()));
         let e = ops::convert(&src, &out, &OutputSpec { format: of, ..Default::default() }).unwrap_err();
         assert!(e.to_string().contains("floating-point"), "{of}: {e}");

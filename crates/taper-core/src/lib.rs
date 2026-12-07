@@ -13,8 +13,8 @@
 //! - [`audio`]: open any supported file by its contents ([`audio::open`]),
 //!   create any output format ([`audio::create`]), and the [`audio::PcmRead`]
 //!   / [`audio::PcmWrite`] traits every format implements.
-//! - [`wav`], [`aiff`], [`flac`], [`wavpack`], [`legacy`] (Shorten, Monkey's
-//!   Audio, TTA) and [`lossy`] (MP3, Vorbis, Opus encoders): one module per
+//! - [`wav`], [`aiff`], [`flac`], [`wavpack`], [`alac`] (Apple Lossless in
+//!   `.m4a`), [`legacy`] (Shorten, Monkey's Audio, TTA) and [`lossy`] (MP3, Vorbis, Opus encoders): one module per
 //!   format.
 //! - [`mod@format`]: [`PcmFormat`] and [`OutputFormat`].
 //!
@@ -63,6 +63,7 @@
 //! thousands of damaged files.
 
 pub mod aiff;
+pub mod alac;
 pub mod audio;
 pub mod bands;
 pub mod checksum;
@@ -93,6 +94,7 @@ pub mod render;
 pub mod resample;
 pub mod rip;
 pub mod setlists;
+pub mod shorten;
 pub mod silence;
 pub mod spectrum;
 pub mod tags;

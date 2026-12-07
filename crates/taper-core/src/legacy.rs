@@ -1,6 +1,7 @@
 //! Shorten (.shn), Monkey's Audio (.ape) and True Audio (.tta).
 //!
-//! Decoding uses pure-Rust codecs: `oxideav-shorten`, `ape-decoder` and
+//! Decoding uses pure-Rust codecs: TaperTools' own Shorten decoder (in
+//! [`crate::shorten`], which also makes seek tables), `ape-decoder` and
 //! `oxideav-tta`; encoding uses `oxideav-shorten`, `oxideav-ape` and
 //! `oxideav-tta`.
 //!
@@ -15,8 +16,9 @@
 //!
 //! Decoded audio is never held whole, so a two-hour set does not need
 //! gigabytes. Monkey's Audio and TTA are read from the file one frame at a
-//! time. Shorten has no frames or seek table and its decoder reads from a
-//! byte slice, so the compressed file is read into memory (about half the
+//! time. Shorten has no frames (its optional seek tables, see
+//! [`crate::shorten`], are for players) and its decoder reads from a byte
+//! slice, so the compressed file is read into memory (about half the
 //! size of the audio as WAV) and decoded block by block on a helper thread.
 //! Opening a Shorten file decodes it once to count its length (its header
 //! has none), keeping nothing.
@@ -47,7 +49,7 @@ use crate::format::PcmFormat;
 /// hostile file can make them hit an out-of-range index or an arithmetic
 /// overflow. Reading one bad file must report that file, not take the whole
 /// program down (in the GUI that would lose the user's other work).
-fn guard<T>(path: &Path, codec: &str, f: impl FnOnce() -> T) -> Result<T> {
+pub(crate) fn guard<T>(path: &Path, codec: &str, f: impl FnOnce() -> T) -> Result<T> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(f))
         .map_err(|_| Error::format(path, format!("{codec}: the file is damaged (the decoder gave up)")))
 }
@@ -133,46 +135,47 @@ fn shn_walk(
     bytes: &[u8],
     verbatim: &mut Vec<u8>,
     mut on_frames: impl FnMut(&[i32]) -> bool,
-) -> std::result::Result<oxideav_shorten::ShortenStreamHeader, String> {
-    use oxideav_shorten::DecodedBlock;
-    let mut dec = oxideav_shorten::StreamDecoder::new(bytes).map_err(|e| e.to_string())?;
-    let header = *dec.header();
-    let ch = header.channels as usize;
-    if ch == 0 || ch > 64 {
-        return Err(format!("unsupported channel count {ch}"));
-    }
-    let mut queues: Vec<VecDeque<i32>> = vec![VecDeque::new(); ch];
+) -> std::result::Result<crate::shorten::StreamInfo, String> {
+    use crate::shorten::Event;
+    let mut queues: Vec<VecDeque<i32>> = Vec::new();
     let mut inter = Vec::new();
-    while let Some(block) = dec.next_block().map_err(|e| e.to_string())? {
-        match block {
-            DecodedBlock::Verbatim { bytes } => {
-                let room = SHN_VERBATIM_KEEP.saturating_sub(verbatim.len());
-                verbatim.extend_from_slice(&bytes[..bytes.len().min(room)]);
-            }
-            DecodedBlock::Samples { channel, samples } => {
-                let q = queues.get_mut(channel).ok_or("block for a channel the stream doesn't have")?;
-                q.extend(samples);
-                if q.len() > SHN_MAX_SKEW {
-                    return Err("one channel runs far ahead of the others".into());
-                }
-                let n = queues.iter().map(VecDeque::len).min().unwrap_or(0);
-                if n == 0 {
-                    continue;
-                }
-                inter.clear();
-                inter.reserve(n * ch);
-                for _ in 0..n {
-                    for q in &mut queues {
-                        inter.push(q.pop_front().unwrap_or(0));
-                    }
-                }
-                if !on_frames(&inter) {
-                    break;
-                }
-            }
+    let mut failed = None;
+    let (info, _) = crate::shorten::walk(bytes, None, |ev| match ev {
+        Event::Header(h) => {
+            queues = vec![VecDeque::new(); h.channels as usize];
+            true
         }
+        Event::Verbatim(b) => {
+            let room = SHN_VERBATIM_KEEP.saturating_sub(verbatim.len());
+            verbatim.extend_from_slice(&b[..b.len().min(room)]);
+            true
+        }
+        Event::Block { channel, samples } => {
+            let q = &mut queues[channel];
+            q.extend(samples);
+            if q.len() > SHN_MAX_SKEW {
+                failed = Some("one channel runs far ahead of the others");
+                return false;
+            }
+            // Blocks come channel by channel: a frame is whole once the
+            // last channel's block is in.
+            let Some(n) = queues.iter().map(VecDeque::len).min().filter(|_| channel + 1 == queues.len()) else {
+                return true;
+            };
+            inter.clear();
+            inter.reserve(n * queues.len());
+            for _ in 0..n {
+                for q in &mut queues {
+                    inter.push(q.pop_front().unwrap_or(0));
+                }
+            }
+            on_frames(&inter)
+        }
+    })?;
+    if let Some(m) = failed {
+        return Err(m.into());
     }
-    Ok(header)
+    Ok(info)
 }
 
 /// What a counting pass over a Shorten file found.
@@ -532,17 +535,20 @@ pub enum LegacyCodec {
     Tta,
 }
 
-/// Monkey's Audio compression level: 1 (fast) to 5 (insane).
+/// Settings for the encoders in this module.
 #[derive(Clone, Debug)]
 pub struct LegacyOptions {
     /// Monkey's Audio compression level: 1 fast, 2 normal, 3 high, 4 extra
     /// high, 5 insane.
     pub ape_level: u8,
+    /// Append a seek table to mono and stereo Shorten files, as `shorten`
+    /// 3.x does by default (see [`crate::shorten`]).
+    pub shn_seek_table: bool,
 }
 
 impl Default for LegacyOptions {
     fn default() -> Self {
-        LegacyOptions { ape_level: 2 }
+        LegacyOptions { ape_level: 2, shn_seek_table: true }
     }
 }
 
@@ -555,6 +561,8 @@ pub struct LegacyWriter {
     rem: Vec<u8>,
     data_len: u64,
     enc: Encoder,
+    /// Append a Shorten seek table at `finish`.
+    seek_table: bool,
 }
 
 enum Encoder {
@@ -601,7 +609,8 @@ impl LegacyWriter {
         };
         // Create the file now so path errors show up before any work.
         File::create(path).at(path)?;
-        Ok(LegacyWriter { path: path.to_path_buf(), format, rem: Vec::new(), data_len: 0, enc })
+        let seek_table = codec == LegacyCodec::Shn && opts.shn_seek_table && format.channels <= 2;
+        Ok(LegacyWriter { path: path.to_path_buf(), format, rem: Vec::new(), data_len: 0, enc, seek_table })
     }
 
     /// Encode whole sample frames.
@@ -660,7 +669,7 @@ impl PcmWrite for LegacyWriter {
     }
 
     fn finish(self: Box<Self>) -> Result<()> {
-        let LegacyWriter { path, format, rem, data_len, enc } = *self;
+        let LegacyWriter { path, format, rem, data_len, enc, seek_table } = *self;
         if !rem.is_empty() {
             return Err(Error::format(&path, "PCM data ended in the middle of a sample frame"));
         }
@@ -682,6 +691,15 @@ impl PcmWrite for LegacyWriter {
             out.push(&p.data, p.bits).at(&path)?;
         }
         out.finish().at(&path)?.flush().at(&path)?;
+        if seek_table {
+            // Made from the finished stream, which is read back for it (the
+            // pieces above are bit strings, not yet bytes).
+            let shn = read_file(&path)?;
+            let table = guard(&path, "Shorten", || crate::shorten::build_table(&shn))?
+                .map_err(|e| Error::format(&path, format!("Shorten seek table: {e}")))?;
+            let mut f = std::fs::OpenOptions::new().append(true).open(&path).at(&path)?;
+            f.write_all(&table.to_appended_bytes()).at(&path)?;
+        }
         Ok(())
     }
 }
@@ -1011,7 +1029,21 @@ mod tests {
                 let len = (s.len() * f.bytes_per_sample() as usize) as u64;
                 let wav = crate::wav::canonical_header(f, len).unwrap();
                 let want = oxideav_shorten::encode_stream(&header, &raw, &wav).unwrap();
-                assert_eq!(encode(dir.path(), LegacyCodec::Shn, f, &s), want, "{ch} ch {bits}-bit, {frames} frames");
+                let got = encode(dir.path(), LegacyCodec::Shn, f, &s);
+                let what = format!("{ch} ch {bits}-bit, {frames} frames");
+                // Mono and stereo files end with a seek table, made from the stream.
+                let stream = match crate::shorten::appended(&got) {
+                    Some((at, table)) => {
+                        assert!(ch <= 2, "{what}: table on a {ch}-channel file");
+                        assert_eq!(table, crate::shorten::build_table(&want).unwrap(), "{what}");
+                        &got[..at]
+                    }
+                    None => {
+                        assert!(ch > 2, "{what}: no seek table");
+                        &got[..]
+                    }
+                };
+                assert_eq!(stream, &want[..], "{what}");
             }
         }
     }

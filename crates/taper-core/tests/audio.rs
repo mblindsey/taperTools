@@ -55,11 +55,13 @@ fn convert_roundtrips_all_formats_and_depths() {
             OutputFormat::Ape,
             OutputFormat::Shn,
             OutputFormat::Tta,
+            OutputFormat::Alac,
         ] {
             let supported = match of {
                 OutputFormat::Ape => bits <= 24 && ch <= 2,
                 OutputFormat::Shn => bits <= 16,
                 OutputFormat::Tta => bits == 16 || bits == 24,
+                OutputFormat::Alac => bits >= 16,
                 _ => true,
             };
             if !supported {
