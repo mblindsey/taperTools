@@ -21,6 +21,14 @@ other legacy formats. Utilities for older files (SHN, APE, TTA, WavPack,
 seek tables, CD sector boundary checks and the like) stay first-class:
 tapers still need them.
 
+CD ripping exists only to archive live recordings stored on CD-R and
+CD-RW, bit for bit and with error checking. It is not a tool for copying
+commercial CDs (or burned copies of them), so don't add lookups in
+commercial-disc databases (MusicBrainz, GnuDB/freedb, AccurateRip), ISRC or
+catalog-number handling, or other features aimed at commercial discs.
+Recordable DVD and Blu-ray discs are out of scope: shows on them are
+usually SHN or FLAC files, opened directly.
+
 ## Take extra care here
 These areas are easy to break and hard to notice. Read the surrounding code
 first, keep changes small, and test thoroughly (including real audio files):

@@ -1,9 +1,12 @@
 //! CD drives on Windows, through the CD-ROM class driver's own calls
-//! (`IOCTL_CDROM_READ_TOC_EX`, `IOCTL_CDROM_RAW_READ`) on `\\.\D:`. These
+//! (`IOCTL_CDROM_READ_TOC_EX` for the table of contents and CD-Text,
+//! `IOCTL_CDROM_RAW_READ` for audio, with C2 error bits or the raw
+//! subchannel) on `\\.\D:`. These
 //! work for any user, without administrator rights.
 
 use std::ffi::c_void;
 
+use super::details::SUBCHANNEL;
 use super::{parse_full_toc, Drive, DriveInfo, DriveToc, SECTOR};
 use crate::error::{Error, Result};
 
@@ -16,9 +19,16 @@ const OPEN_EXISTING: u32 = 3;
 const DRIVE_CDROM: u32 = 5;
 const IOCTL_CDROM_READ_TOC_EX: u32 = 0x0002_4054;
 const IOCTL_CDROM_RAW_READ: u32 = 0x0002_403E;
+const IOCTL_CDROM_SET_SPEED: u32 = 0x0002_4060;
 const IOCTL_STORAGE_QUERY_PROPERTY: u32 = 0x002D_1400;
-/// `TRACK_MODE_TYPE::CDDA`.
+/// `TRACK_MODE_TYPE`: `CDDA` (audio only), `RawWithC2` (audio, then 294
+/// bytes of C2 error bits and 2 more), `RawWithSubCode` (audio, then 96
+/// bytes of raw P-W subchannel).
 const CDDA: u32 = 2;
+const RAW_WITH_C2: u32 = 4;
+const RAW_WITH_SUBCODE: u32 = 5;
+const C2_BYTES: usize = 294;
+const C2_SECTOR: usize = SECTOR + 296;
 
 #[link(name = "kernel32")]
 extern "system" {
@@ -155,19 +165,72 @@ impl Drive for WinDrive {
         let input = [0x82u8, 1, 0, 0];
         let mut buf = vec![0u8; 4 + 11 * 300];
         self.ioctl(IOCTL_CDROM_READ_TOC_EX, &input, &mut buf)
-            .map_err(|e| Error::msg(format!("{}: no audio CD ({e})", self.path)))?;
+            .map_err(|e| Error::msg(format!("{}: {} ({e})", self.path, super::NO_DISC)))?;
         parse_full_toc(&buf)
     }
 
     fn read_audio(&mut self, lba: u32, buf: &mut [u8]) -> Result<()> {
         let n = buf.len() / SECTOR;
-        let info = RawReadInfo { disk_offset: lba as i64 * 2048, sector_count: n as u32, track_mode: CDDA };
+        self.raw_read(lba, n, CDDA, &mut buf[..n * SECTOR])
+    }
+
+    fn read_audio_c2(&mut self, lba: u32, buf: &mut [u8]) -> Result<Option<Vec<bool>>> {
+        let n = buf.len() / SECTOR;
+        let mut raw = vec![0u8; n * C2_SECTOR];
+        self.raw_read(lba, n, RAW_WITH_C2, &mut raw)?;
+        let mut flags = Vec::with_capacity(n);
+        for (i, s) in raw.chunks_exact(C2_SECTOR).enumerate() {
+            buf[i * SECTOR..(i + 1) * SECTOR].copy_from_slice(&s[..SECTOR]);
+            flags.push(s[SECTOR..SECTOR + C2_BYTES].iter().any(|&b| b != 0));
+        }
+        Ok(Some(flags))
+    }
+
+    fn read_cd_text(&mut self) -> Result<Option<Vec<u8>>> {
+        // CDROM_READ_TOC_EX: Format 5 (CD-Text). A disc without CD-Text
+        // answers with an error.
+        let input = [0x05u8, 0, 0, 0];
+        let mut buf = vec![0u8; 4 + 18 * 2048];
+        match self.ioctl(IOCTL_CDROM_READ_TOC_EX, &input, &mut buf) {
+            Ok(_) => Ok(Some(buf)),
+            Err(_) => Ok(None),
+        }
+    }
+
+    fn read_atip(&mut self) -> Result<Option<Vec<u8>>> {
+        // CDROM_READ_TOC_EX: Format 4 (ATIP); pressed discs answer with an error.
+        let mut buf = vec![0u8; 28];
+        Ok(self.ioctl(IOCTL_CDROM_READ_TOC_EX, &[0x04, 0, 0, 0], &mut buf).ok().map(|_| buf))
+    }
+
+    fn set_speed(&mut self, kbps: u16) -> Result<()> {
+        // CDROM_SET_SPEED: RequestType CdromSetSpeed (0), ReadSpeed and
+        // WriteSpeed in kB/s (write unchanged: maximum), default rotation.
+        let k = kbps.to_le_bytes();
+        let input = [0, 0, 0, 0, k[0], k[1], 0xFF, 0xFF, 0, 0, 0, 0];
+        self.ioctl(IOCTL_CDROM_SET_SPEED, &input, &mut []).map_err(|e| Error::msg(format!("{}: {e}", self.path)))?;
+        Ok(())
+    }
+
+    fn read_subchannel(&mut self, lba: u32) -> Result<[u8; SUBCHANNEL]> {
+        let mut raw = vec![0u8; SECTOR + SUBCHANNEL];
+        self.raw_read(lba, 1, RAW_WITH_SUBCODE, &mut raw)?;
+        let mut sub = [0u8; SUBCHANNEL];
+        sub.copy_from_slice(&raw[SECTOR..]);
+        Ok(sub)
+    }
+}
+
+impl WinDrive {
+    /// IOCTL_CDROM_RAW_READ of `n` sectors in `mode`.
+    fn raw_read(&self, lba: u32, n: usize, mode: u32, out: &mut [u8]) -> Result<()> {
+        // DiskOffset counts in 2048-byte units, whatever the sector size.
+        let info = RawReadInfo { disk_offset: lba as i64 * 2048, sector_count: n as u32, track_mode: mode };
         // SAFETY: RawReadInfo is plain data; viewing it as bytes is sound.
         let input = unsafe {
             std::slice::from_raw_parts((&info as *const RawReadInfo).cast::<u8>(), std::mem::size_of::<RawReadInfo>())
         };
-        self.ioctl(IOCTL_CDROM_RAW_READ, input, &mut buf[..n * SECTOR])
-            .map_err(|e| Error::msg(format!("{}: {e}", self.path)))?;
+        self.ioctl(IOCTL_CDROM_RAW_READ, input, out).map_err(|e| Error::msg(format!("{}: {e}", self.path)))?;
         Ok(())
     }
 }

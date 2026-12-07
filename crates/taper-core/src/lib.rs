@@ -49,8 +49,9 @@
 //!   band fan sites and pasted links. [`profile`]: saved taper profiles and settings.
 //! - [`integrate`]: right-click menus in Finder, Explorer and Linux file
 //!   managers that start the desktop app on the chosen files.
-//! - [`disc`]: audio CD tables of contents, their MusicBrainz, freedb and
-//!   AccurateRip IDs, and MusicBrainz / GnuDB lookups.
+//! - [`disc`]: audio CD tables of contents and the names of a disc's tracks.
+//!   [`rip`]: secure ripping of live recordings from CD-R: re-reads, C2
+//!   error pointers, CD-Text, pregaps and hidden tracks.
 //! - [`util`]: small helpers (natural sorting, safe file names, ...).
 //!
 //! # Untrusted input

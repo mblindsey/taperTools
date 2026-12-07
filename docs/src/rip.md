@@ -1,11 +1,20 @@
 # Rip a CD {#rip-a-cd}
 
-**Tools › Rip a CD** copies an audio CD to files, checking that the copy is
-exact. A scratched disc, or a drive that misreads now and then, can give a
-copy with clicks or dropouts that nothing else would warn you about; a
-*secure* rip finds and fixes those, or tells you where they are.
+**Tools › Rip a CD** copies a CD of live music to files, bit for bit, and
+checks that the copy is exact. It is made for archiving recordings that
+were stored or traded on CD-R and CD-RW: soundboard and audience tapes,
+FM broadcasts, a band's own discs. It is not for copying commercial CDs,
+so it doesn't look discs up in online databases; the disc's own CD-Text
+names the tracks.
 
-![Tools › Rip a CD with a drive chosen, its read offset, the disc looked up and ready to rip](images/tools-rip-cd.png)
+A worn or fading disc, or a drive that misreads now and then, can give a
+copy with clicks or dropouts that nothing else would warn you about. The
+same is true of a rip that wasn't gapless: a few samples of silence at
+each track boundary are heard as a click, much like a sector boundary
+error. A *secure*, gapless rip avoids both, or tells you exactly where the
+trouble is.
+
+![Tools › Rip a CD with a disc read: a CD-R with CD-Text names, its tracks and lengths, and the Rip button named after it](images/tools-rip-cd.png)
 
 ## The drive {#drive}
 
@@ -18,36 +27,34 @@ administrator rights are needed.
 ## Read offset {#read-offset}
 
 Every drive model starts reading a fixed number of samples early or late:
-its *read offset*. With the right correction, rips from any drive are
-identical to the sample, which is what lets AccurateRip compare them.
+its *read offset*. With the right correction, rips of the same disc from
+any drive are identical to the sample, so their checksums (`.ffp`) match.
 
-- If you know your drive's offset, type it in. AccurateRip keeps a
-  [list of drives and their offsets](http://www.accuraterip.com/driveoffsets.htm).
-- Or put a popular commercial CD in the drive (one many people will have
-  ripped) and click **Find offset**. TaperTools reads two of its tracks and
-  tries every possible offset against AccurateRip's checksums. A match with
-  a good confidence is the drive's offset.
-
-The offset is remembered for each drive. "not set yet" means it is still 0,
-which gives correct audio shifted by a few samples: fine for listening, but
-AccurateRip won't recognise the tracks.
+If you know your drive's offset, type it in; it is remembered for each
+drive. Published lists of drive read offsets give it for most models
+(search for your drive's model and "read offset"). Left at 0 ("not set"),
+the audio is correct but shifted by a few samples, which you can't hear;
+only checksums against other people's rips of the same disc differ.
 
 ## Ripping {#ripping}
 
-1. Click **Look up disc** to find the CD in MusicBrainz (and GnuDB, if your
-   profile has your [email for GnuDB](profiles.md#gnudb-email)), and choose
-   the matching release. This is optional; without it the tracks are
-   named "01 Track 01" and so on.
+1. Click **Read disc**. TaperTools shows what is in the drive: CD-R or
+   CD-RW, its CD-Text names, the tracks and their lengths, any hidden
+   audio before track 1, and tracks with pre-emphasis.
 2. Choose the format (FLAC is the usual choice) and the folder.
 3. Click **Rip**.
 
-A new folder named after the disc ("Artist - Album") gets:
+A new folder named after the disc ("Performer - Album" from its CD-Text,
+or "Audio CD" and the disc's ID) gets:
 
-- the tracks, tagged from the lookup;
-- a cue sheet, to burn an identical copy;
+- the tracks, tagged from the CD-Text (title, performer, album, track
+  numbers), so the [info file](info-file.md) starts with them;
+- a **cue sheet** that describes the disc exactly, gaps and flags
+  included, to burn an identical copy;
 - an `.ffp` for FLAC tracks;
-- a **log** with the drive, its offset, the disc's IDs, and for each track
-  its CRC, its AccurateRip checksums and result, and any problem spots.
+- a **log** with the drive, its offset and speed, the disc's table of
+  contents and gaps, and for each track its CRC, how well it is verified,
+  and any problem spots.
 
 The tracks are added to the Files tab. The log at the bottom of the window
 shows the summary.
@@ -55,42 +62,104 @@ shows the summary.
 ## Secure reading {#secure-reading}
 
 The whole disc is read twice. Where the two reads differ, that stretch is
-read again, up to 20 times, reading elsewhere on the disc in between so
-the drive can't just repeat what it has in its memory. A sector is
-accepted when three reads agree. One that never settles is kept as the
-most common version and listed in the log as **suspicious** (with its time
-in the track); one the drive can't read at all is left silent and listed as
-**unreadable**. Either way the log says where to listen.
+read again (up to 20 times; **Re-reads up to** changes it), reading
+elsewhere on the disc in between so the drive can't just repeat what it
+has in its memory. A sector is accepted when three reads agree. One that
+never settles is kept as the most common version and listed in the log as
+**suspicious** (with its time in the track); one the drive can't read at
+all is left silent and listed as **unreadable**. Either way the log says
+where to listen.
 
-**Quick (one read)** skips the second pass: about twice as fast, and still
-safe when AccurateRip confirms every track.
+Each track's **Check** in the log says how sure the copy is:
 
-## AccurateRip {#accuraterip}
+- **verified by re-read**: every sector read the same at least twice. The
+  copy is exact.
+- **unverified (read once)**: **Quick (one read)** was on. It is about
+  twice as fast, but nothing compared the reads. Leave it off for
+  archiving.
+- **NOT verified**: some sectors never read the same twice, or couldn't be
+  read. Their times are listed: listen there, try another drive, a lower
+  speed, or a cleaned disc.
 
-[AccurateRip](http://www.accuraterip.com) is a database of checksums from
-other people's rips. TaperTools works out each track's checksums and asks
-the database for the disc (only the disc's IDs are sent):
+## C2 error pointers {#c2-error-pointers}
 
-- **accurately ripped (confidence N)**: N other rips gave the same result.
-  Your copy is almost certainly perfect.
-- **NOT matching**: others' rips differ. The disc may be damaged, the read
-  offset wrong, or yours may be a different pressing.
-- **disc not in the database**: rare or self-made discs, such as most
-  traded CDRs. Rely on the secure reading then.
+Most drives can say which bytes they couldn't correct after the disc's
+own error correction: *C2 error pointers*. They are an early sign of a
+CD-R whose dye is fading. With **Use C2 error pointers** on (the default),
+a sector the drive flags is read again even when two reads agree, and
+flagged copies don't count as votes. The log says whether the drive had
+them, and lists flagged spots per track. A few drives flag sectors that
+are fine; for those, turn it off (`--no-c2`).
 
-## Not supported yet {#limits}
+## Gaps and hidden tracks {#gaps-and-hidden-tracks}
 
-Hidden audio before track 1 (noted in the log), ISRCs and index marks from
-the disc's subchannel, and the drive's C2 error reports aren't used. Discs
-with pre-emphasis are flagged in the log; use
-[De-emphasize](tools.md#de-emphasis) on those tracks.
+Most traded CD-Rs were burned *disc-at-once* (DAO): one track runs
+straight into the next, with no gap. TaperTools reads the disc as one
+continuous stretch, so the track files join back together without a
+single sample added or lost, and a show split mid-song plays on without a
+click.
+
+Discs burned *track-at-once* (TAO) have a 2-second gap before every
+track, and some discs have gaps of other lengths. TaperTools finds each
+track's gap (its *pregap*, index 00) from the disc's subchannel. The
+audio of a gap stays at the end of the track before it, as on the disc,
+and the cue sheet records where each gap starts (`INDEX 00`), so burning
+the cue sheet gives back the same disc. The log's **Gaps** line says what
+kind of disc it is: gapless (DAO), 2 seconds before every track (TAO), or
+as listed in the table of contents.
+
+Audio before track 1 that a player only reaches by rewinding (a *hidden
+track*) is ripped as track 00, "Hidden track", and the cue sheet puts it
+back in front of track 1. Some drives can't read it; the log says so. If
+it is all silence, no file is made and the cue sheet keeps the gap
+(`PREGAP`).
+
+## CD-Text {#cd-text}
+
+Many CD burners wrote the album, performer and track titles onto the disc
+itself as *CD-Text*. TaperTools reads it and uses it for the folder and
+file names and the tags. Without CD-Text the tracks are named "01 Track
+01" and so on; name them afterwards with [Edit tags](tags.md) or a
+[setlist](show-info.md).
+
+## Pre-emphasis {#pre-emphasis}
+
+A few CDs (and DAT transfers) were mastered with *pre-emphasis*, a treble
+boost that CD players undo on playback when the disc's flag says so. Read
+disc and the log name the tracks that have it.
+
+- Left as is (the default), the tracks are kept exactly as on the disc,
+  and the cue sheet flags them (`FLAGS PRE`): the faithful archive.
+  Software that doesn't honour the flag plays them too bright.
+- With **Remove it (de-emphasize)** ticked (`--deemphasize`), the boost is
+  removed while ripping, so the files sound right anywhere. The log still
+  gives each track's CRC as read from the disc.
+
+You can also de-emphasize later with [De-emphasize](tools.md#de-emphasis).
+
+## CD-RW and worn discs {#cd-rw-and-worn-discs}
+
+A CD-RW reflects about a third as much light as a CD-R, so it is harder to
+read. TaperTools tells CD-R from CD-RW by the disc itself, and reads a
+CD-RW at 4x with at least 40 re-reads. Drives made before about 1998
+(without "MultiRead") often can't read CD-RW at all: TaperTools says so
+instead of reading garbage. Try another drive.
+
+**Speed** sets the read speed for any disc. A slower speed often helps a
+worn, scratched or fading CD-R too. After the rip the drive is set back
+to full speed.
+
+Recordable DVDs and Blu-ray discs of shows usually hold `.shn` or `.flac`
+files rather than audio tracks: copy those files off the disc and open
+them in TaperTools directly.
 
 ## From the command line {#command-line}
 
 ```sh
-taper rip --list                      # the drives
-taper rip --find-offset               # find and save the drive's offset
-taper rip --offset 6 -d ~/Music       # rip (FLAC), saving the offset
-taper rip --tracks 2,5-7 --burst      # some tracks, one read
-taper rip -f wav --no-lookup --pick 2 # options: format, lookup, match
+taper rip --list                        # the drives
+taper rip --offset 6 -d ~/Music         # rip (FLAC), saving the drive's offset
+taper rip --speed 4 --max-rereads 60    # a worn disc: slower, more re-reads
+taper rip --deemphasize                 # remove pre-emphasis while ripping
+taper rip --tracks 2,5-7 --burst        # some tracks, one read
+taper rip -f wav --no-c2                # WAV, without C2 error pointers
 ```

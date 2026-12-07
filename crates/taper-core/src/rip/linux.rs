@@ -1,5 +1,7 @@
 //! CD drives on Linux, through the SCSI generic interface (`SG_IO` on
-//! `/dev/sr0`, ...). Reading needs read access to the device, which
+//! `/dev/sr0`, ...), with the MMC commands every CD drive knows: READ TOC
+//! (the table of contents, and CD-Text), READ CD (audio, with C2 error
+//! bits or the raw subchannel). Reading needs read access to the device, which
 //! members of the `cdrom` (Debian, Ubuntu) or `optical` (Arch, Fedora)
 //! group have.
 
@@ -7,6 +9,7 @@ use std::fs::File;
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::io::AsRawFd;
 
+use super::details::SUBCHANNEL;
 use super::{parse_full_toc, Drive, DriveInfo, DriveToc, SECTOR};
 use crate::error::{Error, Result};
 
@@ -38,6 +41,7 @@ struct SgIoHdr {
 }
 
 const SG_IO: libc::c_ulong = 0x2285;
+const SG_DXFER_NONE: i32 = -1;
 const SG_DXFER_FROM_DEV: i32 = -3;
 /// The command failed if this bit of `info` is set.
 const SG_INFO_CHECK: u32 = 0x1;
@@ -70,7 +74,7 @@ impl LinuxDrive {
         let mut sense = [0u8; 32];
         let mut h = SgIoHdr {
             interface_id: b'S' as i32,
-            dxfer_direction: SG_DXFER_FROM_DEV,
+            dxfer_direction: if buf.is_empty() { SG_DXFER_NONE } else { SG_DXFER_FROM_DEV },
             cmd_len: cdb.len() as u8,
             mx_sb_len: sense.len() as u8,
             iovec_count: 0,
@@ -128,18 +132,76 @@ impl Drive for LinuxDrive {
         let mut buf = vec![0u8; 4 + 11 * 300];
         let len = buf.len() as u16;
         let cdb = [0x43, 0x02, 0x02, 0, 0, 0, 1, (len >> 8) as u8, len as u8, 0];
-        self.command(&cdb, &mut buf, 10_000)
-            .map_err(|_| Error::msg(format!("{}: no audio CD in the drive", self.path)))?;
+        self.command(&cdb, &mut buf, 10_000).map_err(|_| Error::msg(format!("{}: {}", self.path, super::NO_DISC)))?;
         parse_full_toc(&buf)
     }
 
     fn read_audio(&mut self, lba: u32, buf: &mut [u8]) -> Result<()> {
         let n = (buf.len() / SECTOR) as u32;
-        // READ CD: sector type CD-DA, user data only.
-        let l = lba.to_be_bytes();
-        let cdb = [0xBE, 0x04, l[0], l[1], l[2], l[3], (n >> 16) as u8, (n >> 8) as u8, n as u8, 0x10, 0, 0];
-        self.command(&cdb, &mut buf[..n as usize * SECTOR], 30_000)
+        self.command(&read_cd(lba, n, 0x10, 0), &mut buf[..n as usize * SECTOR], 30_000)
     }
+
+    fn read_audio_c2(&mut self, lba: u32, buf: &mut [u8]) -> Result<Option<Vec<bool>>> {
+        let n = buf.len() / SECTOR;
+        // User data plus the 294 bytes of C2 error bits per sector.
+        let mut raw = vec![0u8; n * (SECTOR + C2_BYTES)];
+        self.command(&read_cd(lba, n as u32, 0x12, 0), &mut raw, 30_000)?;
+        let mut flags = Vec::with_capacity(n);
+        for (i, s) in raw.chunks_exact(SECTOR + C2_BYTES).enumerate() {
+            buf[i * SECTOR..(i + 1) * SECTOR].copy_from_slice(&s[..SECTOR]);
+            flags.push(s[SECTOR..].iter().any(|&b| b != 0));
+        }
+        Ok(Some(flags))
+    }
+
+    fn read_cd_text(&mut self) -> Result<Option<Vec<u8>>> {
+        // READ TOC/PMA/ATIP format 5: first the length, then all of it.
+        // Drives answer a disc without CD-Text with an error.
+        let mut head = [0u8; 4];
+        if self.command(&[0x43, 0, 0x05, 0, 0, 0, 0, 0, 4, 0], &mut head, 5_000).is_err() {
+            return Ok(None);
+        }
+        let len = (u16::from_be_bytes([head[0], head[1]]) as usize + 2).min(0xFFFE);
+        if len <= 4 {
+            return Ok(None);
+        }
+        let mut buf = vec![0u8; len];
+        let l = len as u16;
+        self.command(&[0x43, 0, 0x05, 0, 0, 0, 0, (l >> 8) as u8, l as u8, 0], &mut buf, 10_000)?;
+        Ok(Some(buf))
+    }
+
+    fn read_atip(&mut self) -> Result<Option<Vec<u8>>> {
+        // READ TOC/PMA/ATIP format 4; pressed discs answer with an error.
+        let mut buf = vec![0u8; 28];
+        Ok(self.command(&[0x43, 0, 0x04, 0, 0, 0, 0, 0, 28, 0], &mut buf, 5_000).ok().map(|_| buf))
+    }
+
+    fn set_speed(&mut self, kbps: u16) -> Result<()> {
+        // SET CD SPEED: read speed in kB/s, write speed unchanged (maximum).
+        let k = kbps.to_be_bytes();
+        self.command(&[0xBB, 0, k[0], k[1], 0xFF, 0xFF, 0, 0, 0, 0, 0, 0], &mut [], 10_000)
+    }
+
+    fn read_subchannel(&mut self, lba: u32) -> Result<[u8; SUBCHANNEL]> {
+        // User data plus raw P-W subchannel (sub-channel selection 001b).
+        let mut raw = vec![0u8; SECTOR + SUBCHANNEL];
+        self.command(&read_cd(lba, 1, 0x10, 0x01), &mut raw, 10_000)?;
+        let mut sub = [0u8; SUBCHANNEL];
+        sub.copy_from_slice(&raw[SECTOR..]);
+        Ok(sub)
+    }
+}
+
+/// Bytes of C2 error bits per sector (one bit per byte of audio).
+const C2_BYTES: usize = 294;
+
+/// A READ CD command for CD-DA sectors: `fields` says what of each sector
+/// comes back (0x10 user data, 0x02 C2 error bits), `sub` which subchannel
+/// (0 none, 1 raw P-W).
+fn read_cd(lba: u32, n: u32, fields: u8, sub: u8) -> [u8; 12] {
+    let l = lba.to_be_bytes();
+    [0xBE, 0x04, l[0], l[1], l[2], l[3], (n >> 16) as u8, (n >> 8) as u8, n as u8, fields, sub, 0]
 }
 
 /// `/dev/sr0`, `/dev/sr1`, ...: the kernel's names for optical drives.

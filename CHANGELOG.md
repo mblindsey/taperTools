@@ -43,20 +43,30 @@
   it, and **Add to notes** puts the recorder and start time in the info
   file. The **Editor** offers the recorder's marks as suggested splits.
 
-### Added: secure CD ripping
-- **Tools › Rip a CD** and **`taper rip`** rip audio CDs securely: every
+### Added: secure CD ripping for live recordings on CD-R and CD-RW
+- **Tools › Rip a CD** and **`taper rip`** rip CDs of live music (traded
+  and home-burned CD-Rs and CD-RWs) as exactly as the disc allows: every
   sector is read twice, and where the reads differ that stretch is read
-  again (up to 20 times, with the drive's cache flushed in between) until
-  three reads agree. Sectors that never settle or can't be read are listed
-  in the log with their times.
-- The drive's **read offset** is corrected; it's remembered per drive, and
-  **Find offset** (`--find-offset`) works it out from any CD in the
-  AccurateRip database.
-- Every track is checked against **AccurateRip**. Tracks are named and
-  tagged from a MusicBrainz/GnuDB lookup; a log, a cue sheet and an `.ffp`
-  go with them, and the tracks join the Files tab.
+  again (up to 20 times, configurable, with the drive's cache flushed in
+  between) until three reads agree. Each track is marked **verified by
+  re-read**, **unverified** (one quick read) or with its problem spots.
+- **C2 error pointers**, where the drive has them: sectors the drive flags
+  as uncorrectable (fading CD-R dye) are re-read even when two reads agree.
+  Suspicious and unreadable sectors are listed in the log with their times.
+- **Gapless discs stay gapless**: the disc is read as one stretch, with no
+  silence added. Pregaps are found from the subchannel and kept in the cue
+  sheet (`INDEX 00`), discs burned track-at-once (2-second gaps) are
+  recognised, and **hidden audio before track 1** is ripped as track 00.
+- **CD-Text** names the folder and tracks and goes into the tags (so the
+  info file starts with it). **Pre-emphasis** is flagged (cue sheet
+  `FLAGS PRE`), or removed on request (`--deemphasize`).
+- **CD-RW** is recognised and read more slowly (4x) with more re-reads;
+  `--speed` sets the speed for any disc.
+- The drive's **read offset** is corrected and remembered per drive.
 - Linux (SCSI generic), macOS (the CD media calls) and Windows (the CD-ROM
   driver's raw reads, no administrator rights), with no extra libraries.
+- Ripping is for archiving live music: TaperTools doesn't look discs up in
+  databases of commercial CDs.
 
 ### Added: Apple Lossless (ALAC)
 - TaperTools reads and writes **Apple Lossless** in `.m4a` files: Convert,
@@ -112,16 +122,6 @@
   it all out again.
 - **`taper integrate install|uninstall|status`** does the same from the
   command line.
-
-### Added: CD lookup in MusicBrainz and GnuDB
-- **Tools › CD lookup** works out a CD's MusicBrainz, freedb and
-  AccurateRip disc IDs from its tracks (one file per track, in order) and
-  looks up the artist, album and track names. Choose a match and **Write
-  these tags to the files**.
-- MusicBrainz needs no account. GnuDB is asked too when your profile has
-  an **Email for GnuDB CD lookups** (GnuDB requires the user's own address).
-- **`taper disc id`** and **`taper disc lookup [--tag N] [--titles FILE]`**
-  do the same from the command line, also for a single file with `--cue`.
 
 ### Added: CLAP and Audio Unit plugins
 - **CLAP plugins** on every system, beside VST3: found in the standard CLAP

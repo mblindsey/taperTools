@@ -1,67 +1,77 @@
-//! Tools › CD lookup: the disc IDs of the Files tab's tracks, and their
-//! names from MusicBrainz (and GnuDB, with the profile's email address),
-//! written to the files' tags on request. The work is in
-//! [`taper_core::disc`].
-//!
-//! Tools › Rip a CD: secure ripping from a drive, with a lookup for names
-//! and an AccurateRip check ([`taper_core::rip`]). The ripped tracks join
-//! the Files tab.
+//! Tools › Rip a CD: secure ripping of live recordings from CD-R and CD-RW
+//! ([`taper_core::rip`]). "Read disc" shows what is in the drive (CD-R or
+//! CD-RW, its CD-Text names, tracks, pre-emphasis) before ripping; the
+//! ripped tracks join the Files tab.
 
 use std::path::PathBuf;
 
 use eframe::egui;
-use taper_core::disc::{self, DiscInfo};
+use taper_core::disc::{DiscInfo, LEAD_IN};
 use taper_core::ops::OutputSpec;
-use taper_core::rip::{self, DriveInfo, Progress, ReadOptions, RipOptions};
-use taper_core::tags::{self, WriteMode};
+use taper_core::rip::details::{self, Medium};
+use taper_core::rip::{self, DriveInfo, Progress, ReadOptions, RipOptions, CD_RW_SPEED};
 use taper_core::OutputFormat;
 
 use crate::help::HelpExt;
 use crate::{App, Msg, Reporter};
 
-/// The CD sections' state.
+/// What "Read disc" found in a drive.
+#[derive(Clone, Debug)]
+pub struct DiscPreview {
+    /// The drive it was read from.
+    pub drive: String,
+    pub medium: Medium,
+    /// Names from the disc's CD-Text.
+    pub names: Option<DiscInfo>,
+    /// Audio tracks: number and length in sectors.
+    pub tracks: Vec<(u8, u32)>,
+    /// Tracks recorded with pre-emphasis.
+    pub emphasized: Vec<u8>,
+    /// Sectors of audio before track 1 (a hidden track).
+    pub hidden: u32,
+}
+
+/// The Rip a CD section's state.
 pub struct CdState {
-    /// Matches from the last lookup, and which one is chosen.
-    pub matches: Vec<DiscInfo>,
-    pub chosen: usize,
-    /// The files the matches are for, in disc order (empty: the disc in
-    /// the drive).
-    pub files: Vec<std::path::PathBuf>,
-    /// Rip a CD: the drives found (None until looked for), the chosen one,
-    /// its read offset, and the rip settings.
+    /// The drives found (None until looked for), and the chosen one.
     pub drives: Option<Vec<DriveInfo>>,
     pub drive: usize,
+    /// The chosen drive's read offset, and the drive it is for.
     pub offset: i32,
-    /// The drive whose offset `offset` shows.
     pub offset_for: String,
     pub burst: bool,
+    pub c2: bool,
+    pub max_rereads: u32,
+    /// Read speed as a multiple of 1x; 0 chooses (4x for CD-RW).
+    pub speed: u16,
     pub format: Option<OutputFormat>,
     pub out_dir: Option<PathBuf>,
-    pub accuraterip: bool,
-    /// Matches in `matches` are for the disc in the drive.
-    pub matches_for_drive: bool,
+    pub deemphasize: bool,
+    /// The disc last read with Read disc.
+    pub disc: Option<DiscPreview>,
 }
 
 impl Default for CdState {
     fn default() -> Self {
+        let r = ReadOptions::default();
         CdState {
-            matches: Vec::new(),
-            chosen: 0,
-            files: Vec::new(),
             drives: None,
             drive: 0,
             offset: 0,
             offset_for: String::new(),
             burst: false,
+            c2: r.c2,
+            max_rereads: r.max_rereads,
+            speed: 0,
             format: None,
             out_dir: None,
-            accuraterip: true,
-            matches_for_drive: false,
+            deemphasize: false,
+            disc: None,
         }
     }
 }
 
-/// Rip a CD's progress, for the log and the progress bar.
+/// A rip's progress, for the log and the progress bar.
 fn report(r: &Reporter, p: Progress) {
     match p {
         Progress::Stage(s) => r.line(format!("{s}...")),
@@ -70,96 +80,51 @@ fn report(r: &Reporter, p: Progress) {
     }
 }
 
-impl App {
-    pub(crate) fn cd_lookup_section(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        ui.label(
-            "The Files tab's files, in order, as the tracks of one CD (CD audio, one file per track): \
-             their disc IDs, and the artist, album and track names MusicBrainz has for the disc.",
-        );
-        let files = self.lossless_targets();
-        let email =
-            self.selected_profile.as_deref().and_then(|n| self.store.get(n)).and_then(|p| p.gnudb_email.clone());
-        let has_email = email.is_some();
-        ui.horizontal(|ui| {
-            if ui
-                .add_enabled(
-                    !self.busy() && !files.is_empty(),
-                    egui::Button::new(format!("Look up {} tracks", files.len())),
-                )
-                .help("cd.lookup")
-                .clicked()
-            {
-                self.cd.matches.clear();
-                self.cd.matches_for_drive = false;
-                self.cd.files = files.clone();
-                self.start(ctx, "CD lookup", move |r| {
-                    let (toc, warnings) = match disc::toc_from_files(&files, None) {
-                        Ok(t) => t,
-                        Err(e) => {
-                            r.line(format!("FAILED  {e}"));
-                            return false;
-                        }
-                    };
-                    for w in warnings {
-                        r.line(format!("Warning: {w}"));
-                    }
-                    let (a1, a2) = toc.accuraterip_ids();
-                    r.line(format!(
-                        "Disc IDs: MusicBrainz {}, freedb {:08x}, AccurateRip {a1:08x}-{a2:08x}",
-                        toc.musicbrainz_id(),
-                        toc.freedb_id()
-                    ));
-                    match disc::lookup(&toc, email.as_deref()) {
-                        Ok(found) => {
-                            r.line(format!(
-                                "{} match{} in MusicBrainz{}",
-                                found.len(),
-                                if found.len() == 1 { "" } else { "es" },
-                                if email.is_some() { " and GnuDB" } else { "" }
-                            ));
-                            r.send(Msg::Disc(found));
-                            true
-                        }
-                        Err(e) => {
-                            r.line(format!("FAILED  {e}"));
-                            false
-                        }
-                    }
-                });
-            }
-            if !has_email {
-                ui.weak("GnuDB too: add your email to the profile (Show info › Edit profiles).").help("cd.gnudb");
-            }
-        });
-        if self.cd.matches.is_empty() || self.cd.matches_for_drive {
-            return;
-        }
-        ui.separator();
-        self.matches_list(ui);
-        let Some(d) = self.cd.matches.get(self.cd.chosen).cloned() else { return };
-        let files = self.cd.files.clone();
-        if ui
-            .add_enabled(
-                !self.busy() && files.len() == d.tracks.len(),
-                egui::Button::new("Write these tags to the files"),
-            )
-            .help("cd.write_tags")
-            .clicked()
-        {
-            self.start(ctx, "CD tags", move |r| {
-                crate::each(&r, &files, |f| {
-                    let i = files.iter().position(|x| x == f).unwrap_or(0);
-                    tags::write(f, &disc::track_tags(&d, i), WriteMode::Merge).map_err(crate::s)?;
-                    Ok(d.tracks.get(i).map(|t| t.title.clone()).unwrap_or_default())
-                })
-            });
-        }
-    }
+/// Reads what is in the drive, without its audio.
+fn read_disc(path: &str) -> taper_core::Result<DiscPreview> {
+    let mut drv = rip::open(path)?;
+    let dtoc = drv.read_toc()?;
+    let toc = &dtoc.toc;
+    let medium = details::parse_atip(drv.read_atip().ok().flatten().as_deref());
+    let tracks: Vec<(u8, u32)> =
+        toc.tracks.iter().enumerate().filter(|(_, t)| t.audio).map(|(i, t)| (t.number, toc.track_sectors(i))).collect();
+    let names = drv
+        .read_cd_text()
+        .ok()
+        .flatten()
+        .and_then(|b| details::parse_cd_text(&b))
+        .map(|t| t.to_disc_info(tracks.len()));
+    Ok(DiscPreview {
+        drive: path.to_string(),
+        medium,
+        names,
+        emphasized: dtoc.emphasized(),
+        hidden: toc.tracks.first().map_or(0, |t| t.start.saturating_sub(LEAD_IN)),
+        tracks,
+    })
+}
 
+/// "1-5, 7" from track numbers.
+fn ranges(v: &[u8]) -> String {
+    let mut out: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < v.len() {
+        let mut j = i;
+        while j + 1 < v.len() && v[j + 1] == v[j] + 1 {
+            j += 1;
+        }
+        out.push(if i == j { v[i].to_string() } else { format!("{}-{}", v[i], v[j]) });
+        i = j + 1;
+    }
+    out.join(", ")
+}
+
+impl App {
     pub(crate) fn rip_section(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         ui.label(
-            "Rips an audio CD securely: every sector is read twice and re-read where the reads differ, the drive's \
-             read offset is corrected, and each track is checked against AccurateRip. The tracks join the Files tab.",
+            "Rips a CD of live music (a traded or home-burned CD-R or CD-RW) as exactly as the disc allows: every \
+             sector is read twice and re-read where the reads differ, gaps and CD-Text are kept, and the log says \
+             where any trouble was. The tracks join the Files tab.",
         );
         if self.cd.drives.is_none() {
             self.cd.drives = Some(rip::drives());
@@ -204,34 +169,8 @@ impl App {
                 let _ = self.store.save();
             }
             if !known {
-                ui.colored_label(egui::Color32::from_rgb(220, 160, 60), "not set yet").help("rip.offset");
+                ui.weak("not set: the rip isn't offset-corrected").help("rip.offset");
             }
-            if ui.add_enabled(!busy, egui::Button::new("Find offset")).help("rip.find_offset").clicked() {
-                let path = d.path.clone();
-                self.start(ctx, "Find read offset", move |r| {
-                    let found =
-                        rip::open(&path).and_then(|mut drv| rip::detect_offset(drv.as_mut(), &mut |p| report(&r, p)));
-                    match found {
-                        Ok(v) if !v.is_empty() => {
-                            for (o, c) in v.iter().take(5) {
-                                r.line(format!("  offset {o:+}: confidence {c}"));
-                            }
-                            r.line(format!("Read offset: {:+} (confidence {})", v[0].0, v[0].1));
-                            r.send(Msg::DriveOffset(v[0].0));
-                            true
-                        }
-                        Ok(_) => {
-                            r.line("FAILED  no offset matched AccurateRip with this disc; try another popular CD");
-                            false
-                        }
-                        Err(e) => {
-                            r.line(format!("FAILED  {e}"));
-                            false
-                        }
-                    }
-                });
-            }
-            ui.hyperlink_to("AccurateRip's drive list", "http://www.accuraterip.com/driveoffsets.htm");
         });
         ui.horizontal(|ui| {
             ui.label("Format").help("rip.format");
@@ -247,45 +186,43 @@ impl App {
                     ui.selectable_value(f, o, o.extension().to_uppercase());
                 }
             });
+            ui.label("Speed").help("rip.speed");
+            let speed_text = |s: u16| if s == 0 { format!("Auto ({CD_RW_SPEED}x for CD-RW)") } else { format!("{s}x") };
+            egui::ComboBox::from_id_salt("rip_speed").selected_text(speed_text(self.cd.speed)).show_ui(ui, |ui| {
+                for s in [0u16, 1, 2, 4, 8, 16, 24] {
+                    ui.selectable_value(&mut self.cd.speed, s, speed_text(s));
+                }
+            });
+        });
+        ui.horizontal(|ui| {
             ui.checkbox(&mut self.cd.burst, "Quick (one read)").help("rip.burst");
-            ui.checkbox(&mut self.cd.accuraterip, "Check with AccurateRip").help("rip.accuraterip");
+            ui.checkbox(&mut self.cd.c2, "Use C2 error pointers").help("rip.c2");
+            ui.label("Re-reads up to").help("rip.max_rereads");
+            ui.add(egui::DragValue::new(&mut self.cd.max_rereads).range(1..=200)).help("rip.max_rereads");
         });
         let music = dirs_music().map(|d| d.display().to_string()).unwrap_or_else(|| "your Music folder".into());
         crate::pick_dir_button_or(ui, "Into folder:", "rip.out_dir", &mut self.cd.out_dir, &music);
-        let email =
-            self.selected_profile.as_deref().and_then(|n| self.store.get(n)).and_then(|p| p.gnudb_email.clone());
+        let disc = self.cd.disc.clone().filter(|p| p.drive == d.path);
         ui.horizontal(|ui| {
-            if ui.add_enabled(!busy, egui::Button::new("Look up disc")).help("rip.lookup").clicked() {
-                self.cd.matches.clear();
-                self.cd.files.clear();
-                self.cd.matches_for_drive = true;
+            if ui.add_enabled(!busy, egui::Button::new("Read disc")).help("rip.read_disc").clicked() {
+                self.cd.disc = None;
                 let path = d.path.clone();
-                self.start(ctx, "CD lookup", move |r| {
-                    let toc = match rip::open(&path).and_then(|mut drv| drv.read_toc()) {
-                        Ok(t) => t.toc,
-                        Err(e) => {
-                            r.line(format!("FAILED  {e}"));
-                            return false;
-                        }
-                    };
-                    r.line(format!("{} tracks; MusicBrainz disc ID {}", toc.tracks.len(), toc.musicbrainz_id()));
-                    match disc::lookup(&toc, email.as_deref()) {
-                        Ok(found) => {
-                            r.line(format!("{} matches", found.len()));
-                            r.send(Msg::Disc(found));
-                            true
-                        }
-                        Err(e) => {
-                            r.line(format!("FAILED  {e}"));
-                            false
-                        }
+                self.start(ctx, "Read disc", move |r| match read_disc(&path) {
+                    Ok(p) => {
+                        let names = p.names.as_ref().map(|n| format!("; CD-Text: {} - {}", n.artist, n.title));
+                        r.line(format!("{}, {} tracks{}", p.medium.name(), p.tracks.len(), names.unwrap_or_default()));
+                        r.send(Msg::Disc(Box::new(p)));
+                        true
+                    }
+                    Err(e) => {
+                        r.line(format!("FAILED  {e}"));
+                        false
                     }
                 });
             }
-            let chosen = self.cd.matches_for_drive.then(|| self.cd.matches.get(self.cd.chosen).cloned()).flatten();
-            let label = match &chosen {
-                Some(m) => format!("Rip \u{201c}{} - {}\u{201d}", m.artist, m.title),
-                None => "Rip".to_string(),
+            let label = match disc.as_ref().and_then(|p| p.names.as_ref()) {
+                Some(n) if !n.title.is_empty() => format!("Rip \u{201c}{}\u{201d}", n.title),
+                _ => "Rip".to_string(),
             };
             if ui.add_enabled(!busy, egui::Button::new(label)).help("rip.rip").clicked() {
                 self.store.drive_offsets.insert(d.name.clone(), self.cd.offset);
@@ -293,12 +230,18 @@ impl App {
                 let format = self.cd.format.unwrap_or(OutputFormat::Flac);
                 let opts = RipOptions {
                     offset: self.cd.offset,
-                    read: ReadOptions { secure: !self.cd.burst, ..Default::default() },
+                    read: ReadOptions {
+                        secure: !self.cd.burst,
+                        c2: self.cd.c2,
+                        max_rereads: self.cd.max_rereads,
+                        ..Default::default()
+                    },
                     spec: OutputSpec { format, ..Default::default() },
                     dir: self.cd.out_dir.clone().or_else(dirs_music).unwrap_or_else(|| PathBuf::from(".")),
-                    info: chosen,
+                    info: None,
                     tracks: Vec::new(),
-                    accuraterip: self.cd.accuraterip,
+                    deemphasize: self.cd.deemphasize,
+                    speed: (self.cd.speed > 0).then_some(self.cd.speed),
                 };
                 let path = d.path.clone();
                 self.start(ctx, "Rip", move |r| {
@@ -322,35 +265,56 @@ impl App {
                 });
             }
         });
-        if self.cd.matches_for_drive && !self.cd.matches.is_empty() {
-            self.matches_list(ui);
+        if let Some(p) = disc {
+            self.disc_preview(ui, &p);
         }
     }
 
-    /// The lookup's matches, to choose one, and the chosen one's tracks.
-    fn matches_list(&mut self, ui: &mut egui::Ui) {
-        for (i, d) in self.cd.matches.iter().enumerate() {
-            let mut extra: Vec<String> = d.date.iter().cloned().collect();
-            extra.extend(d.detail.iter().cloned());
-            if let Some((n, of)) = d.disc {
-                extra.push(format!("disc {n} of {of}"));
+    /// What Read disc found: the medium, names, tracks, and pre-emphasis.
+    fn disc_preview(&mut self, ui: &mut egui::Ui, p: &DiscPreview) {
+        ui.separator();
+        let secs = p.tracks.iter().map(|t| t.1).sum::<u32>() / 75;
+        let mut line = format!("{} · {} tracks · {}:{:02}", p.medium.name(), p.tracks.len(), secs / 60, secs % 60);
+        if p.medium == Medium::CdRw {
+            line.push_str(" · read slowly, with more re-reads");
+        }
+        ui.label(line).help("rip.medium");
+        match &p.names {
+            Some(n) => {
+                ui.label(format!("CD-Text: {} - {}", n.artist, n.title)).help("rip.cd_text");
             }
+            None => {
+                ui.weak("No CD-Text: the tracks will be named by number.").help("rip.cd_text");
+            }
+        }
+        if p.hidden > 0 {
+            let s = p.hidden / 75;
+            ui.label(format!("{}:{:02} of hidden audio before track 1: it is ripped too.", s / 60, s % 60))
+                .help("rip.hidden");
+        }
+        if !p.emphasized.is_empty() {
             ui.horizontal(|ui| {
-                ui.radio_value(&mut self.cd.chosen, i, format!("{} - {}", d.artist, d.title)).help("cd.match");
-                ui.weak(format!("{} · {}", extra.join(", "), d.source));
-                if d.url.starts_with("https://") {
-                    ui.hyperlink_to("page", &d.url);
-                }
+                ui.colored_label(
+                    egui::Color32::from_rgb(220, 160, 60),
+                    format!("Pre-emphasis on track {}.", ranges(&p.emphasized)),
+                )
+                .help("rip.emphasis");
+                ui.checkbox(&mut self.cd.deemphasize, "Remove it (de-emphasize)").help("rip.emphasis");
             });
         }
-        let Some(d) = self.cd.matches.get(self.cd.chosen) else { return };
-        egui::Grid::new(ui.next_auto_id()).num_columns(2).striped(true).show(ui, |ui| {
-            for (i, t) in d.tracks.iter().enumerate() {
-                ui.label(format!("{:>2}", i + 1));
-                ui.label(match &t.artist {
-                    Some(a) => format!("{a} - {}", t.title),
-                    None => t.title.clone(),
+        egui::Grid::new("rip_tracks").num_columns(3).striped(true).show(ui, |ui| {
+            for (i, (n, len)) in p.tracks.iter().enumerate() {
+                ui.label(format!("{n:>2}"));
+                let t = p.names.as_ref().and_then(|d| d.tracks.get(i));
+                ui.label(match t {
+                    Some(t) if !t.title.is_empty() => match &t.artist {
+                        Some(a) => format!("{a} - {}", t.title),
+                        None => t.title.clone(),
+                    },
+                    _ => format!("Track {n:02}"),
                 });
+                let s = len / 75;
+                ui.weak(format!("{}:{:02}.{:02}", s / 60, s % 60, len % 75));
                 ui.end_row();
             }
         });
@@ -360,4 +324,13 @@ impl App {
 /// The user's Music folder, where rips go unless another is chosen.
 fn dirs_music() -> Option<PathBuf> {
     taper_core::util::music_dir()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn track_ranges_read_well() {
+        assert_eq!(super::ranges(&[1, 2, 3, 5, 7, 8]), "1-3, 5, 7-8");
+        assert_eq!(super::ranges(&[4]), "4");
+    }
 }

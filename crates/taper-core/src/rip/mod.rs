@@ -1,8 +1,15 @@
-//! Secure CD ripping.
+//! Secure CD ripping, for archiving live recordings from CD-R.
+//!
+//! TaperTools rips CDs to archive live music that was stored or traded on
+//! CD-R, as faithfully as the disc allows. It isn't for copying commercial
+//! discs, so it asks no online databases: the disc's own CD-Text names the
+//! tracks, and the checking is done by reading everything more than once.
 //!
 //! How a rip works ([`rip`]):
 //!
-//! 1. The drive's table of contents gives the tracks ([`Drive::read_toc`]).
+//! 1. The drive's table of contents gives the tracks ([`Drive::read_toc`]),
+//!    and [`details::read`] gathers the rest: CD-Text, the pre-emphasis
+//!    flags, and the pregaps, including any hidden audio before track 1.
 //! 2. The audio is read twice, every sector ([`read_secure`]). Where the
 //!    two reads differ, that stretch is read again (up to
 //!    [`ReadOptions::max_rereads`] times, reading elsewhere on the disc
@@ -11,26 +18,31 @@
 //!    kept as the most common copy and reported as suspicious; one that
 //!    can't be read at all is left silent and reported. This is the
 //!    "test and copy" plus "re-read on errors" approach of EAC and XLD.
+//!    Where the drive reports C2 error pointers (its own "this byte may be
+//!    wrong" flags after error correction, a good sign of fading CD-R
+//!    dye), flagged sectors are re-read even when two reads agree, and
+//!    flagged copies don't count as votes ([`ReadOptions::c2`]).
 //! 3. The drive's read offset is corrected ([`RipOptions::offset`]):
 //!    every drive starts reading a little early or late, by a fixed number
-//!    of samples per model. With the right correction, rips from different
-//!    drives are bit-identical, and can be checked against AccurateRip.
-//! 4. Each track is written (any output format), with its CRC32 and its
-//!    AccurateRip checksums ([`accuraterip`]), which are compared with the
-//!    database. A track that matches is very likely perfect.
+//!    of samples per model. With the right correction, rips of one disc
+//!    from different drives are bit-identical.
+//! 4. Each track is written (any output format) with its CRC32, and marked
+//!    verified, unverified or with problems ([`Check`]).
 //! 5. A log, a cue sheet and (for FLAC) an `.ffp` go with the tracks.
+//!
+//! The audio is read as one continuous stretch, so gapless (disc-at-once)
+//! discs come out with their track boundaries exactly as burned and no
+//! silence added. Gaps (such as the 2 seconds between tracks of a disc
+//! burned track-at-once) stay at the end of the track before them, as on
+//! the disc, and the cue sheet records where they start ([`cue_sheet`]).
 //!
 //! The drive itself is reached through each system's own interface
 //! (Linux: SCSI generic `SG_IO` on `/dev/sr0`; macOS: the `DKIOCCDREAD`
 //! calls on `/dev/rdiskN`; Windows: `IOCTL_CDROM_RAW_READ` on `\\.\D:`),
 //! with no extra libraries. Everything above the [`Drive`] trait is
 //! system-independent and tested with a simulated drive.
-//!
-//! Not supported yet: hidden audio before track 1 (HTOA) is noted in the
-//! log but not ripped, ISRCs and indexes aren't read from the subchannel,
-//! and C2 error pointers aren't used.
 
-pub mod accuraterip;
+pub mod details;
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -48,7 +60,18 @@ use crate::error::{Error, Result};
 use crate::format::PcmFormat;
 use crate::ops::OutputSpec;
 use crate::OutputFormat;
-use accuraterip::{Checksummer, Checksums, Verdict};
+
+/// What a failed table-of-contents read means, for the user.
+const NO_DISC: &str = "no audio CD in the drive, or the drive can't read this disc (drives made before about \
+                       1998 often can't read CD-RW: try another drive)";
+
+/// [`Drive::set_speed`]'s "as fast as it goes".
+pub const MAX_SPEED: u16 = 0xFFFF;
+/// kB/s at 1x, CD audio's own rate.
+pub const KBPS_1X: u16 = 176;
+/// The read speed for CD-RW unless another is chosen: slow enough for the
+/// weak reflection of a CD-RW to read well on most drives.
+pub const CD_RW_SPEED: u16 = 4;
 
 /// Bytes in a CD audio sector (1/75 second).
 pub const SECTOR: usize = 2352;
@@ -64,6 +87,30 @@ pub trait Drive {
     /// Reads `buf.len() / 2352` audio sectors starting at `lba` (sector 0
     /// is the usual start of track 1, address 150).
     fn read_audio(&mut self, lba: u32, buf: &mut [u8]) -> Result<()>;
+    /// Like [`Drive::read_audio`], also saying for each sector whether the
+    /// drive flagged C2 errors in it. `Ok(None)`: the drive can't say.
+    fn read_audio_c2(&mut self, lba: u32, buf: &mut [u8]) -> Result<Option<Vec<bool>>> {
+        self.read_audio(lba, buf).map(|_| None)
+    }
+    /// CD-Text, as READ TOC format 5 returns it; `None` when the disc has
+    /// none (or the drive can't read it).
+    fn read_cd_text(&mut self) -> Result<Option<Vec<u8>>> {
+        Ok(None)
+    }
+    /// The ATIP (READ TOC format 4), which only recordable discs have;
+    /// `None` for a pressed disc (or a drive that can't say).
+    fn read_atip(&mut self) -> Result<Option<Vec<u8>>> {
+        Ok(None)
+    }
+    /// Sets the read speed in kB/s (176 is 1x; [`MAX_SPEED`] is as fast as
+    /// the drive goes).
+    fn set_speed(&mut self, _kbps: u16) -> Result<()> {
+        Err(Error::msg("this drive's speed can't be set"))
+    }
+    /// The 96 bytes of raw P-W subchannel of the sector at `lba`.
+    fn read_subchannel(&mut self, _lba: u32) -> Result<[u8; details::SUBCHANNEL]> {
+        Err(Error::msg("this drive can't read the subchannel"))
+    }
 }
 
 /// A disc's table of contents as a drive reports it.
@@ -160,10 +207,49 @@ pub const DEMO_ENV: &str = "TAPERTOOLS_DEMO_DRIVE";
 const DEMO_PATH: &str = "demo:";
 const DEMO_NAME: &str = "TaperTools demo drive";
 
-/// The demo drive: a folder's WAV files as the tracks of a disc.
+/// A made-up disc's CD-Text, codes, flags and pregaps: what the demo drive
+/// and the tests' simulated drive answer with.
+#[derive(Clone, Debug, Default)]
+struct DiscExtras {
+    cd_text: Option<Vec<u8>>,
+    /// The ATIP, for a recordable disc.
+    atip: Option<Vec<u8>>,
+    control: Vec<u8>,
+    /// Per track: sectors of index 00 before its start (for track 1, the
+    /// hidden track: the TOC's start of track 1 already includes it).
+    pregaps: Vec<u32>,
+}
+
+impl DiscExtras {
+    /// The raw subchannel at `lba`: which track and index it is in.
+    fn subchannel(&self, toc: &Toc, lba: u32) -> [u8; details::SUBCHANNEL] {
+        let starts: Vec<u32> = toc.tracks.iter().map(|t| t.start - LEAD_IN).collect();
+        let gap = |i: usize| if i == 0 { 0 } else { self.pregaps.get(i).copied().unwrap_or(0) };
+        let control = |i: usize| self.control.get(i).copied().unwrap_or(0);
+        let p = |track, index, control| details::QPosition { control, track, index, lba: lba as i64 };
+        if lba >= toc.leadout - LEAD_IN {
+            return details::encode_q(p(0xAA, 1, 0), lba - (toc.leadout - LEAD_IN));
+        }
+        let i = (0..starts.len()).rev().find(|&i| starts[i] <= lba + gap(i)).unwrap_or(0);
+        let n = toc.tracks[i].number;
+        if lba < starts[i] {
+            details::encode_q(p(n, 0, control(i)), starts[i] - lba)
+        } else {
+            details::encode_q(p(n, 1, control(i)), lba - starts[i])
+        }
+    }
+}
+
+/// The demo drive: a folder's WAV files as the tracks of a disc. A file
+/// whose name starts with `00` is hidden audio before track 1. An optional
+/// `disc.cue` gives the disc's CD-Text (`TITLE`, `PERFORMER`), what it is
+/// (`MEDIUM CD-R` or `MEDIUM CD-RW`), and per `TRACK`: `FLAGS PRE` and
+/// `PREGAP mm:ss:ff` (how much of the end of the file before is this
+/// track's pregap).
 struct DemoDrive {
     toc: Toc,
     audio: Vec<u8>,
+    extras: DiscExtras,
 }
 
 impl DemoDrive {
@@ -171,6 +257,7 @@ impl DemoDrive {
         let files = crate::util::expand_inputs(&[dir.to_path_buf()], &["wav"], false)?;
         let mut audio = Vec::new();
         let mut lengths = Vec::new();
+        let mut hidden = 0;
         for f in &files {
             let mut r = crate::audio::open(f)?;
             if !r.format().is_cd_quality() {
@@ -187,9 +274,58 @@ impl DemoDrive {
             }
             // Each track fills whole sectors, as on a disc.
             audio.resize(before + (audio.len() - before).div_ceil(SECTOR) * SECTOR, 0);
-            lengths.push(((audio.len() - before) / SECTOR) as u32);
+            let sectors = ((audio.len() - before) / SECTOR) as u32;
+            if lengths.is_empty() && hidden == 0 && f.file_name().is_some_and(|n| n.to_string_lossy().starts_with("00"))
+            {
+                hidden = sectors;
+            } else {
+                lengths.push(sectors);
+            }
         }
-        Ok(DemoDrive { toc: Toc::from_track_lengths(&lengths)?, audio })
+        let mut toc = Toc::from_track_lengths(&lengths)?;
+        for t in &mut toc.tracks {
+            t.start += hidden;
+        }
+        toc.leadout += hidden;
+        let mut extras =
+            DiscExtras { control: vec![0; lengths.len()], pregaps: vec![0; lengths.len()], ..Default::default() };
+        extras.pregaps[0] = hidden;
+        if let Ok(text) = std::fs::read_to_string(dir.join("disc.cue")) {
+            demo_cue(&text, &mut extras, lengths.len());
+        }
+        Ok(DemoDrive { toc, audio, extras })
+    }
+}
+
+/// Reads the demo drive's `disc.cue` (see [`DemoDrive`]).
+fn demo_cue(text: &str, x: &mut DiscExtras, tracks: usize) {
+    let mut titles = vec![None; tracks + 1];
+    let mut performers = vec![None; tracks + 1];
+    let mut t = 0usize;
+    for line in text.lines() {
+        let line = line.trim();
+        let (key, rest) = line.split_once(' ').unwrap_or((line, ""));
+        let value = rest.trim().trim_matches('"').to_string();
+        match key.to_ascii_uppercase().as_str() {
+            "TRACK" => t = value.split_whitespace().next().and_then(|n| n.parse().ok()).unwrap_or(0).min(tracks),
+            "TITLE" => titles[t] = Some(value),
+            "PERFORMER" => performers[t] = Some(value),
+            "MEDIUM" => {
+                let rw = value.eq_ignore_ascii_case("CD-RW");
+                x.atip = Some(vec![0, 26, 0, 0, 0x80, 0, if rw { 0x40 } else { 0 }, 0]);
+            }
+            "FLAGS" if t > 0 && value.to_ascii_uppercase().contains("PRE") => x.control[t - 1] |= 1,
+            "PREGAP" if t > 1 => {
+                let f: Vec<u32> = value.split(':').filter_map(|v| v.parse().ok()).collect();
+                if let [m, s, fr] = f[..] {
+                    x.pregaps[t - 1] = (m * 60 + s) * 75 + fr;
+                }
+            }
+            _ => {}
+        }
+    }
+    if titles.iter().chain(&performers).any(|s| s.is_some()) {
+        x.cd_text = Some(details::encode_cd_text(&titles, &performers));
     }
 }
 
@@ -198,7 +334,7 @@ impl Drive for DemoDrive {
         DEMO_NAME.into()
     }
     fn read_toc(&mut self) -> Result<DriveToc> {
-        Ok(DriveToc { toc: self.toc.clone(), control: vec![0; self.toc.tracks.len()] })
+        Ok(DriveToc { toc: self.toc.clone(), control: self.extras.control.clone() })
     }
     fn read_audio(&mut self, lba: u32, buf: &mut [u8]) -> Result<()> {
         let at = lba as usize * SECTOR;
@@ -207,6 +343,18 @@ impl Drive for DemoDrive {
             return Err(Error::msg("read past the end of the disc"));
         }
         buf.copy_from_slice(&self.audio[at..end]);
+        Ok(())
+    }
+    fn read_cd_text(&mut self) -> Result<Option<Vec<u8>>> {
+        Ok(self.extras.cd_text.clone())
+    }
+    fn read_subchannel(&mut self, lba: u32) -> Result<[u8; details::SUBCHANNEL]> {
+        Ok(self.extras.subchannel(&self.toc, lba))
+    }
+    fn read_atip(&mut self) -> Result<Option<Vec<u8>>> {
+        Ok(self.extras.atip.clone())
+    }
+    fn set_speed(&mut self, _kbps: u16) -> Result<()> {
         Ok(())
     }
 }
@@ -233,8 +381,7 @@ pub fn open(path: &str) -> Result<Box<dyn Drive>> {
 #[derive(Clone, Debug)]
 pub struct ReadOptions {
     /// Read everything twice and re-read where the reads differ (secure).
-    /// Without it, one read (burst), relying on AccurateRip to show
-    /// whether it was good.
+    /// Without it, one read (burst): faster, but nothing checks it.
     pub secure: bool,
     /// Most re-reads of a stretch whose reads disagree.
     pub max_rereads: u32,
@@ -242,11 +389,16 @@ pub struct ReadOptions {
     /// has to read the disc again instead of answering from its cache
     /// (3000 sectors is 7 MB, more than drives' caches).
     pub cache_flush_sectors: u32,
+    /// Use the drive's C2 error pointers, where it has them: a sector the
+    /// drive flags is re-read even when two reads agree, and flagged copies
+    /// don't count as votes. Turn off for a drive whose C2 flags are
+    /// unreliable (one that flags sectors on discs that read fine).
+    pub c2: bool,
 }
 
 impl Default for ReadOptions {
     fn default() -> Self {
-        ReadOptions { secure: true, max_rereads: 20, cache_flush_sectors: 3000 }
+        ReadOptions { secure: true, max_rereads: 20, cache_flush_sectors: 3000, c2: true }
     }
 }
 
@@ -261,6 +413,10 @@ pub struct ReadReport {
     pub unreadable: Vec<u32>,
     /// Re-reads made.
     pub rereads: u32,
+    /// Whether C2 error pointers were used (asked for, and the drive has them).
+    pub c2_used: bool,
+    /// Sectors the drive flagged with C2 errors at least once.
+    pub c2: Vec<u32>,
 }
 
 /// Progress while reading or writing.
@@ -274,23 +430,41 @@ pub enum Progress {
     Note(String),
 }
 
-/// Reads one chunk, retrying, then sector by sector; sectors that can't
-/// be read are zeroed and returned in the second value.
-fn read_chunk(drive: &mut dyn Drive, lba: u32, buf: &mut [u8]) -> Vec<u32> {
+/// One read: with C2 flags when `c2`, returning the flagged sectors.
+fn read_once(drive: &mut dyn Drive, lba: u32, buf: &mut [u8], c2: bool) -> Result<Vec<u32>> {
+    if !c2 {
+        return drive.read_audio(lba, buf).map(|_| Vec::new());
+    }
+    let flags = drive.read_audio_c2(lba, buf)?.unwrap_or_default();
+    Ok(flags.iter().enumerate().filter(|(_, &f)| f).map(|(i, _)| lba + i as u32).collect())
+}
+
+/// Reads one chunk, retrying, then sector by sector. Returns the sectors
+/// that can't be read (zeroed) and those the drive flagged with C2 errors.
+fn read_chunk(drive: &mut dyn Drive, lba: u32, buf: &mut [u8], c2: bool) -> (Vec<u32>, Vec<u32>) {
     for _ in 0..3 {
-        if drive.read_audio(lba, buf).is_ok() {
-            return Vec::new();
+        if let Ok(flagged) = read_once(drive, lba, buf, c2) {
+            return (Vec::new(), flagged);
         }
     }
-    let mut bad = Vec::new();
+    let (mut bad, mut flagged) = (Vec::new(), Vec::new());
     for (i, s) in buf.chunks_mut(SECTOR).enumerate() {
         let at = lba + i as u32;
-        if (0..3).all(|_| drive.read_audio(at, s).is_err()) {
-            s.fill(0);
-            bad.push(at);
+        match (0..3).find_map(|_| read_once(drive, at, s, c2).ok()) {
+            Some(f) => flagged.extend(f),
+            None => {
+                s.fill(0);
+                bad.push(at);
+            }
         }
     }
-    bad
+    (bad, flagged)
+}
+
+/// Whether to use C2 pointers: asked for, and the drive returns them.
+fn c2_available(drive: &mut dyn Drive, lba: u32, opts: &ReadOptions) -> bool {
+    let mut b = vec![0u8; SECTOR];
+    opts.c2 && matches!(drive.read_audio_c2(lba, &mut b), Ok(Some(_)))
 }
 
 /// Reads sectors elsewhere on the disc, so the drive's cache no longer
@@ -318,7 +492,8 @@ pub fn read_secure(
     progress: &mut dyn FnMut(Progress),
     cancel: &dyn Fn() -> bool,
 ) -> Result<ReadReport> {
-    let mut report = ReadReport::default();
+    let mut report = ReadReport { c2_used: c2_available(drive, first, opts), ..Default::default() };
+    let c2 = report.c2_used;
     let total = (end - first) as u64;
     let mut buf = vec![0u8; CHUNK as usize * SECTOR];
     let mut crcs = Vec::new();
@@ -332,35 +507,40 @@ pub fn read_secure(
         }
         let n = CHUNK.min(end - lba);
         let b = &mut buf[..n as usize * SECTOR];
-        let bad = read_chunk(drive, lba, b);
+        let (bad, flagged) = read_chunk(drive, lba, b, c2);
         for s in &bad {
             progress(Progress::Note(format!("unreadable sector at {}", position(*s))));
         }
         report.unreadable.extend(bad);
-        crcs.push(crc32fast::hash(b));
+        crcs.push((crc32fast::hash(b), flagged.clone()));
+        report.c2.extend(flagged);
         out.write_all(b).map_err(io)?;
         lba += n;
         progress(Progress::Sectors((lba - first) as u64, total));
     }
     if !opts.secure {
+        report.c2.sort_unstable();
+        report.c2.dedup();
         return Ok(report);
     }
     progress(Progress::Stage("Checking (pass 2 of 2)".into()));
     let mut lba = first;
     let mut first_copy = vec![0u8; CHUNK as usize * SECTOR];
-    for crc in crcs {
+    for (crc, flagged_a) in crcs {
         if cancel() {
             return Err(Error::msg("stopped"));
         }
         let n = CHUNK.min(end - lba);
         let len = n as usize * SECTOR;
         let b = &mut buf[..len];
-        let bad = read_chunk(drive, lba, b);
-        if crc32fast::hash(b) != crc || !bad.is_empty() {
+        let (bad, flagged_b) = read_chunk(drive, lba, b, c2);
+        report.c2.extend(&flagged_b);
+        if crc32fast::hash(b) != crc || !bad.is_empty() || !flagged_a.is_empty() || !flagged_b.is_empty() {
             let pos = (lba - first) as u64 * SECTOR as u64;
             out.seek(SeekFrom::Start(pos)).map_err(io)?;
             out.read_exact(&mut first_copy[..len]).map_err(io)?;
-            let chosen = settle(drive, lba, first, end, &first_copy[..len], b, opts, &mut report, progress);
+            let copies = [(&first_copy[..len], &flagged_a[..]), (&*b, &flagged_b[..])];
+            let chosen = settle(drive, lba, first, end, copies, c2, opts, &mut report, progress);
             out.seek(SeekFrom::Start(pos)).map_err(io)?;
             out.write_all(&chosen).map_err(io)?;
             out.seek(SeekFrom::End(0)).map_err(io)?;
@@ -370,29 +550,40 @@ pub fn read_secure(
     }
     report.unreadable.sort_unstable();
     report.unreadable.dedup();
+    report.c2.sort_unstable();
+    report.c2.dedup();
     Ok(report)
 }
 
-/// Re-reads a chunk whose two reads differ until each sector has settled:
-/// three identical copies, at least two more than any other version (or
-/// two identical and no other). Returns the chosen data.
+/// Re-reads a chunk whose two reads differ (or that the drive flagged with
+/// C2 errors) until each sector has settled: three identical copies, at
+/// least two more than any other version (or two identical and no other).
+/// A copy the drive flagged with C2 errors doesn't count; it is kept only
+/// for when no clean copy ever comes. Returns the chosen data.
 #[allow(clippy::too_many_arguments)]
 fn settle(
     drive: &mut dyn Drive,
     lba: u32,
     first: u32,
     end: u32,
-    a: &[u8],
-    b: &[u8],
+    copies: [(&[u8], &[u32]); 2],
+    c2: bool,
     opts: &ReadOptions,
     report: &mut ReadReport,
     progress: &mut dyn FnMut(Progress),
 ) -> Vec<u8> {
-    let n = a.len() / SECTOR;
-    // Per sector: the versions seen and how often.
+    let len = copies[0].0.len();
+    let n = len / SECTOR;
+    // Per sector: the clean versions seen and how often, and the last
+    // flagged copy (the fallback).
     let mut votes: Vec<Vec<(Vec<u8>, u32)>> = vec![Vec::new(); n];
-    let add = |votes: &mut Vec<Vec<(Vec<u8>, u32)>>, data: &[u8]| {
+    let mut flagged_copy: Vec<Option<Vec<u8>>> = vec![None; n];
+    let mut add = |votes: &mut Vec<Vec<(Vec<u8>, u32)>>, data: &[u8], flagged: &[u32]| {
         for (i, s) in data.chunks(SECTOR).enumerate() {
+            if flagged.contains(&(lba + i as u32)) {
+                flagged_copy[i] = Some(s.to_vec());
+                continue;
+            }
             match votes[i].iter_mut().find(|(v, _)| v == s) {
                 Some((_, c)) => *c += 1,
                 None => votes[i].push((s.to_vec(), 1)),
@@ -402,29 +593,38 @@ fn settle(
     let settled = |v: &Vec<(Vec<u8>, u32)>| {
         let mut c: Vec<u32> = v.iter().map(|x| x.1).collect();
         c.sort_unstable_by(|x, y| y.cmp(x));
-        let (best, second) = (c[0], c.get(1).copied().unwrap_or(0));
+        let (best, second) = (c.first().copied().unwrap_or(0), c.get(1).copied().unwrap_or(0));
         (best >= 2 && second == 0) || (best >= 3 && best >= second + 2)
     };
-    add(&mut votes, a);
-    add(&mut votes, b);
-    let mut buf = vec![0u8; a.len()];
+    for (data, flagged) in copies {
+        add(&mut votes, data, flagged);
+    }
+    let mut buf = vec![0u8; len];
     let mut tries = 0;
     while tries < opts.max_rereads && !votes.iter().all(settled) {
         flush_cache(drive, lba, first, end, opts.cache_flush_sectors);
-        if read_chunk(drive, lba, &mut buf).is_empty() {
-            add(&mut votes, &buf);
+        let (bad, flagged) = read_chunk(drive, lba, &mut buf, c2);
+        report.c2.extend(&flagged);
+        if bad.is_empty() {
+            add(&mut votes, &buf, &flagged);
         }
         tries += 1;
         report.rereads += 1;
     }
-    let mut out = Vec::with_capacity(a.len());
+    let mut out = Vec::with_capacity(len);
     for (i, v) in votes.iter().enumerate() {
-        let best = v.iter().max_by_key(|x| x.1).expect("at least one copy");
         let at = lba + i as u32;
+        let Some(best) = v.iter().max_by_key(|x| x.1) else {
+            // Every copy was flagged: keep one, and say so.
+            report.suspicious.push(at);
+            progress(Progress::Note(format!("suspicious sector at {} (C2 errors on every read)", position(at))));
+            out.extend_from_slice(flagged_copy[i].as_deref().unwrap_or(&copies[0].0[i * SECTOR..(i + 1) * SECTOR]));
+            continue;
+        };
         if !settled(v) {
             report.suspicious.push(at);
             progress(Progress::Note(format!("suspicious sector at {} (reads never agreed)", position(at))));
-        } else if v.len() > 1 {
+        } else if v.len() > 1 || flagged_copy[i].is_some() {
             report.corrected.push(at);
         }
         out.extend_from_slice(&best.0);
@@ -442,34 +642,71 @@ pub fn position(lba: u32) -> String {
 /// What to rip, and how.
 #[derive(Clone, Debug)]
 pub struct RipOptions {
-    /// The drive's read offset correction in samples (as in AccurateRip's
-    /// drive list, e.g. +6 or +667).
+    /// The drive's read offset correction in samples (as in published drive
+    /// offset lists, e.g. +6 or +667). With it, rips of one disc from
+    /// different drives are bit-identical; without it every track is
+    /// shifted by a few samples (inaudible, but the checksums differ).
     pub offset: i32,
     pub read: ReadOptions,
     /// Output format and encoder settings (`dir` is ignored: see `dir`).
     pub spec: OutputSpec,
     /// Where the disc's folder goes.
     pub dir: PathBuf,
-    /// Names and tags from a lookup.
+    /// Names and tags. When `None`, the disc's own CD-Text is used.
     pub info: Option<DiscInfo>,
     /// Only these track numbers (all when empty).
     pub tracks: Vec<u8>,
-    /// Check the tracks against AccurateRip.
-    pub accuraterip: bool,
+    /// Remove pre-emphasis from the tracks flagged with it. Off, they are
+    /// kept exactly as on the disc (and flagged in the cue sheet), which is
+    /// the faithful archive; players and editors that honour the flag
+    /// de-emphasize on playback.
+    pub deemphasize: bool,
+    /// Read speed as a multiple of 1x (4 for 4x); `None` chooses: as fast
+    /// as the drive goes, but [`CD_RW_SPEED`] for a CD-RW. Slower reads
+    /// help with a fading or scratched CD-R too.
+    pub speed: Option<u16>,
+}
+
+/// How well a ripped track is known to be right.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Check {
+    /// Secure mode: every sector read the same at least twice (re-read
+    /// where it didn't), and none suspicious or unreadable.
+    Verified,
+    /// Read once (burst mode): probably right, but nothing compared it.
+    Unverified,
+    /// Some sectors never read the same twice, or couldn't be read.
+    Problems,
+}
+
+impl Check {
+    /// As the log says it.
+    pub fn describe(self) -> &'static str {
+        match self {
+            Check::Verified => "verified by re-read (every sector read the same at least twice)",
+            Check::Unverified => "unverified (read once)",
+            Check::Problems => "NOT verified: problem sectors, see below",
+        }
+    }
 }
 
 /// One ripped track.
 #[derive(Clone, Debug)]
 pub struct TrackResult {
+    /// Track number; 0 for hidden audio before track 1.
     pub number: u8,
     pub path: PathBuf,
-    /// CRC32 of the track's audio (like EAC's "Copy CRC").
+    /// CRC32 of the track's audio as on the disc (like EAC's "Copy CRC"),
+    /// before any de-emphasis.
     pub crc32: u32,
-    pub accuraterip: Checksums,
-    pub verdict: Option<Verdict>,
+    pub check: Check,
+    /// The track was de-emphasized.
+    pub deemphasized: bool,
     /// Problem sectors inside this track, as m:ss.ff within the track.
     pub suspicious: Vec<String>,
     pub unreadable: Vec<String>,
+    /// Sectors the drive flagged with C2 errors, as m:ss.ff within the track.
+    pub c2: Vec<String>,
 }
 
 /// What a rip did.
@@ -480,23 +717,49 @@ pub struct RipReport {
     pub log: PathBuf,
     /// The log's text, also written to `log`.
     pub log_text: String,
-    /// Every track accurate (AccurateRip) or, without it, read without problems.
+    /// Every track verified (secure mode) or, in burst mode, read without
+    /// errors.
     pub ok: bool,
 }
 
-/// The folder name for a disc: "Artist - Album" from a lookup, or the
-/// freedb ID.
+/// The folder name for a disc: "Artist - Album" from CD-Text or the given
+/// names, or the disc's freedb ID.
 fn folder_name(info: Option<&DiscInfo>, toc: &Toc) -> String {
+    let fallback = format!("Audio CD {:08x}", toc.freedb_id());
     let name = match info {
-        Some(d) => format!("{} - {}", d.artist, d.title),
-        None => format!("Audio CD {:08x}", toc.freedb_id()),
+        Some(d) if !d.title.is_empty() && !d.artist.is_empty() => format!("{} - {}", d.artist, d.title),
+        Some(d) if !d.title.is_empty() => d.title.clone(),
+        _ => fallback.clone(),
     };
     let safe = crate::util::safe_file_name(name.trim(), '_');
     if safe.is_empty() {
-        format!("Audio CD {:08x}", toc.freedb_id())
+        fallback
     } else {
         safe
     }
+}
+
+/// How the disc's tracks are separated, from the pregaps.
+pub fn gap_kind(pregaps: &[Option<u32>]) -> &'static str {
+    let gaps: Vec<u32> = pregaps.iter().skip(1).filter_map(|g| *g).collect();
+    if gaps.is_empty() || gaps.len() + 1 < pregaps.len() {
+        "not known (the drive didn't say)"
+    } else if gaps.iter().all(|&g| g == 0) {
+        "none: gapless (burned disc-at-once)"
+    } else if gaps.iter().all(|&g| g == 150) {
+        "2 seconds before every track (burned track-at-once, TAO)"
+    } else {
+        "as listed in the table of contents"
+    }
+}
+
+/// A track to write: TOC index, and its range of sectors from 0.
+struct Piece {
+    /// Index into the TOC's tracks; `None` for the hidden track.
+    ti: Option<usize>,
+    number: u8,
+    start: u32,
+    end: u32,
 }
 
 /// Rips the disc in `drive`. See the module documentation for the steps.
@@ -518,17 +781,57 @@ pub fn rip(
     if wanted.is_empty() {
         return Err(Error::msg("none of the chosen tracks is an audio track on this disc"));
     }
+    let det = details::read(drive, &dtoc, progress);
+    let info = opts.info.clone().or_else(|| det.cd_text.as_ref().map(|t| t.to_disc_info(audio.len())));
+    let mut notes = det.notes.clone();
+    // A CD-RW is read slowly and re-read more.
+    let rw = det.medium == details::Medium::CdRw;
+    let mut eff = opts.clone();
+    if rw {
+        eff.read.max_rereads = eff.read.max_rereads.max(40);
+    }
+    let speed = opts.speed.or(rw.then_some(CD_RW_SPEED));
+    let speed_text = match speed {
+        Some(x) => match drive.set_speed(x.saturating_mul(KBPS_1X)) {
+            Ok(()) => format!("{x}x{}", if rw && opts.speed.is_none() { " (slower for CD-RW)" } else { "" }),
+            Err(e) => {
+                notes.push(format!("the read speed couldn't be set to {x}x: {e}"));
+                "as the drive chooses".into()
+            }
+        },
+        None => "as fast as the drive goes".into(),
+    };
+
     let disc_end = toc.audio_leadout().saturating_sub(LEAD_IN);
     let range = |ti: usize| {
         let s = toc.tracks[ti].start - LEAD_IN;
         (s, s + toc.track_sectors(ti))
     };
-    let (a, b) = (range(wanted[0].1).0, range(wanted[wanted.len() - 1].1).1);
+    let mut pieces: Vec<Piece> = Vec::new();
+    // Hidden audio before track 1, when track 1 is ripped and the drive
+    // can read it (many can't).
+    let hidden = det.hidden_track();
+    if hidden > 0 && wanted[0].0 == 0 {
+        let mut probe = vec![0u8; SECTOR];
+        if drive.read_audio(0, &mut probe).is_ok() {
+            pieces.push(Piece { ti: None, number: 0, start: 0, end: hidden });
+        } else {
+            notes.push(format!(
+                "the disc has {} of audio before track 1, but this drive can't read it",
+                position(hidden)
+            ));
+        }
+    }
+    for &(_, ti, t) in &wanted {
+        let (s, e) = range(ti);
+        pieces.push(Piece { ti: Some(ti), number: t.number, start: s, end: e });
+    }
+    let (a, b) = (pieces[0].start, pieces[pieces.len() - 1].end);
     // Read a little more where the offset correction needs it.
-    let ext = (opts.offset.unsigned_abs() as usize).div_ceil(accuraterip::SAMPLES_PER_SECTOR) as u32;
+    let ext = (opts.offset.unsigned_abs() as usize).div_ceil(SAMPLES_PER_SECTOR) as u32;
     let (ra, rb) = if opts.offset < 0 { (a.saturating_sub(ext), b) } else { (a, (b + ext).min(disc_end)) };
 
-    let folder = opts.dir.join(folder_name(opts.info.as_ref(), toc));
+    let folder = opts.dir.join(folder_name(info.as_ref(), toc));
     std::fs::create_dir_all(&folder).map_err(|e| Error::msg(format!("{}: {e}", folder.display())))?;
     let tmp_path = folder.join(".tapertools-rip.raw");
     let mut tmp = std::fs::OpenOptions::new()
@@ -547,104 +850,157 @@ pub fn rip(
     let _cleanup = Remove(&tmp_path);
 
     let started = std::time::SystemTime::now();
-    let read = read_secure(drive, ra, rb, &mut tmp, &opts.read, progress, cancel)?;
-
-    let entries = if opts.accuraterip {
-        progress(Progress::Stage("Asking AccurateRip".into()));
-        match accuraterip::fetch(toc) {
-            Ok(e) => Some(e),
-            Err(e) => {
-                progress(Progress::Note(format!("AccurateRip couldn't be reached: {e}")));
-                None
-            }
-        }
-    } else {
-        None
-    };
+    let read = read_secure(drive, ra, rb, &mut tmp, &eff.read, progress, cancel);
+    if speed.is_some() {
+        let _ = drive.set_speed(MAX_SPEED);
+    }
+    let read = read?;
+    if rw && !read.unreadable.is_empty() {
+        notes.push(
+            "some sectors of this CD-RW couldn't be read. Drives made before about 1998 (without \"MultiRead\") \
+             can't read CD-RW reliably: try another drive, or a lower --speed"
+                .into(),
+        );
+    }
 
     let raw_len = (rb - ra) as u64 * SECTOR as u64;
     let shift = opts.offset as i64 * 4;
     let mut results = Vec::new();
-    let mut written_paths = Vec::new();
-    let n_audio = audio.len();
-    for &(ai, ti, t) in &wanted {
+    let mut written: Vec<(&Piece, PathBuf)> = Vec::new();
+    let mut hidden_silent = false;
+    for piece in &pieces {
         if cancel() {
             return Err(Error::msg("stopped"));
         }
-        let (s, e) = range(ti);
-        let title = opts.info.as_ref().and_then(|d| d.tracks.get(ai)).map(|x| x.title.clone());
+        let (s, e) = (piece.start, piece.end);
+        let bytes = (e - s) as u64 * SECTOR as u64;
+        let at = |done: u64| s as i64 * SECTOR as i64 - ra as i64 * SECTOR as i64 + shift + done as i64;
+        if piece.ti.is_none() {
+            // Hidden audio that is all digital silence isn't worth a file:
+            // the cue sheet keeps the gap instead.
+            let mut block = vec![0u8; 1 << 20];
+            let mut done = 0u64;
+            let mut silent = true;
+            while done < bytes && silent {
+                let n = (bytes - done).min(block.len() as u64) as usize;
+                fill(&mut tmp, raw_len, at(done), &mut block[..n])?;
+                silent = block[..n].iter().all(|&x| x == 0);
+                done += n as u64;
+            }
+            if silent {
+                hidden_silent = true;
+                continue;
+            }
+        }
+        let ai = piece.ti.and_then(|ti| audio.iter().position(|(i, _)| *i == ti));
+        let title = match ai {
+            Some(ai) => info.as_ref().and_then(|d| d.tracks.get(ai)).map(|x| x.title.clone()).filter(|t| !t.is_empty()),
+            None => Some("Hidden track".to_string()),
+        };
         let base = match &title {
-            Some(tt) => format!("{:02} {}", t.number, tt),
-            None => format!("{:02} Track {:02}", t.number, t.number),
+            Some(tt) => format!("{:02} {}", piece.number, tt),
+            None => format!("{:02} Track {:02}", piece.number, piece.number),
         };
         let name = format!("{}.{}", crate::util::safe_file_name(&base, '_'), opts.spec.format.extension());
         let path = folder.join(name);
-        progress(Progress::Stage(format!("Writing track {}", t.number)));
-        let bytes = (e - s) as u64 * SECTOR as u64;
-        let mut ar = Checksummer::new(bytes / 4, ai == 0, ai == n_audio - 1);
+        progress(Progress::Stage(if piece.number == 0 {
+            "Writing the hidden track".into()
+        } else {
+            format!("Writing track {}", piece.number)
+        }));
+        let emphasized = piece.ti.map_or_else(
+            || dtoc.control.first().is_some_and(|c| c & 1 != 0),
+            |ti| dtoc.control.get(ti).is_some_and(|c| c & 1 != 0),
+        );
+        let deemph = opts.deemphasize && emphasized;
         let mut crc = crc32fast::Hasher::new();
         let spec = OutputSpec { dir: None, ..opts.spec.clone() };
         crate::ops::write_audio(&path, &spec, PcmFormat::CD, Some(bytes), |w| {
-            let start = s as i64 * SECTOR as i64 - ra as i64 * SECTOR as i64 + shift;
+            let mut de = deemph.then(|| crate::dsp::Deemphasis::new(PcmFormat::CD));
+            let mut q = crate::dsp::Quantizer::new(PcmFormat::CD);
+            let (mut floats, mut out) = (Vec::new(), Vec::new());
             let mut done = 0u64;
             let mut block = vec![0u8; 1 << 20];
             while done < bytes {
                 let n = (bytes - done).min(block.len() as u64) as usize;
-                fill(&mut tmp, raw_len, start + done as i64, &mut block[..n])?;
-                ar.add(&block[..n]);
+                fill(&mut tmp, raw_len, at(done), &mut block[..n])?;
                 crc.update(&block[..n]);
-                w.write(&block[..n])?;
+                match de.as_mut() {
+                    Some(de) => {
+                        floats.clear();
+                        floats.extend(
+                            block[..n].chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0),
+                        );
+                        de.process(&mut floats);
+                        out.clear();
+                        q.quantize(&floats, &mut out);
+                        w.write(&out)?;
+                    }
+                    None => w.write(&block[..n])?,
+                }
                 done += n as u64;
                 progress(Progress::Sectors(done / SECTOR as u64, bytes / SECTOR as u64));
             }
             Ok(())
         })?;
-        if let Some(info) = &opts.info {
-            let _ = crate::tags::write(&path, &crate::disc::track_tags(info, ai), crate::tags::WriteMode::Merge);
+        let tags = match (ai, &info) {
+            (Some(ai), Some(info)) => Some(crate::disc::track_tags(info, ai)),
+            (None, Some(info)) => Some(crate::tags::TagSet {
+                title: title.clone(),
+                artist: (!info.artist.is_empty()).then(|| info.artist.clone()),
+                album: (!info.title.is_empty()).then(|| info.title.clone()),
+                track: Some(0),
+                ..Default::default()
+            }),
+            _ => None,
+        };
+        if let Some(t) = tags {
+            let _ = crate::tags::write(&path, &t, crate::tags::WriteMode::Merge);
         }
-        let sums = ar.result();
         let in_track =
             |v: &[u32]| -> Vec<String> { v.iter().filter(|&&x| x >= s && x < e).map(|&x| position(x - s)).collect() };
+        let (suspicious, unreadable) = (in_track(&read.suspicious), in_track(&read.unreadable));
+        let check = if !suspicious.is_empty() || !unreadable.is_empty() {
+            Check::Problems
+        } else if opts.read.secure {
+            Check::Verified
+        } else {
+            Check::Unverified
+        };
         results.push(TrackResult {
-            number: t.number,
+            number: piece.number,
             path: path.clone(),
             crc32: crc.finalize(),
-            accuraterip: sums,
-            verdict: entries.as_ref().map(|en| accuraterip::verdict(en, ai, sums)),
-            suspicious: in_track(&read.suspicious),
-            unreadable: in_track(&read.unreadable),
+            check,
+            deemphasized: deemph,
+            suspicious,
+            unreadable,
+            c2: in_track(&read.c2),
         });
-        written_paths.push(path);
+        written.push((piece, path));
     }
 
     // Cue sheet, checksums and log.
-    let names: Vec<String> =
-        written_paths.iter().map(|p| p.file_name().unwrap_or_default().to_string_lossy().into_owned()).collect();
-    let titles: Vec<Option<String>> = wanted
-        .iter()
-        .map(|&(ai, _, _)| opts.info.as_ref().and_then(|d| d.tracks.get(ai)).map(|x| x.title.clone()))
-        .collect();
     let stem = folder.file_name().unwrap_or_default().to_string_lossy().into_owned();
-    let cue = crate::cue::generate_per_file(&names, &titles);
+    let cue = cue_sheet(&dtoc, &det, info.as_ref(), &written, hidden_silent.then_some(hidden), opts.deemphasize);
     let _ = crate::util::write_file_replacing(&folder.join(format!("{stem}.cue")), cue.as_bytes());
+    let paths: Vec<PathBuf> = written.iter().map(|(_, p)| p.clone()).collect();
     if opts.spec.format == OutputFormat::Flac {
         let ffp = folder.join(format!("{stem}.ffp"));
-        if let Ok(text) = crate::checksum::create(crate::checksum::ChecksumKind::Ffp, &written_paths, &ffp, |_| {}) {
+        if let Ok(text) = crate::checksum::create(crate::checksum::ChecksumKind::Ffp, &paths, &ffp, |_| {}) {
             let _ = crate::util::write_file_replacing(&ffp, text.as_bytes());
         }
     }
-    let ok = results.iter().all(|r| {
-        r.unreadable.is_empty()
-            && match &r.verdict {
-                Some(Verdict::Accurate { .. }) => true,
-                Some(_) | None => r.suspicious.is_empty(),
-            }
-    });
-    let log_text = log_text(drive.name(), &dtoc, opts, &read, &results, entries.is_some(), started, ok);
+    let ok = results.iter().all(|r| r.check != Check::Problems);
+    let log_text =
+        log_text(drive.name(), &dtoc, &det, &notes, &eff, &speed_text, info.as_ref(), &read, &results, started, ok);
     let log = folder.join(format!("{stem}.log"));
     crate::util::write_file_replacing(&log, log_text.as_bytes())?;
     Ok(RipReport { folder, tracks: results, log, log_text, ok })
 }
+
+/// Samples (left and right) in a sector.
+const SAMPLES_PER_SECTOR: usize = SECTOR / 4;
 
 /// Copies raw bytes `[at, at + buf.len())` of the temporary file into
 /// `buf`, with silence for what lies outside it (before the disc's start or
@@ -662,15 +1018,97 @@ fn fill(f: &mut File, len: u64, at: i64, buf: &mut [u8]) -> Result<()> {
     Ok(())
 }
 
-/// The rip log: drive, settings, disc IDs, and each track's result.
+/// mm:ss:ff, as cue sheets write times.
+fn cue_time(sectors: u32) -> String {
+    format!("{:02}:{:02}:{:02}", sectors / 4500, sectors / 75 % 60, sectors % 75)
+}
+
+/// The rip's cue sheet: one file per track, with each track's pregap at the
+/// end of the file before it (`INDEX 00`), where the disc has it, and the
+/// hidden track as track 1's `INDEX 00` in a file of its own. Burning it
+/// disc-at-once gives back the same disc, gaps and flags included.
+fn cue_sheet(
+    dtoc: &DriveToc,
+    det: &details::DiscDetails,
+    info: Option<&DiscInfo>,
+    written: &[(&Piece, PathBuf)],
+    silent_hidden: Option<u32>,
+    deemphasized: bool,
+) -> String {
+    let toc = &dtoc.toc;
+    let q = crate::cue::quote;
+    let mut s =
+        format!("REM DISCID {:08X}\nREM COMMENT \"TaperTools {}\"\n", toc.freedb_id(), env!("CARGO_PKG_VERSION"));
+    if let Some(d) = info {
+        if !d.artist.is_empty() {
+            s.push_str(&format!("PERFORMER {}\n", q(&d.artist)));
+        }
+        if !d.title.is_empty() {
+            s.push_str(&format!("TITLE {}\n", q(&d.title)));
+        }
+    }
+    let name = |p: &PathBuf| p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let mut prev: Option<(usize, u32)> = None; // (TOC index, its length) of the file just listed
+    let mut hidden_file: Option<String> = None;
+    for (piece, path) in written {
+        let Some(ti) = piece.ti else {
+            hidden_file = Some(name(path));
+            continue;
+        };
+        let t = toc.tracks[ti];
+        let ai = toc.tracks[..ti].iter().filter(|t| t.audio).count();
+        let mut head = format!("  TRACK {:02} AUDIO\n", t.number);
+        if let Some(tr) = info.and_then(|d| d.tracks.get(ai)) {
+            if !tr.title.is_empty() {
+                head.push_str(&format!("    TITLE {}\n", q(&tr.title)));
+            }
+            if let Some(a) = tr.artist.as_ref().or(info.map(|d| &d.artist)).filter(|a| !a.is_empty()) {
+                head.push_str(&format!("    PERFORMER {}\n", q(a)));
+            }
+        }
+        let control = dtoc.control.get(ti).copied().unwrap_or(0);
+        let flags: Vec<&str> = [(control & 2 != 0, "DCP"), (control & 1 != 0 && !deemphasized, "PRE")]
+            .iter()
+            .filter(|f| f.0)
+            .map(|f| f.1)
+            .collect();
+        if !flags.is_empty() {
+            head.push_str(&format!("    FLAGS {}\n", flags.join(" ")));
+        }
+        let gap = det.pregaps.get(ti).copied().flatten().unwrap_or(0);
+        let file = format!("FILE {} WAVE\n", q(&name(path)));
+        if ti == 0 {
+            match (&hidden_file, silent_hidden) {
+                (Some(h), _) => {
+                    s.push_str(&format!("FILE {} WAVE\n{head}    INDEX 00 00:00:00\n{file}", q(h)));
+                }
+                (None, Some(g)) => s.push_str(&format!("{file}{head}    PREGAP {}\n", cue_time(g))),
+                (None, None) => s.push_str(&format!("{file}{head}")),
+            }
+        } else if let Some((pti, plen)) = prev.filter(|&(pti, plen)| pti + 1 == ti && gap > 0 && gap < plen) {
+            let _ = pti;
+            s.push_str(&format!("{head}    INDEX 00 {}\n{file}", cue_time(plen - gap)));
+        } else {
+            s.push_str(&format!("{file}{head}"));
+        }
+        s.push_str("    INDEX 01 00:00:00\n");
+        prev = Some((ti, piece.end - piece.start));
+    }
+    s
+}
+
+/// The rip log: drive, settings, disc, and each track's result.
 #[allow(clippy::too_many_arguments)]
 fn log_text(
     drive: String,
     dtoc: &DriveToc,
+    det: &details::DiscDetails,
+    notes: &[String],
     opts: &RipOptions,
+    speed: &str,
+    info: Option<&DiscInfo>,
     read: &ReadReport,
     tracks: &[TrackResult],
-    asked_ar: bool,
     started: std::time::SystemTime,
     ok: bool,
 ) -> String {
@@ -680,7 +1118,9 @@ fn log_text(
         s.push_str(&format!("Started:            {} (seconds since 1970, UTC)\n", t.as_secs()));
     }
     s.push_str(&format!("Drive:              {drive}\n"));
+    s.push_str(&format!("Disc:               {}\n", det.medium.name()));
     s.push_str(&format!("Read offset:        {:+} samples\n", opts.offset));
+    s.push_str(&format!("Read speed:         {speed}\n"));
     s.push_str(&format!(
         "Read mode:          {}\n",
         if opts.read.secure {
@@ -692,73 +1132,98 @@ fn log_text(
             "burst (one pass)".to_string()
         }
     ));
-    s.push_str(&format!("Output:             {}\n", opts.spec.format.extension().to_uppercase()));
-    if let Some(d) = &opts.info {
-        s.push_str(&format!("Disc:               {} - {} ({})\n", d.artist, d.title, d.url));
-    }
-    let (a1, a2) = toc.accuraterip_ids();
     s.push_str(&format!(
-        "MusicBrainz ID:     {}\nfreedb ID:          {:08x}\nAccurateRip IDs:    {a1:08x}-{a2:08x}\n\n",
-        toc.musicbrainz_id(),
-        toc.freedb_id()
+        "C2 error pointers:  {}\n",
+        if read.c2_used {
+            "used"
+        } else if opts.read.c2 {
+            "not available from this drive"
+        } else {
+            "off"
+        }
     ));
-    s.push_str("Table of contents\n  Track  Start     Length    Start sector\n");
+    s.push_str(&format!("Output:             {}\n", opts.spec.format.extension().to_uppercase()));
+    match &det.cd_text {
+        Some(t) => s.push_str(&format!(
+            "CD-Text:            {} - {}\n",
+            t.performer().unwrap_or("(no performer)"),
+            t.album().unwrap_or("(no title)")
+        )),
+        None => s.push_str("CD-Text:            none\n"),
+    }
+    if let Some(d) = info.filter(|d| d.source != "CD-Text") {
+        s.push_str(&format!("Names:              {} - {} (given)\n", d.artist, d.title));
+    }
+    s.push_str(&format!("Disc ID:            {:08x}\n", toc.freedb_id()));
+    s.push_str(&format!("Gaps:               {}\n\n", gap_kind(&det.pregaps)));
+    s.push_str("Table of contents\n  Track  Start     Length    Start sector  Pregap\n");
     for (i, t) in toc.tracks.iter().enumerate() {
         let len = toc.track_sectors(i);
-        s.push_str(&format!(
-            "  {:>5}  {:<8}  {:<8}  {:>8}{}\n",
+        let gap = match det.pregaps.get(i).copied().flatten() {
+            Some(0) => String::new(),
+            Some(g) => position(g),
+            None => "?".into(),
+        };
+        let flags = match (t.audio, dtoc.control.get(i).is_some_and(|c| c & 1 != 0)) {
+            (false, _) => "  (data)",
+            (true, true) => "  (pre-emphasis)",
+            _ => "",
+        };
+        let row = format!(
+            "  {:>5}  {:<8}  {:<8}  {:>12}  {:<8}{flags}",
             t.number,
             position(t.start - LEAD_IN),
             position(len),
             t.start - LEAD_IN,
-            if t.audio { "" } else { "  (data)" }
-        ));
+            gap
+        );
+        s.push_str(row.trim_end());
+        s.push('\n');
     }
-    if let Some(first) = toc.tracks.first() {
-        if first.start > LEAD_IN + 75 {
-            s.push_str(&format!(
-                "\nNote: the disc has {} of audio before track 1 (hidden track); it isn't ripped.\n",
-                position(first.start - LEAD_IN)
-            ));
-        }
+    if det.hidden_track() > 0 {
+        s.push_str(&format!(
+            "\nThe disc has {} of audio before track 1 (a hidden track).\n",
+            position(det.hidden_track())
+        ));
     }
     let emph = dtoc.emphasized();
     if !emph.is_empty() {
-        s.push_str(&format!(
-            "\nNote: tracks {emph:?} were recorded with pre-emphasis. Use De-emphasize (taper deemph) on them.\n"
-        ));
+        s.push_str(&if opts.deemphasize {
+            format!("\nTracks {emph:?} were recorded with pre-emphasis; it was removed (de-emphasized).\n")
+        } else {
+            format!(
+                "\nTracks {emph:?} were recorded with pre-emphasis. They are kept as on the disc (FLAGS PRE in the \
+                 cue sheet); de-emphasize them to hear them as intended.\n"
+            )
+        });
+    }
+    for n in notes {
+        s.push_str(&format!("\nNote: {n}.\n"));
     }
     s.push_str(&format!(
-        "\nReading: {} re-reads; {} sectors corrected, {} suspicious, {} unreadable.\n",
+        "\nReading: {} re-reads; {} sectors corrected, {} suspicious, {} unreadable{}.\n",
         read.rereads,
         read.corrected.len(),
         read.suspicious.len(),
-        read.unreadable.len()
+        read.unreadable.len(),
+        if read.c2_used { format!(", {} flagged with C2 errors", read.c2.len()) } else { String::new() }
     ));
     for t in tracks {
-        s.push_str(&format!("\nTrack {:>2}  {}\n", t.number, t.path.file_name().unwrap_or_default().to_string_lossy()));
+        let label = if t.number == 0 { "Hidden".to_string() } else { format!("Track {:>2}", t.number) };
+        s.push_str(&format!("\n{label}  {}\n", t.path.file_name().unwrap_or_default().to_string_lossy()));
         s.push_str(&format!("  Copy CRC:         {:08X}\n", t.crc32));
-        s.push_str(&format!(
-            "  AccurateRip v1:   {:08X}\n  AccurateRip v2:   {:08X}\n",
-            t.accuraterip.v1, t.accuraterip.v2
-        ));
-        let verdict = match &t.verdict {
-            Some(Verdict::Accurate { confidence, v2 }) => {
-                format!("accurately ripped (confidence {confidence}, {})", if *v2 { "v2" } else { "v1" })
-            }
-            Some(Verdict::NoMatch { submissions }) => {
-                format!("NOT matching ({submissions} submissions in the database)")
-            }
-            Some(Verdict::NotInDatabase) => "disc not in the database".into(),
-            None if asked_ar => "not checked (AccurateRip couldn't be reached)".into(),
-            None => "not checked".into(),
-        };
-        s.push_str(&format!("  AccurateRip:      {verdict}\n"));
+        s.push_str(&format!("  Check:            {}\n", t.check.describe()));
+        if t.deemphasized {
+            s.push_str("  De-emphasized:    yes (the CRC is of the audio as on the disc)\n");
+        }
         if !t.suspicious.is_empty() {
             s.push_str(&format!("  Suspicious at:    {}\n", t.suspicious.join(", ")));
         }
         if !t.unreadable.is_empty() {
             s.push_str(&format!("  Unreadable at:    {}\n", t.unreadable.join(", ")));
+        }
+        if !t.c2.is_empty() {
+            s.push_str(&format!("  C2 errors at:     {}\n", t.c2.join(", ")));
         }
     }
     s.push_str(if ok {
@@ -767,52 +1232,6 @@ fn log_text(
         "\nSome tracks have problems: see above.\n"
     });
     s
-}
-
-/// Finds the drive's read offset from a disc that is in the AccurateRip
-/// database (a "key disc": any popular CD). Returns (correction, confidence)
-/// candidates, best first; one with good confidence on two tracks is the
-/// drive's offset.
-pub fn detect_offset(drive: &mut dyn Drive, progress: &mut dyn FnMut(Progress)) -> Result<Vec<(i32, u32)>> {
-    let dtoc = drive.read_toc()?;
-    let toc = &dtoc.toc;
-    let audio: Vec<usize> = toc.tracks.iter().enumerate().filter(|(_, t)| t.audio).map(|(i, _)| i).collect();
-    if audio.len() < 3 {
-        return Err(Error::msg("finding the offset needs a disc with at least three audio tracks"));
-    }
-    progress(Progress::Stage("Asking AccurateRip".into()));
-    let entries = accuraterip::fetch(toc)?;
-    if entries.is_empty() {
-        return Err(Error::msg("this disc isn't in the AccurateRip database: try a popular commercial CD"));
-    }
-    // The two shortest middle tracks are the quickest to read.
-    let mut middle: Vec<(usize, usize)> =
-        audio[1..audio.len() - 1].iter().copied().enumerate().map(|(k, ti)| (k + 1, ti)).collect();
-    middle.sort_by_key(|&(_, ti)| toc.track_sectors(ti));
-    let margin_sectors = (accuraterip::MAX_OFFSET as usize).div_ceil(accuraterip::SAMPLES_PER_SECTOR) as u32 + 1;
-    let margin = margin_sectors as usize * accuraterip::SAMPLES_PER_SECTOR;
-    let mut all: Vec<(i32, u32)> = Vec::new();
-    for &(ai, ti) in middle.iter().take(2) {
-        let s = toc.tracks[ti].start - LEAD_IN - margin_sectors;
-        let n = toc.track_sectors(ti) + 2 * margin_sectors;
-        progress(Progress::Stage(format!("Reading track {}", toc.tracks[ti].number)));
-        let mut buf = vec![0u8; n as usize * SECTOR];
-        let mut at = 0;
-        while at < n {
-            let k = CHUNK.min(n - at);
-            let _ = read_chunk(drive, s + at, &mut buf[at as usize * SECTOR..(at + k) as usize * SECTOR]);
-            at += k;
-            progress(Progress::Sectors(at as u64, n as u64));
-        }
-        for (off, conf) in accuraterip::find_offsets(&buf, margin, &entries, ai) {
-            match all.iter_mut().find(|x| x.0 == off) {
-                Some(x) => x.1 += conf,
-                None => all.push((off, conf)),
-            }
-        }
-    }
-    all.sort_by_key(|x| std::cmp::Reverse(x.1));
-    Ok(all)
 }
 
 #[cfg(test)]
@@ -829,6 +1248,14 @@ mod tests {
         offset: i64,
         flaky: Vec<u32>,
         dead: Vec<u32>,
+        /// Sectors read wrong (and flagged with C2 errors) on their first
+        /// two reads, when the drive reports C2.
+        c2_flaky: Vec<u32>,
+        /// The drive reports C2 error pointers.
+        has_c2: bool,
+        extras: DiscExtras,
+        /// Read speeds set, in kB/s.
+        speeds: Vec<u16>,
         /// How often each flaky sector has been read.
         reads: Cell<Vec<(u32, u32)>>,
     }
@@ -846,7 +1273,36 @@ mod tests {
                     x as u8
                 })
                 .collect();
-            SimDrive { toc, audio, offset, flaky: vec![], dead: vec![], reads: Cell::new(Vec::new()) }
+            let extras = DiscExtras { control: vec![0; lengths.len()], ..Default::default() };
+            SimDrive {
+                toc,
+                audio,
+                offset,
+                flaky: vec![],
+                dead: vec![],
+                c2_flaky: vec![],
+                has_c2: false,
+                extras,
+                speeds: Vec::new(),
+                reads: Cell::new(Vec::new()),
+            }
+        }
+
+        /// Counts a read of sector `s`, returning how many there have been.
+        fn count(&self, s: u32) -> u32 {
+            let mut counts = self.reads.take();
+            let c = match counts.iter_mut().find(|x| x.0 == s) {
+                Some(x) => {
+                    x.1 += 1;
+                    x.1
+                }
+                None => {
+                    counts.push((s, 1));
+                    1
+                }
+            };
+            self.reads.set(counts);
+            c
         }
     }
 
@@ -855,9 +1311,12 @@ mod tests {
             "SIM DRIVE".into()
         }
         fn read_toc(&mut self) -> Result<DriveToc> {
-            Ok(DriveToc { toc: self.toc.clone(), control: vec![0; self.toc.tracks.len()] })
+            Ok(DriveToc { toc: self.toc.clone(), control: self.extras.control.clone() })
         }
         fn read_audio(&mut self, lba: u32, buf: &mut [u8]) -> Result<()> {
+            self.read_audio_c2(lba, buf).map(|_| ())
+        }
+        fn read_audio_c2(&mut self, lba: u32, buf: &mut [u8]) -> Result<Option<Vec<bool>>> {
             let n = buf.len() / SECTOR;
             if (lba..lba + n as u32).any(|s| self.dead.contains(&s)) {
                 return Err(Error::msg("read error"));
@@ -866,28 +1325,34 @@ mod tests {
                 let p = lba as i64 * SECTOR as i64 + i as i64 - self.offset * 4;
                 *b = if p >= 0 && (p as usize) < self.audio.len() { self.audio[p as usize] } else { 0 };
             }
-            let mut counts = self.reads.take();
-            for s in &self.flaky {
-                if !(lba..lba + n as u32).contains(s) {
-                    continue;
-                }
-                let c = match counts.iter_mut().find(|x| x.0 == *s) {
-                    Some(x) => {
-                        x.1 += 1;
-                        x.1
-                    }
-                    None => {
-                        counts.push((*s, 1));
-                        1
-                    }
-                };
+            let mut flags = vec![false; n];
+            for &s in &self.flaky {
                 // The second and fifth reads of this sector come back damaged.
-                if c == 2 || c == 5 {
-                    let o = (*s - lba) as usize * SECTOR;
-                    buf[o + 100] ^= 0x55;
+                if (lba..lba + n as u32).contains(&s) && matches!(self.count(s), 2 | 5) {
+                    buf[(s - lba) as usize * SECTOR + 100] ^= 0x55;
                 }
             }
-            self.reads.set(counts);
+            for &s in &self.c2_flaky {
+                // Damaged the same way on its first two reads: two reads
+                // agree, and only the C2 flags tell that they are wrong.
+                if (lba..lba + n as u32).contains(&s) && self.count(s) <= 2 {
+                    buf[(s - lba) as usize * SECTOR + 7] ^= 0x0F;
+                    flags[(s - lba) as usize] = true;
+                }
+            }
+            Ok(self.has_c2.then_some(flags))
+        }
+        fn read_cd_text(&mut self) -> Result<Option<Vec<u8>>> {
+            Ok(self.extras.cd_text.clone())
+        }
+        fn read_subchannel(&mut self, lba: u32) -> Result<[u8; details::SUBCHANNEL]> {
+            Ok(self.extras.subchannel(&self.toc, lba))
+        }
+        fn read_atip(&mut self) -> Result<Option<Vec<u8>>> {
+            Ok(self.extras.atip.clone())
+        }
+        fn set_speed(&mut self, kbps: u16) -> Result<()> {
+            self.speeds.push(kbps);
             Ok(())
         }
     }
@@ -913,7 +1378,8 @@ mod tests {
             dir: dir.to_path_buf(),
             info: None,
             tracks: vec![],
-            accuraterip: false,
+            deemphasize: false,
+            speed: None,
         }
     }
 
@@ -1009,7 +1475,7 @@ mod tests {
             let want_end = if i == 2 { e - 30 * 4 } else { e };
             assert_eq!(&got[..want_end - s], &truth[s..want_end], "track {}", i + 1);
             assert_eq!(t.crc32, crc32fast::hash(&got));
-            assert_eq!(t.accuraterip, accuraterip::checksums(&got, i == 0, i == 2));
+            assert_eq!(t.check, Check::Verified);
         }
         assert!(rep.ok, "{}", rep.log_text);
         assert!(rep.log_text.contains("Read offset:        +30 samples"));
@@ -1046,5 +1512,163 @@ mod tests {
         let got = read_all(&rep.tracks[0].path);
         assert_eq!(got, truth[80 * SECTOR..160 * SECTOR]);
         assert_eq!(crate::tags::read(&rep.tracks[0].path).unwrap().title.as_deref(), Some("Two"));
+    }
+
+    /// A disc with `hidden` sectors of audio before track 1, then tracks of
+    /// `lengths` sectors.
+    fn with_hidden(hidden: u32, lengths: &[u32]) -> SimDrive {
+        let mut all = vec![hidden];
+        all.extend_from_slice(lengths);
+        let mut d = SimDrive::new(&all, 0);
+        let mut toc = Toc::from_track_lengths(lengths).unwrap();
+        for t in &mut toc.tracks {
+            t.start += hidden;
+        }
+        toc.leadout += hidden;
+        d.toc = toc;
+        d.extras = DiscExtras { control: vec![0; lengths.len()], ..Default::default() };
+        d
+    }
+
+    fn raw(path: &Path) -> File {
+        File::options().read(true).write(true).create(true).truncate(true).open(path).unwrap()
+    }
+
+    #[test]
+    fn c2_flags_catch_errors_that_read_the_same_twice() {
+        let dir = tempfile::tempdir().unwrap();
+        let o = ReadOptions { cache_flush_sectors: 10, ..Default::default() };
+        // Without C2 the two identical wrong reads are believed...
+        let mut d = SimDrive::new(&[120], 0);
+        d.c2_flaky = vec![50];
+        let mut f = raw(&dir.path().join("a"));
+        let rep = read_secure(&mut d, 0, 120, &mut f, &o, &mut |_| {}, &|| false).unwrap();
+        assert!(!rep.c2_used);
+        let mut got = Vec::new();
+        f.seek(SeekFrom::Start(0)).unwrap();
+        f.read_to_end(&mut got).unwrap();
+        assert_ne!(got, d.audio);
+        // ...with C2 they are re-read until clean copies agree.
+        let mut d = SimDrive::new(&[120], 0);
+        d.c2_flaky = vec![50];
+        d.has_c2 = true;
+        let mut f = raw(&dir.path().join("b"));
+        let rep = read_secure(&mut d, 0, 120, &mut f, &o, &mut |_| {}, &|| false).unwrap();
+        assert!(rep.c2_used);
+        assert_eq!(rep.c2, vec![50]);
+        assert!(rep.suspicious.is_empty(), "{rep:?}");
+        assert!(rep.corrected.contains(&50), "{rep:?}");
+        let mut got = Vec::new();
+        f.seek(SeekFrom::Start(0)).unwrap();
+        f.read_to_end(&mut got).unwrap();
+        assert_eq!(got, d.audio);
+    }
+
+    #[test]
+    fn rip_keeps_cd_text_gaps_hidden_audio_and_flags() {
+        let mut d = with_hidden(40, &[80, 100, 90]);
+        let s = |v: &str| Some(v.to_string());
+        d.extras.cd_text = Some(details::encode_cd_text(
+            &[s("1987-11-20 Old Hall"), s("Opening"), s("River Song"), s("Encore")],
+            &[s("The Example Band"), None, None, None],
+        ));
+        d.extras.control[1] = 1; // track 2: pre-emphasis
+        d.extras.pregaps = vec![40, 0, 30];
+        let dir = tempfile::tempdir().unwrap();
+        let rep = rip(&mut d, &opts(dir.path(), 0), &mut |_| {}, &|| false).unwrap();
+        assert_eq!(rep.folder.file_name().unwrap(), "The Example Band - 1987-11-20 Old Hall");
+        let names: Vec<_> =
+            rep.tracks.iter().map(|t| t.path.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        assert_eq!(names, ["00 Hidden track.wav", "01 Opening.wav", "02 River Song.wav", "03 Encore.wav"]);
+        // The hidden track and track 1 are exactly the disc's audio, gapless.
+        assert_eq!(read_all(&rep.tracks[0].path), d.audio[..40 * SECTOR]);
+        assert_eq!(read_all(&rep.tracks[1].path), d.audio[40 * SECTOR..120 * SECTOR]);
+        // Track 3's pregap stays at the end of track 2.
+        assert_eq!(read_all(&rep.tracks[2].path), d.audio[120 * SECTOR..220 * SECTOR]);
+        assert_eq!(crate::tags::read(&rep.tracks[1].path).unwrap().artist.as_deref(), Some("The Example Band"));
+        let cue = std::fs::read_to_string(rep.folder.join("The Example Band - 1987-11-20 Old Hall.cue")).unwrap();
+        let want = "FILE \"00 Hidden track.wav\" WAVE\n  TRACK 01 AUDIO\n    TITLE \"Opening\"\n    PERFORMER \"The Example Band\"\n    INDEX 00 00:00:00\nFILE \"01 Opening.wav\" WAVE\n    INDEX 01 00:00:00\n";
+        assert!(cue.contains(want), "{cue}");
+        assert!(cue.contains("FLAGS PRE\n"), "{cue}");
+        let want = "  TRACK 03 AUDIO\n    TITLE \"Encore\"\n    PERFORMER \"The Example Band\"\n    INDEX 00 00:00:70\nFILE \"03 Encore.wav\" WAVE\n    INDEX 01 00:00:00\n";
+        assert!(cue.contains(want), "{cue}");
+        assert!(
+            rep.log_text.contains("CD-Text:            The Example Band - 1987-11-20 Old Hall"),
+            "{}",
+            rep.log_text
+        );
+        assert!(rep.log_text.contains("pre-emphasis"), "{}", rep.log_text);
+        assert!(rep.log_text.contains("Check:            verified by re-read"));
+        // The cue sheet reads back with its indexes.
+        let back = crate::cue::parse(&cue).unwrap();
+        assert_eq!(back.tracks.len(), 3);
+    }
+
+    #[test]
+    fn silent_hidden_audio_becomes_a_pregap_and_deemphasis_is_offered() {
+        let mut d = with_hidden(30, &[60, 60]);
+        d.audio[..30 * SECTOR].fill(0);
+        d.extras.control = vec![1, 1];
+        d.extras.pregaps = vec![30, 0];
+        let dir = tempfile::tempdir().unwrap();
+        let mut o = opts(dir.path(), 0);
+        o.deemphasize = true;
+        let rep = rip(&mut d, &o, &mut |_| {}, &|| false).unwrap();
+        assert_eq!(rep.tracks.len(), 2);
+        let cue = std::fs::read_to_string(
+            rep.folder.join(format!("{}.cue", rep.folder.file_name().unwrap().to_string_lossy())),
+        )
+        .unwrap();
+        assert!(cue.contains("    PREGAP 00:00:30\n"), "{cue}");
+        assert!(!cue.contains("FLAGS PRE"), "{cue}");
+        let t = &rep.tracks[0];
+        assert!(t.deemphasized);
+        let raw = &d.audio[30 * SECTOR..90 * SECTOR];
+        assert_eq!(t.crc32, crc32fast::hash(raw));
+        assert_ne!(read_all(&t.path), raw);
+        assert!(rep.log_text.contains("it was removed"));
+    }
+
+    #[test]
+    fn gaps_tell_how_the_disc_was_burned() {
+        assert!(gap_kind(&[Some(0), Some(0), Some(0)]).contains("disc-at-once"));
+        assert!(gap_kind(&[Some(0), Some(150), Some(150)]).contains("TAO"));
+        assert!(gap_kind(&[Some(0), Some(150), Some(20)]).contains("as listed"));
+        assert!(gap_kind(&[Some(0), None, None]).contains("not known"));
+    }
+
+    #[test]
+    fn demo_disc_cue_is_read() {
+        let mut x = DiscExtras { control: vec![0; 3], pregaps: vec![0; 3], ..Default::default() };
+        demo_cue(
+            "MEDIUM CD-RW\nTITLE \"Show\"\nPERFORMER \"Band\"\nTRACK 02 AUDIO\n  TITLE \"Two\"\n  FLAGS PRE\n  PREGAP 00:02:00\n",
+            &mut x,
+            3,
+        );
+        assert_eq!(x.control, vec![0, 1, 0]);
+        assert_eq!(x.pregaps, vec![0, 150, 0]);
+        assert_eq!(details::parse_atip(x.atip.as_deref()), details::Medium::CdRw);
+        let t = details::parse_cd_text(x.cd_text.as_ref().unwrap()).unwrap();
+        assert_eq!((t.album(), t.performer(), t.title(2)), (Some("Show"), Some("Band"), Some("Two")));
+    }
+
+    #[test]
+    fn cd_rw_is_read_slowly_and_re_read_more() {
+        let mut d = SimDrive::new(&[60, 60], 0);
+        d.extras.atip = Some(vec![0, 26, 0, 0, 0x80, 0, 0x40, 0]);
+        let dir = tempfile::tempdir().unwrap();
+        let rep = rip(&mut d, &opts(dir.path(), 0), &mut |_| {}, &|| false).unwrap();
+        assert_eq!(d.speeds, vec![CD_RW_SPEED * KBPS_1X, MAX_SPEED]);
+        assert!(rep.log_text.contains("Disc:               CD-RW"), "{}", rep.log_text);
+        assert!(rep.log_text.contains("4x (slower for CD-RW)"), "{}", rep.log_text);
+        assert!(rep.log_text.contains("up to 40 re-reads"), "{}", rep.log_text);
+        // A CD-R at the speed asked for.
+        let mut d = SimDrive::new(&[60], 0);
+        d.extras.atip = Some(vec![0, 26, 0, 0, 0x80, 0, 0, 0]);
+        let mut o = opts(dir.path(), 0);
+        o.speed = Some(8);
+        let rep = rip(&mut d, &o, &mut |_| {}, &|| false).unwrap();
+        assert_eq!(d.speeds, vec![8 * KBPS_1X, MAX_SPEED]);
+        assert!(rep.log_text.contains("Disc:               CD-R\n"), "{}", rep.log_text);
     }
 }

@@ -57,7 +57,6 @@ variables set it up without the real world's moving parts:
 | --- | --- |
 | `TAPERTOOLS_TAB` | Opens on a tab: `editor`, `render`, `upload`, `show` or `tools` |
 | `TAPERTOOLS_CONFIG_DIR` | Keeps settings and profiles in this folder instead of your own |
-| `TAPERTOOLS_MUSICBRAINZ_URL` | Asks this MusicBrainz server instead of musicbrainz.org (a mirror, or a local stand-in with example data) |
-| `TAPERTOOLS_DEMO_DRIVE` | Adds a "demo" CD drive that plays a folder of CD-quality WAV files (one per track) as a disc |
+| `TAPERTOOLS_DEMO_DRIVE` | Adds a "demo" CD drive that plays a folder of CD-quality WAV files (one per track) as a disc. A file named `00…` is hidden audio before track 1; an optional `disc.cue` gives CD-Text (`TITLE`, `PERFORMER`), `MEDIUM CD-R` or `CD-RW`, and per track `FLAGS PRE` and `PREGAP mm:ss:ff` |
 
 Use made-up bands and shows in screenshots, never real people's details.

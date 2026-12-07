@@ -184,7 +184,7 @@ pub fn read(path: &Path) -> Result<CueSheet> {
 /// quotes inside become apostrophes, and line breaks and other control
 /// characters (a title from a tag could hold them) become spaces, so a value
 /// can never start a new cue command.
-fn quote(s: &str) -> String {
+pub(crate) fn quote(s: &str) -> String {
     let clean: String = s
         .chars()
         .map(|c| {

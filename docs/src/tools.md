@@ -18,9 +18,8 @@ files, or all of them). Open a section by clicking its name:
   pad and strip
 - [Right-click menus](right-click.md): add TaperTools to Finder's,
   Explorer's or your Linux file manager's right-click menu
-- [CD lookup](cd-lookup.md): disc IDs, and the artist, album and track
-  names from MusicBrainz and GnuDB
-- [Rip a CD](rip.md): secure ripping, checked against AccurateRip
+- [Rip a CD](rip.md): secure, bit-exact ripping of live music from CD-R
+  and CD-RW, with CD-Text, gaps and hidden tracks kept
 
 Some of these overlap with what [Render](render.md) does for a show; here
 they work on files that already exist.
