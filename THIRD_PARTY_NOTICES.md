@@ -42,6 +42,18 @@ GPL-3.0-or-later). On macOS it uses the system's Disc Recording framework
 and on Windows the system's IMAPI2, through the `windows` crate (MIT OR
 Apache-2.0); neither is shipped with TaperTools.
 
+## Code ported from other programs
+
+| Code | Copyright | License | Text |
+| --- | --- | --- | --- |
+| Audacity's `InterpolateAudio.cpp` (the Repair effect), ported to Rust in `crates/taper-core/src/repair.rs` | © Dominic Mazzoni and the Audacity authors | GPL-2.0-or-later; used here under GPL-3.0-or-later | [LICENSE](LICENSE) |
+
+TaperTools fills in clicks and a rip's problem sectors (`taper repair`,
+Repair clicks and Repair problem spots) with Audacity's least squares
+autoregression method. The port keeps the method; it solves the equations
+differently (banded Cholesky factorization) and uses fixed-seed noise, so
+a repair gives the same file on every system.
+
 ## Codecs written in Rust
 
 | Crate | What it does in TaperTools | License | Notes |

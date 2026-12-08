@@ -14,7 +14,7 @@ each track boundary are heard as a click, much like a sector boundary
 error. A *secure*, gapless rip avoids both, or tells you exactly where the
 trouble is.
 
-![Tools › Rip a CD with a disc read: Test drive and Find from a reference rip beside the drive and offset, error recovery and overread settings, a CD-R with CD-Text names and its tracks, and the drive test results in the log](images/tools-rip-cd.png)
+![Tools › Rip a CD with a disc read and ripped: Test drive and Find from a reference rip beside the drive and offset, the whole-disc image, error recovery, overread and slow-down settings, Repair problem spots, a CD-R with CD-Text names and its tracks, and the last track's CRCs, peak level and track quality in the log](images/tools-rip-cd.png)
 
 ## The drive {#drive}
 
@@ -91,9 +91,13 @@ or "Audio CD" and the disc's ID) gets:
   included, to burn an identical copy;
 - an `.ffp` for FLAC tracks;
 - a **log** with the drive, its offset and speed, the disc's table of
-  contents and gaps, and for each track its test and copy CRCs, how well
-  it is verified, and any problem spots. It ends with a
-  [checksum](#log-checksum) of its own text.
+  contents and gaps, and for each track its test and copy CRCs, its peak
+  level and [track quality](#track-quality), how well it is verified, and
+  any problem spots. It ends with a [checksum](#log-checksum) of its own
+  text.
+
+With **Whole disc as one file** ticked, the disc is ripped to a single
+file instead (see [One file for the whole disc](#disc-image)).
 
 The tracks are added to the Files tab. The log at the bottom of the window
 shows the summary.
@@ -129,6 +133,20 @@ Each track's **Check** in the log says how sure the copy is:
   read. Their times are listed: listen there, try another drive, a lower
   speed, or a cleaned disc.
 
+### Peak level and track quality {#track-quality}
+
+Each track's **Peak level** is its loudest sample, in percent of full
+scale, as EAC gives it. It isn't a measure of quality, but a transfer
+that peaks far lower than the others on a disc, or one channel that is
+silent, shows here.
+
+**Track quality** says how hard the track was to read: the reads a
+perfect disc needs (two of every sector) as a percentage of the reads
+made, as EAC counts it. 100.0 % means no sector had to be read again. A
+lower figure on a track that is still verified means re-reading settled
+it: the copy is exact, but the disc is wearing there, so it is a good
+time to archive it. A quick (one read) rip has no track quality.
+
 ## Error recovery {#error-recovery}
 
 **Error recovery** sets how hard TaperTools works on a sector whose reads
@@ -145,6 +163,17 @@ Sectors whose first two reads agree are accepted at any level, so on a
 good disc every level takes the same time. Use **High** or **Highest** for
 a worn or fading CD-R whose log shows corrected or suspicious sectors.
 Choosing a level sets **Re-reads up to**, which you can still change.
+
+## Slowing down on errors {#slowing-down}
+
+A worn or fading spot often reads well at a lower speed. With **Slow down
+on errors** on (the default), when a stretch keeps reading differently
+TaperTools lowers the drive's speed, a step at a time (16x, 8x, 4x, 2x,
+1x) every few re-reads, until it settles, like EAC's speed reduction. It
+goes back to the rip's own speed 30 seconds of audio later, so one bad
+spot doesn't slow the whole disc. The log says where it slowed down. Turn
+it off (`--no-slow-down`) for a drive that misbehaves when its speed
+changes.
 
 ## C2 error pointers {#c2-error-pointers}
 
@@ -178,6 +207,42 @@ track*) is ripped as track 00, "Hidden track", and the cue sheet puts it
 back in front of track 1. Some drives can't read it; the log says so. If
 it is all silence, no file is made and the cue sheet keeps the gap
 (`PREGAP`).
+
+## One file for the whole disc {#disc-image}
+
+Tick **Whole disc as one file (image + cue)** (`--image`) to rip the disc
+to one file, with a cue sheet that marks where each track starts in it,
+like EAC's "Copy Image and Create CUE Sheet". Gaps, hidden audio before
+track 1, flags and CD-Text are in the cue sheet. It's a faithful archive
+of a disc as a whole: [Burn a CD](burn.md) burns the cue sheet back to an
+identical disc, and **Split** in the shntool functions (or `taper split
+--cue`) cuts the file into tracks.
+
+The log still checks every track on its own: its CRCs, peak level,
+quality and any problem spots, and says where each track starts in the
+image. An image is always of the whole disc, so it can't be combined with
+choosing tracks.
+
+## Repairing problem spots {#repair}
+
+When some sectors never read the same twice (**suspicious**) or couldn't
+be read at all (**unreadable**, left silent), try first to get a clean
+copy: clean the disc, rip at a lower speed or a higher error recovery,
+or use another drive. If nothing reads them, **Repair problem spots…**
+fills each one in from the audio around it, the way Audacity's Repair
+effect does (see [Repair clicks](tools.md#repair-clicks)). After a rip
+with problems it repairs that rip; otherwise it asks for a rip log.
+
+The repaired tracks go into a **Repaired** folder beside the rip, with
+an `.ffp` for FLAC; the rip itself stays as the disc gave it. Only the
+listed sectors change. A run of problem sectors longer than 53 ms (4
+sectors) is too long to fill in well and is left as it is: the log says
+which. Listen to every repaired spot. When trading a repaired copy, say
+so in the info file.
+
+```sh
+taper repair --log "The Example Band - 1987-11-20 The Old Hall.log"
+```
 
 ## Overread {#overread}
 
@@ -252,5 +317,8 @@ taper rip --speed 4 --recovery highest  # a worn disc: slower, more reads must a
 taper rip --check-log "Show.log"        # is a rip log unchanged?
 taper rip --deemphasize                 # remove pre-emphasis while ripping
 taper rip --tracks 2,5-7 --burst        # some tracks, one read
+taper rip --image                       # the whole disc as one FLAC and a cue sheet
+taper rip --no-slow-down                # never lower the speed on errors
+taper repair --log "Show.log"           # fill in the problem spots, into Repaired/
 taper rip -f wav --no-c2                # WAV, without C2 error pointers
 ```

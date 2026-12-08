@@ -802,3 +802,78 @@ fn test_plugins() -> Vec<taper_core::plugins::PluginInfo> {
     list.sort_by_key(|p| (p.path.extension().is_some_and(|e| e == "vst3"), p.name.starts_with("Delayed")));
     list
 }
+
+/// Makes the guide's Rip a CD picture (`docs/src/images/tools-rip-cd.png`)
+/// from a made-up CD-R on the demo drive: the disc read and ripped, with
+/// the end of the rip's log. Run by hand on Linux, then look at it:
+/// `cargo test -p taper-gui docs_rip_picture -- --ignored`.
+#[test]
+#[ignore]
+fn docs_rip_picture() {
+    let dir = tempfile::tempdir().unwrap();
+    let disc = dir.path().join("disc");
+    std::fs::create_dir_all(&disc).unwrap();
+    let titles = ["Opening Jam", "River Song", "Low Light", "Long Walk Home", "Encore: Goodnight"];
+    for (i, secs) in [5u32, 7, 4, 9, 6].into_iter().enumerate() {
+        // Two tones at about half of full scale.
+        let frames = secs as usize * 44100;
+        let (f1, f2) = (220.0 * (i + 2) as f64, 331.0 + 40.0 * i as f64);
+        let data: Vec<u8> = (0..frames)
+            .flat_map(|n| {
+                let t = n as f64 / 44100.0;
+                let v = 0.3 * (std::f64::consts::TAU * f1 * t).sin() + 0.2 * (std::f64::consts::TAU * f2 * t).sin();
+                let s = ((v * 32767.0) as i16).to_le_bytes();
+                [s[0], s[1], s[0], s[1]]
+            })
+            .collect();
+        let spec = OutputSpec { format: OutputFormat::Wav, ..Default::default() };
+        let path = disc.join(format!("{:02}.wav", i + 1));
+        ops::write_audio(&path, &spec, taper_core::PcmFormat::CD, None, |w| w.write(&data)).unwrap();
+    }
+    let mut cue = "PERFORMER \"The Example Band\"\nTITLE \"1987-11-20 The Old Hall\"\nMEDIUM CD-R\n".to_string();
+    for (i, t) in titles.iter().enumerate() {
+        cue.push_str(&format!("TRACK {:02} AUDIO\nTITLE \"{t}\"\n", i + 1));
+    }
+    std::fs::write(disc.join("disc.cue"), cue).unwrap();
+    // A made-up home with a Music folder, for the "Into folder" line.
+    let xdg = dir.path().join("xdg");
+    std::fs::create_dir_all(&xdg).unwrap();
+    std::fs::write(xdg.join("user-dirs.dirs"), "XDG_MUSIC_DIR=\"$HOME/Music\"\n").unwrap();
+    let mut h = app();
+    // SAFETY: this test is run on its own, by hand (after app(), which
+    // clears the demo drive's variable).
+    unsafe {
+        std::env::set_var(taper_core::rip::DEMO_ENV, &disc);
+        std::env::set_var("HOME", "/home/taper");
+        std::env::set_var("XDG_CONFIG_HOME", &xdg);
+    }
+    click(&mut h, "Tools");
+    click(&mut h, "Rip a CD");
+    let name = "TaperTools demo drive".to_string();
+    h.state_mut().cd.drives = Some(vec![taper_core::rip::DriveInfo { path: "demo:".into(), name: name.clone() }]);
+    h.state_mut().cd.offset_for = name.clone();
+    h.state_mut().cd.offset = 6;
+    h.state_mut().store.drive_offsets.insert(name, 6);
+    h.run();
+    click(&mut h, "Read disc");
+    let log = finish_job(&mut h);
+    assert!(h.state().cd.disc.is_some(), "{log}");
+    let out = dir.path().join("out");
+    h.state_mut().cd.out_dir = Some(out);
+    click(&mut h, "Rip \u{201c}1987-11-20 The Old Hall\u{201d}");
+    let log = finish_job(&mut h);
+    assert!(log.contains("Track quality:    100.0 %"), "{log}");
+    h.state_mut().cd.out_dir = None;
+    // The log ends with the last track's lines (not the made-up folder).
+    let lines = h.state().log.clone();
+    let from = lines.iter().rposition(|l| l.starts_with("Track  5")).unwrap();
+    let to = lines.iter().rposition(|l| l.starts_with("  Check:")).unwrap();
+    h.state_mut().log = lines[..=to].to_vec();
+    assert!(from < to);
+    // Park the pointer where it highlights nothing.
+    h.hover_at(egui::pos2(1300.0, 600.0));
+    h.run();
+    let img = h.render().unwrap();
+    let images = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/src/images");
+    img.save(images.join("tools-rip-cd.png")).unwrap();
+}
