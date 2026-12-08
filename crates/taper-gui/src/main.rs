@@ -38,6 +38,7 @@ mod rightclick;
 mod secrets;
 mod shntool;
 mod show;
+mod theme;
 mod upload_tab;
 use help::HelpExt;
 use processing::{PolyChannel, PolyState, ProcessState};
@@ -74,6 +75,8 @@ fn main() -> eframe::Result {
             egui_extras::install_image_loaders(&cc.egui_ctx);
             let mut app = App::new();
             app.layout = layout;
+            app.appearance.watch_system(&cc.egui_ctx);
+            app.appearance.apply(&cc.egui_ctx);
             // Plugins that must be created on the main thread get there
             // through the frame loop (see App::ui).
             let (tx, rx) = channel::<Box<dyn FnOnce() + Send>>();
@@ -336,6 +339,8 @@ struct App {
     open_section: Option<&'static str>,
     /// Pane sizes, which panes are open and the window's size (see [`panes`]).
     layout: panes::Layout,
+    /// Light, dark or the system's setting (see [`theme`]).
+    appearance: theme::Appearance,
     /// Hides the mouse from egui while another app is in front, so no
     /// tooltips pop up behind it.
     background_pointer: help::BackgroundPointer,
@@ -420,6 +425,7 @@ impl App {
             dimport: Default::default(),
             open_section: None,
             layout: Default::default(),
+            appearance: theme::Appearance::load(),
             background_pointer: Default::default(),
         }
     }
@@ -595,6 +601,7 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         self.poll_meta(&ctx);
         help::begin_frame(&ctx);
+        self.appearance.apply(&ctx);
         let dropped: Vec<PathBuf> = ctx.input(|i| {
             i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| !p.as_os_str().is_empty()).collect()
         });
@@ -627,6 +634,7 @@ impl eframe::App for App {
                     if ui.button("Help").help("app.help").clicked() {
                         help::open(&ctx, self.tab.help_key());
                     }
+                    self.appearance.button(ui).help("app.theme");
                     ui.separator();
                     if ui.button("Save project as…").help("project.save_as").clicked() {
                         self.save_project_as();
@@ -672,7 +680,7 @@ impl eframe::App for App {
                 for l in &self.log {
                     let color =
                         if ["FAILED", "LOSSY?", "DAMAGED", "MISMATCH", "MISSING"].iter().any(|w| l.starts_with(w)) {
-                            egui::Color32::from_rgb(220, 80, 80)
+                            crate::theme::error(ui)
                         } else {
                             ui.visuals().text_color()
                         };
@@ -886,7 +894,7 @@ impl App {
                             ui.monospace(summary);
                         });
                         row.col(|ui| {
-                            ui.colored_label(egui::Color32::from_rgb(220, 140, 60), problems);
+                            ui.colored_label(crate::theme::warn(ui), problems);
                         });
                     });
                 }

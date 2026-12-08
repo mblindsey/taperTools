@@ -101,6 +101,27 @@ TaperTools remembers each pane's and divider's size, which panes you
 closed and the window's size between sessions, in `layout.toml` in its
 settings folder.
 
+## Light and dark {#theme}
+
+Click **Theme**, next to **Help** at the top right, to pick how TaperTools
+looks:
+
+- **Match system** (the default): light when your computer is set to
+  light, dark when it's set to dark, and it switches as soon as your
+  computer does, without restarting. On macOS that's System Settings ›
+  Appearance, on Windows Settings › Personalization › Colors, and on Linux
+  your desktop's own light/dark setting (GNOME, KDE Plasma and most others
+  share it through the desktop portal). Where the desktop doesn't say,
+  TaperTools is dark.
+- **Light** or **Dark**: always that, whatever the computer is set to.
+
+![The Editor in the light theme](images/editor-light.png)
+
+In either theme the Editor's track lanes, waveform and mixer stay dark,
+like a mixing desk, so the waveform and meters read the same way in both.
+TaperTools remembers your choice in `appearance.toml` in its settings
+folder.
+
 ## Getting help {#getting-help}
 
 - **Hover** over anything for a short explanation.

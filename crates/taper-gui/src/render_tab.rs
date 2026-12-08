@@ -127,7 +127,7 @@ impl App {
             ui.add_space(4.0);
             let problem = self.render_problem();
             if let Some(p) = &problem {
-                ui.colored_label(egui::Color32::LIGHT_RED, p);
+                ui.colored_label(crate::theme::error(ui), p);
             }
             ui.horizontal(|ui| {
                 if ui

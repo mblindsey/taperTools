@@ -25,6 +25,11 @@ serde_json = "1"
 # The system keychain, for upload passwords and keys.
 keyring = { version = "3.6", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust", "vendored"] }
 
+# The desktop's light/dark setting on Linux (the desktop portal), for
+# Theme > Match system. Already built for keyring's Secret Service.
+[target.'cfg(target_os = "linux")'.dependencies]
+dbus = { version = "0.9", features = ["vendored"] }
+
 [dev-dependencies]
 tempfile = "3"
 # Headless GUI tests: drives the app through its accessibility tree and

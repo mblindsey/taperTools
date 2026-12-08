@@ -645,7 +645,7 @@ fn chain_ui(
         }
     });
     if !error.is_empty() {
-        ui.colored_label(egui::Color32::LIGHT_RED, error.as_str());
+        ui.colored_label(crate::theme::error(ui), error.as_str());
     }
     if slots.is_empty() {
         ui.weak("No plugins in this chain yet.");
@@ -684,7 +684,7 @@ fn chain_ui(
             });
         }
         let Some(inst) = live.as_mut() else {
-            ui.colored_label(egui::Color32::LIGHT_RED, "couldn't load this plugin");
+            ui.colored_label(crate::theme::error(ui), "couldn't load this plugin");
             continue;
         };
         if inst.ui().is_some() && ui.button("Open plugin window").help("process.plugin_window").clicked() {

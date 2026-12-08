@@ -4469,6 +4469,7 @@ name = "taper-gui"
 version = "0.1.9"
 dependencies = [
  "cpal",
+ "dbus",
  "eframe",
  "egui_extras",
  "egui_kittest",

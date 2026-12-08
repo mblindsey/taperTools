@@ -133,6 +133,60 @@ fn every_tab_draws() {
     }
 }
 
+/// The Theme menu switches between light and dark, every tab draws in
+/// light mode, and the choice is what the app uses (Match system is dark
+/// here: the tests have no system theme).
+#[test]
+fn theme_menu_switches_light_and_dark() {
+    let mut h = app();
+    assert_eq!(h.ctx.theme(), egui::Theme::Dark);
+    click(&mut h, "Theme");
+    click(&mut h, "Light");
+    assert_eq!(h.state().appearance.choice, crate::theme::Choice::Light);
+    h.run();
+    assert_eq!(h.ctx.theme(), egui::Theme::Light);
+    for (label, shot) in [
+        ("Files", "light_files"),
+        ("Show info", "light_show_info"),
+        ("Editor", "light_editor"),
+        ("Render", "light_render"),
+        ("Upload", "light_upload"),
+        ("Tools", "light_tools"),
+    ] {
+        click(&mut h, label);
+        snapshot(&mut h, shot);
+    }
+    click(&mut h, "Theme");
+    click(&mut h, "Dark");
+    h.run();
+    assert_eq!(h.ctx.theme(), egui::Theme::Dark);
+    click(&mut h, "Theme");
+    click(&mut h, "Match system");
+    h.run();
+    assert_eq!(h.state().appearance.choice, crate::theme::Choice::System);
+    assert_eq!(h.ctx.theme(), egui::Theme::Dark);
+}
+
+/// The Editor with a recording in light mode: its lanes and the mixer
+/// stay dark, like a mixing desk, with everything around them light.
+#[test]
+fn editor_in_light_mode() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("show.wav");
+    cd_wav(&f, 44100 * 5, 4);
+    let mut h = app();
+    h.state_mut().appearance.choice = crate::theme::Choice::Light;
+    add_files(&mut h, std::slice::from_ref(&f));
+    click(&mut h, "Editor");
+    for _ in 0..200 {
+        h.step();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    h.hover_at(egui::pos2(1350.0, 890.0));
+    h.run();
+    snapshot(&mut h, "light_editor_recording");
+}
+
 /// Every section of the Tools tab opens and draws.
 #[test]
 fn every_tools_section_opens() {

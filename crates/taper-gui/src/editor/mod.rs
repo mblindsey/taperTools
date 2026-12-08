@@ -1329,7 +1329,7 @@ impl App {
                 ctx.request_repaint_after(std::time::Duration::from_millis(100));
             }
             if let Some(e) = f.peaks.error.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
-                ui.colored_label(Color32::LIGHT_RED, e);
+                ui.colored_label(crate::theme::error(ui), e);
             }
         }
 
@@ -1477,7 +1477,7 @@ impl App {
             if let Some(p) = &ed.player {
                 ui.weak(&p.device);
                 if let Some(w) = p.warning() {
-                    ui.colored_label(Color32::from_rgb(220, 140, 60), w);
+                    ui.colored_label(crate::theme::warn(ui), w);
                 }
             }
         });
@@ -1519,7 +1519,7 @@ impl App {
                     ctx.request_repaint_after(std::time::Duration::from_millis(200));
                 }
                 Some(Err(e)) => {
-                    ui.colored_label(Color32::LIGHT_RED, format!("Can't check for clipping: {e}"));
+                    ui.colored_label(crate::theme::error(ui), format!("Can't check for clipping: {e}"));
                 }
                 Some(Ok(r)) => {
                     let text = format!("Recording: {}", r.verdict());
@@ -1754,6 +1754,8 @@ impl App {
         let mut mix_changed = false;
         {
             layout.show(ui, &panes::MIXER, |ui| {
+                // Dark in both themes, like a mixing desk (see theme.rs).
+                crate::theme::dark_inside(ui);
                 ui.horizontal_wrapped(|ui| {
                     ui.strong("Mixer").help("mixer.show");
                     ui.weak(if mix.mixer_on {
@@ -1888,7 +1890,7 @@ impl App {
                     let n = ed.marks.len();
                     ui.label(format!("{n} track{}", if n == 1 { "" } else { "s" })).help("editor.split");
                     if n > 99 {
-                        ui.colored_label(Color32::from_rgb(220, 90, 70), "A CD holds at most 99 tracks.");
+                        ui.colored_label(crate::theme::error(ui), "A CD holds at most 99 tracks.");
                     }
                     ui.weak(
                         "Double-click the waveform or press S while playing to add a split; drag a split to move it.",
@@ -1916,9 +1918,7 @@ impl App {
                             let len = end - start;
                             let r = if len < 4 * rate as u64 {
                                 ui.label(
-                                    egui::RichText::new(clock(len, rate))
-                                        .monospace()
-                                        .color(Color32::from_rgb(220, 90, 70)),
+                                    egui::RichText::new(clock(len, rate)).monospace().color(crate::theme::error(ui)),
                                 )
                                 .help("editor.short_track")
                             } else {
@@ -1987,6 +1987,8 @@ impl App {
         }
 
         // ---- track lanes: controls on the left, the waveform on the right
+        // Dark in both themes, like the mixer (see theme.rs).
+        crate::theme::dark_inside(ui);
         // The headers' width, the overview's height and each lane's height
         // are the user's: drag the lines between them (panes::Divider, Stack).
         let area = ui.available_rect_before_wrap();
@@ -2385,7 +2387,7 @@ fn lean_gauge(ui: &mut egui::Ui, status: Option<Status>) -> egui::Response {
         ui.weak(text);
         if status.is_some_and(|s| s.looks_flipped()) {
             ui.colored_label(
-                Color32::from_rgb(220, 140, 60),
+                crate::theme::warn(ui),
                 "one side sounds flipped: press Ø (polarity) on that track's lane",
             );
         }

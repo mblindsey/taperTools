@@ -365,7 +365,7 @@ impl App {
                 Ok(f) => {
                     problems.extend(f.problems.iter().cloned());
                     for w in &f.warnings {
-                        ui.colored_label(egui::Color32::from_rgb(220, 170, 60), w);
+                        ui.colored_label(crate::theme::warn(ui), w);
                     }
                     if !f.skipped.is_empty() {
                         ui.weak(format!(
@@ -394,7 +394,7 @@ impl App {
         )
         .help("upload.allowed");
         for p in &problems {
-            ui.colored_label(egui::Color32::LIGHT_RED, p);
+            ui.colored_label(crate::theme::error(ui), p);
         }
         ui.horizontal(|ui| {
             let ready = problems.is_empty() && self.upload.allowed && !self.busy();

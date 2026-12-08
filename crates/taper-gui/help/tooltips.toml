@@ -25,6 +25,10 @@ docs_url = "https://mblindsey.github.io/taperTools/"
 tip = "Open the TaperTools guide at the page for this tab. Hover any control and press F1 (Cmd+? on a Mac) to jump straight to its explanation."
 doc = "getting-started.md#getting-help"
 
+[app.theme]
+tip = "Light or dark. Match system (the default) follows your computer's own light or dark setting, and switches when it does."
+doc = "getting-started.md#theme"
+
 [app.stop]
 tip = "Stop the job that is running. Files already finished are kept; the one in progress may be left incomplete."
 doc = "getting-started.md#the-log"

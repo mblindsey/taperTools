@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Added: light and dark themes
+- **Theme** (top right, next to Help): Match system, Light or Dark. Match
+  system, the default, follows the computer's light or dark setting on
+  macOS, Windows and Linux (through the desktop portal on GNOME, KDE and
+  others) and switches with it while the app is open. Before, the app was
+  dark on Linux whatever the desktop said.
+- In the light theme the Editor's lanes and mixer stay dark, like a mixing
+  desk, and warnings and errors use darker colours so they stay readable.
+
 ### Added: burn a CD
 - **Burn a CD** (Tools › Burn a CD, `taper burn`): a show to an audio CD
   in one pass (disc-at-once), exactly as its cue sheet lays it out: gaps

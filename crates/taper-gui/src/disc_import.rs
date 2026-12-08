@@ -153,13 +153,12 @@ impl App {
                     ui.checkbox(t, egui::RichText::new(&s.name).strong()).help("import.shows");
                     ui.weak(format!("{} files, {} audio, {}", s.files.len(), s.audio, mb(s.bytes)));
                     if s.checksums == 0 {
-                        ui.colored_label(egui::Color32::from_rgb(220, 160, 60), "no checksum files")
-                            .help("import.no_checksums");
+                        ui.colored_label(crate::theme::warn(ui), "no checksum files").help("import.no_checksums");
                     }
                 });
             }
             for (p, why) in &scan.unreadable {
-                ui.colored_label(egui::Color32::from_rgb(220, 80, 80), format!("Can't read {}: {why}", p.display()));
+                ui.colored_label(crate::theme::error(ui), format!("Can't read {}: {why}", p.display()));
             }
         }
         let before = self.store.import_dest.clone();
