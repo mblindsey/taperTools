@@ -56,6 +56,8 @@ It goes online only when you ask it to:
 
 - to look up a setlist ([Show info](show-info.md)), from setlist.fm,
   phish.net or another fan site;
+- to look up a band's abbreviation (**Look up online** in Show info), on
+  the etree wiki and archive.org;
 - to find a band on archive.org or upload a show there
   ([Upload](upload.md));
 - to open a link (this guide, GitHub) in your web browser.

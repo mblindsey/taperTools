@@ -131,8 +131,9 @@ impl Default for AboutState {
 pub const PRIVACY: &str = "TaperTools collects nothing about you. It has no account, no \
 analytics, no ads and no tracking, and it doesn't check for updates on its own.\n\n\
 It goes online only when you ask it to: to look up a setlist (setlist.fm, phish.net and \
-other fan sites), to find a band on archive.org or upload a show there, or to open a link \
-like the ones above in your web browser. Each request carries only what that lookup or \
+other fan sites), to look up a band's abbreviation (the etree wiki and archive.org), to \
+find a band on archive.org or upload a show there, or to open a link like the ones above \
+in your web browser. Each request carries only what that lookup or \
 upload needs, and that site's own privacy policy covers it.\n\n\
 Your settings, taper profiles and projects stay on this computer. archive.org keys are kept \
 in the system's keychain; setlist site API keys are kept with your taper profiles. Plugins \
