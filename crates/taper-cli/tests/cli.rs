@@ -243,9 +243,8 @@ fn profile_name_and_infofile_workflow() {
     for want in [
         "Grateful Dead\n1977-05-08\nBarton Hall\nIthaca, NY\n",
         "Source: Schoeps MK4 > MixPre-6",
-        "Taper: Betty (b@example.com)",
-        "d1t01  Track 1",
-        "0:03",
+        "Recorded by: Betty (b@example.com)",
+        "01. ? [0:03]",
         "Total time: 0:05",
         "Great show.",
         "gd1977-05-08d1t01.flac:",

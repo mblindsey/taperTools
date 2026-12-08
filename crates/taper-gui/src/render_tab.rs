@@ -331,6 +331,16 @@ impl App {
         if self.editor.planned_tracks().len() > 99 && fmt.is_cd_quality() {
             return Some("A CD holds at most 99 tracks.".into());
         }
+        if self.render.info && self.show.style.discs && !self.show.allow_overfull {
+            let info = self.show.info(self.current_profile(), &self.editor.planned_tracks(), None, None);
+            if let Some((d, f)) = info.overfull_discs().first() {
+                return Some(format!(
+                    "Disc {d} runs {} and won't fit on a {}-minute CD-R: move a disc break on Show info, or tick \"Allow discs that are too long\" there.",
+                    taper_core::infofile::frames_length(*f),
+                    self.show.style.disc_minutes
+                ));
+            }
+        }
         if !self.render.overwrite {
             let folder = self.render_folder()?;
             if let Some(there) = self.planned_dests(&folder).iter().find(|d| d.exists()) {

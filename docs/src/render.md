@@ -95,8 +95,10 @@ the rendered files with [Batch rename](tools.md#batch-rename).
 
 **Write tags from Show info** gives each track its title and number (and
 the number of tracks), and the show's artist, album title, date, genre,
-venue, city, source, lineage, taper, notes (as the comment) and album art,
-from the [Show info](show-info.md) tab. Gaps in source, lineage and taper
+venue, city, source, lineage, taper, transferer, notes (as the comment) and
+album art, from the [Show info](show-info.md) tab. Titles leave out the
+footnote marks typed in the info file
+([what goes into the tags](show-info.md#tag-titles)). Gaps in source, lineage and taper
 are filled from your [profile](profiles.md). Tags, album art included, are
 written for FLAC, WAV, AIFF, APE, WavPack, ALAC, MP3, Ogg and Opus files
 ([where the art goes in each](tags.md#album-art-formats)); SHN and TTA
@@ -117,8 +119,13 @@ checksum files on their own, use the Tools tab.
 
 **Info file** writes the show's text file into the output folder, named
 after the folder: the details from [Show info](show-info.md), your profile,
-the track list with each track's title and time, the notes and the checksum
-files' contents. The Show info tab previews it.
+the track list with each track's set, title and time, the notes and links,
+laid out in your [info file style](show-info.md#style). If you
+[edited it by hand](show-info.md#edit-by-hand), your text is written as it
+is. The Show info tab previews it.
+
+With the show [laid out on discs](show-info.md#discs), Render checks each
+disc fits on the chosen CD-R before it writes anything.
 
 ## Cue sheet {#cue-sheet}
 
