@@ -809,12 +809,29 @@ struct RipArgs {
     /// The drive's read offset correction in samples, from published lists of drive offsets. Saved for next time
     #[arg(long, allow_hyphen_values = true)]
     offset: Option<i32>,
+    /// Find the drive's read offset from a reference rip: a track of the disc in the drive, already ripped bit for
+    /// bit with the right offset (by TaperTools or EAC). Saves the offset and exits
+    #[arg(long, value_name = "TRACK_FILE")]
+    find_offset: Option<PathBuf>,
+    /// Test the drive with the disc in it (C2 error pointers, accurate stream, cache, overread) and exit
+    #[arg(long)]
+    test_drive: bool,
+    /// Check that rip logs are unchanged since TaperTools wrote them, and exit
+    #[arg(long, value_name = "LOG", num_args = 1..)]
+    check_log: Vec<PathBuf>,
     /// Read once instead of twice (faster, but nothing checks the result)
     #[arg(long)]
     burst: bool,
-    /// Most re-reads of a stretch whose reads disagree (raise it for a fading CD-R)
-    #[arg(long, default_value_t = 20)]
-    max_rereads: u32,
+    /// How hard to work on sectors whose reads disagree: normal (3 identical reads, up to 20 re-reads), high (5,
+    /// 40) or highest (8, 82)
+    #[arg(long, value_enum, default_value_t = RecoveryArg::Normal)]
+    recovery: RecoveryArg,
+    /// Most re-reads of a stretch whose reads disagree (default: as --recovery says)
+    #[arg(long)]
+    max_rereads: Option<u32>,
+    /// Don't read into the lead-out, even where the offset correction needs it
+    #[arg(long)]
+    no_overread: bool,
     /// Don't use the drive's C2 error pointers (for a drive whose C2 flags are unreliable)
     #[arg(long)]
     no_c2: bool,
@@ -829,6 +846,23 @@ struct RipArgs {
     tracks: Vec<String>,
     #[command(flatten)]
     out: OutArgs,
+}
+
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum RecoveryArg {
+    Normal,
+    High,
+    Highest,
+}
+
+impl From<RecoveryArg> for taper_core::rip::Recovery {
+    fn from(r: RecoveryArg) -> Self {
+        match r {
+            RecoveryArg::Normal => Self::Normal,
+            RecoveryArg::High => Self::High,
+            RecoveryArg::Highest => Self::Highest,
+        }
+    }
 }
 
 #[derive(Subcommand)]
@@ -939,7 +973,23 @@ fn track_list(items: &[String]) -> Result<Vec<u8>> {
 }
 
 fn rip_cmd(a: RipArgs) -> Result<bool> {
-    use taper_core::rip::{self, Progress, ReadOptions, RipOptions};
+    use taper_core::rip::{self, LogCheck, Progress, ReadOptions, Recovery, RipOptions};
+    if !a.check_log.is_empty() {
+        let mut all = true;
+        for p in &a.check_log {
+            let text = std::fs::read(p).map_err(|e| anyhow!("{}: {e}", p.display()))?;
+            let (ok, what) = match rip::check_log(&String::from_utf8_lossy(&text)) {
+                LogCheck::Unchanged => (true, "OK       unchanged since TaperTools wrote it"),
+                LogCheck::Changed => (false, "CHANGED  edited or damaged after the rip"),
+                LogCheck::NoChecksum => {
+                    (false, "NO CHECKSUM  not a TaperTools rip log, or made before logs had a checksum")
+                }
+            };
+            println!("{what}: {}", p.display());
+            all &= ok;
+        }
+        return Ok(all);
+    }
     let drives = rip::drives();
     if a.list {
         if drives.is_empty() {
@@ -960,6 +1010,31 @@ fn rip_cmd(a: RipArgs) -> Result<bool> {
     let mut drive = rip::open(&path)?;
     let name = drive.name();
     let mut store = Store::load()?;
+    let recovery = Recovery::from(a.recovery);
+    let read = ReadOptions {
+        secure: !a.burst,
+        max_rereads: a.max_rereads.unwrap_or(recovery.max_rereads()),
+        agree: recovery.agree(),
+        c2: !a.no_c2,
+        overread: !a.no_overread,
+        ..Default::default()
+    };
+    if a.test_drive {
+        eprintln!("Testing {name} (about a minute)...");
+        for l in rip::test_drive(drive.as_mut(), &read)?.lines() {
+            println!("{l}");
+        }
+        return Ok(true);
+    }
+    if let Some(reference) = &a.find_offset {
+        eprintln!("Looking for {} on the disc...", reference.display());
+        let m = rip::find_offset_from_file(drive.as_mut(), reference)?;
+        println!("Read offset of {name}: {:+} samples (found on track {})", m.offset, m.track);
+        store.drive_offsets.insert(name.clone(), m.offset);
+        store.save()?;
+        println!("Saved: rips with this drive use it from now on.");
+        return Ok(true);
+    }
     let mut last_stage = String::new();
     let mut progress = |p: Progress| match p {
         Progress::Stage(s) => {
@@ -1002,7 +1077,7 @@ fn rip_cmd(a: RipArgs) -> Result<bool> {
     }
     let opts = RipOptions {
         offset,
-        read: ReadOptions { secure: !a.burst, max_rereads: a.max_rereads, c2: !a.no_c2, ..Default::default() },
+        read,
         spec: a.out.spec(OutputFormat::Flac),
         dir: a.out.dir.clone().unwrap_or_else(|| PathBuf::from(".")),
         info: None,

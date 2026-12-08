@@ -9,7 +9,9 @@ use eframe::egui;
 use taper_core::disc::{DiscInfo, LEAD_IN};
 use taper_core::ops::OutputSpec;
 use taper_core::rip::details::{self, Medium};
-use taper_core::rip::{self, DriveInfo, Progress, ReadOptions, RipOptions, CD_RW_SPEED};
+use taper_core::rip::{
+    self, DriveInfo, LogCheck, Progress, ReadOptions, Recovery, RipOptions, CD_RW_SPEED, MAX_OFFSET,
+};
 use taper_core::OutputFormat;
 
 use crate::help::HelpExt;
@@ -41,7 +43,9 @@ pub struct CdState {
     pub offset_for: String,
     pub burst: bool,
     pub c2: bool,
+    pub recovery: Recovery,
     pub max_rereads: u32,
+    pub overread: bool,
     /// Read speed as a multiple of 1x; 0 chooses (4x for CD-RW).
     pub speed: u16,
     pub format: Option<OutputFormat>,
@@ -61,7 +65,9 @@ impl Default for CdState {
             offset_for: String::new(),
             burst: false,
             c2: r.c2,
+            recovery: Recovery::default(),
             max_rereads: r.max_rereads,
+            overread: r.overread,
             speed: 0,
             format: None,
             out_dir: None,
@@ -154,6 +160,24 @@ impl App {
             if ui.button("Look again").help("rip.drive").clicked() {
                 self.cd.drives = Some(rip::drives());
             }
+            if let Some(d) = drives.get(self.cd.drive) {
+                if ui.add_enabled(!busy, egui::Button::new("Test drive")).help("rip.test_drive").clicked() {
+                    let (path, read) = (d.path.clone(), self.read_options());
+                    self.start(ctx, "Test drive", move |r| {
+                        r.line("Testing the drive with the disc in it (about a minute)...");
+                        match rip::open(&path).and_then(|mut drv| rip::test_drive(drv.as_mut(), &read)) {
+                            Ok(t) => {
+                                t.lines().into_iter().for_each(|l| r.line(l));
+                                true
+                            }
+                            Err(e) => {
+                                r.line(format!("FAILED  {e}"));
+                                false
+                            }
+                        }
+                    });
+                }
+            }
         });
         let Some(d) = drives.get(self.cd.drive).cloned() else { return };
         // The offset remembered for this drive.
@@ -164,9 +188,39 @@ impl App {
         let known = self.store.drive_offsets.contains_key(&d.name);
         ui.horizontal(|ui| {
             ui.label("Read offset (samples)").help("rip.offset");
-            if ui.add(egui::DragValue::new(&mut self.cd.offset).range(-2940..=2940)).help("rip.offset").changed() {
+            if ui
+                .add(egui::DragValue::new(&mut self.cd.offset).range(-MAX_OFFSET..=MAX_OFFSET))
+                .help("rip.offset")
+                .changed()
+            {
                 self.store.drive_offsets.insert(d.name.clone(), self.cd.offset);
                 let _ = self.store.save();
+            }
+            if ui.add_enabled(!busy, egui::Button::new("Find from a reference rip…")).help("rip.find_offset").clicked()
+            {
+                if let Some(file) = rfd::FileDialog::new()
+                    .set_title("A track of this disc, already ripped with the right offset")
+                    .pick_file()
+                {
+                    let (path, name) = (d.path.clone(), d.name.clone());
+                    self.start(ctx, "Find read offset", move |r| {
+                        r.line(format!("Looking for {} on the disc...", file.display()));
+                        match rip::open(&path).and_then(|mut drv| rip::find_offset_from_file(drv.as_mut(), &file)) {
+                            Ok(m) => {
+                                r.line(format!(
+                                    "Read offset of {name}: {:+} samples (found on track {}). Saved.",
+                                    m.offset, m.track
+                                ));
+                                r.send(Msg::DriveOffset(name, m.offset));
+                                true
+                            }
+                            Err(e) => {
+                                r.line(format!("FAILED  {e}"));
+                                false
+                            }
+                        }
+                    });
+                }
             }
             if !known {
                 ui.weak("not set: the rip isn't offset-corrected").help("rip.offset");
@@ -197,6 +251,19 @@ impl App {
         ui.horizontal(|ui| {
             ui.checkbox(&mut self.cd.burst, "Quick (one read)").help("rip.burst");
             ui.checkbox(&mut self.cd.c2, "Use C2 error pointers").help("rip.c2");
+            ui.checkbox(&mut self.cd.overread, "Overread into lead-out").help("rip.overread");
+        });
+        ui.horizontal(|ui| {
+            ui.label("Error recovery").help("rip.recovery");
+            let before = self.cd.recovery;
+            egui::ComboBox::from_id_salt("rip_recovery").selected_text(self.cd.recovery.name()).show_ui(ui, |ui| {
+                for r in Recovery::ALL {
+                    ui.selectable_value(&mut self.cd.recovery, r, r.name());
+                }
+            });
+            if self.cd.recovery != before {
+                self.cd.max_rereads = self.cd.recovery.max_rereads();
+            }
             ui.label("Re-reads up to").help("rip.max_rereads");
             ui.add(egui::DragValue::new(&mut self.cd.max_rereads).range(1..=200)).help("rip.max_rereads");
         });
@@ -230,12 +297,7 @@ impl App {
                 let format = self.cd.format.unwrap_or(OutputFormat::Flac);
                 let opts = RipOptions {
                     offset: self.cd.offset,
-                    read: ReadOptions {
-                        secure: !self.cd.burst,
-                        c2: self.cd.c2,
-                        max_rereads: self.cd.max_rereads,
-                        ..Default::default()
-                    },
+                    read: self.read_options(),
                     spec: OutputSpec { format, ..Default::default() },
                     dir: self.cd.out_dir.clone().or_else(dirs_music).unwrap_or_else(|| PathBuf::from(".")),
                     info: None,
@@ -264,9 +326,40 @@ impl App {
                     }
                 });
             }
+            if ui.add_enabled(!busy, egui::Button::new("Check a rip log…")).help("rip.check_log").clicked() {
+                if let Some(files) = rfd::FileDialog::new().add_filter("Rip logs", &["log"]).pick_files() {
+                    self.start(ctx, "Check rip logs", move |r| {
+                        let mut all = true;
+                        for f in files {
+                            let text = std::fs::read(&f).map(|b| String::from_utf8_lossy(&b).into_owned());
+                            let what = match text.as_deref().map(rip::check_log) {
+                                Ok(LogCheck::Unchanged) => "OK       unchanged since TaperTools wrote it",
+                                Ok(LogCheck::Changed) => "CHANGED  edited or damaged after the rip",
+                                Ok(LogCheck::NoChecksum) => "NO CHECKSUM  not a TaperTools rip log, or an older one",
+                                Err(_) => "FAILED  can't be read",
+                            };
+                            all &= what.starts_with("OK");
+                            r.line(format!("{what}: {}", f.display()));
+                        }
+                        all
+                    });
+                }
+            }
         });
         if let Some(p) = disc {
             self.disc_preview(ui, &p);
+        }
+    }
+
+    /// How to read, as the section's settings say.
+    fn read_options(&self) -> ReadOptions {
+        ReadOptions {
+            secure: !self.cd.burst,
+            c2: self.cd.c2,
+            agree: self.cd.recovery.agree(),
+            max_rereads: self.cd.max_rereads,
+            overread: self.cd.overread,
+            ..Default::default()
         }
     }
 

@@ -1288,8 +1288,9 @@ doc = "rip.md#drive"
 
 [rip.offset]
 tip = """Every drive model starts reading a fixed number of samples early or late. Enter its correction (look your
-drive model up in a published list of drive read offsets) to make rips identical to the sample whichever
-drive made them. It's remembered per drive. Left at 0 the audio is shifted by a few samples: inaudible."""
+drive model up in a published list of drive read offsets, or click Find from a reference rip) to make rips
+identical to the sample whichever drive made them. It's remembered per drive. Left at 0 the audio is shifted by
+a few samples: inaudible."""
 doc = "rip.md#read-offset"
 
 [rip.format]
@@ -1313,9 +1314,35 @@ that flags sectors that are fine."""
 doc = "rip.md#c2-error-pointers"
 
 [rip.max_rereads]
-tip = """The most times a stretch is read again when its reads disagree. Raise it for a damaged disc; a CD-RW gets
-at least 40."""
+tip = """The most times a stretch is read again when its reads disagree. Error recovery sets it; raise it for a
+damaged disc. A CD-RW gets at least 40."""
 doc = "rip.md#secure-reading"
+
+[rip.recovery]
+tip = """How hard to work on sectors whose reads disagree, like EAC's error recovery quality. Normal: 3 identical
+reads settle a sector (up to 20 re-reads). High: 5 (up to 40). Highest: 8 (up to 82), for a fading CD-R. Sectors
+whose two reads agree are accepted at any level."""
+doc = "rip.md#error-recovery"
+
+[rip.overread]
+tip = """With a positive read offset, the last few samples of a disc lie in the lead-out. Drives that can read
+it give them; others leave them silent, and the log says so. Turn off only for a drive that misbehaves there."""
+doc = "rip.md#overread"
+
+[rip.test_drive]
+tip = """Test the drive with any audio CD in it (about a minute): whether it has C2 error pointers, reads with
+accurate stream, keeps audio in a cache, and can read into the lead-out. The results go to the log below."""
+doc = "rip.md#drive-test"
+
+[rip.find_offset]
+tip = """Find this drive's read offset from a track of the disc in it that was already ripped bit for bit with
+the right offset (by TaperTools on another drive, or by EAC or XLD). The offset is saved for the drive."""
+doc = "rip.md#find-offset"
+
+[rip.check_log]
+tip = """Check that rip logs are unchanged since TaperTools wrote them: each log ends with a checksum of its text,
+so an edited or damaged log shows."""
+doc = "rip.md#log-checksum"
 
 [rip.out_dir]
 tip = "The folder the disc's own folder is made in. Without a choice, your Music folder."

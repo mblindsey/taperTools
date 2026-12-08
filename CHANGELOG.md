@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Added: CD ripping to EAC's standard
+- **Error recovery** levels (Normal, High, Highest; `--recovery`): how many
+  identical reads settle a sector whose reads disagree, from 3 up to 8 of
+  as many as 82 reads, like EAC's error recovery quality.
+- **Test and copy CRCs** for every track in the rip log, as in EAC logs.
+- **Overread into the lead-out** on drives that can, so a positive read
+  offset no longer leaves the disc's last samples silent; the log says what
+  happened at the disc's edges.
+- **Test drive** (`--test-drive`): C2 error pointers, accurate stream,
+  caching and overread. Rip logs also say whether the drive read with
+  accurate stream.
+- **Find a drive's read offset from a reference rip** (`--find-offset`): a
+  track of the disc already ripped bit for bit with the right offset. No
+  online database is used.
+- Rip logs end with a **checksum** of their text; **Check a rip log…**
+  (`--check-log`) shows a log edited or damaged after the rip.
+
 ### Added: resize the Editor's track controls, overview strip and lanes
 - Drag the line between the track controls and the waveform to make the
   controls wider or narrower, the line under the overview strip to make it
