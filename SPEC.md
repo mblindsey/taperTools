@@ -1,7 +1,6 @@
 # TaperTools specification
 
-What TaperTools must do, for whom, and what 1.0 means. Lines marked
-**Assumption:** are inferred and need Michael's confirmation. CLAUDE.md has
+What TaperTools must do, for whom, and what 1.0 means. CLAUDE.md has
 the working rules; STATUS.md has where things stand.
 
 ## What it is and who it's for
@@ -13,8 +12,7 @@ every codec built in.
 It is for tapers: people who record shows and share them with other fans,
 usually through the Live Music Archive and trading sites. They expect the
 exactness of the classic tools (shntool, xACT, CDWave, `flac`, `shorten`).
-
-**Assumption:** users range from new tapers, who need the guided workflow
+Users range from new tapers, who need the guided workflow
 and tooltips, to experienced tapers and archivists who use the command line
 and the Tools tab on large batches and old collections.
 
@@ -22,14 +20,15 @@ and the Tools tab on large batches and old collections.
 This must work well before anything else:
 1. **Files**: add the recording, usually WAV or Broadcast WAV (bit depth
    and sample rate vary by show), possibly split by the recorder at 2 GB,
-   or a polywav. Recorder metadata and timecode are kept.
-2. **Show info**: artist, date, venue, source, lineage, taper, setlist
+   or a polywav. Recorder metadata and timecode are kept.  Naming convention
+   follows etree standards.
+3. **Show info**: artist, date, venue, source, lineage, taper, setlist
    (looked up online or pasted).
-3. **Editor**: listen, set splits between songs, trims and fades, levels,
+4. **Editor**: listen, set splits between songs, trims and fades, levels,
    EQ and plugins. Nothing is written here.
-4. **Render**: write FLAC tracks (usually), with tags, `.ffp`, `.md5`,
+5. **Render**: write FLAC tracks (usually), with tags, `.ffp`, `.md5`,
    info file and cue sheet, in one pass, sample for sample.
-5. **Upload**: to the Live Music Archive, a shared folder, or a torrent.
+6. **Upload**: to the Live Music Archive, a shared folder, or a torrent.
 
 ## Also in scope
 - Legacy formats, read and written: SHN (with seek tables), APE, TTA,
@@ -58,7 +57,7 @@ This must work well before anything else:
 - Desktop app: Windows x64, macOS universal, Linux x64 (glibc, Ubuntu 22.04
   or newer).
 - Plugins: VST3 and CLAP on all three; Audio Units on macOS.
-- **Assumption:** Windows on Arm and Linux arm64 desktop builds are not
+- Windows on Arm and Linux arm64 desktop builds are not
   planned for 1.0.
 
 ## What must stay exact
@@ -67,7 +66,7 @@ This must work well before anything else:
 - **Reference parity**: decoded audio and `.ffp` values match `flac` and
   `metaflac`; WavPack matches `wavpack`/`wvunpack`; `ffmpeg` decodes the
   APE, TTA, ALAC and Shorten files TaperTools writes to the same audio.
-- **Assumption:** Shorten output, seek tables included, should also match
+- Shorten output, seek tables included, should also match
   the original `shorten` byte for byte; CI does not check this today.
 - **Lossless means lossless**: converting, splitting, joining and rendering
   with no processing copy the samples bit for bit, at any bit depth.
@@ -93,13 +92,13 @@ This must work well before anything else:
   FAILED and goes on; a project whose files moved looks for them relative
   to the project file, then beside it, and names any it can't find. Disc import looks for a missing file by checksum, including names a
   disc cut to 8.3.
-- **Assumption:** a full disk mid-render keeps tracks finished before it,
+- a full disk mid-render keeps tracks finished before it,
   as Stop does, rather than removing the whole render.
 
 ## What 1.0 means
-**Assumption:** all of this, to be confirmed:
 - The main path works on all three platforms, tested by hand on real
   recordings and devices as well as in CI.
+- UAT by humans has been completed and feedback incorporated.  
 - Everything under "What must stay exact" is checked in CI.
 - No known data-loss, crash or security bugs; the deferred review items in
   STATUS.md are fixed or accepted in writing.
