@@ -1231,7 +1231,7 @@ tip = "Optional: paste the show's page on setlist.fm, phish.net, jerrybase.com, 
 doc = "show-info.md#setlist-link"
 
 [show.segues]
-tip = "Add \" >\" after songs that run straight into the next one, as many tapers do (Scarlet Begonias >)."
+tip = "Add \" >\" after songs that run straight into the next one, as many tapers do (Scarlet Begonias >). The info file marks tracks named after these songs too."
 doc = "show-info.md#setlist"
 
 [show.songs]

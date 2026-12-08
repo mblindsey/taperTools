@@ -346,7 +346,10 @@ impl Show {
     }
 
     /// The show's info: these details, a profile filling the gaps, and the
-    /// tracks as (title, seconds). A title ending in ">" is a segue.
+    /// tracks as (title, seconds). A title ending in ">" is a segue, and so
+    /// is a track named after a setlist song marked with ">" (split names
+    /// are often filled in before "mark segues" is ticked or the setlist is
+    /// fixed, so the setlist's marks count too).
     pub fn info(&self, profile: Option<&Profile>, tracks: &[(String, f64)], format: Option<String>) -> ShowInfo {
         let mut info = ShowInfo {
             artist: opt(&self.artist),
@@ -366,16 +369,33 @@ impl Show {
         if let Some(p) = profile {
             info.apply_profile(p);
         }
+        // The setlist's songs as (name, segue), each used by one track at
+        // most, in order, so a song played twice keeps each mark in place.
+        let mut setlist: Vec<Option<(String, bool)>> = self
+            .setlist
+            .lines()
+            .map(split_segue)
+            .filter(|(n, _)| !n.is_empty())
+            .map(|(n, s)| Some((n.to_lowercase(), s)))
+            .collect();
         info.tracks = tracks
             .iter()
             .enumerate()
             .map(|(i, (title, secs))| {
-                let t = title.trim();
-                let (title, segue) = match t.strip_suffix('>') {
-                    Some(rest) => (rest.trim_end().trim_end_matches('-').trim_end(), true),
-                    None => (t, false),
-                };
-                TrackInfo { track: i as u32 + 1, title: opt(title), segue, seconds: *secs, ..Default::default() }
+                let (title, marked) = split_segue(title);
+                let key = title.to_lowercase();
+                let listed = setlist
+                    .iter_mut()
+                    .find(|e| e.as_ref().is_some_and(|(n, _)| !key.is_empty() && *n == key))
+                    .and_then(Option::take)
+                    .is_some_and(|(_, s)| s);
+                TrackInfo {
+                    track: i as u32 + 1,
+                    title: opt(title),
+                    segue: marked || listed,
+                    seconds: *secs,
+                    ..Default::default()
+                }
             })
             .collect();
         info
@@ -622,6 +642,16 @@ pub fn default_folder(first: &Path, show: &Show, format: OutputFormat) -> PathBu
         name
     };
     parent.join(ops::sanitize_file_name(&format!("{name} {}", format.extension())))
+}
+
+/// A song or split name without its segue mark ("Scarlet Begonias >" or
+/// "Scarlet Begonias ->"), and whether it had one.
+fn split_segue(name: &str) -> (&str, bool) {
+    let t = name.trim();
+    match t.strip_suffix('>') {
+        Some(rest) => (rest.trim_end().trim_end_matches('-').trim_end(), true),
+        None => (t, false),
+    }
 }
 
 /// The track files for these split names, in `folder`. A segue mark
@@ -1047,6 +1077,32 @@ mod tests {
         assert_eq!(p.render.output_format(), OutputFormat::Flac);
         assert!(p.processing.ceiling_on);
         assert_eq!(p.marks(), [Mark::default()]);
+    }
+
+    #[test]
+    fn segue_marks_reach_the_info_file() {
+        // Split names filled before "mark segues" was ticked: the setlist's
+        // marks still count, each song played twice keeping its own.
+        let show = Show { setlist: "Butter Rum >\nLoose Ends ->\nButter Rum\nYeti\n".into(), ..Default::default() };
+        let tracks: Vec<(String, f64)> = ["Butter Rum", "loose ends", "Butter Rum", "Yeti >", "Encore Break"]
+            .iter()
+            .map(|t| (t.to_string(), 60.0))
+            .collect();
+        let info = show.info(None, &tracks, None);
+        let got: Vec<(Option<&str>, bool)> = info.tracks.iter().map(|t| (t.title.as_deref(), t.segue)).collect();
+        assert_eq!(
+            got,
+            [
+                (Some("Butter Rum"), true),
+                (Some("loose ends"), true),
+                (Some("Butter Rum"), false),
+                (Some("Yeti"), true),
+                (Some("Encore Break"), false)
+            ]
+        );
+        let text = info.render();
+        assert!(text.contains("t01  Butter Rum >"), "{text}");
+        assert!(text.contains("t03  Butter Rum   "), "{text}");
     }
 
     #[test]

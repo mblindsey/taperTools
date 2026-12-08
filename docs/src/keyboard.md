@@ -5,6 +5,7 @@
 | Key | Does |
 | --- | --- |
 | F1 (macOS: Cmd+?) | Open this guide at the control under the pointer, or at the current tab's page |
+| Cmd+C / Ctrl+C, Cmd+X / Ctrl+X, Cmd+V / Ctrl+V | Copy, cut and paste in any text box, to and from other apps |
 
 ## Editor {#editor}
 
