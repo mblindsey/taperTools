@@ -128,9 +128,15 @@ folder.
 - Click **Learn more** in that explanation, or press **F1** (Windows and
   Linux) or **Cmd+?** (macOS) while hovering, to open this guide at the
   matching section.
-- Press **F1** with the pointer over nothing in particular, or click the
-  **Help** button at the top right, to open the page for the tab you're on.
+- Press **F1** with the pointer over nothing in particular, or choose
+  **Help › TaperTools guide** at the top right, to open the page for the
+  tab you're on.
 - The **?** buttons next to headings open their section too.
 
+The **Help** menu also has **Keyboard shortcuts**, **Report a problem** and
+**About TaperTools**, which shows your version, the license and the
+[privacy note](licenses.md#privacy).
+
 Found something confusing or wrong? Please
-[open an issue](https://github.com/mblindsey/tapertools/issues).
+[open an issue](https://github.com/mblindsey/tapertools/issues), and paste
+in the version info from **Help › About TaperTools › Copy version info**.

@@ -11,6 +11,22 @@
 - In the light theme the Editor's lanes and mixer stay dark, like a mixing
   desk, and warnings and errors use darker colours so they stay readable.
 
+### Added: About TaperTools
+- **Help › About TaperTools** on every platform: the version and build
+  (commit and platform), with **Copy version info** for bug reports;
+  links to the source code, release notes, issue list and guide; the
+  copyright and GPL notices, with the license and third-party notices
+  readable in the window; and plain-language privacy and no-warranty
+  notes. The **Help** button is now a menu with these, the guide and the
+  keyboard shortcuts.
+- **An app icon**: a DAT cassette labelled TaperTools, on a rounded tile
+  on macOS (the app bundle and the Dock), in the Windows .exe and taskbar,
+  on Linux windows, and in the About window. The 16 to 32 pixel sizes are
+  a simplified version so the cassette still reads. Linux releases come
+  with `tapertools.desktop` and `tapertools.png` for a launcher.
+- The macOS About panel showed "main" instead of the version. It now shows
+  the version, the build, the copyright and links.
+
 ### Added: more of EAC's ripping and repair tools
 - **Peak level and track quality** for each track in the rip log, as EAC
   gives them. Track quality is the reads a perfect disc needs as a

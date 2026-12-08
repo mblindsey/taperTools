@@ -21,6 +21,10 @@ docs_url = "https://mblindsey.github.io/taperTools/"
 
 # ------------------------------------------------------------------ app-wide
 
+[app.help_menu]
+tip = "The TaperTools guide, keyboard shortcuts, a link for reporting problems, and About TaperTools (version, license and privacy)."
+doc = "getting-started.md#getting-help"
+
 [app.help]
 tip = "Open the TaperTools guide at the page for this tab. Hover any control and press F1 (Cmd+? on a Mac) to jump straight to its explanation."
 doc = "getting-started.md#getting-help"
@@ -28,6 +32,42 @@ doc = "getting-started.md#getting-help"
 [app.theme]
 tip = "Light or dark. Match system (the default) follows your computer's own light or dark setting, and switches when it does."
 doc = "getting-started.md#theme"
+
+[app.keyboard]
+tip = "Open the list of keyboard shortcuts in the guide."
+doc = "keyboard.md#keyboard-shortcuts"
+
+[app.about]
+tip = "Which version of TaperTools this is, where its source code lives, its license and the third-party notices, and how it handles your privacy."
+doc = "licenses.md#about"
+
+[about.copy]
+tip = "Copy the version, build and platform to the clipboard, to paste into a bug report."
+doc = "licenses.md#about"
+
+[about.source]
+tip = "Open TaperTools' source code on GitHub in your web browser."
+doc = "licenses.md#about"
+
+[about.release_notes]
+tip = "Open what changed in this version: its release page, or the change log for a build that isn't a release."
+doc = "licenses.md#about"
+
+[about.issues]
+tip = "Open TaperTools' issue list on GitHub, to report a problem or ask for a feature. Copy version info first and paste it in."
+doc = "licenses.md#about"
+
+[about.guide]
+tip = "Open the TaperTools guide in your web browser."
+doc = "getting-started.md#getting-help"
+
+[about.license]
+tip = "Show the GNU General Public License, version 3, which TaperTools is under. Click again to hide it."
+doc = "licenses.md#license"
+
+[about.notices]
+tip = "Show the notices of the libraries, fonts and services TaperTools uses. Every license text is in THIRD_PARTY_LICENSES.html and the licenses folder, online and in each release."
+doc = "licenses.md#license"
 
 [app.stop]
 tip = "Stop the job that is running. Files already finished are kept; the one in progress may be left incomplete."

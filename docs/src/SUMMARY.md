@@ -28,5 +28,5 @@
 
 - [Glossary](glossary.md)
 - [Keyboard shortcuts](keyboard.md)
-- [License and credits](licenses.md)
+- [About, license and privacy](licenses.md)
 - [Editing this guide and the tooltips](contributing.md)
