@@ -160,6 +160,58 @@ pub fn section(ui: &mut egui::Ui, text: &str, key: &str) {
     });
 }
 
+/// Keeps tooltips (and hover highlights) to the window people are using.
+/// When another app is in front, the window system still reports the mouse
+/// moving over the parts of this window it can see, and egui would pop
+/// tooltips up behind the other app. While the window is in the background
+/// the pointer is hidden from egui, except for a scroll wheel turned over
+/// it, which still scrolls the pane under the mouse as on any desktop.
+#[derive(Default)]
+pub struct BackgroundPointer {
+    /// Where the mouse last was over the window.
+    last: Option<egui::Pos2>,
+    /// The pointer is already hidden from egui.
+    hidden: bool,
+}
+
+impl BackgroundPointer {
+    /// Call from `raw_input_hook`, before egui sees the frame's input.
+    pub fn filter(&mut self, raw: &mut egui::RawInput) {
+        for e in &raw.events {
+            match e {
+                egui::Event::PointerMoved(p) => self.last = Some(*p),
+                egui::Event::PointerGone => self.last = None,
+                _ => {}
+            }
+        }
+        if raw.focused {
+            if self.hidden {
+                // Put the pointer back where it is, so hover works at once.
+                if let Some(p) = self.last {
+                    raw.events.insert(0, egui::Event::PointerMoved(p));
+                }
+                self.hidden = false;
+            }
+            return;
+        }
+        raw.events.retain(|e| !matches!(e, egui::Event::PointerMoved(_)));
+        let scrolling = raw.events.iter().any(|e| matches!(e, egui::Event::MouseWheel { .. }));
+        match self.last {
+            // egui blocks tooltips for a moment after a scroll, and the
+            // pointer is hidden again the frame after.
+            Some(p) if scrolling => {
+                raw.events.insert(0, egui::Event::PointerMoved(p));
+                self.hidden = false;
+            }
+            _ if !self.hidden => {
+                raw.events.push(egui::Event::PointerGone);
+                self.hidden = true;
+            }
+            _ => {}
+        }
+    }
+}
+
 /// Call once at the start of each frame.
 pub fn begin_frame(ctx: &egui::Context) {
     ctx.data_mut(|d| d.remove::<String>(hovered_id()));
@@ -187,6 +239,46 @@ mod tests {
 
     fn root() -> &'static Path {
         Path::new(env!("CARGO_MANIFEST_DIR"))
+    }
+
+    fn raw(focused: bool, events: Vec<egui::Event>) -> egui::RawInput {
+        egui::RawInput { focused, events, ..Default::default() }
+    }
+
+    #[test]
+    fn background_window_shows_no_tooltips() {
+        let at = egui::pos2(10.0, 20.0);
+        let moved = egui::Event::PointerMoved(at);
+        let mut bg = BackgroundPointer::default();
+        // In front: the pointer goes through untouched.
+        let mut r = raw(true, vec![moved.clone()]);
+        bg.filter(&mut r);
+        assert_eq!(r.events, [moved]);
+        // Behind another app: moves are dropped and the pointer is gone, once.
+        let mut r = raw(false, vec![egui::Event::PointerMoved(egui::pos2(30.0, 40.0))]);
+        bg.filter(&mut r);
+        assert_eq!(r.events, [egui::Event::PointerGone]);
+        let mut r = raw(false, vec![]);
+        bg.filter(&mut r);
+        assert!(r.events.is_empty());
+        // A scroll wheel still scrolls the pane under the mouse.
+        let wheel = egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Line,
+            delta: egui::vec2(0.0, -1.0),
+            modifiers: egui::Modifiers::NONE,
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+        };
+        let mut r = raw(false, vec![wheel.clone()]);
+        bg.filter(&mut r);
+        assert_eq!(r.events, [egui::Event::PointerMoved(egui::pos2(30.0, 40.0)), wheel]);
+        let mut r = raw(false, vec![]);
+        bg.filter(&mut r);
+        assert_eq!(r.events, [egui::Event::PointerGone]);
+        // Back in front: the pointer is put back where it is.
+        let mut r = raw(true, vec![egui::Event::WindowFocused(true)]);
+        bg.filter(&mut r);
+        assert_eq!(r.events, [egui::Event::PointerMoved(egui::pos2(30.0, 40.0)), egui::Event::WindowFocused(true)]);
     }
 
     #[test]
