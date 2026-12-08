@@ -64,6 +64,8 @@ fn steps() -> Vec<(&'static str, Vec<&'static str>)> {
         ),
         ("r48/cd-resampled.wav", vec!["resample", "-r", "48000", "-b", "24", "-d", "r48", "cd.wav"]),
         ("cd-deemph.wav", vec!["deemph", "cd.wav"]),
+        ("hires-dc.wav", vec!["dc", "hires.wav"]),
+        ("cd-repaired.wav", vec!["repair", "cd.wav", "--at", "0:00.400+13.3,0:01.000+0.5"]),
         // Processing: fades, EQ, loudness, width, recentering.
         (
             "proc/hires-processed.wav",

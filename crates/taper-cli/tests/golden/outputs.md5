@@ -6,6 +6,7 @@ d707101f3069e1eb06cfc26b454663a7  ape/hires.ape
 2ee9b86c8d352d8ac027a8b943c5930c  ape4/cd.ape
 4544c03035add4b7ec36610fc3d558b9  cd-deemph.wav
 235e9c91645ba7f57ebdc36f366aa13f  cd-padded.wav
+54406d22c25bc19f078a615e7bafb80f  cd-repaired.wav
 903d2e698eb31e0f2ac9a786ec01500c  cd16/hires-resampled.wav
 352ef8c27f61a4e902c5a97b0a2e4469  cd16none/hires-resampled.wav
 76eed199c7074ffbc8ade8d6221ddbaa  cd16shaped/hires-resampled.wav
@@ -18,6 +19,7 @@ cf499f86af531f59a635682f7469bf3b  flac-bwf/field.flac
 6a4f4e8fb35eb7763de092c1ec988381  flac/hires.flac
 b45b9d3c4f1eaf36d948d8dc3ad8aac2  flac/mono.flac
 405068fcad373abb0deae3fb5a9bc8ad  flac5/cd.flac
+4baa57ff92a8f7794947fb8e7c642de9  hires-dc.wav
 31c18205eb17ad4bc073294cc978836e  input/cd.wav
 67165276e6357afd2b730f6ef09d2cc6  input/cd2.wav
 77921a72b9ef1282e8ee57b46a3eccec  input/field.wav

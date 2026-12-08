@@ -1001,6 +1001,18 @@ tip = """Undo pre-emphasis, a treble boost some early CDs and DATs were recorded
 that sound too bright and are known to be emphasized. Writes \"-deemph\" copies."""
 doc = "tools.md#de-emphasis"
 
+[tools.dc]
+tip = """A DC offset is a constant some recorders, sound cards and old tape transfers add to a channel: inaudible, but it
+wastes headroom and makes edits click. Measure shows each channel's (0 % is none); Remove writes a copy without it
+(-dc added to the name), changing nothing else."""
+doc = "tools.md#dc-offset"
+
+[tools.repair]
+tip = """Fill in clicks and other short damage (up to 53 ms) from the audio around them, as Audacity's Repair does.
+Give the times (1:23.450), each with +milliseconds if longer than 2 ms. Writes a copy with -repaired added to the
+name."""
+doc = "tools.md#repair-clicks"
+
 [tools.rate]
 tip = "The sample rate to convert to. 44100 Hz for CD, 48000 Hz for video."
 doc = "tools.md#resample"
@@ -1441,6 +1453,21 @@ doc = "rip.md#error-recovery"
 tip = """With a positive read offset, the last few samples of a disc lie in the lead-out. Drives that can read
 it give them; others leave them silent, and the log says so. Turn off only for a drive that misbehaves there."""
 doc = "rip.md#overread"
+
+[rip.slow_down]
+tip = """Slow the drive down where a stretch keeps reading differently, as EAC's speed reduction does: a slower read
+often settles a worn or fading spot. The speed goes back up 30 seconds later, and the log says where it slowed."""
+doc = "rip.md#slowing-down"
+
+[rip.image]
+tip = """Rip the whole disc to one file (a disc image) with a cue sheet that marks every track in it, like EAC's
+Copy Image and Create CUE Sheet. Burning that cue sheet gives back the same disc. Off, each track is a file."""
+doc = "rip.md#disc-image"
+
+[rip.repair]
+tip = """Fill in the problem spots the rip log lists (suspicious or unreadable sectors) from the audio around them,
+as Audacity's Repair does. The repaired tracks go into a Repaired folder beside the rip; the rip itself is kept."""
+doc = "rip.md#repair"
 
 [rip.test_drive]
 tip = """Test the drive with any audio CD in it (about a minute): whether it has C2 error pointers, reads with

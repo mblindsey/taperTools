@@ -181,6 +181,36 @@ enum Cmd {
         #[command(flatten)]
         out: OutArgs,
     },
+    /// Measure or remove DC offset (a constant added to a channel by some recorders and transfers)
+    Dc {
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        /// Only measure and print each channel's DC offset
+        #[arg(long)]
+        measure: bool,
+        #[arg(long, default_value = "-dc", allow_hyphen_values = true)]
+        suffix: String,
+        #[command(flatten)]
+        out: OutArgs,
+    },
+    /// Fill in clicks and damaged spots from the audio around them (Audacity's Repair method), or the problem
+    /// sectors a rip log lists
+    Repair {
+        /// Audio files to repair at --at, or (with --log) nothing
+        #[arg(required_unless_present = "log")]
+        files: Vec<PathBuf>,
+        /// Where to repair: a time (1:23.450, or m:ss:ff in CD frames), optionally +length in milliseconds
+        /// (default 2). Repeat or separate with commas
+        #[arg(long, value_delimiter = ',', required_unless_present = "log")]
+        at: Vec<String>,
+        /// Repair the suspicious and unreadable sectors a TaperTools rip log lists, into a Repaired folder beside it
+        #[arg(long, conflicts_with_all = ["files", "at"])]
+        log: Option<PathBuf>,
+        #[arg(long, default_value = "-repaired", allow_hyphen_values = true)]
+        suffix: String,
+        #[command(flatten)]
+        out: OutArgs,
+    },
     /// Fade in/out, EQ, normalize (LUFS / peak / true peak), dither, pick polywav channels
     Process(Box<ProcessArgs>),
     /// Render a show to finished tracks: an app project (.ttproj), or audio files and split points
@@ -841,6 +871,12 @@ struct RipArgs {
     /// Read speed, e.g. 4 for 4x (default: as fast as the drive goes, 4x for CD-RW). Slower helps worn discs
     #[arg(long)]
     speed: Option<u16>,
+    /// Don't slow the drive down where a stretch keeps reading differently
+    #[arg(long)]
+    no_slow_down: bool,
+    /// Rip the whole disc to one file (a disc image) with a cue sheet marking the tracks, instead of a file per track
+    #[arg(long, conflicts_with = "tracks")]
+    image: bool,
     /// Remove pre-emphasis from tracks flagged with it (default: keep them as on the disc)
     #[arg(long)]
     deemphasize: bool,
@@ -1061,6 +1097,7 @@ fn rip_cmd(a: RipArgs) -> Result<bool> {
         agree: recovery.agree(),
         c2: !a.no_c2,
         overread: !a.no_overread,
+        slow_down: !a.no_slow_down,
         ..Default::default()
     };
     if a.test_drive {
@@ -1128,11 +1165,43 @@ fn rip_cmd(a: RipArgs) -> Result<bool> {
         tracks: track_list(&a.tracks)?,
         deemphasize: a.deemphasize,
         speed: a.speed,
+        image: a.image,
     };
     let report = rip::rip(drive.as_mut(), &opts, &mut progress, &|| false)?;
     println!("{}", report.log_text);
     println!("Tracks, log and cue sheet in {}", report.folder.display());
     Ok(report.ok)
+}
+
+/// `taper repair --log`: the problem sectors of a rip log.
+fn repair_log_cmd(log: &Path) -> Result<bool> {
+    use taper_core::repair::{self, SpotResult};
+    let done = repair::repair_rip(log)?;
+    if done.is_empty() {
+        println!("The log lists no suspicious or unreadable sectors: nothing to repair.");
+        return Ok(true);
+    }
+    let mut all = true;
+    for f in &done {
+        let rate = taper_core::audio::open(&f.output).map(|r| r.format().sample_rate).unwrap_or(44100);
+        for s in &f.spots {
+            match s {
+                SpotResult::Repaired(s) => {
+                    println!("repaired  {}  {}", f.input.display(), repair::describe_spot(s, rate))
+                }
+                SpotResult::TooLong(s) => {
+                    all = false;
+                    println!(
+                        "TOO LONG  {}  {}: left as it is; listen there",
+                        f.input.display(),
+                        repair::describe_spot(s, rate)
+                    );
+                }
+            }
+        }
+    }
+    println!("Repaired copies in {}", done[0].output.parent().unwrap_or(Path::new(".")).display());
+    Ok(all)
 }
 
 fn burn_cmd(a: BurnArgs) -> Result<bool> {
@@ -1480,6 +1549,56 @@ fn run(cmd: Cmd) -> Result<bool> {
         ),
         Cmd::Process(a) => process_cmd(*a),
         Cmd::Render(a) => render_cmd(*a),
+        Cmd::Dc { files, measure: true, .. } => each_file_to(
+            &files,
+            |_| Ok(None),
+            |f| {
+                let dc = taper_core::repair::measure_dc(f)?;
+                Ok(dc.iter().map(|&d| taper_core::repair::dc_percent(d)).collect::<Vec<_>>().join("  "))
+            },
+        ),
+        Cmd::Dc { files, suffix, out, .. } => each_file_to(
+            &files,
+            |f| Ok(Some(spec_like_input(&out, f)?.path_for(f, &suffix))),
+            |f| {
+                let spec = spec_like_input(&out, f)?;
+                let dest = spec.path_for(f, &suffix);
+                let dc = taper_core::repair::remove_dc(f, &dest, &spec)?;
+                let dc: Vec<String> = dc.iter().map(|&d| taper_core::repair::dc_percent(d)).collect();
+                Ok(format!("removed {} -> {}", dc.join("  "), dest.display()))
+            },
+        ),
+        Cmd::Repair { log: Some(log), .. } => repair_log_cmd(&log),
+        Cmd::Repair { files, at, suffix, out, .. } => each_file_to(
+            &files,
+            |f| Ok(Some(spec_like_input(&out, f)?.path_for(f, &suffix))),
+            |f| {
+                use taper_core::repair::{self, Spot, SpotResult};
+                let rate = taper_core::audio::open(f)?.format().sample_rate;
+                let spots = at
+                    .iter()
+                    .map(|a| {
+                        let (t, ms) = a.split_once('+').unwrap_or((a, "2"));
+                        let start = repair::parse_time(t, rate).ok_or_else(|| anyhow!("bad time {t:?} in --at"))?;
+                        let ms: f64 =
+                            ms.trim().trim_end_matches("ms").parse().map_err(|_| anyhow!("bad length {ms:?}"))?;
+                        let frames = ((ms / 1000.0 * rate as f64).round() as u64).max(1);
+                        Ok(Spot { start, frames })
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                let spec = spec_like_input(&out, f)?;
+                let dest = spec.path_for(f, &suffix);
+                let done = repair::repair_file(f, &dest, &spec, &spots)?;
+                let lines: Vec<String> = done
+                    .iter()
+                    .map(|r| match r {
+                        SpotResult::Repaired(s) => format!("repaired {}", repair::describe_spot(s, rate)),
+                        SpotResult::TooLong(s) => format!("NOT repaired {}: too long", repair::describe_spot(s, rate)),
+                    })
+                    .collect();
+                Ok(format!("{} -> {}", lines.join(", "), dest.display()))
+            },
+        ),
         Cmd::Levels { files, channels } => levels_cmd(&files, channels.as_ref().map(|c| c.0.as_slice())),
         Cmd::Clips { files, list } => clips_cmd(&files, list),
         Cmd::Polywav(c) => polywav_cmd(c),
