@@ -380,7 +380,7 @@ fn show_info_lays_out_discs() {
     assert!(text.contains("01. Ridgeline [11:00]"), "{text}");
 }
 
-/// Makes the guide's Show info pictures from a made-up show, into
+/// Makes the guide's Show info and Render pictures from a made-up show, into
 /// `docs/src/images/`. Run by hand on Linux, then look at them:
 /// `cargo test -p taper-gui docs_show_info_pictures -- --ignored`.
 #[test]
@@ -406,4 +406,17 @@ fn docs_show_info_pictures() {
     crop("show-info.png", 0, 0, 1280, details_end);
     crop("show-info-tracks.png", 0, tracks, 900, tracks_end - tracks);
     crop("show-info-preview.png", 0, preview, 900, 665);
+
+    // The Render tab, with the show's etree names and set numbers.
+    let s = h.state_mut();
+    s.render.save_in = Some(PathBuf::from("/home/sam/Music/Shows"));
+    s.render.naming.set_numbers = true;
+    click(&mut h, "Render");
+    h.set_size(egui::vec2(1280.0, 820.0));
+    h.hover_at(egui::pos2(1270.0, 810.0));
+    h.run();
+    // Down to the log, which isn't part of the tab.
+    let log = top(&h, "Clear log") - 10;
+    let img = h.render().unwrap();
+    image::imageops::crop_imm(&img, 0, 0, 1280, log).to_image().save(images.join("render-tab.png")).unwrap();
 }

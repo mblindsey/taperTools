@@ -101,7 +101,7 @@ system warns you once:
 | Batch rename | `taper rename FILES -p "gd77-05-08d1t%n"` | Tokens from tags or position; `-n` previews |
 | MP3-source check | `taper lossy-check FILES` | Finds the brick-wall lowpass that lossy encoders leave behind |
 | Taper profiles | `taper profile set NAME --taper ... --email ... --source ... --lineage ...` | Saved gear and credits fill in info files; also holds your setlist.fm, phish.net and archive.org keys (`list`, `show`, `remove`, `path`) |
-| Band abbreviation | `taper abbr "Grateful Dead" [--online] [--set gd]` | Your list, a built-in list, then the Live Music Archive's own item names |
+| Band abbreviation | `taper abbr "Grateful Dead" [--online] [--set gd]` | Your list, a built-in list, then the etree wiki's Band Abbreviations page and the Live Music Archive's own item names |
 | Setlist | `taper setlist "Goose" 2023-12-31`, `taper setlist --url LINK`, `taper setlist --sources` | From the band's fan site when TaperTools knows one (phish.net, elgoose.net, jerrybase.com, davematthewsband.com, livefootsteps.org, cure-concerts.de ...), then setlist.fm; or from any show page you link. Saved on your computer once found (setlist.fm answers for 7 days, as its terms ask) |
 | Taper naming | `taper name FOLDER --artist ... --date ... [--rename-folder]` | `gd1977-05-08d1t01.flac` tracks and `gd1977-05-08.sbd.miller.flac16` folders; `--two-digit-year`, `-n` previews |
 | Right-click menus | `taper integrate install\|uninstall\|status [--app PATH]` | Adds TaperTools to Finder (Quick Actions), Explorer and Linux file managers: open, lengths, test, verify checksums, encode to FLAC, make .ffp/.md5. Also in the app under Tools. See [the guide](https://mblindsey.github.io/taperTools/right-click.html) |
@@ -230,8 +230,15 @@ taper render show.wav --at 4:12 9:30.500 --start 0:21.400 --end 118:02
 ```
 
 Files are joined end to end (`--side-by-side` puts each on its own track
-instead, for separate mic files). Tracks go into a new folder named after the
-show, next to the recording (`-d` to choose), with tags, an `.ffp` and a
+instead, for separate mic files). Tracks are named the etree way,
+`goose2026-11-04t01.flac` (`d1t01` with discs, `s1t01` with
+`--set-numbers`), and go into a folder named the same way
+(`goose2026-11-04`), next to the recording (`-d` names the exact folder).
+`-n` and `--folder` take wildcard patterns such as
+`{abbr}{date}{extra}{disc}{set}t{track}`, `--abbr` and `--extra` set the
+abbreviation and the Name extra, and song titles stay out of file names
+unless the pattern has `{title}` (see [File names](docs/src/render.md#file-names)).
+Each comes with tags, an `.ffp` and a
 project file to open in the app; `--md5`, `--write-cue`, `--no-info`,
 `--no-tags` and `--no-project` change what goes with them, and `--force`
 replaces tracks already there. `--start` and `--end` trim the head and tail
@@ -261,7 +268,8 @@ out; the fades are drawn as curves over the lanes, and Undo takes any of it
 back. A cue sheet
 next to the file is loaded automatically; **Import cue…** and **Export cue…**
 read and write single-file cue sheets. The Render tab writes one file per
-track, named from the titles (`%n %t` by default).
+track, named the etree way (`goose2026-11-04t01.flac`); titles go in the
+tags, and into file names only when you add `{title}` to the pattern.
 
 ### Levels and clipping (desktop app)
 
