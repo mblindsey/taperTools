@@ -355,6 +355,15 @@ the same bytes on Linux, macOS and Windows, and checks against `flac`,
 on each platform, along with an import from a real (mounted) disc image.
 [TESTING.md](TESTING.md) describes them and how to add one.
 
+CI (`.github/workflows/ci.yml`) runs once per pull request, and on pushes
+only to `main` and `v*` tags. A pull request that changes only
+documentation (`docs/`, Markdown files such as `README.md` and
+`CHANGELOG.md`, and screenshots) runs just the Linux tests, which check
+every tooltip's help link, and the guide build; the macOS and Windows
+tests, the license check and the builds are skipped. Every other pull
+request runs everything and keeps its builds as downloads under the run's
+**Artifacts**, so you can try them. Releases always run everything.
+
 Contributors (and Claude) should follow the project rules in
 [CLAUDE.md](CLAUDE.md). [SPEC.md](SPEC.md) says what TaperTools does, what's
 out of scope and what 1.0 means; [STATUS.md](STATUS.md) says where things

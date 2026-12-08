@@ -1,5 +1,13 @@
 # Changes
 
+## Unreleased
+
+### Changed: CI does less repeated work
+- A pull request runs CI once instead of twice (pushes to its branch no
+  longer start a second run), and one that changes only documentation runs
+  only the Linux tests and the guide build, not the other platforms and
+  the builds. Code changes and releases still run everything.
+
 ## 0.1.9
 
 ### Changed: Mac downloads build on Intel runners

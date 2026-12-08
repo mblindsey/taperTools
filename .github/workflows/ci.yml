@@ -1,8 +1,11 @@
 name: CI
 
+# A pull request runs once, from the pull_request event. Pushes run only for
+# main (after a merge) and v* tags, so pushing a PR's branch doesn't start a
+# second, identical run.
 on:
   push:
-    branches: ["**"]
+    branches: [main]
     tags: ["v*"]
   pull_request:
   # Called by release.yml right after it tags a new version on main. A tag
@@ -30,9 +33,66 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
 
+# Docs-only changes (see the changes job) run only the Linux tests, which
+# include the check that every tooltip's help link points at a real page of
+# the guide; docs.yml builds the guide. Every other job is skipped with a
+# job-level `if:`, never with paths filters on the workflow, so the checks
+# the main branch's ruleset requires (Test (ubuntu-latest), Test
+# (macos-latest), Test (windows-latest), Dependency licenses) still report:
+# a skipped job counts as passing. Code changes, tags and releases called
+# from release.yml run everything.
 jobs:
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    outputs:
+      # "true" unless every changed file is documentation.
+      code: ${{ steps.detect.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: detect
+        name: Code or docs only?
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          TAG: ${{ inputs.tag }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -uo pipefail
+          code() { echo "code=$1" >> "$GITHUB_OUTPUT"; echo "code=$1: $2"; exit 0; }
+          # Releases always build everything.
+          if [ -n "$TAG" ] || [[ "$REF" == refs/tags/* ]]; then code true "release"; fi
+          if [ "$EVENT" = pull_request ]; then
+            # The checked-out merge commit's first parent is the base branch,
+            # so this lists exactly what the pull request changes.
+            files=$(git diff --name-only HEAD^1 HEAD) || code true "couldn't diff"
+          elif [ "$EVENT" = push ] && git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+            files=$(git diff --name-only "$BEFORE" HEAD) || code true "couldn't diff"
+          else
+            code true "no earlier commit to compare with"
+          fi
+          [ -n "$files" ] || code true "no changed files"
+          echo "Changed files:"; echo "$files"
+          while IFS= read -r f; do
+            case "$f" in
+              # Built into taper (`taper --licenses`), so it is code.
+              THIRD_PARTY_NOTICES.md) code true "$f" ;;
+              # GUI test screenshots are test data.
+              crates/*) [[ "$f" == *.md ]] || code true "$f" ;;
+              docs/*|*.md|*.png|*.jpg|*.jpeg|*.gif|*.svg|*.webp) ;;
+              *) code true "$f" ;;
+            esac
+          done <<< "$files"
+          code false "documentation only"
+
   licenses:
     name: Dependency licenses
+    needs: changes
+    # Runs unless the changes job said "docs only", even if that job failed.
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -41,14 +101,15 @@ jobs:
         with:
           command: check licenses
 
-  test:
-    name: Test (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    steps:
+  # One job per platform rather than a matrix: a matrix job skipped by `if:`
+  # reports under its unexpanded name, so the required "Test (macos-latest)"
+  # and "Test (windows-latest)" checks would never report and a docs-only
+  # pull request would wait forever. The three jobs share their steps
+  # through a YAML anchor (&test-steps).
+  test-linux:
+    name: Test (ubuntu-latest)
+    runs-on: ubuntu-latest
+    steps: &test-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
@@ -107,9 +168,26 @@ jobs:
           "$PY" -m pip install --quiet --break-system-packages pycdlib 2>/dev/null || "$PY" -m pip install --quiet pycdlib
           "$PY" ci/disc-image-test.py "target/debug/taper$EXE"
 
+  test-macos:
+    name: Test (macos-latest)
+    needs: changes
+    # Runs unless the changes job said "docs only", even if that job failed.
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    runs-on: macos-latest
+    steps: *test-steps
+
+  test-windows:
+    name: Test (windows-latest)
+    needs: changes
+    # Runs unless the changes job said "docs only", even if that job failed.
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    runs-on: windows-latest
+    steps: *test-steps
+
   build:
     name: Build ${{ matrix.target }}
-    needs: test
+    needs: [changes, test-linux, test-macos, test-windows]
+    if: needs.changes.outputs.code == 'true'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -178,7 +256,8 @@ jobs:
 
   build-gui:
     name: Build desktop app ${{ matrix.target }}
-    needs: test
+    needs: [changes, test-linux, test-macos, test-windows]
+    if: needs.changes.outputs.code == 'true'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
