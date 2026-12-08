@@ -47,7 +47,7 @@ env:
 #   points at a real page of the guide, and docs.yml builds the guide.
 # - full: "true" for pushes to main, v* tags, releases called from
 #   release.yml, manual runs (workflow_dispatch) and pull requests that
-#   touch build or CI files. A full run builds every target, including the
+#   touch build, CI or license files. A full run builds every target, including the
 #   macOS universal binaries. Other pull requests run the fast lane: the
 #   tests on all three systems, the license check and one Linux build.
 #
@@ -99,12 +99,13 @@ jobs:
           code=false; why="documentation only"
           while IFS= read -r f; do
             case "$f" in
-              # Build and CI files: build every target, so a change that
-              # would break a release build fails on its pull request.
-              Cargo.toml|*/Cargo.toml|Cargo.lock|build.rs|*/build.rs|ci/*|.github/*)
+              # Build and CI files, and the license files the release
+              # packages carry (THIRD_PARTY_NOTICES.md is also built into
+              # `taper --licenses`): build every target, so a change that would
+              # break a release fails on its pull request.
+              Cargo.toml|*/Cargo.toml|Cargo.lock|build.rs|*/build.rs|ci/*|.github/*|\
+              rust-toolchain*|.cargo/*|LICENSE|THIRD_PARTY_*|licenses/*)
                 code=true; full=true; why="$f" ;;
-              # Built into taper (`taper --licenses`), so it is code.
-              THIRD_PARTY_NOTICES.md) code=true; why="$f" ;;
               # GUI test screenshots are test data.
               crates/*) [[ "$f" == *.md ]] || { code=true; why="$f"; } ;;
               docs/*|*.md|*.png|*.jpg|*.jpeg|*.gif|*.svg|*.webp) ;;

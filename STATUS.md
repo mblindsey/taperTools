@@ -82,7 +82,9 @@ There are no GitHub issues yet; the IDs below are from the review triage.
   then lipo, bundle, codesign and zip in the same job. No Intel runners,
   which GitHub is phasing out. PRs run a fast lane; the full matrix runs
   on main, tags, releases, `workflow_dispatch` and PRs touching build or
-  CI files (see CLAUDE.md, "CI rules").
+  CI files (see CLAUDE.md, "CI rules"). Trade-off: a release again
+  waits on the Apple Silicon queue that delayed 0.1.8; if that recurs,
+  re-run the release's CI run rather than moving back to Intel.
 - **D4 left as is** (#51): every source file is written once, so the
   disc import free-space check is right.
 - **CI skips by job-level `if:`, not paths filters**: a `changes` job

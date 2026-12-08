@@ -368,7 +368,8 @@ request runs the fast lane: the tests on Linux, macOS and Windows, the
 license check and the static Linux x86_64 `taper` build. The full build
 matrix (every download listed above) runs on pushes to `main`, on tags
 and releases, and on pull requests that change `Cargo.toml`,
-`Cargo.lock`, a `build.rs`, `ci/` or `.github/`; its builds are kept as
+`Cargo.lock`, a `build.rs`, `ci/`, `.github/` or the license files the
+downloads carry; its builds are kept as
 downloads under the run's **Artifacts**, so you can try them. To build
 everything for another branch, run
 `gh workflow run ci.yml --ref <branch>` (this never publishes a release).
