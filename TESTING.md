@@ -1,11 +1,27 @@
 # Testing TaperTools
 
-Everything below runs on every pull request, every push to `main` and
+Every test below runs on every pull request, every push to `main` and
 every release, on Linux, macOS (Apple silicon) and Windows, in GitHub
 Actions (`.github/workflows/ci.yml`). A pull request that changes only
 documentation (`docs/`, Markdown files, screenshots) runs the tests on
 Linux only, which still checks every tooltip's help link, and skips the
 builds; see the `changes` job in `ci.yml` for exactly which files count.
+
+Pull requests run the fast lane: the tests on all three systems, the
+license check and one release build (the static Linux x86_64 `taper`).
+The full build matrix (every Linux, Windows and macOS universal build,
+desktop app included) runs on pushes to `main`, on `v*` tags and
+releases, and on pull requests that change `Cargo.toml`, `Cargo.lock`, a
+`build.rs`, `ci/`, `.github/` or the license files the downloads carry.
+The tests are the same in both. To run
+the full matrix on any branch:
+
+```sh
+gh workflow run ci.yml --ref <branch>
+```
+
+A run started this way never publishes a release.
+
 The repository is public, so the runs cost nothing. No test needs a real
 recording, a disc drive or a disc: the audio is generated as the tests run,
 and stand-ins take the place of drives and discs.
@@ -47,6 +63,10 @@ out exactly as it went in wherever that is the promise:
 - Shorten files with appended and separate seek tables, converted to FLAC;
 - a CD-R ripped through the demo drive (`TAPERTOOLS_DEMO_DRIVE`, a folder
   of WAV files played as a disc), compared with the disc bit for bit;
+- a show burned from its cue sheet (hidden audio, a gap, CD-Text) through
+  the demo burner (`TAPERTOOLS_DEMO_BURNER`, which writes the disc as a
+  folder the demo drive reads), checked, ripped back bit for bit, and a
+  wrong write offset caught;
 - an audio CD image (BIN/CUE) imported track by track;
 - a show copied off a data disc with ISO 9660 8.3 names (`TB2024_1.FLA;1`),
   its long names restored from the checksum files, and a damaged file
@@ -123,6 +143,8 @@ renders its frames with wgpu. It checks that:
 - **Tools › Fix SBEs** finds SBEs with **Check** and writes sector-aligned
   copies with **Fix**;
 - **Tools › Checksums** makes an `.md5`, and **Test files** passes;
+- **Tools › Burn a CD** burns the Files tab's files through the demo
+  burner and the check passes;
 - the Editor opens a recording without a sound device.
 
 The tests run on all three platforms. Screenshots are compared on Linux

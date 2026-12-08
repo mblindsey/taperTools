@@ -149,6 +149,7 @@ fn every_tools_section_opens() {
         "shntool functions (len, info, join, split, cmp, cue, trim, pad, strip)",
         "Right-click menus",
         "Rip a CD",
+        "Burn a CD",
         "Import from disc (CD-R, DVD, BD-R of files)",
     ] {
         click(&mut h, section);
@@ -248,6 +249,39 @@ fn checksums_and_tests_from_the_tools_tab() {
     click(&mut h, "Test files (decode + MD5)");
     let log = finish_job(&mut h);
     assert!(!log.contains("FAILED"), "{log}");
+}
+
+/// Tools › Burn a CD: the Files tab's files burned through the demo burner
+/// (a folder standing in for the disc), checked by reading them back.
+#[test]
+fn burn_a_cd_from_the_tools_tab() {
+    let dir = tempfile::tempdir().unwrap();
+    let files: Vec<PathBuf> = (1..=2).map(|i| dir.path().join(format!("t0{i}.wav"))).collect();
+    // Track 1 doesn't end on a sector boundary: it stays seamless.
+    cd_wav(&files[0], 588 * 75 * 4 + 100, 1);
+    cd_wav(&files[1], 588 * 75 * 5, 2);
+    let disc = dir.path().join("disc");
+    let mut h = app();
+    add_files(&mut h, &files);
+    // The demo burner, writing into the test's own folder.
+    h.state_mut().burn.burners = Some(vec![taper_core::burn::BurnerInfo {
+        path: format!("demo-burner:{}", disc.display()),
+        name: "TaperTools demo burner".into(),
+    }]);
+    click(&mut h, "Tools");
+    click(&mut h, "Burn a CD");
+    click(&mut h, "The Files tab's files");
+    assert!(h.state().burn.plan.as_ref().is_some_and(|p| p.is_ok()), "no plan");
+    click(&mut h, "Burn");
+    let log = finish_job(&mut h);
+    assert!(log.contains("Verified: the disc holds the show bit for bit"), "{log}");
+    assert!(log.contains("Burn finished without problems"), "{log}");
+    // The disc holds the two files' audio, end to end.
+    let mut want = read_pcm(&files[0]);
+    want.extend(read_pcm(&files[1]));
+    let mut got = read_pcm(&disc.join("01.wav"));
+    got.extend(read_pcm(&disc.join("02.wav")));
+    assert_eq!(got[..want.len()], want[..], "the disc's audio differs from the files'");
 }
 
 /// The Editor opens a recording and draws its waveform, with or without a

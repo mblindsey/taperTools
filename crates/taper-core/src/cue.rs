@@ -30,6 +30,17 @@ pub struct CueTrack {
     pub index1: u64,
     /// The FILE this track's INDEX 01 refers to.
     pub file: Option<String>,
+    /// The FILE its INDEX 00 refers to: the one before when the gap was
+    /// kept at the end of the previous track's file (EAC's default).
+    pub index0_file: Option<String>,
+    /// INDEX 02 and later: number, CD frames, and the FILE it refers to.
+    pub indices: Vec<(u32, u64, Option<String>)>,
+    /// `PREGAP` and `POSTGAP`: silence (CD frames) a burner adds before
+    /// INDEX 01 and after the track, which no file holds.
+    pub pregap: Option<u64>,
+    pub postgap: Option<u64>,
+    /// `FLAGS` (`PRE`, `DCP`, `4CH`, `SCMS`), upper case.
+    pub flags: Vec<String>,
 }
 
 /// A parsed cue sheet.
@@ -98,8 +109,8 @@ fn tokens(line: &str) -> Vec<String> {
     out
 }
 
-/// Parse cue sheet text. Unknown commands (`REM`, `CATALOG`, `FLAGS`, ...)
-/// are skipped; a track without `INDEX 01` is an error.
+/// Parse cue sheet text. Unknown commands (`REM`, `CATALOG`, ...) are
+/// skipped; a track without `INDEX 01` is an error.
 pub fn parse(text: &str) -> std::result::Result<CueSheet, String> {
     let mut sheet = CueSheet::default();
     let mut current_file: Option<String> = None;
@@ -145,13 +156,33 @@ pub fn parse(text: &str) -> std::result::Result<CueSheet, String> {
                     .and_then(parse_cue_time)
                     .ok_or_else(|| format!("line {}: bad INDEX time", lineno + 1))?;
                 match idx {
-                    0 => tr.index0 = Some(time),
+                    0 => {
+                        tr.index0 = Some(time);
+                        tr.index0_file = current_file.clone();
+                    }
                     1 => {
                         tr.index1 = time;
                         tr.file = current_file.clone();
                         have_index1 = true;
                     }
-                    _ => {}
+                    n => tr.indices.push((n, time, current_file.clone())),
+                }
+            }
+            "PREGAP" | "POSTGAP" => {
+                let tr = track.as_mut().ok_or_else(|| format!("line {}: {kw} outside a TRACK", lineno + 1))?;
+                let time = arg(1)
+                    .as_deref()
+                    .and_then(parse_cue_time)
+                    .ok_or_else(|| format!("line {}: bad {kw} time", lineno + 1))?;
+                if kw.eq_ignore_ascii_case("PREGAP") {
+                    tr.pregap = Some(time);
+                } else {
+                    tr.postgap = Some(time);
+                }
+            }
+            "FLAGS" => {
+                if let Some(tr) = track.as_mut() {
+                    tr.flags = t[1..].iter().map(|f| f.to_ascii_uppercase()).collect();
                 }
             }
             _ => {}

@@ -298,6 +298,9 @@ enum Cmd {
     Integrate(IntegrateCmd),
     /// Rip a CD of live music (such as a traded CD-R) securely: every sector read twice, re-read where it differs
     Rip(RipArgs),
+    /// Burn a show to an audio CD disc-at-once, exactly as planned (gaps, hidden audio before track 1, flags,
+    /// CD-Text, write offset), then read it back and check every track
+    Burn(BurnArgs),
     /// Copy shows off a data disc (CD-R, DVD, BD-R of .shn/.flac/... files), retrying unreadable
     /// sectors, then check the copies against the shows' .md5/.ffp/.st5/.sfv files; or write out the
     /// tracks of an audio CD image (BIN/CUE)
@@ -861,6 +864,47 @@ struct RipArgs {
     out: OutArgs,
 }
 
+#[derive(Args)]
+struct BurnArgs {
+    /// A cue sheet (gaps, hidden audio, flags and CD-Text as it says), or audio files in track order (CD quality:
+    /// 16-bit, 44.1 kHz stereo). SBE marks in files are kept seamless
+    #[arg(required_unless_present = "list")]
+    inputs: Vec<PathBuf>,
+    /// List the CD writers and exit
+    #[arg(long)]
+    list: bool,
+    /// The burner: /dev/sr0 (Linux), as --list shows (macOS), D: (Windows). Default: the first one found
+    #[arg(long)]
+    drive: Option<String>,
+    /// Write speed, e.g. 8 for 8x (default: as the drive chooses)
+    #[arg(long)]
+    speed: Option<u16>,
+    /// Go through the whole burn with the laser off, to check the drive and disc (not on Windows)
+    #[arg(long)]
+    simulate: bool,
+    /// Blank a used CD-RW first (only its table of contents; see --blank-full)
+    #[arg(long)]
+    blank: bool,
+    /// Blank a used CD-RW first, all of it (slower)
+    #[arg(long, conflicts_with = "blank")]
+    blank_full: bool,
+    /// The burner's write offset correction in samples, as a verify finds it. Saved for next time
+    #[arg(long, allow_hyphen_values = true)]
+    write_offset: Option<i32>,
+    /// Don't read the disc back to check it
+    #[arg(long)]
+    no_verify: bool,
+    /// Don't write CD-Text (the names from the cue sheet or the files' tags)
+    #[arg(long)]
+    no_cd_text: bool,
+    /// Plan the disc, print its layout and exit without burning
+    #[arg(long)]
+    dry_run: bool,
+    /// Also write the burn log to this file
+    #[arg(long)]
+    log: Option<PathBuf>,
+}
+
 #[derive(Clone, Copy, clap::ValueEnum)]
 enum RecoveryArg {
     Normal,
@@ -1101,6 +1145,112 @@ fn rip_cmd(a: RipArgs) -> Result<bool> {
     let report = rip::rip(drive.as_mut(), &opts, &mut progress, &|| false)?;
     println!("{}", report.log_text);
     println!("Tracks, log and cue sheet in {}", report.folder.display());
+    Ok(report.ok)
+}
+
+fn burn_cmd(a: BurnArgs) -> Result<bool> {
+    use taper_core::burn::{self, BurnOptions, WriteOptions};
+    use taper_core::rip::{self, Progress};
+    let burners = burn::burners();
+    if a.list {
+        if burners.is_empty() {
+            println!("No CD writers found.");
+        }
+        for b in &burners {
+            println!("{:<14} {}", b.path, b.name);
+        }
+        return Ok(true);
+    }
+    let plan = burn::plan(&a.inputs)?;
+    let problems = plan.problems();
+    if a.dry_run || !problems.is_empty() {
+        println!("{}", plan.describe());
+        for p in &problems {
+            eprintln!("error: {p}");
+        }
+        return Ok(problems.is_empty());
+    }
+    let path = match a.drive.clone().or_else(|| burners.first().map(|d| d.path.clone())) {
+        Some(p) => p,
+        None => bail!("no CD writer found (name one with --drive)"),
+    };
+    // The read offset (for verifying) is kept by the drive's name as the
+    // ripper sees it, where it can open the drive by the same path.
+    let reader_name = rip::open(&path).ok().map(|d| d.name());
+    let mut burner = burn::open(&path)?;
+    let name = burner.name();
+    let mut store = Store::load()?;
+    let write_offset = match a.write_offset {
+        Some(o) => {
+            if store.write_offsets.get(&name) != Some(&o) {
+                store.write_offsets.insert(name.clone(), o);
+                store.save()?;
+            }
+            o
+        }
+        None => store.write_offsets.get(&name).copied().unwrap_or(0),
+    };
+    let read_offset = reader_name
+        .as_ref()
+        .and_then(|n| store.drive_offsets.get(n))
+        .or_else(|| store.drive_offsets.get(&name))
+        .copied();
+    if read_offset.is_none() && !a.no_verify {
+        eprintln!(
+            "note: the read offset of {name} isn't set (taper rip --offset N), so verifying assumes 0 and may \
+             report a shift that is really the read offset."
+        );
+    }
+    let opts = BurnOptions {
+        write: WriteOptions { speed: a.speed, simulate: a.simulate, cd_text: !a.no_cd_text },
+        write_offset,
+        blank: if a.blank {
+            Some(true)
+        } else if a.blank_full {
+            Some(false)
+        } else {
+            None
+        },
+        verify: !a.no_verify,
+        read_offset: read_offset.unwrap_or(0),
+    };
+    // One line per stage, its percentage rewritten in place.
+    let (mut last_stage, mut shown) = (String::new(), None);
+    let mut progress = |p: Progress| match p {
+        Progress::Stage(s) => {
+            if shown.take().is_some() {
+                eprintln!();
+            }
+            eprintln!("{s}...");
+            last_stage = s;
+        }
+        Progress::Sectors(d, t) => {
+            if let Some(pc) = (d * 100).checked_div(t).filter(|&pc| shown != Some(pc)) {
+                eprint!("\r  {last_stage}: {pc:>3}%");
+                shown = Some(pc);
+            }
+        }
+        Progress::Note(n) => {
+            if shown.take().is_some() {
+                eprintln!();
+            }
+            eprintln!("  {n}");
+        }
+    };
+    let report = burn::burn(burner.as_mut(), &plan, &opts, &mut progress, &|| false);
+    if shown.is_some() {
+        eprintln!();
+    }
+    let report = report?;
+    println!("{}", report.log_text);
+    if let Some(p) = &a.log {
+        std::fs::write(p, &report.log_text).map_err(|e| anyhow!("{}: {e}", p.display()))?;
+    }
+    if let Some(w) = report.verify.as_ref().and_then(|v| v.suggested_write_offset) {
+        if w != write_offset {
+            println!("To burn exactly with {name}, add --write-offset {w} (it's then saved for next time).");
+        }
+    }
     Ok(report.ok)
 }
 
@@ -1413,6 +1563,7 @@ fn run(cmd: Cmd) -> Result<bool> {
         Cmd::Skt(c) => skt_cmd(c),
         Cmd::Integrate(c) => integrate_cmd(c),
         Cmd::Rip(a) => rip_cmd(a),
+        Cmd::Burn(a) => burn_cmd(a),
         Cmd::Import(a) => import_cmd(a),
     }
 }

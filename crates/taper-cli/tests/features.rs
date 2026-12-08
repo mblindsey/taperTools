@@ -226,6 +226,57 @@ fn rip_a_cdr_bit_for_bit() {
     assert!(log.contains("Test Band") || log.contains("Made-up Hall"), "CD-Text is missing from the log:\n{log}");
 }
 
+/// Burning a show from its cue sheet, with hidden audio before track 1 and
+/// a gap, through the demo burner (which writes the disc as a folder the
+/// demo drive reads): the burn verifies, a wrong write offset is caught and
+/// the right one suggested, and ripping the disc gives back the audio.
+#[test]
+fn burn_a_cue_sheet_and_verify() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    // a.wav: 2 s hidden audio, track 1, then track 2's 2 s gap; b.wav: track 2.
+    let a = recording(&d.join("a.wav"), Shape::CD, &[Part::Music(588 * 75 * 10)], 41, false);
+    let b = recording(&d.join("b.wav"), Shape::CD, &[Part::Music(588 * 75 * 5)], 42, false);
+    fs::write(
+        d.join("show.cue"),
+        "PERFORMER \"Test Band\"\nTITLE \"Made-up Hall 2024\"\nFILE \"a.wav\" WAVE\n  TRACK 01 AUDIO\n    \
+         TITLE \"One\"\n    INDEX 00 00:00:00\n    INDEX 01 00:02:00\n  TRACK 02 AUDIO\n    TITLE \"Two\"\n    \
+         INDEX 00 00:08:00\nFILE \"b.wav\" WAVE\n    INDEX 01 00:00:00\n",
+    )
+    .unwrap();
+    let disc = d.join("disc");
+    fs::create_dir(&disc).unwrap();
+    let env = [("TAPERTOOLS_DEMO_BURNER", disc.as_path()), ("TAPERTOOLS_DEMO_DRIVE", disc.as_path())];
+
+    let (good, out) = taper_with(&["burn", "--dry-run", "show.cue"], d, &env);
+    assert!(good && out.contains("hidden") && out.contains("0:02.00"), "{out}");
+    let (good, out) = taper_with(&["burn", "--list"], d, &env);
+    assert!(good && out.contains("demo-burner:"), "{out}");
+
+    let (good, out) = taper_with(&["burn", "--drive", "demo-burner:", "show.cue", "--log", "burn.log"], d, &env);
+    assert!(good && out.contains("Burn finished without problems"), "{out}");
+    assert!(out.contains("Test Band - Made-up Hall 2024"), "CD-Text is missing:\n{out}");
+    assert!(fs::read_to_string(d.join("burn.log")).unwrap().contains("Log checksum"));
+    let cue = fs::read_to_string(disc.join("disc.cue")).unwrap();
+    assert!(cue.contains("TITLE \"Two\""), "{cue}");
+
+    // What a ripper reads off the disc is the show: hidden audio, track 1
+    // and the gap, then track 2.
+    let (good, out) = taper_with(&["rip", "--drive", "demo:", "-d", "wav", "-f", "wav"], d, &env);
+    assert!(good, "{out}");
+    let mut ripped = Vec::new();
+    for f in files_with_ext(&only_subdir(&d.join("wav")), "wav") {
+        ripped.extend(wav_pcm(&f));
+    }
+    let mut show = a.clone();
+    show.extend(&b);
+    assert!(ripped == show, "the ripped disc differs from the show");
+
+    // A write offset the burner doesn't have shows up as a shift.
+    let (good, out) = taper_with(&["burn", "--drive", "demo-burner:", "show.cue", "--write-offset", "12"], d, &env);
+    assert!(!good && out.contains("--write-offset 0"), "{out}");
+}
+
 /// An audio CD image (BIN/CUE) stands in for a disc: its tracks come out
 /// exactly as they are in the image.
 #[test]

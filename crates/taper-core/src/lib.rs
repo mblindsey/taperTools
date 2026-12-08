@@ -56,6 +56,8 @@
 //! - [`disc`]: audio CD tables of contents and the names of a disc's tracks.
 //!   [`rip`]: secure ripping of live recordings from CD-R and CD-RW:
 //!   re-reads, C2 error pointers, CD-Text, pregaps and hidden tracks.
+//!   [`burn`]: burning shows to CD-R and CD-RW disc-at-once from a cue
+//!   sheet or tracks, with exact gaps, CD-Text and a verifying re-read.
 //!   [`cdimage`]: writing out the tracks of an audio CD image (BIN/CUE).
 //! - [`util`]: small helpers (natural sorting, safe file names, ...).
 //!
@@ -73,6 +75,7 @@ pub mod aiff;
 pub mod alac;
 pub mod audio;
 pub mod bands;
+pub mod burn;
 pub mod bwf;
 pub mod cdimage;
 pub mod checksum;

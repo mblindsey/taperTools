@@ -75,6 +75,9 @@ pub struct Store {
     /// CD drives' read offsets (samples), by the name the drive reports,
     /// saved when set or found so each rip uses them.
     pub drive_offsets: std::collections::BTreeMap<String, i32>,
+    /// CD burners' write offset corrections (samples), by drive name,
+    /// saved when set or found by verifying a burn.
+    pub write_offsets: std::collections::BTreeMap<String, i32>,
 }
 
 /// The folder TaperTools keeps its settings in.

@@ -27,6 +27,22 @@
   etree lists it (`dtb` is Donna the Buffalo). archive.org identifiers
   shorter than 5 characters are now flagged.
 
+### Added: burn a CD
+- **Burn a CD** (Tools › Burn a CD, `taper burn`): a show to an audio CD
+  in one pass (disc-at-once), exactly as its cue sheet lays it out: gaps
+  with their audio, hidden audio before track 1, `PREGAP`/`POSTGAP`,
+  index points, pre-emphasis and copy flags, and CD-Text. Or audio files
+  in order, gapless; tracks that don't end on a CD sector stay seamless.
+- **Checks the disc** after burning: reads it back securely and compares
+  the table of contents and every track's CRC with the show. The burn log
+  ends with a checksum, like rip logs.
+- **Write offset**: the check finds a burner's write offset (with its
+  read offset set) and suggests it; it's remembered per burner.
+- Test write (laser off), write speed, and blanking a used CD-RW first.
+- Burns through libburn on Linux (built in), Disc Recording on macOS and
+  IMAPI2 on Windows. On Windows gaps aren't marked as index 00 (their
+  audio ends the track before), and there is no CD-Text or test write.
+
 ### Added: a fuller info file, laid out on Show info
 - New details on Show info: **Location** (where the mics were),
   **Recorded @** and **Seeded @** (filled in from the recording and
@@ -100,6 +116,13 @@
   longer start a second run), and one that changes only documentation runs
   only the Linux tests and the guide build, not the other platforms and
   the builds. Code changes and releases still run everything.
+- Pull requests run a fast lane: the tests on Linux, macOS and Windows,
+  the license check and the Linux x86_64 build. Every download is still
+  built on each push to `main`, on releases, on pull requests that change
+  build or CI files, and on demand (`gh workflow run ci.yml --ref
+  <branch>`). Rust build caches are saved only from `main`.
+- Both Mac architectures now build on one Apple Silicon runner, which
+  also makes the universal downloads, so no Intel Mac runner is needed.
 
 ## 0.1.9
 
