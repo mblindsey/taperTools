@@ -46,8 +46,12 @@ fn app() -> Harness<'static, App> {
     // egui_kittest can also fail a test for a widget a screen reader can't
     // name (a checkbox or text box whose label sits beside it rather than
     // in it). The app has many of those today, so that check is off.
+    // Tall tabs (Show info at 3200 px) can take a few more frames than
+    // egui_kittest's default of 4 to settle their layout, more on Windows'
+    // fonts, so `run` gets some headroom before it calls that a failure.
     let mut h = Harness::builder()
         .with_size(egui::vec2(1360.0, 900.0))
+        .with_max_steps(16)
         .with_accessibility_check(false)
         .build_eframe(|_cc| App::new());
     h.run();
