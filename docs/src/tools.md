@@ -12,7 +12,8 @@ files, or all of them). Open a section by clicking its name:
 - [Fix sector boundary errors](fix-sbes.md)
 - [Edit tags](tags.md) of files you already have
 - [Info file for a finished folder](info-file.md)
-- **ReplayGain, de-emphasis, resample, rename** (below)
+- **ReplayGain, de-emphasis, resample, rename** (below), with DC offset
+  and click repair
 - **Torrent** (below)
 - **shntool functions** (below): len, info, join, split, cmp, cue, trim,
   pad and strip
@@ -52,6 +53,49 @@ emphasis) and writes copies with `-deemph` added to the names.
 Only use it on recordings known to be emphasized (a CD's emphasis flag, or a
 DAT deck that recorded with emphasis on). On anything else it just makes the
 sound dull.
+
+## DC offset {#dc-offset}
+
+A *DC offset* is a constant added to a channel, so its waveform is no
+longer centred on zero. Some recorders, sound cards and old cassette and
+DAT transfers have one. You can't hear it, but it wastes headroom, and a
+fade or a cut where the waveform isn't at zero can click.
+
+**Measure DC offset** shows each channel's offset in the log, in percent
+of full scale, as EAC does (`+0.000 %` is none; anything under about
+0.01 % doesn't matter). **Remove DC offset** writes copies with `-dc`
+added to the names, without it. It subtracts each channel's average,
+rounded to a whole step of the file's bit depth, so the rest of the audio
+is exactly as it was, just moved.
+
+```sh
+taper dc --measure show.flac   # each channel's DC offset
+taper dc show.flac             # a copy without it: show-dc.flac
+```
+
+## Repair clicks {#repair-clicks}
+
+**Repair clicks at** fills in a click, a dropout or another short bit of
+damage from the audio around it. Type the times (`1:23.450`, or
+`m:ss:ff` in CD frames), separated by commas. Each repair covers 2 ms
+from that time unless you add a length in milliseconds after a `+`:
+`4:56.100+13` repairs 13 ms. Find the times by listening in the
+[Editor](editor.md), where the waveform shows a click as a spike. Click
+**Repair** to write copies of the ticked files with `-repaired` added to
+the names. Only the repaired spots change; everything else is copied bit
+for bit.
+
+The audio is filled in the way Audacity's Repair effect does it, with
+code ported from Audacity: a model of the music is fitted to the audio on
+both sides, and the gap is filled with what the model predicts. It
+sounds right over a few milliseconds, and less so the longer the gap, so
+a repair is limited to 53 ms (4 CD sectors). Listen to every repair. For
+the problem spots a rip found, use [Repair problem spots](rip.md#repair)
+in Rip a CD instead: it reads them from the rip's log.
+
+```sh
+taper repair show.flac --at 1:23.450,4:56.100+13   # show-repaired.flac
+```
 
 ## Resample {#resample}
 

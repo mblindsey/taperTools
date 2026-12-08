@@ -131,6 +131,8 @@ enum Msg {
     AddFiles(Vec<PathBuf>),
     /// What's on a data disc, for Import from disc.
     ImportScan(taper_core::discimport::DiscScan),
+    /// A rip's log that lists problem spots (for Repair problem spots).
+    RipProblems(PathBuf),
 }
 
 struct Job {
@@ -289,6 +291,8 @@ struct ToolState {
     rename_pattern: String,
     trackers: String,
     private: bool,
+    /// Repair clicks at: times, "1:23.450" or "1:23.450+3" (milliseconds).
+    repair_at: String,
 }
 
 struct App {
@@ -401,6 +405,7 @@ impl App {
                 rename_pattern: "%f".into(),
                 trackers: String::new(),
                 private: false,
+                repair_at: String::new(),
             },
             shn: ShnState::default(),
             process: ProcessState::default(),
@@ -564,6 +569,7 @@ impl App {
                     self.dimport.ticked = vec![true; scan.shows.len()];
                     self.dimport.scan = Some(scan);
                 }
+                Msg::RipProblems(log) => self.cd.last_problems = Some(log),
                 Msg::Done { ok } => finished = Some(ok),
             }
         }
@@ -1548,6 +1554,81 @@ impl App {
                         let dest = spec.path_for(f, "-deemph");
                         ops::deemphasize(f, &dest, &spec).map_err(s)?;
                         Ok(format!("-> {}", dest.display()))
+                    })
+                });
+            }
+            if ui
+                .add_enabled(!busy && !files.is_empty(), egui::Button::new("Measure DC offset"))
+                .help("tools.dc")
+                .clicked()
+            {
+                let files = files.clone();
+                self.start(ctx, "Measure DC offset", move |r| {
+                    each(&r, &files, |f| {
+                        let dc = taper_core::repair::measure_dc(f).map_err(s)?;
+                        Ok(dc.iter().map(|&d| taper_core::repair::dc_percent(d)).collect::<Vec<_>>().join("  "))
+                    })
+                });
+            }
+            if ui
+                .add_enabled(!busy && !files.is_empty(), egui::Button::new("Remove DC offset"))
+                .help("tools.dc")
+                .clicked()
+            {
+                let (files, spec) = (files.clone(), self.spec_like_input());
+                self.start(ctx, "Remove DC offset", move |r| {
+                    each(&r, &files, |f| {
+                        let spec = spec(f);
+                        let dest = spec.path_for(f, "-dc");
+                        let dc = taper_core::repair::remove_dc(f, &dest, &spec).map_err(s)?;
+                        let dc: Vec<String> = dc.iter().map(|&d| taper_core::repair::dc_percent(d)).collect();
+                        Ok(format!("removed {} -> {}", dc.join("  "), dest.display()))
+                    })
+                });
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.label("Repair clicks at").help("tools.repair");
+            ui.add(
+                egui::TextEdit::singleline(&mut self.tools.repair_at)
+                    .hint_text("1:23.450, 4:56.100+3")
+                    .desired_width(200.0),
+            )
+            .help("tools.repair");
+            let spots = self.tools.repair_at.clone();
+            if ui
+                .add_enabled(!busy && !files.is_empty() && !spots.trim().is_empty(), egui::Button::new("Repair"))
+                .help("tools.repair")
+                .clicked()
+            {
+                let (files, spec) = (files.clone(), self.spec_like_input());
+                self.start(ctx, "Repair clicks", move |r| {
+                    each(&r, &files, |f| {
+                        use taper_core::repair::{self, Spot, SpotResult};
+                        let rate = audio::open(f).map_err(s)?.format().sample_rate;
+                        let spots = spots
+                            .split(',')
+                            .filter(|a| !a.trim().is_empty())
+                            .map(|a| {
+                                let (t, ms) = a.split_once('+').unwrap_or((a, "2"));
+                                let start = repair::parse_time(t, rate).ok_or(format!("bad time {:?}", t.trim()))?;
+                                let ms: f64 = ms.trim().trim_end_matches("ms").parse().map_err(|_| "bad length")?;
+                                Ok(Spot { start, frames: ((ms / 1000.0 * rate as f64).round() as u64).max(1) })
+                            })
+                            .collect::<Result<Vec<_>, String>>()?;
+                        let spec = spec(f);
+                        let dest = spec.path_for(f, "-repaired");
+                        let done = repair::repair_file(f, &dest, &spec, &spots).map_err(s)?;
+                        let what: Vec<String> = done
+                            .iter()
+                            .map(|x| match x {
+                                SpotResult::Repaired(p) => format!("repaired {}", repair::describe_spot(p, rate)),
+                                SpotResult::TooLong(p) => {
+                                    format!("NOT repaired {}: too long", repair::describe_spot(p, rate))
+                                }
+                            })
+                            .collect();
+                        Ok(format!("{} -> {}", what.join(", "), dest.display()))
                     })
                 });
             }
