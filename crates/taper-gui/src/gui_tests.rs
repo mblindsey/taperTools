@@ -137,6 +137,76 @@ fn every_tab_draws() {
     }
 }
 
+/// A fixed build, so the About window's pictures don't change with each
+/// version or commit.
+fn fixed_build() -> crate::about::BuildInfo {
+    crate::about::BuildInfo {
+        version: "0.1.9",
+        commit: Some("1e091731234567890abcdef1234567890abcdef0"),
+        git_ref: Some("v0.1.9"),
+        os: "macos",
+        arch: "aarch64",
+        debug: false,
+    }
+}
+
+/// Help › About TaperTools opens the About window, its notices open and
+/// close, and Escape closes it.
+#[test]
+fn about_window_opens_from_the_help_menu() {
+    let mut h = app();
+    h.state_mut().about.build = fixed_build();
+    click(&mut h, "Help");
+    click(&mut h, "About TaperTools");
+    assert!(h.state().about.open, "About didn't open");
+    h.get_by_label("Version 0.1.9");
+    h.get_by_label("Build 1e09173 · macOS, Apple Silicon");
+    click(&mut h, "Privacy");
+    click(&mut h, "No warranty, and sharing responsibly");
+    h.hover_at(egui::pos2(1340.0, 880.0));
+    h.run();
+    snapshot(&mut h, "about_window");
+    click(&mut h, "License");
+    assert_eq!(h.state().about.showing, crate::about::Showing::License);
+    click(&mut h, "Third-party notices");
+    assert_eq!(h.state().about.showing, crate::about::Showing::Notices);
+    click(&mut h, "Third-party notices");
+    assert_eq!(h.state().about.showing, crate::about::Showing::Nothing);
+    h.key_press(egui::Key::Escape);
+    h.run();
+    assert!(!h.state().about.open, "Escape didn't close About");
+}
+
+/// Makes the guide's picture of the About window, into `docs/src/images/`.
+/// Run by hand on Linux, then look at it:
+/// `cargo test -p taper-gui docs_about_picture -- --ignored`.
+#[test]
+#[ignore]
+fn docs_about_picture() {
+    let mut h = app();
+    h.state_mut().about.build = fixed_build();
+    h.state_mut().about.open = true;
+    h.run();
+    click(&mut h, "Privacy");
+    click(&mut h, "No warranty, and sharing responsibly");
+    h.hover_at(egui::pos2(1340.0, 880.0));
+    h.run();
+    // The window's edges, from what's inside it.
+    let left = h.get_by_label("Source code on GitHub").rect().left() - 14.0;
+    let top = h.get_by_label("About TaperTools").rect().top() - 14.0;
+    let bottom = h.get_by_label("No warranty, and sharing responsibly").rect().bottom() + 192.0;
+    let img = h.render().unwrap();
+    let ppp = img.width() as f32 / 1360.0;
+    let (x, y) = ((left * ppp) as u32, (top * ppp) as u32);
+    let w = 502.0 * ppp;
+    let hgt = (bottom - top) * ppp;
+    let images = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/src/images");
+    image::imageops::crop_imm(&img, x, y, w as u32, hgt as u32)
+        .to_image()
+        .save(images.join("about-window.png"))
+        .unwrap();
+}
+
 /// Every section of the Tools tab opens and draws.
 #[test]
 fn every_tools_section_opens() {

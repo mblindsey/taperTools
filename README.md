@@ -45,7 +45,7 @@ Every push to `main` builds binaries for:
 | Windows 10/11 (x64) | `taper-windows-x86_64.exe` |
 | macOS 11+ (Apple Silicon and Intel) | `taper-macos-universal` |
 | Linux x64 / arm64 (static, any distribution) | `taper-linux-x86_64`, `taper-linux-arm64` |
-| Desktop app | `tapertools-windows-x86_64.exe`, `TaperTools-macos-universal.zip` (the app), `tapertools-linux-x86_64` (glibc, Ubuntu 22.04 or newer) |
+| Desktop app | `tapertools-windows-x86_64.exe`, `TaperTools-macos-universal.zip` (the app), `tapertools-linux-x86_64` (glibc, Ubuntu 22.04 or newer), with `tapertools.desktop` and `tapertools.png` for its launcher |
 
 Tagged versions (`v0.1.0`, ...) are published on the Releases page; every
 `v0.x` version is a pre-release. Builds of
@@ -62,6 +62,10 @@ system warns you once:
   (or Control-click) TaperTools and choose **Open**, then **Open** again.
   Double-clicking the first time only offers to move it to the Trash.
 - **Linux**: make the file executable (`chmod +x tapertools-linux-x86_64`).
+  To give it a launcher with its icon, rename it `tapertools` and put it on
+  your `PATH` (`~/.local/bin`, say), then copy `tapertools.desktop` to
+  `~/.local/share/applications/` and `tapertools.png` to
+  `~/.local/share/icons/hicolor/256x256/apps/`.
 
 ## What it does
 
@@ -417,7 +421,17 @@ to main releases nothing. Pushing a `v*` tag by hand still works too.
 ## License
 
 TaperTools is free software under the GNU General Public License, version 3
-or later (GPL-3.0-or-later). See [LICENSE](LICENSE).
+or later (GPL-3.0-or-later). See [LICENSE](LICENSE). Copyright © 2026–2027
+Team Kansasouri.
+
+In the desktop app, **Help › About TaperTools** shows the version and build,
+links to this repository, and the license, third-party notices, privacy
+note and no-warranty note, which the guide also has
+([About, license and privacy](https://mblindsey.github.io/taperTools/licenses.html)).
+In short: TaperTools collects nothing about you and goes online only when
+you ask it to (a setlist or band abbreviation lookup, an archive.org
+upload, a link). There's no
+separate user agreement; the GPL is its only license.
 
 It includes code from other open-source projects, all under licenses that
 allow this: libFLAC, libogg, libvorbis (aoTuV), libopus and WavPack (BSD),
