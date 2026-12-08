@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.1.10
 
 ### Added: light and dark themes
 - **Theme** (top right, next to Help): Match system, Light or Dark. Match
