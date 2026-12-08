@@ -13,6 +13,12 @@
 - The macOS About panel showed "main" instead of the version. It now shows
   the version, the build, the copyright and links.
 
+### Changed: Upload warns about WAV files
+- Upload now reminds you when the folder holds WAV files: archive.org's
+  MP3 and Ogg copies of WAV files come out without track titles or other
+  tags, while FLAC's tags carry over. The reminder doesn't stop the
+  upload; convert to FLAC first in Tools › Convert to keep the titles.
+
 ### Added: etree file and folder names
 - Render names tracks and the show folder the etree way out of the box:
   `goose2026-11-04t01.flac` in `goose2026-11-04`, with `d1t01` when the
