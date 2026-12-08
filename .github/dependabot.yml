@@ -1,7 +1,8 @@
 # Dependabot opens weekly PRs that update the GitHub Actions in
-# .github/workflows/ and the Rust crates in Cargo.lock. Every PR runs the
-# full CI (tests, clippy, `cargo deny check licenses`), so a new crate
-# version whose license isn't GPL-compatible fails before it can merge.
+# .github/workflows/ and the Rust crates in Cargo.lock. Each PR touches
+# Cargo.lock or .github/, so it runs the full CI (tests, clippy,
+# `cargo deny check licenses`, every build), and a new crate version whose
+# license isn't GPL-compatible fails before it can merge.
 version: 2
 updates:
   - package-ecosystem: github-actions

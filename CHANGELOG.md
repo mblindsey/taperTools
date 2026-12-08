@@ -75,6 +75,13 @@
   longer start a second run), and one that changes only documentation runs
   only the Linux tests and the guide build, not the other platforms and
   the builds. Code changes and releases still run everything.
+- Pull requests run a fast lane: the tests on Linux, macOS and Windows,
+  the license check and the Linux x86_64 build. Every download is still
+  built on each push to `main`, on releases, on pull requests that change
+  build or CI files, and on demand (`gh workflow run ci.yml --ref
+  <branch>`). Rust build caches are saved only from `main`.
+- Both Mac architectures now build on one Apple Silicon runner, which
+  also makes the universal downloads, so no Intel Mac runner is needed.
 
 ## 0.1.9
 

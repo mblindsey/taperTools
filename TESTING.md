@@ -1,11 +1,27 @@
 # Testing TaperTools
 
-Everything below runs on every pull request, every push to `main` and
+Every test below runs on every pull request, every push to `main` and
 every release, on Linux, macOS (Apple silicon) and Windows, in GitHub
 Actions (`.github/workflows/ci.yml`). A pull request that changes only
 documentation (`docs/`, Markdown files, screenshots) runs the tests on
 Linux only, which still checks every tooltip's help link, and skips the
 builds; see the `changes` job in `ci.yml` for exactly which files count.
+
+Pull requests run the fast lane: the tests on all three systems, the
+license check and one release build (the static Linux x86_64 `taper`).
+The full build matrix (every Linux, Windows and macOS universal build,
+desktop app included) runs on pushes to `main`, on `v*` tags and
+releases, and on pull requests that change `Cargo.toml`, `Cargo.lock`, a
+`build.rs`, `ci/`, `.github/` or the license files the downloads carry.
+The tests are the same in both. To run
+the full matrix on any branch:
+
+```sh
+gh workflow run ci.yml --ref <branch>
+```
+
+A run started this way never publishes a release.
+
 The repository is public, so the runs cost nothing. No test needs a real
 recording, a disc drive or a disc: the audio is generated as the tests run,
 and stand-ins take the place of drives and discs.

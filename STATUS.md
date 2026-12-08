@@ -52,8 +52,8 @@ There are no GitHub issues yet; the IDs below are from the review triage.
 4. Shorten parity in CI: SPEC.md requires output byte-identical to the
    original `shorten`; add it to `reference.rs`.
 5. Library diagnostics channel so `taper-core` stops using `eprintln!` (L3).
-6. Mac runners: Intel runners are being phased out by GitHub; plan to move
-   packaging back to Apple Silicon runners before they go.
+6. ~~Mac runners: move packaging off Intel runners~~ (done: both Mac
+   architectures build and package on one `macos-latest` job each).
 7. Smaller deferred items: VST3 threading, symlink reads, project version,
    MSRV, `cargo audit` (FU-3..5); path canonicalization on Windows/macOS
    (L7); upload retry vs Stop (L9).
@@ -77,8 +77,14 @@ There are no GitHub issues yet; the IDs below are from the review triage.
   is nothing else to install.
 - **Releases on a version bump** to main; `v0.x` are pre-releases; never
   retag.
-- **Mac packaging on Intel runners** (`macos-15-intel`), because the
-  Apple Silicon queue kept 0.1.8 from publishing.
+- **Mac builds on one Apple Silicon job each** (CLI and desktop app):
+  `macos-latest` builds both `aarch64` and `x86_64` (cross-compiled),
+  then lipo, bundle, codesign and zip in the same job. No Intel runners,
+  which GitHub is phasing out. PRs run a fast lane; the full matrix runs
+  on main, tags, releases, `workflow_dispatch` and PRs touching build or
+  CI files (see CLAUDE.md, "CI rules"). Trade-off: a release again
+  waits on the Apple Silicon queue that delayed 0.1.8; if that recurs,
+  re-run the release's CI run rather than moving back to Intel.
 - **D4 left as is** (#51): every source file is written once, so the
   disc import free-space check is right.
 - **CI skips by job-level `if:`, not paths filters**: a `changes` job
