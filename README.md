@@ -98,6 +98,8 @@ system warns you once:
 | Clipping | `taper clips FILES [--list]` | Clips (3+ samples in a row at full scale), sample and true peak, and inter-sample overs per channel; `--list` gives each clip's time. Exits 1 if any file clips |
 | Polywav ISO tracks | `taper polywav info FILE`, `taper polywav split FILE [-c 1,2] [-g 7,8]` | Channel names from iXML, levels per channel; mono ISO files or stereo pairs |
 | De-emphasis | `taper deemph FILES` | For CDs and DATs recorded with 50/15 µs pre-emphasis |
+| DC offset | `taper dc [--measure] FILES` | Measures each channel's DC offset, or writes copies without it (each channel's average, rounded to a whole step, subtracted) |
+| Repair clicks | `taper repair FILES --at 1:23.450[+MS]`, `taper repair --log RIP.log` | Fills in clicks and short damage (up to 53 ms) from the audio around them, with Audacity's Repair method (least squares autoregression); `--log` repairs the problem sectors a rip log lists, into a `Repaired` folder |
 | Batch rename | `taper rename FILES -p "gd77-05-08d1t%n"` | Tokens from tags or position; `-n` previews |
 | MP3-source check | `taper lossy-check FILES` | Finds the brick-wall lowpass that lossy encoders leave behind |
 | Taper profiles | `taper profile set NAME --taper ... --email ... --source ... --lineage ...` | Saved gear and credits fill in info files; also holds your setlist.fm, phish.net and archive.org keys (`list`, `show`, `remove`, `path`) |
@@ -105,7 +107,7 @@ system warns you once:
 | Setlist | `taper setlist "Goose" 2023-12-31`, `taper setlist --url LINK`, `taper setlist --sources` | From the band's fan site when TaperTools knows one (phish.net, elgoose.net, jerrybase.com, davematthewsband.com, livefootsteps.org, cure-concerts.de ...), then setlist.fm; or from any show page you link. Saved on your computer once found (setlist.fm answers for 7 days, as its terms ask) |
 | Taper naming | `taper name FOLDER --artist ... --date ... [--rename-folder]` | `gd1977-05-08d1t01.flac` tracks and `gd1977-05-08.sbd.miller.flac16` folders; `--two-digit-year`, `-n` previews |
 | Right-click menus | `taper integrate install\|uninstall\|status [--app PATH]` | Adds TaperTools to Finder (Quick Actions), Explorer and Linux file managers: open, lengths, test, verify checksums, encode to FLAC, make .ffp/.md5. Also in the app under Tools. See [the guide](https://mblindsey.github.io/taperTools/right-click.html) |
-| Rip a CD | `taper rip [--offset N] [--find-offset FILE] [--test-drive] [--recovery LEVEL] [--speed X] [--deemphasize] [--burst] [--check-log LOG] [-f FORMAT] [-d DIR]` | Secure, bit-exact ripping of live music from CD-R and CD-RW, to EAC's standard: every sector read twice and re-read where the reads differ (error recovery levels up to 8 identical reads of 82), cache defeat, C2 error pointers, read offset correction (found from a reference rip), overread into the lead-out, a drive test (C2, accurate stream, cache, overread), slower reads for CD-RW; names and tags from the disc's CD-Text; gaps and hidden audio before track 1 kept (and in the cue sheet); pre-emphasis flagged or removed; a log with test and copy CRCs and a checksum, a cue sheet and `.ffp`. Linux, macOS and Windows. For archiving live recordings, not for copying commercial CDs |
+| Rip a CD | `taper rip [--offset N] [--find-offset FILE] [--test-drive] [--recovery LEVEL] [--speed X] [--no-slow-down] [--image] [--deemphasize] [--burst] [--check-log LOG] [-f FORMAT] [-d DIR]` | Secure, bit-exact ripping of live music from CD-R and CD-RW, to EAC's standard: every sector read twice and re-read where the reads differ (error recovery levels up to 8 identical reads of 82), cache defeat, C2 error pointers, slowing down where reads keep disagreeing, read offset correction (found from a reference rip), overread into the lead-out, a drive test (C2, accurate stream, cache, overread), slower reads for CD-RW; names and tags from the disc's CD-Text; gaps and hidden audio before track 1 kept (and in the cue sheet); pre-emphasis flagged or removed; a file per track or the whole disc as one image with a cue sheet; a log with test and copy CRCs, peak level and track quality and a checksum, a cue sheet and `.ffp`; problem spots repaired into a copy (`taper repair --log`). Linux, macOS and Windows. For archiving live recordings, not for copying commercial CDs |
 | Burn a CD | `taper burn CUE\|FILES [--drive D] [--speed X] [--write-offset N] [--blank\|--blank-full] [--simulate] [--no-verify] [--no-cd-text] [--dry-run] [--log FILE]` | Burns a show to an audio CD disc-at-once, exactly as its cue sheet lays it out: gaps (index 00) with their audio, hidden audio before track 1, `PREGAP`/`POSTGAP`, index points, pre-emphasis and copy flags, CD-Text; or files in order, gapless, with tracks off a sector boundary kept seamless. Write offset correction (found by the check), test write, CD-RW blanking. Then reads the disc back securely and compares the table of contents and every track's CRC with the show, in a log with a checksum. libburn on Linux, Disc Recording on macOS, IMAPI2 on Windows (no index 00 marks, CD-Text or test write there). See [the guide](https://mblindsey.github.io/taperTools/burn.html) |
 | Import from disc | `taper import [DISC] --to DIR [--list] [--show NAME] [--retries N]`, `taper import IMAGE.cue --to DIR [-f FORMAT]` | Copies the shows on a data disc (CD-R/RW, DVD±R/RW, BD-R of `.shn`, `.flac`, ... files) to DIR, re-reading spots that don't read and saving unreadable files only as `NAME.damaged`, then checks every copy against the show's `.md5`/`.ffp`/`.st5`/`.sfv` (case-insensitive names, shortened ISO 9660/Joliet names found by checksum and renamed back). Discs of a multi-disc set merge into one folder. Also writes out the tracks of an audio CD image (BIN/CUE) gaplessly. See [the guide](https://mblindsey.github.io/taperTools/import.html) |
 | Info file | `taper infofile FOLDER [--venue ... --city ...] [--checksums] [--write-tags]` | Etree-style .txt from tags, file names, lengths, your profile and the setlist and show notes (`--setlist-url LINK` to pick the page) |
@@ -340,7 +342,8 @@ taper torrent create flac16 -t https://tracker.example/announce --private
 7. **CD extraction and desktop integration** (done): secure ripping of live
    recordings from CD-R and CD-RW (`taper rip`, Tools › Rip a CD): two
    reads and re-reads, C2 error pointers, read offset correction, slower
-   reads for CD-RW, CD-Text names, gaps and hidden track 1 audio kept in
+   reads for CD-RW and where reads disagree, peak level and track quality,
+   a disc image with a cue sheet, repair of problem spots, CD-Text names, gaps and hidden track 1 audio kept in
    the cue sheet, pre-emphasis flagged or removed. Right-click menus in
    Finder (Quick Actions), Explorer and Linux file managers (GNOME Files,
    Caja, Nemo, Dolphin). Ripping is for archiving live music: TaperTools
@@ -421,8 +424,10 @@ LAME (LGPL), Rust codecs for Monkey's Audio, Shorten, TTA and Apple Lossless
 BSD-licensed SDK; the ALAC encoder is a lightly changed copy of the
 `alac-encoder` crate, a port of Apple's Apache-licensed encoder), VST 3
 bindings made from Steinberg's MIT-licensed VST 3 SDK, CLAP bindings made
-from the MIT-licensed CLAP headers, the egui toolkit and its fonts, and
-several hundred Rust crates.
+from the MIT-licensed CLAP headers, the repair method of Audacity's Repair
+effect (ported from its GPL-2.0-or-later `InterpolateAudio.cpp`, used under
+GPL-3.0-or-later), the egui toolkit and its fonts, and several hundred Rust
+crates.
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists them with their
 copyright notices, the [licenses](licenses/) folder holds the license texts
 of the C libraries and fonts, and

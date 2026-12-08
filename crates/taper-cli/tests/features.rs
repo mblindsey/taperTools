@@ -224,6 +224,23 @@ fn rip_a_cdr_bit_for_bit() {
     assert!(out.contains("3 OK"), "{out}");
     let log = fs::read_to_string(&files_with_ext(&folder, "log")[0]).unwrap();
     assert!(log.contains("Test Band") || log.contains("Made-up Hall"), "CD-Text is missing from the log:\n{log}");
+    assert!(log.contains("Peak level:") && log.contains("Track quality:    100.0 %"), "{log}");
+
+    // As a disc image: one file holding the whole disc, and a cue sheet
+    // that splits it back into the same tracks.
+    let (good, out) = taper_with(&["rip", "--drive", "demo:", "--image", "-d", "image", "-f", "wav"], d, &env);
+    assert!(good, "{out}");
+    let folder = only_subdir(&d.join("image"));
+    let image = files_with_ext(&folder, "wav");
+    assert_eq!(image.len(), 1, "{out}");
+    assert!(wav_pcm(&image[0]) == tracks.concat(), "the image differs from the disc");
+    let cue = &files_with_ext(&folder, "cue")[0];
+    ok(&["split", &image[0].to_string_lossy(), "--cue", &cue.to_string_lossy(), "-d", "split", "-f", "wav"], d);
+    let split = files_with_ext(&d.join("split"), "wav");
+    assert_eq!(split.len(), 3);
+    for (r, t) in split.iter().zip(&tracks) {
+        assert!(wav_pcm(r) == *t, "{} differs from the disc", r.display());
+    }
 }
 
 /// Burning a show from its cue sheet, with hidden audio before track 1 and
@@ -437,4 +454,72 @@ fn render_a_show() {
     args.extend(flacs.iter().map(|p| p.to_string_lossy().into_owned()));
     ok(&args.iter().map(String::as_str).collect::<Vec<_>>(), d);
     assert!(wav_pcm(&d.join("all.wav")) == pcm, "rendered tracks differ from the recording");
+}
+
+/// Cleaning up an old transfer: a DC offset is measured and removed
+/// (nothing else in the audio changes), and a click is filled in from the
+/// audio around it, leaving the rest bit for bit.
+#[test]
+fn remove_dc_offset_and_repair_a_click() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    // 24-bit stereo with +1000 steps of DC on the left channel.
+    let shape = Shape::new(48000, 2, 24);
+    let clean = pcm(shape, &[Part::Music(48000 * 2)], 77);
+    let shifted: Vec<u8> = clean
+        .chunks_exact(6)
+        .flat_map(|f| {
+            let l = i32::from_le_bytes([0, f[0], f[1], f[2]]) >> 8;
+            let mut out = (l + 1000).to_le_bytes()[..3].to_vec();
+            out.extend_from_slice(&f[3..6]);
+            out
+        })
+        .collect();
+    write_wav(&d.join("transfer.wav"), shape, &shifted, false);
+    write_wav(&d.join("clean.wav"), shape, &clean, false);
+    let left = |f: &str| -> f64 {
+        let out = ok(&["dc", "--measure", f], d);
+        out.split(": ").nth(1).and_then(|v| v.split(" %").next()).unwrap().trim().parse().unwrap()
+    };
+    // 1000 steps of 24-bit audio is 0.012 % of full scale.
+    assert!((left("transfer.wav") - left("clean.wav") - 0.012).abs() < 0.0015);
+    let out = ok(&["dc", "transfer.wav"], d);
+    assert!(out.contains("removed +0.3"), "{out}");
+    let removed = d.join("transfer-dc.wav");
+    // The triangle-wave "music" isn't quite centred either, so compare the
+    // change: every sample of a channel moved by the same whole number of
+    // steps.
+    let back = wav_pcm(&removed);
+    let s24 = |b: &[u8]| i32::from_le_bytes([0, b[0], b[1], b[2]]) >> 8;
+    for ch in [0, 3] {
+        let diffs: std::collections::BTreeSet<i32> = back
+            .chunks_exact(6)
+            .zip(shifted.chunks_exact(6))
+            .map(|(a, b)| s24(&a[ch..ch + 3]) - s24(&b[ch..ch + 3]))
+            .collect();
+        assert_eq!(diffs.len(), 1, "channel {}: {diffs:?}", ch / 3);
+    }
+    assert!(left(&removed.to_string_lossy()).abs() < 0.0005);
+
+    // A click: 40 samples at full scale, 0.5 s in.
+    let shape = Shape::CD;
+    let music = pcm(shape, &[Part::Music(44100)], 5);
+    let mut clicked = music.clone();
+    let at = 22050 * 4;
+    for b in clicked[at..at + 40 * 4].chunks_exact_mut(2) {
+        b.copy_from_slice(&32000i16.to_le_bytes());
+    }
+    write_wav(&d.join("click.wav"), shape, &clicked, false);
+    let out = ok(&["repair", "click.wav", "--at", "0:00.500+1"], d);
+    assert!(out.contains("repaired 0:00.500 (1 ms)"), "{out}");
+    let fixed = wav_pcm(&d.join("click-repaired.wav"));
+    assert_eq!(fixed[..at], music[..at]);
+    assert_eq!(fixed[at + 44 * 4..], music[at + 44 * 4..]);
+    let worst = fixed[at..at + 44 * 4]
+        .chunks_exact(2)
+        .zip(music[at..at + 44 * 4].chunks_exact(2))
+        .map(|(a, b)| (i16::from_le_bytes([a[0], a[1]]) as i32 - i16::from_le_bytes([b[0], b[1]]) as i32).abs())
+        .max()
+        .unwrap();
+    assert!(worst < 3000, "the click is still there: off by {worst}");
 }

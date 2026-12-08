@@ -125,6 +125,7 @@ fn cue_sheet_burns_with_gaps_hidden_audio_flags_and_cd_text() {
         tracks: vec![],
         deemphasize: false,
         speed: None,
+        image: false,
     };
     let ripped = rip::rip(drive.as_mut(), &ropts, &mut |_| {}, &|| false).unwrap();
     let want: Vec<(u8, u32)> = plan.track_crcs().unwrap();
@@ -137,6 +138,24 @@ fn cue_sheet_burns_with_gaps_hidden_audio_flags_and_cd_text() {
     .unwrap();
     assert!(cue.contains("TITLE \"River Song\""), "{cue}");
     assert!(cue.contains("FLAGS PRE"), "{cue}");
+
+    // Ripped as one disc image, its cue sheet plans the same disc.
+    let idir = tempfile::tempdir().unwrap();
+    let mut drive = rip::open_demo_folder(out.path()).unwrap();
+    let iopts = rip::RipOptions { dir: idir.path().to_path_buf(), image: true, ..ropts };
+    let image = rip::rip(drive.as_mut(), &iopts, &mut |_| {}, &|| false).unwrap();
+    assert!(image.ok, "{}", image.log_text);
+    let got: Vec<(u8, u32)> = image.tracks.iter().map(|t| (t.number, t.crc32)).collect();
+    assert_eq!(got, want);
+    let stem = image.folder.file_name().unwrap().to_string_lossy().into_owned();
+    let files: Vec<_> = std::fs::read_dir(&image.folder).unwrap().map(|e| e.unwrap().file_name()).collect();
+    assert_eq!(files.iter().filter(|f| f.to_string_lossy().ends_with(".wav")).count(), 1, "{files:?}");
+    let again = plan_cue(&image.folder.join(format!("{stem}.cue"))).unwrap();
+    assert_eq!(again.layout.starts(), plan.layout.starts());
+    assert_eq!(again.layout.hidden(), plan.layout.hidden());
+    assert_eq!(again.track_crcs().unwrap(), want);
+    assert!(again.layout.tracks[1].pre_emphasis);
+    assert_eq!(again.layout.tracks[1].title.as_deref(), Some("River Song"));
 }
 
 /// A disc in memory: what a burner wrote, `late` samples later than it
