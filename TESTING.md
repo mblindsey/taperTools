@@ -165,8 +165,9 @@ picture of the difference as an artifact named `gui-snapshots-Linux`.
 Most of the guide's own pictures (`docs/src/images/`) are made by hand
 (see the guide's [contributing page](docs/src/contributing.md#screenshots)):
 these tests show when the app changed, which is the reminder to update
-them. The Show info, Render and Editor pictures come from two ignored
-tests, `docs_show_info_pictures` and `docs_editor_pictures`, run by hand.
+them. The Show info, Render, Editor and retro theme pictures come from
+ignored tests, `docs_show_info_pictures`, `docs_editor_pictures` and
+`docs_theme_pictures`, run by hand.
 
 ### Disc image {#disc-image}
 
