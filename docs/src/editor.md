@@ -77,8 +77,9 @@ slide in and out). Drag the edge of any of them to resize it, double-click
 the edge to put it back to its starting size, or drag it past its smallest
 size to close it. Right-click any of the four buttons for **Reset
 layout**. The track lanes always keep room for the waveform, and the sizes
-are remembered the next time you open TaperTools. See
-[Panes](getting-started.md#panes).
+are remembered the next time you open TaperTools. Inside the lanes you can
+also [resize the track controls, the overview strip and each
+lane](#resize-lanes). See [Panes](getting-started.md#panes).
 
 The tracks here are the same as the processing panel's [track
 mixer](process.md#track-mixer): change something in one place and it changes
@@ -99,6 +100,33 @@ Each lane starts with the track's number, colour and name, then:
 - **FX** opens the track's [effect chain](#fx-chains); the number on it says
   how many plugins it has. The power button beside it turns the whole chain
   on or off.
+
+### Resizing the lanes {#resize-lanes}
+
+The lanes area has three kinds of lines you can drag. Each lights up and
+the pointer turns into a two-headed arrow when you're over it:
+
+- **The line between the track controls and the waveform** makes the
+  controls wider (the track names get the extra room) or narrower (what no
+  longer fits is cut off at the line; the waveform gets the room).
+- **The line under the overview strip** makes the strip taller, for a
+  better look at the whole show, or shorter.
+- **The line between two lanes** gives one of them more height and the
+  other less, for example to look closely at one microphone pair in a
+  multitrack recording. The lanes always fill the room there is: make the
+  whole area taller by making the [mixer dock](#mixer-dock) shorter, or by
+  closing it. A lane can't get shorter than one row of buttons while
+  there's room for that; when it's too short for two rows, its controls
+  fold onto one.
+
+Double-click a line to put it back: the controls and the overview to their
+starting size, the lanes to equal heights. **Reset layout** (right-click
+**Processing**, **Mixer**, **Split list** or **Log**) puts them all back.
+TaperTools remembers the sizes the next time you open it.
+
+![Resizing the lanes: wider track controls, a taller overview strip and
+the first lane taller than the others, with the line between two lanes
+lit up under the pointer](images/editor-resize-lanes.png)
 
 ### The mixer dock {#mixer-dock}
 

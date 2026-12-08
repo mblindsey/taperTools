@@ -1974,16 +1974,35 @@ impl App {
         }
 
         // ---- track lanes: controls on the left, the waveform on the right
-        const HEADER_W: f32 = 236.0;
-        let overview_h = 36.0;
+        // The headers' width, the overview's height and each lane's height
+        // are the user's: drag the lines between them (panes::Divider, Stack).
+        let area = ui.available_rect_before_wrap();
+        let header_w = layout.divider_fit(&panes::TRACK_HEADERS, area.width());
+        let overview_h = layout.divider_fit(&panes::OVERVIEW, area.height());
         let (ov_row, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), overview_h), Sense::hover());
-        let ov_rect = Rect::from_min_max(Pos2::new(ov_row.left() + HEADER_W, ov_row.top()), ov_row.max);
+        let ov_rect = Rect::from_min_max(Pos2::new(ov_row.left() + header_w, ov_row.top()), ov_row.max);
         let ov_resp = ui.interact(ov_rect, ui.scope_id().with("overview"), Sense::click_and_drag());
         let lanes_h = (ui.available_height() - 2.0).max(40.0);
         let (lanes, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), lanes_h), Sense::hover());
-        let rect = Rect::from_min_max(Pos2::new(lanes.left() + HEADER_W, lanes.top()), lanes.max);
+        let rect = Rect::from_min_max(Pos2::new(lanes.left() + header_w, lanes.top()), lanes.max);
         let resp = ui.interact(rect, ui.scope_id().with("wave"), Sense::click_and_drag());
         let headers = Rect::from_min_max(lanes.min, Pos2::new(rect.left() - 2.0, lanes.bottom()));
+        // The lines, after the waveform so they're what the pointer finds:
+        // between the headers and the waveform, under the overview, and
+        // between each two lanes (below the ruler).
+        let ruler_h = 16.0;
+        let lane_area = Rect::from_min_max(Pos2::new(lanes.left(), lanes.top() + ruler_h), lanes.max);
+        let lane_edges = layout.stack(ui, &panes::LANES, n_ch.max(1), lane_area);
+        let gap = (lanes.top() - ov_row.bottom()) / 2.0;
+        layout.divider(ui, &panes::OVERVIEW, ov_row.top(), ov_row.bottom() + gap, ov_row.x_range(), area.height());
+        layout.divider(
+            ui,
+            &panes::TRACK_HEADERS,
+            lanes.left(),
+            rect.left() - 1.0,
+            egui::Rangef::new(ov_row.top(), lanes.bottom()),
+            area.width(),
+        );
         let width = rect.width();
         if (width - ed.last_width).abs() > 0.5 {
             ed.last_width = width;
@@ -2155,8 +2174,8 @@ impl App {
         ed.want_detail(width);
         let painter = ui.painter_at(rect.union(ov_rect));
         draw_overview(ed, &painter, ov_rect, total, pos);
-        draw_wave(ed, &painter, rect, rate, pos);
-        draw_edits(ed, &painter, rect, rate, mix.curve, ed.dragging_handle.or(hovered_handle));
+        draw_wave(ed, &painter, rect, &lane_edges, rate, pos);
+        draw_edits(ed, &painter, rect, &lane_edges, rate, mix.curve, ed.dragging_handle.or(hovered_handle));
         draw_joins(ed, &painter, rect);
 
         // Lane headers, one per channel, lined up with the waveform's lanes.
@@ -2174,15 +2193,14 @@ impl App {
                 FontId::proportional(12.0),
                 Color32::from_gray(170),
             );
-            let ruler_h = 16.0;
             hp.rect_filled(
                 Rect::from_min_size(headers.min, Vec2::new(headers.width(), ruler_h)),
                 0.0,
                 Color32::from_gray(16),
             );
-            let lane_h = (headers.height() - ruler_h) / n_ch.max(1) as f32;
             for c in 0..n_ch {
-                let top = headers.top() + ruler_h + c as f32 * lane_h;
+                let top = lane_edges[c];
+                let lane_h = lane_edges[c + 1] - top;
                 let r = Rect::from_min_size(Pos2::new(headers.left(), top), Vec2::new(headers.width(), lane_h));
                 let wave_lane = Rect::from_min_max(Pos2::new(rect.left(), top), Pos2::new(rect.right(), top + lane_h));
                 match mix.tracks.iter().position(|t| t.channel == c) {
@@ -2503,10 +2521,12 @@ fn handle_rect(h: Handle, x: f32, rect: Rect) -> Option<Rect> {
 /// behind a bracket, and each fade as its gain curve with the part it
 /// turns down shaded, plus the squares that drag them. `active` (hovered
 /// or dragged) gets a label saying what it is.
+#[allow(clippy::too_many_arguments)]
 fn draw_edits(
     ed: &EditorState,
     painter: &egui::Painter,
     rect: Rect,
+    edges: &[f32],
     rate: u32,
     curve: taper_core::effects::FadeCurve,
     active: Option<Handle>,
@@ -2516,7 +2536,6 @@ fn draw_edits(
     let x_of = |frame: f64| rect.left() + ((frame - ed.view_start) / ed.fpp) as f32;
     let frame_at = |x: f32| ed.view_start + (x - rect.left()) as f64 * ed.fpp;
     let ch = f.format.channels.max(1) as usize;
-    let lane_h = wave.height() / ch as f32;
     let end = ed.trim.end_in(f.frames);
 
     // The trimmed parts.
@@ -2570,7 +2589,7 @@ fn draw_edits(
             };
             let (x0, x1) = (xa.max(wave.left()), xb.min(wave.right()));
             for c in 0..ch {
-                let top = wave.top() + c as f32 * lane_h;
+                let (top, lane_h) = lane(edges, wave, c, ch);
                 let y = |x: f32| top + lane_h - gain(x) * (lane_h - 2.0) - 1.0;
                 let mut pts = Vec::new();
                 let mut x = x0;
@@ -2640,7 +2659,18 @@ fn tick_step(secs_per_px: f64, min_px: f64) -> f64 {
     3600.0
 }
 
-fn draw_wave(ed: &EditorState, painter: &egui::Painter, rect: Rect, rate: u32, pos: u64) {
+/// Lane `c` of `ch`'s top and height: from `edges` (each lane's top, then
+/// the last one's bottom, as the user sized them), or `wave` shared equally.
+fn lane(edges: &[f32], wave: Rect, c: usize, ch: usize) -> (f32, f32) {
+    if edges.len() == ch + 1 && c < ch {
+        (edges[c], edges[c + 1] - edges[c])
+    } else {
+        let h = wave.height() / ch.max(1) as f32;
+        (wave.top() + c as f32 * h, h)
+    }
+}
+
+fn draw_wave(ed: &EditorState, painter: &egui::Painter, rect: Rect, edges: &[f32], rate: u32, pos: u64) {
     let Some(f) = &ed.file else { return };
     painter.rect_filled(rect, 2.0, Color32::from_gray(16));
     let ruler_h = 16.0;
@@ -2693,10 +2723,9 @@ fn draw_wave(ed: &EditorState, painter: &egui::Painter, rect: Rect, rate: u32, p
     // Channels, one lane each.
     let peaks = f.peaks.peaks.lock().unwrap_or_else(|e| e.into_inner());
     let ch = peaks.channels.max(1);
-    let lane_h = wave.height() / ch as f32;
     let detail = ed.detail.as_ref().filter(|_| ed.fpp < peaks.finest_bucket() as f64);
     for c in 0..ch {
-        let top = wave.top() + c as f32 * lane_h;
+        let (top, lane_h) = lane(edges, wave, c, ch);
         let mid = top + lane_h / 2.0;
         let half = lane_h / 2.0 - 1.0;
         painter.line_segment(
@@ -2779,7 +2808,7 @@ fn draw_wave(ed: &EditorState, painter: &egui::Painter, rect: Rect, rate: u32, p
                 continue;
             }
             last_x[c] = x1;
-            let top = wave.top() + c as f32 * lane_h;
+            let (top, lane_h) = lane(edges, wave, c, ch);
             let band =
                 Rect::from_min_max(Pos2::new(x0.max(wave.left()), top), Pos2::new(x1.min(wave.right()), top + lane_h));
             painter.rect_filled(band, 0.0, CLIP_RED.gamma_multiply(0.3));
