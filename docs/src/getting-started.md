@@ -67,7 +67,7 @@ with **Log** at the top left of the Editor (see [Panes](#panes)).
 
 The log, the Files tab's **Recording** section and the Editor's
 **Processing** panel, **Mixer** and **Split list** are panes you can size
-to suit you. They all work the same way:
+to suit you, and so are the parts of the Editor's track lanes. They all work the same way:
 
 - **Drag the divider** between a pane and the rest of the window. The
   divider lights up and the pointer changes when you're over it.
@@ -79,11 +79,27 @@ to suit you. They all work the same way:
   window the panes give up room first, and what's inside them wraps or
   scrolls instead of being cut off.
 - **Right-click Processing, Mixer, Split list or Log** in the Editor's
-  **Show:** row and choose **Reset layout** to put every pane back to its starting size
-  and open, and the window back to its starting size.
+  **Show:** row and choose **Reset layout** to put every pane, divider and
+  track lane back to its starting size, every pane open, and the window back
+  to its starting size.
 
-TaperTools remembers each pane's size, which panes you closed and the
-window's size between sessions, in `layout.toml` in its settings folder.
+Inside the Editor's track lanes, the lines between the parts work the same
+way (see [Resizing the lanes](editor.md#resize-lanes)): drag the line
+between the track controls and the waveform to make the controls wider or
+narrower, the line under the overview strip to make it taller or shorter,
+and the line between two lanes to give one of them more height. Double-click
+a line to put it back.
+
+This is the "splitter" that macOS, Windows and Linux desktops all use (a
+split view, splitter or paned window): a thin line between two parts, a
+two-headed arrow pointer over it, drag to move it, each part with a
+smallest and largest size, and the sizes remembered. TaperTools draws its
+own window, so it looks and works the same on all three. Any pane or
+divider added later works this way too.
+
+TaperTools remembers each pane's and divider's size, which panes you
+closed and the window's size between sessions, in `layout.toml` in its
+settings folder.
 
 ## Getting help {#getting-help}
 

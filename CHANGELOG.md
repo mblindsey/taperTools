@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Added: resize the Editor's track controls, overview strip and lanes
+- Drag the line between the track controls and the waveform to make the
+  controls wider or narrower, the line under the overview strip to make it
+  taller or shorter, and the line between two lanes to share their height
+  differently. They light up and show a resize pointer like the panes'
+  edges, double-click puts them back, **Reset layout** resets them too, and
+  the sizes are remembered in `layout.toml`.
+- Every pane and divider follows the same splitter convention on macOS,
+  Windows and Linux (described in the guide's Panes section).
+
 ### Changed: CI does less repeated work
 - A pull request runs CI once instead of twice (pushes to its branch no
   longer start a second run), and one that changes only documentation runs

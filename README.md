@@ -242,8 +242,10 @@ The Editor tab is laid out like a recording program: one waveform lane per
 track (channel) with mute, solo, polarity, pan, level and FX at its left end, a
 mixer dock along the bottom (a strip per track plus the master), the
 processing panel (fades, EQ, plugins, level) on the left, and the split list on
-the right. Scroll to zoom, scroll sideways (or drag the overview strip) to
-move, click to place the playhead and press Space to play. While it plays, the
+the right. Drag the lines between the parts to resize them: the panes, the
+track controls' width, the overview strip's height and each lane's height
+(double-click a line to put it back). Scroll to zoom, scroll sideways (or
+drag the overview strip) to move, click to place the playhead and press Space to play. While it plays, the
 mixer, every track's and the master's **FX chain** (VST3, CLAP and Audio Unit plugins, switched on
 and off live), stereo width, EQ and extra gain are heard live. **Recenter
 stereo** fixes a recording that leans to one side, live while it plays, with a
@@ -316,9 +318,9 @@ taper torrent create flac16 -t https://tracker.example/announce --private
    splits in the gaps between songs (applause included) for you to accept
    or dismiss, trimming the head and tail and fading the show or single
    tracks by dragging on the waveform, cue sheet import/export, resizable
-   panes that remember their size. Long SHN, APE and TTA recordings are
-   read and written as they stream, without holding the whole show in
-   memory.
+   panes, track controls, overview strip and lanes that remember their
+   size. Long SHN, APE and TTA recordings are read and written as they
+   stream, without holding the whole show in memory.
 6. **Archive.org upload** (done): uploads to the Live Music Archive and to
    its Taper's Section (taper-friendly bands without an LMA collection),
    with pre-upload checks (identifier free, no lossy files, the band's LMA

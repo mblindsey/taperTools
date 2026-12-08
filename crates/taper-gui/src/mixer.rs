@@ -316,13 +316,18 @@ pub fn lane_header(
     let inner = Rect::from_min_max(rect.min + Vec2::new(10.0, 4.0), rect.max - Vec2::new(6.0, 4.0));
     let mut child =
         ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(egui::Align::Min)));
+    // The header is as wide and tall as the user made it: what doesn't fit
+    // is cut off at its edge rather than drawn over the waveform.
+    child.shrink_clip_rect(rect);
     let ui = &mut child;
     ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
     let tall = inner.height() >= 46.0;
+    // The name gets the room a header wider than its starting width adds.
+    let name_w = 62.0 + (rect.width() - 234.0).max(0.0);
     ui.horizontal(|ui| {
         ui.label(egui::RichText::new(format!("{}", t.channel + 1)).monospace().strong().color(track_color(index)));
         let name = if label.is_empty() { format!("Ch {}", t.channel + 1) } else { label.to_string() };
-        ui.add_sized([62.0, 18.0], egui::Label::new(egui::RichText::new(name).strong()).truncate())
+        ui.add_sized([name_w, 18.0], egui::Label::new(egui::RichText::new(name).strong()).truncate())
             .help("mixer.track_name");
         msp_buttons(ui, t, &mut act, Vec2::new(20.0, 20.0));
         if !tall {
