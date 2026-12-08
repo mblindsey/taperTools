@@ -1042,6 +1042,7 @@ impl EditorState {
                     index0: None,
                     index1: to_cd_frames(m.frame, rate),
                     file: Some(name.clone()),
+                    ..Default::default()
                 })
                 .collect(),
         };

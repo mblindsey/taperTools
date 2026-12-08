@@ -44,7 +44,8 @@ headroom (peaks around -6 to -12 dBFS) and use a
 Two ways of burning a CD. **Disc-at-once** (DAO) writes the whole disc in
 one go, so tracks run into each other with no gap: the way to burn a live
 show. **Track-at-once** (TAO) writes each track separately, with a
-2-second gap before every one. See [gaps when ripping](rip.md#gaps-and-hidden-tracks).
+2-second gap before every one. See [gaps when ripping](rip.md#gaps-and-hidden-tracks);
+[Burn a CD](burn.md) always burns disc-at-once.
 
 ## Decibel (dB) {#decibel}
 
@@ -168,3 +169,9 @@ The real highest point of the sound wave once it's turned back into an
 analog signal, which can be slightly higher than the highest stored sample.
 Measured in dBTP. See [inter-sample over](#inter-sample-over). Keeping true peaks at -1 dBTP or lower avoids distortion in
 players and MP3 encoders.
+
+## Write offset {#write-offset}
+
+The burning counterpart of the read offset: every burner model writes
+its audio a fixed number of samples early or late. TaperTools finds it by
+reading a burned disc back ([Burn a CD](burn.md#write-offset)).
