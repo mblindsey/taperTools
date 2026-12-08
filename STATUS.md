@@ -33,9 +33,10 @@ this with SPEC.md and CLAUDE.md. Details of each release are in CHANGELOG.md.
   (#47); Mac packaging on Intel runners (#52).
 
 ## In flight
-None. Checked 2026-12-08: no open PRs and no open issues on GitHub. About
-45 branches remain on the remote, most of them merged; delete the merged
-ones.
+- Cut redundant CI runs (branch `claude/project-thread-9z9wxt`, PR open):
+  CI runs once per PR; docs-only changes skip all but the Linux tests.
+- Otherwise none. Checked 2026-12-08: no open issues. About 45 branches
+  remain on the remote, most of them merged; delete the merged ones.
 
 ## Next (in priority order)
 There are no GitHub issues yet; the IDs below are from the review triage.
@@ -80,6 +81,10 @@ There are no GitHub issues yet; the IDs below are from the review triage.
   Apple Silicon queue kept 0.1.8 from publishing.
 - **D4 left as is** (#51): every source file is written once, so the
   disc import free-space check is right.
+- **CI skips by job-level `if:`, not paths filters**: a `changes` job
+  decides "docs only", and the tests are three jobs (not a matrix) so the
+  required `Test (...)` checks report as skipped, which counts as passing.
+  Pushes run CI only for `main` and `v*` tags; PRs run from `pull_request`.
 - **US-style m/d/y dates** (L8): a swap heuristic could misread real dates.
 
 ## Open questions

@@ -1,7 +1,11 @@
 # Testing TaperTools
 
-Everything below runs on every push and pull request, on Linux, macOS
-(Apple silicon) and Windows, in GitHub Actions (`.github/workflows/ci.yml`).
+Everything below runs on every pull request, every push to `main` and
+every release, on Linux, macOS (Apple silicon) and Windows, in GitHub
+Actions (`.github/workflows/ci.yml`). A pull request that changes only
+documentation (`docs/`, Markdown files, screenshots) runs the tests on
+Linux only, which still checks every tooltip's help link, and skips the
+builds; see the `changes` job in `ci.yml` for exactly which files count.
 The repository is public, so the runs cost nothing. No test needs a real
 recording, a disc drive or a disc: the audio is generated as the tests run,
 and stand-ins take the place of drives and discs.

@@ -1,12 +1,14 @@
 name: Docs
 
-# Builds the user guide (docs/, mdBook) on every push so broken pages are
-# caught early, and publishes it to GitHub Pages from main. Publishing needs
-# Settings > Pages > Build and deployment > Source set to "GitHub Actions".
+# Builds the user guide (docs/, mdBook) for every pull request that changes
+# it, so broken pages are caught early, and publishes it to GitHub Pages from
+# main. Pushes run only for main, so a pull request's branch isn't built
+# twice. Publishing needs Settings > Pages > Build and deployment > Source
+# set to "GitHub Actions".
 
 on:
   push:
-    branches: ["**"]
+    branches: [main]
     paths: ["docs/**", "crates/taper-gui/help/**", ".github/workflows/docs.yml"]
   pull_request:
     paths: ["docs/**", "crates/taper-gui/help/**", ".github/workflows/docs.yml"]
