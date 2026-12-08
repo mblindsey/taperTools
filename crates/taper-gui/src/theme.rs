@@ -66,6 +66,7 @@ pub struct Appearance {
 }
 
 /// Values of the Linux watcher's shared byte.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub const NONE: u8 = 0;
 pub const LIGHT: u8 = 1;
 pub const DARK: u8 = 2;
@@ -177,6 +178,8 @@ pub fn error(ui: &egui::Ui) -> Color32 {
 
 /// Which theme a `color-scheme` value from the desktop portal means:
 /// 1 prefers dark, 2 prefers light, anything else has no preference.
+/// (Only Linux asks the portal; the tests check it everywhere.)
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn from_portal(value: u32) -> u8 {
     match value {
         1 => DARK,
