@@ -19,6 +19,16 @@
 - Rip logs end with a **checksum** of their text; **Check a rip log…**
   (`--check-log`) shows a log edited or damaged after the rip.
 
+### Added: resize the Editor's track controls, overview strip and lanes
+- Drag the line between the track controls and the waveform to make the
+  controls wider or narrower, the line under the overview strip to make it
+  taller or shorter, and the line between two lanes to share their height
+  differently. They light up and show a resize pointer like the panes'
+  edges, double-click puts them back, **Reset layout** resets them too, and
+  the sizes are remembered in `layout.toml`.
+- Every pane and divider follows the same splitter convention on macOS,
+  Windows and Linux (described in the guide's Panes section).
+
 ### Fixed: Show info paste, tooltips and segue marks
 - Pasting text copied in another app (a text editor, a browser) into any
   box works again, and copying out of TaperTools reaches other apps. The

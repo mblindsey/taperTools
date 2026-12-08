@@ -16,6 +16,21 @@
 //!   `layout.toml` in the settings folder, and "Reset layout" puts them all
 //!   back as they were when TaperTools was installed.
 //!
+//! Inside a view, a [`Divider`] (one line between two parts, such as the
+//! Editor's track headers and waveform, or its overview strip and lanes)
+//! and a [`Stack`] (lanes sharing a height, split by lines between them)
+//! behave the same way: resize cursor and highlight on hover, drag to
+//! resize, double-click to put back, kept in `layout.toml`, put back by
+//! "Reset layout".
+//!
+//! This is the splitter ("sash", "split view", "paned") that macOS, Windows
+//! and GNOME all describe the same way, and that the W3C ARIA "window
+//! splitter" pattern writes down: a thin line between two parts, a
+//! two-headed arrow cursor over it, drag to move it, a smallest and largest
+//! size, and the size remembered. TaperTools draws its own window with egui,
+//! so it looks and works the same on all three. Anything new that splits
+//! a view in two uses a [`Pane`], [`Divider`] or [`Stack`] from here.
+//!
 //! egui keeps a panel's size in its own memory, where content that doesn't
 //! wrap makes it grow; here the size is ours, handed to egui each frame
 //! (except while it's being dragged).
@@ -99,8 +114,43 @@ pub const FILES_RECORDING: Pane = Pane {
     fill: None,
 };
 
+/// A line between two parts of one view, dragged to resize the first part.
+#[derive(Clone, Copy, Debug)]
+pub struct Divider {
+    /// Unique among panes and dividers; also its key in `layout.toml`.
+    pub name: &'static str,
+    /// 0: an upright line dragged sideways (sets a width); 1: a level line
+    /// dragged up and down (sets a height).
+    pub axis: usize,
+    pub default: f32,
+    pub min: f32,
+    pub max: f32,
+    /// Room it always leaves for the part after it (points).
+    pub keep: f32,
+}
+
+/// The Editor's track headers (the controls left of the waveform): their width.
+pub const TRACK_HEADERS: Divider =
+    Divider { name: "editor-track-headers", axis: 0, default: 236.0, min: 120.0, max: 520.0, keep: 240.0 };
+/// The Editor's overview strip (the whole show, above the lanes): its height.
+pub const OVERVIEW: Divider =
+    Divider { name: "editor-overview", axis: 1, default: 36.0, min: 18.0, max: 160.0, keep: 100.0 };
+
+/// Lanes stacked one above the other that share a height, with a line
+/// between each two that moves the room from one to the other.
+#[derive(Clone, Copy, Debug)]
+pub struct Stack {
+    /// Its key in `layout.toml`.
+    pub name: &'static str,
+    /// The smallest a lane can be dragged to (points), when there's room.
+    pub min: f32,
+}
+
+/// The Editor's track lanes (one per channel).
+pub const LANES: Stack = Stack { name: "editor-lanes", min: 28.0 };
+
 /// What "Reset layout" does, for its tooltip.
-const RESET_TIP: &str = "Every pane back to its starting size and open, and the window back to its starting size.";
+const RESET_TIP: &str = "Every pane, divider and track lane back to its starting size, every pane open, and the window back to its starting size.";
 
 /// The window's size when there's none saved (points).
 pub const WINDOW_DEFAULT: [f32; 2] = [1360.0, 900.0];
@@ -115,6 +165,8 @@ pub struct Saved {
     pub closed: BTreeSet<String>,
     /// The window's inner size, in points.
     pub window: Option<[f32; 2]>,
+    /// How stacked lanes share their height (relative sizes), by name.
+    pub shares: BTreeMap<String, Vec<f32>>,
 }
 
 /// The layout, and when it last changed.
@@ -244,6 +296,125 @@ impl Layout {
         shown.map(|s| s.inner)
     }
 
+    /// The size `divider` is at, before fitting it to the room there is.
+    pub fn divider_size(&self, divider: &Divider) -> f32 {
+        self.saved.sizes.get(divider.name).copied().filter(|s| s.is_finite()).unwrap_or(divider.default)
+    }
+
+    /// The size to lay out the part before `divider` at, with `available`
+    /// points along its axis for both parts.
+    pub fn divider_fit(&self, divider: &Divider, available: f32) -> f32 {
+        let (min, max) = fit_divider(divider, available);
+        self.divider_size(divider).clamp(min, max)
+    }
+
+    /// The handle for `divider`, at `at` along its axis and spanning
+    /// `across` (the other axis), for a part that starts at `start` and has
+    /// `available` points for it and the part after it. Call it after the
+    /// widgets under it, so it's the one the pointer finds. A drag shows in
+    /// the next frame's [`Layout::divider_fit`].
+    pub fn divider(
+        &mut self,
+        ui: &Ui,
+        divider: &Divider,
+        start: f32,
+        at: f32,
+        across: egui::Rangef,
+        available: f32,
+    ) -> egui::Response {
+        let axis = divider.axis;
+        let grab = ui.style().interaction.resize_grab_radius_side;
+        let rect = if axis == 0 {
+            Rect::from_x_y_ranges(at - grab..=at + grab, across)
+        } else {
+            Rect::from_x_y_ranges(across, at - grab..=at + grab)
+        };
+        let id = ui.scope_id().with(("__divider", divider.name));
+        let r = ui.interact(rect, id, egui::Sense::click_and_drag());
+        let (min, max) = fit_divider(divider, available);
+        if r.double_clicked() {
+            self.dirty |= self.saved.sizes.remove(divider.name).is_some();
+        } else if r.dragged() {
+            if let Some(p) = r.interact_pointer_pos() {
+                let size = (p[axis] - start).clamp(min, max);
+                self.saved.sizes.insert(divider.name.into(), size);
+                ui.ctx().request_repaint();
+            }
+        }
+        if r.drag_stopped() {
+            self.dirty = true;
+        }
+        if r.hovered() || r.dragged() {
+            let size = self.divider_fit(divider, available);
+            ui.ctx().set_cursor_icon(resize_cursor(axis, size <= min, size >= max));
+        }
+        paint_line(ui, &r, axis, at, across);
+        r.on_hover_text("Drag to resize; double-click to put it back")
+    }
+
+    /// The heights of `n` stacked lanes sharing `total` points.
+    pub fn stack_heights(&self, stack: &Stack, n: usize, total: f32) -> Vec<f32> {
+        let weights = self.saved.shares.get(stack.name).filter(|w| w.len() == n);
+        share(weights.map(|w| w.as_slice()), n, total, stack.min)
+    }
+
+    /// The lines between `stack`'s lanes, laid out down `rect`: returns
+    /// each lane's top and bottom edges (n + 1 of them). Call it after the
+    /// widgets under it, so it's the one the pointer finds.
+    pub fn stack(&mut self, ui: &Ui, stack: &Stack, n: usize, rect: Rect) -> Vec<f32> {
+        let mut heights = self.stack_heights(stack, n, rect.height());
+        let min = stack.min.min(rect.height() / n.max(1) as f32);
+        let grab = ui.style().interaction.resize_grab_radius_side;
+        let mut changed = false;
+        let mut stopped = false;
+        let mut reset = false;
+        let mut y = rect.top();
+        for i in 0..n.saturating_sub(1) {
+            y += heights[i];
+            let hit = Rect::from_x_y_ranges(rect.x_range(), y - grab..=y + grab);
+            let id = ui.scope_id().with(("__stack", stack.name, i));
+            let r = ui.interact(hit, id, egui::Sense::click_and_drag());
+            if r.double_clicked() {
+                reset = true;
+            } else if r.dragged() {
+                let pair = heights[i] + heights[i + 1];
+                let top = y - heights[i];
+                if let Some(p) = r.interact_pointer_pos() {
+                    let a = (p.y - top).clamp(min, (pair - min).max(min));
+                    if (a - heights[i]).abs() > f32::EPSILON {
+                        heights[i] = a;
+                        heights[i + 1] = pair - a;
+                        changed = true;
+                    }
+                }
+            }
+            stopped |= r.drag_stopped();
+            if r.hovered() || r.dragged() {
+                ui.ctx().set_cursor_icon(resize_cursor(1, false, false));
+            }
+            paint_line(ui, &r, 1, y, rect.x_range());
+            r.on_hover_text("Drag to resize these lanes; double-click to make them all the same height");
+        }
+        if reset {
+            self.dirty |= self.saved.shares.remove(stack.name).is_some();
+            heights = self.stack_heights(stack, n, rect.height());
+        } else if changed {
+            self.saved.shares.insert(stack.name.into(), heights.clone());
+            ui.ctx().request_repaint();
+        }
+        if stopped {
+            self.dirty = true;
+        }
+        let mut edges = Vec::with_capacity(n + 1);
+        let mut y = rect.top();
+        edges.push(y);
+        for h in heights {
+            y += h;
+            edges.push(y);
+        }
+        edges
+    }
+
     /// Keeps the window's size, once it has stopped changing for half a
     /// second (not while maximized or full screen).
     pub fn track_window(&mut self, ctx: &egui::Context) {
@@ -293,6 +464,67 @@ fn fit(pane: &Pane, available: f32) -> (f32, f32) {
     let max = pane.max.min(available - pane.keep).max(0.0);
     let min = pane.min.min(max).min(available * 0.5).max(0.0);
     (min, max.max(min))
+}
+
+/// The smallest and largest the part before `divider` can be with
+/// `available` points for it and the part after it, as [`fit`] does for panes.
+fn fit_divider(divider: &Divider, available: f32) -> (f32, f32) {
+    let max = divider.max.min(available - divider.keep).max(0.0);
+    let min = divider.min.min(max).max(0.0);
+    (min, max.max(min))
+}
+
+/// `n` lanes' heights for `total` points: in proportion to `weights` (equal
+/// without them), none below `min` while there's room for that.
+fn share(weights: Option<&[f32]>, n: usize, total: f32, min: f32) -> Vec<f32> {
+    if n == 0 {
+        return Vec::new();
+    }
+    let total = total.max(0.0);
+    let min = min.min(total / n as f32);
+    let w: Vec<f32> = match weights {
+        Some(w) if w.iter().all(|v| v.is_finite() && *v > 0.0) => w.to_vec(),
+        _ => vec![1.0; n],
+    };
+    // Each gets `min`, and the rest is shared in proportion to what each
+    // had beyond `min` of its own weight's share.
+    let sum: f32 = w.iter().sum();
+    let raw: Vec<f32> = w.iter().map(|v| v / sum * total).collect();
+    let extra: Vec<f32> = raw.iter().map(|h| (h - min).max(0.0)).collect();
+    let extra_sum: f32 = extra.iter().sum();
+    let spare = total - min * n as f32;
+    if extra_sum <= 0.0 {
+        return vec![total / n as f32; n];
+    }
+    extra.iter().map(|e| min + e / extra_sum * spare).collect()
+}
+
+/// The resize cursor for a line on `axis`, pointing only the way it can
+/// still go when it's at its smallest or largest (as egui's panels do).
+fn resize_cursor(axis: usize, at_min: bool, at_max: bool) -> egui::CursorIcon {
+    use egui::CursorIcon as C;
+    match (axis, at_min, at_max) {
+        (0, true, false) => C::ResizeEast,
+        (0, false, true) => C::ResizeWest,
+        (0, _, _) => C::ResizeHorizontal,
+        (_, true, false) => C::ResizeSouth,
+        (_, false, true) => C::ResizeNorth,
+        _ => C::ResizeVertical,
+    }
+}
+
+/// The highlight on a divider's line while it's hovered or dragged, the
+/// same as on the panes' edges.
+fn paint_line(ui: &Ui, r: &egui::Response, axis: usize, at: f32, across: egui::Rangef) {
+    let stroke = ui.resize_line_stroke(r.id, egui::HighlightState::from(r), egui::Stroke::NONE);
+    if stroke.width > 0.0 {
+        let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground, r.id));
+        if axis == 0 {
+            painter.vline(at, across, stroke);
+        } else {
+            painter.hline(across, at, stroke);
+        }
+    }
 }
 
 /// Runs `add_contents` in a child of `ui` that is exactly `ui`'s free area:
@@ -352,11 +584,125 @@ mod tests {
     }
 
     #[test]
+    fn lanes_share_their_height() {
+        assert_eq!(share(None, 2, 200.0, 28.0), vec![100.0, 100.0]);
+        assert_eq!(share(Some(&[300.0, 100.0]), 2, 200.0, 28.0), vec![150.0, 50.0]);
+        // Never below the smallest while there's room for it.
+        let h = share(Some(&[1000.0, 1.0]), 2, 200.0, 28.0);
+        assert!((h[1] - 28.0).abs() < 0.01 && (h.iter().sum::<f32>() - 200.0).abs() < 0.01, "{h:?}");
+        // Cramped: equal.
+        assert_eq!(share(Some(&[3.0, 1.0]), 2, 40.0, 28.0), vec![20.0, 20.0]);
+        // Saved for another number of lanes, or nonsense: equal.
+        assert_eq!(share(Some(&[f32::NAN, 1.0]), 2, 80.0, 10.0), vec![40.0, 40.0]);
+        assert!(share(None, 0, 80.0, 10.0).is_empty());
+    }
+
+    #[test]
+    fn dividers_keep_room_for_the_rest() {
+        assert_eq!(fit_divider(&TRACK_HEADERS, 1600.0), (120.0, 520.0));
+        assert_eq!(fit_divider(&TRACK_HEADERS, 600.0), (120.0, 360.0));
+        assert_eq!(fit_divider(&TRACK_HEADERS, 100.0), (0.0, 0.0));
+        let mut layout = Layout::default();
+        assert_eq!(layout.divider_fit(&OVERVIEW, 600.0), OVERVIEW.default);
+        layout.saved.sizes.insert(OVERVIEW.name.into(), 500.0);
+        assert_eq!(layout.divider_fit(&OVERVIEW, 600.0), OVERVIEW.max);
+    }
+
+    #[test]
+    fn dragging_a_divider_resizes_and_double_click_puts_it_back() {
+        let ctx = egui::Context::default();
+        let mut layout = Layout::default();
+        let x = TRACK_HEADERS.default;
+        let run = |layout: &mut Layout, events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1200.0, 600.0))),
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                let at = layout.divider_fit(&TRACK_HEADERS, 1200.0);
+                layout.divider(ui, &TRACK_HEADERS, 0.0, at, egui::Rangef::new(0.0, 600.0), 1200.0);
+            });
+            out.textures_delta.clear();
+        };
+        let at = |x: f32| egui::Pos2::new(x, 300.0);
+        let press = |p, pressed| egui::Event::PointerButton {
+            pos: p,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        run(&mut layout, vec![egui::Event::PointerMoved(at(x))]);
+        run(&mut layout, vec![press(at(x), true)]);
+        for step in 1..=10 {
+            run(&mut layout, vec![egui::Event::PointerMoved(at(x + 10.0 * step as f32))]);
+        }
+        run(&mut layout, vec![press(at(x + 100.0), false)]);
+        assert!((layout.divider_size(&TRACK_HEADERS) - (x + 100.0)).abs() < 1.0, "{:?}", layout.saved.sizes);
+        assert!(layout.dirty);
+        // Double-click it where it is now.
+        let now = x + 100.0;
+        for _ in 0..2 {
+            run(&mut layout, vec![press(at(now), true)]);
+            run(&mut layout, vec![press(at(now), false)]);
+        }
+        assert_eq!(layout.divider_size(&TRACK_HEADERS), TRACK_HEADERS.default);
+    }
+
+    #[test]
+    fn dragging_between_lanes_moves_room_from_one_to_the_other() {
+        let ctx = egui::Context::default();
+        let mut layout = Layout::default();
+        let lanes = Rect::from_min_size(egui::Pos2::new(0.0, 100.0), Vec2::new(800.0, 400.0));
+        let run = |layout: &mut Layout, events: Vec<egui::Event>| -> Vec<f32> {
+            let mut edges = Vec::new();
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(800.0, 600.0))),
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| edges = layout.stack(ui, &LANES, 2, lanes));
+            out.textures_delta.clear();
+            edges
+        };
+        let at = |y: f32| egui::Pos2::new(400.0, y);
+        let press = |p, pressed| egui::Event::PointerButton {
+            pos: p,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        run(&mut layout, vec![egui::Event::PointerMoved(at(300.0))]);
+        run(&mut layout, vec![press(at(300.0), true)]);
+        for step in 1..=8 {
+            run(&mut layout, vec![egui::Event::PointerMoved(at(300.0 + 10.0 * step as f32))]);
+        }
+        run(&mut layout, vec![press(at(380.0), false)]);
+        let edges = run(&mut layout, vec![]);
+        assert_eq!(edges.len(), 3);
+        assert!((edges[1] - 380.0).abs() < 1.0 && edges[0] == 100.0 && edges[2] == 500.0, "{edges:?}");
+        // Dragging past the bottom stops at the smallest lane.
+        run(&mut layout, vec![press(at(380.0), true)]);
+        for step in 1..=20 {
+            run(&mut layout, vec![egui::Event::PointerMoved(at(380.0 + 20.0 * step as f32))]);
+        }
+        run(&mut layout, vec![press(at(780.0), false)]);
+        let edges = run(&mut layout, vec![]);
+        assert!((edges[2] - edges[1] - LANES.min).abs() < 1.0, "{edges:?}");
+        // Reset layout makes them equal again.
+        layout.reset(&egui::Context::default());
+        let edges = run(&mut layout, vec![]);
+        assert!((edges[1] - 300.0).abs() < 0.01, "{edges:?}");
+    }
+
+    #[test]
     fn closed_panes_and_sizes_round_trip() {
         let mut layout = Layout::default();
         layout.set_open(&MIXER, false);
         layout.saved.sizes.insert(SPLITS.name.into(), 420.0);
         layout.saved.window = Some([1200.0, 800.0]);
+        layout.saved.sizes.insert(TRACK_HEADERS.name.into(), 300.0);
+        layout.saved.shares.insert(LANES.name.into(), vec![2.0, 1.0]);
         let text = toml::to_string(&layout.saved).unwrap();
         let back: Saved = toml::from_str(&text).unwrap();
         assert_eq!(back, layout.saved);
@@ -367,5 +713,7 @@ mod tests {
         assert!(layout.is_open(&MIXER));
         assert_eq!(layout.size(&SPLITS), SPLITS.default);
         assert_eq!(layout.window_size(), WINDOW_DEFAULT);
+        assert_eq!(layout.divider_size(&TRACK_HEADERS), TRACK_HEADERS.default);
+        assert_eq!(layout.stack_heights(&LANES, 2, 100.0), vec![50.0, 50.0]);
     }
 }
