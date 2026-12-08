@@ -199,7 +199,9 @@
   the license check and the Linux x86_64 build. Every download is still
   built on each push to `main`, on releases, on pull requests that change
   build or CI files, and on demand (`gh workflow run ci.yml --ref
-  <branch>`). Rust build caches are saved only from `main`.
+  <branch>`). Rust build caches are saved only from `main`, and a run on
+  `main` is no longer cancelled by the next merge, so it finishes and
+  saves them.
 - Both Mac architectures now build on one Apple Silicon runner, which
   also makes the universal downloads, so no Intel Mac runner is needed.
 
