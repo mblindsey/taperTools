@@ -24,14 +24,17 @@ on:
 permissions:
   contents: read
 
-# A newer push to the same branch replaces a run still waiting or running,
-# so a burst of pushes builds only the last one. Tag (release) builds are
-# never cancelled. A release called from release.yml gets its own group
+# A newer push to a pull request replaces its run still waiting or running,
+# so a burst of pushes builds only the last one. Runs on main and tag
+# (release) builds are never cancelled: a running main build finishes, so
+# it reports its result and saves the caches pull requests use, and only
+# a run still waiting is replaced by a newer merge. A release called from
+# release.yml gets its own group
 # (keyed on the tag), so it neither cancels nor is cancelled by the
 # ordinary CI run for the same push to main.
 concurrency:
   group: ci-${{ github.ref }}${{ inputs.tag && format('-release-{0}', inputs.tag) || '' }}
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') && !inputs.tag }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') && !inputs.tag }}
 
 env:
   CARGO_TERM_COLOR: always

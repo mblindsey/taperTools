@@ -77,7 +77,9 @@ messages, PR titles or PR descriptions.
 - PRs run the fast lane; the full matrix runs on main, v* tags,
   release.yml's workflow_call, workflow_dispatch, and PRs touching
   build or CI files. The release job never runs on workflow_dispatch.
-- Caches are saved only from main. Never write secrets into cached paths.
+- Caches are saved only from main, so main's runs are never cancelled
+  in progress (a newer merge replaces only a waiting run). Never write
+  secrets into cached paths.
 - Pin every action to a full-length commit SHA with a version comment;
   Dependabot updates them.
 
