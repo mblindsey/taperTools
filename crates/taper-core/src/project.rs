@@ -112,7 +112,6 @@ pub struct Mark {
     /// The track's title: one song, or several joined with " > ", ending
     /// in " >" when it segues into the next track.
     pub title: String,
-    pub performer: String,
     /// The set the track belongs to, when set by hand ("Set 2", "Encore");
     /// empty takes it from the setlist.
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -411,6 +410,31 @@ pub fn set_heading(line: &str) -> Option<String> {
         _ => false,
     };
     (named || (l.ends_with(':') && bare.chars().count() <= 24)).then(|| bare.to_string())
+}
+
+/// The sets offered in the Editor's and Show info's set pickers; any other
+/// name can be typed.
+pub const SET_NAMES: [&str; 6] = ["Set 1", "Set 2", "Set 3", "Encore", "Encore 2", "Soundcheck"];
+
+/// Put track `i` in `set`, and move the rest of its old set with it.
+///
+/// `shown` is each track's set as the info file shows it (picked by hand,
+/// or from the setlist): the tracks after `i` that were in the same set as
+/// track `i` follow it, up to the first track in a different set. Sets play
+/// in a row, so one pick usually places a whole set: Set 2 on track 10
+/// moves track 11 onward until the encore. An empty `set` gives those
+/// tracks back to the setlist.
+pub fn pick_set(marks: &mut [Mark], shown: &[Option<String>], i: usize, set: &str) {
+    let Some(m) = marks.get_mut(i) else { return };
+    let set = set.trim();
+    m.set = set.to_string();
+    let old = shown.get(i).cloned().flatten();
+    for (j, m) in marks.iter_mut().enumerate().skip(i + 1) {
+        if shown.get(j).cloned().flatten() != old {
+            break;
+        }
+        m.set = set.to_string();
+    }
 }
 
 impl Show {
@@ -917,9 +941,9 @@ pub fn file_name(show: &Show, first: Option<&Path>) -> String {
     format!("{}.{EXT}", ops::sanitize_file_name(&name))
 }
 
-/// A cue sheet for tracks in separate files: (file name, title, performer
-/// when it differs from the show's).
-pub fn tracks_cue(title: Option<&str>, performer: Option<&str>, files: &[(String, String, Option<String>)]) -> String {
+/// A cue sheet for tracks in separate files: (file name, title). The
+/// show's performer is the album's, and tracks have none of their own.
+pub fn tracks_cue(title: Option<&str>, performer: Option<&str>, files: &[(String, String)]) -> String {
     let q = |s: &str| format!("\"{}\"", s.replace('"', "'"));
     let mut out = String::new();
     if let Some(p) = performer {
@@ -928,13 +952,10 @@ pub fn tracks_cue(title: Option<&str>, performer: Option<&str>, files: &[(String
     if let Some(t) = title {
         out += &format!("TITLE {}\n", q(t));
     }
-    for (i, (file, title, performer)) in files.iter().enumerate() {
+    for (i, (file, title)) in files.iter().enumerate() {
         out += &format!("FILE {} WAVE\n  TRACK {:02} AUDIO\n", q(file), i + 1);
         if !title.is_empty() {
             out += &format!("    TITLE {}\n", q(title));
-        }
-        if let Some(p) = performer {
-            out += &format!("    PERFORMER {}\n", q(p));
         }
         out += "    INDEX 01 00:00:00\n";
     }
@@ -1256,8 +1277,6 @@ pub fn render(
     let ascii = p.show.style.ascii_tags;
     let tag_titles: Vec<Option<String>> =
         titles.iter().map(|t| t.as_deref().map(|t| infofile::tag_text(t, ascii)).filter(|t| !t.is_empty())).collect();
-    let performers: Vec<Option<String>> =
-        marks.iter().map(|m| opt(&m.performer).or_else(|| opt(&p.show.artist))).collect();
     let spec = p.render.spec(Some(folder.clone()));
     let dests = p.track_paths(&folder);
     let (problems, _) = name_problems(&p.render.naming, &dests);
@@ -1355,10 +1374,9 @@ pub fn render(
                 continue;
             }
             let mut set = base.clone();
+            // Every track's artist is the show's (in `base`): a guest
+            // musician goes in the notes, not in a track's own artist.
             set.title = tag_titles.get(i).cloned().flatten();
-            if let Some(a) = performers.get(i).cloned().flatten() {
-                set.artist = Some(a);
-            }
             set.track = Some(i as u32 + 1);
             set.track_total = Some(n);
             if let Err(e) = tags::write(&t.path, &set, WriteMode::Replace) {
@@ -1392,14 +1410,13 @@ pub fn render(
     if p.render.cue {
         let title = p.show.album_title();
         let performer = opt(&p.show.artist);
-        let files: Vec<(String, String, Option<String>)> = made
+        let files: Vec<(String, String)> = made
             .iter()
             .enumerate()
             .map(|(i, t)| {
                 (
                     t.path.file_name().unwrap_or_default().to_string_lossy().into_owned(),
                     tag_titles.get(i).cloned().flatten().unwrap_or_default(),
-                    performers.get(i).cloned().flatten().filter(|a| Some(a) != performer.as_ref()),
                 )
             })
             .collect();
@@ -1656,6 +1673,54 @@ mod tests {
     }
 
     #[test]
+    fn picking_a_set_moves_the_rest_of_the_old_set() {
+        let shown = |marks: &[Mark], auto: &[&str]| -> Vec<Option<String>> {
+            marks
+                .iter()
+                .zip(auto)
+                .map(|(m, a)| Some(if m.set.is_empty() { a.to_string() } else { m.set.clone() }))
+                .collect()
+        };
+        // From the setlist: 1-3 in Set 1, 4-5 in Set 2, 6 the encore.
+        let auto = ["Set 1", "Set 1", "Set 1", "Set 2", "Set 2", "Encore"];
+        let mut marks = vec![Mark::default(); 6];
+        // Track 3 really opened Set 2: it moves, and 4-5 were already there.
+        let s = shown(&marks, &auto);
+        pick_set(&mut marks, &s, 2, "Set 2");
+        let sets: Vec<&str> = marks.iter().map(|m| m.set.as_str()).collect();
+        assert_eq!(sets, ["", "", "Set 2", "", "", ""]);
+        // Track 2 to Set 2: track 3 (now in Set 2) isn't in Set 1, so it stays.
+        let s = shown(&marks, &auto);
+        pick_set(&mut marks, &s, 1, "Late show");
+        let sets: Vec<&str> = marks.iter().map(|m| m.set.as_str()).collect();
+        assert_eq!(sets, ["", "Late show", "Set 2", "", "", ""]);
+        // Track 4 to the encore takes 5 with it and stops at the encore.
+        let s = shown(&marks, &auto);
+        pick_set(&mut marks, &s, 3, "Encore");
+        let sets: Vec<&str> = marks.iter().map(|m| m.set.as_str()).collect();
+        assert_eq!(sets, ["", "Late show", "Set 2", "Encore", "Encore", ""]);
+        // Back to the setlist: the picked run is cleared together.
+        let s = shown(&marks, &auto);
+        pick_set(&mut marks, &s, 3, "");
+        let sets: Vec<&str> = marks.iter().map(|m| m.set.as_str()).collect();
+        assert_eq!(sets, ["", "Late show", "Set 2", "", "", ""]);
+
+        // No setlist: the first pick fills the whole show, the next splits it.
+        let mut marks = vec![Mark::default(); 4];
+        pick_set(&mut marks, &[None, None, None, None], 0, "Set 1");
+        let s: Vec<Option<String>> = marks.iter().map(|m| Some(m.set.clone())).collect();
+        pick_set(&mut marks, &s, 2, " Set 2 ");
+        let sets: Vec<&str> = marks.iter().map(|m| m.set.as_str()).collect();
+        assert_eq!(sets, ["Set 1", "Set 1", "Set 2", "Set 2"]);
+    }
+
+    #[test]
+    fn old_projects_with_a_performer_per_split_still_load() {
+        let m: Mark = serde_json::from_str(r#"{"frame": 5, "title": "Animal", "performer": "Goose"}"#).unwrap();
+        assert_eq!((m.frame, m.title.as_str()), (5, "Animal"));
+    }
+
+    #[test]
     fn set_headings_are_not_songs() {
         for h in ["Set 1:", "Set II", "Encore", "Encore 2:", "Soundcheck", "Late show:"] {
             assert!(set_heading(h).is_some(), "{h}");
@@ -1734,15 +1799,11 @@ mod tests {
         let text = tracks_cue(
             Some("2024-05-04 The Hall"),
             Some("The Band"),
-            &[
-                ("01 Intro.flac".into(), "Intro".into(), None),
-                ("02 Song.flac".into(), "Song \"A\"".into(), Some("Guest".into())),
-            ],
+            &[("01 Intro.flac".into(), "Intro".into()), ("02 Song.flac".into(), "Song \"A\"".into())],
         );
         assert!(text.starts_with("PERFORMER \"The Band\"\nTITLE \"2024-05-04 The Hall\"\n"));
-        assert!(text.contains(
-            "FILE \"02 Song.flac\" WAVE\n  TRACK 02 AUDIO\n    TITLE \"Song 'A'\"\n    PERFORMER \"Guest\"\n    INDEX 01 00:00:00\n"
-        ));
+        assert!(text
+            .contains("FILE \"02 Song.flac\" WAVE\n  TRACK 02 AUDIO\n    TITLE \"Song 'A'\"\n    INDEX 01 00:00:00\n"));
     }
 
     fn wav(path: &Path, frames: usize, seed: u32) {
@@ -1767,13 +1828,8 @@ mod tests {
         let mut p = Project {
             recording: Recording::joined(vec![a.clone(), b.clone()]),
             splits: vec![
-                Mark { frame: 0, title: "Intro".into(), performer: String::new(), ..Default::default() },
-                Mark {
-                    frame: 44100 * 2,
-                    title: "Scarlet Begonias >".into(),
-                    performer: String::new(),
-                    ..Default::default()
-                },
+                Mark { frame: 0, title: "Intro".into(), ..Default::default() },
+                Mark { frame: 44100 * 2, title: "Scarlet Begonias >".into(), ..Default::default() },
             ],
             ..Default::default()
         };

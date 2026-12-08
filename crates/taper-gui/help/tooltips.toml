@@ -317,6 +317,15 @@ doc = "editor.md#splits"
 tip = "Remove the selected split, joining its track to the one before (Delete key)."
 doc = "editor.md#splits"
 
+[editor.delete_split_row]
+tip = "Delete this split, joining its track to the one before. Undo brings it back."
+doc = "editor.md#splits"
+
+[editor.split_set]
+tip = """The track's set. Grey is the setlist's. Pick one, or type another name under the list, and the rest of the
+track's old set moves with it, so one pick places a whole set. ↺ takes it from the setlist again."""
+doc = "editor.md#sets"
+
 [editor.hear_split]
 tip = "Play from three seconds before the selected split, to check it lands in the right place (P key)."
 doc = "editor.md#splits"
@@ -435,7 +444,7 @@ tip = "Setlist songs that no split is named after yet. Select a split (its numbe
 doc = "editor.md#setlist"
 
 [editor.split_name]
-tip = "This track's name. It becomes the title in the track's tags and, with %t, part of its file name when you render."
+tip = "This track's name. It becomes the TITLE tag and the track's line in the info file. It's in the file name only if the Render tab's File names pattern has {title}."
 doc = "editor.md#track-names"
 
 [editor.name_shift]
@@ -721,7 +730,7 @@ tip = "How wide the filter is. Low Q (0.5-1) is broad and gentle; high Q (5+) is
 doc = "process.md#eq-q"
 
 [eq.remove]
-tip = "Remove this EQ band."
+tip = "Delete this EQ band."
 doc = "process.md#eq"
 
 [eq.add_band]
@@ -757,7 +766,11 @@ tip = "Show the plugin's own controls in a window of their own, as it looks in o
 doc = "process.md#plugin-settings"
 
 [process.plugin_order]
-tip = "Plugins run in order from the top. Move this one up or down, or remove it."
+tip = "Plugins run in order from the top. Move this one up or down."
+doc = "process.md#plugin-chain"
+
+[process.plugin_delete]
+tip = "Delete this plugin from the chain, with its settings."
 doc = "process.md#plugin-chain"
 
 [process.plugin_settings]
@@ -1236,7 +1249,7 @@ tip = "Use this profile unless another is chosen."
 doc = "profiles.md#profiles-tab"
 
 [profiles.delete]
-tip = "Delete this profile."
+tip = "Delete this profile. TaperTools asks before it deletes."
 doc = "profiles.md#profiles-tab"
 
 
@@ -1371,7 +1384,8 @@ tip = "One line per split, as the info file lists them, with each track's set an
 doc = "show-info.md#tracks"
 
 [show.track_set]
-tip = "The track's set. Grey is the setlist's; type one (Set 2, Encore) to choose it yourself."
+tip = """The track's set, the same as in the Editor's split list. Grey is the setlist's. Pick one, or type another name
+under the list, and the rest of the track's old set moves with it. ↺ takes it from the setlist again."""
 doc = "show-info.md#tracks"
 
 [show.discs]

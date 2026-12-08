@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Changed: a simpler split list
+- The Editor's split list is number, **Set**, start, length and title, with
+  a trash can to delete a split. The Title box takes the rest of the width.
+- The **Set** column (also on Show info's Tracks table) picks Set 1, Set 2,
+  Set 3, Encore, Encore 2, Soundcheck or a name you type, and the rest of
+  the track's old set moves with it; **↺** gives it back to the setlist.
+- The Performer column is gone: every track's ARTIST tag is the show's
+  artist. Cue sheets opened in the Editor (or given to `taper render
+  --cue`) still fill in the artist from their album PERFORMER and leave
+  out per-track ones, and cue sheets TaperTools writes have only the
+  album's. `taper split` with a cue sheet still tags each track's own
+  performer, as shntool does.
+- Delete and remove buttons are icons, the same everywhere: a trash can
+  deletes (a split, an EQ band, a plugin, a profile, which now asks
+  first), and an ✕ takes album art off a show (the picture stays on
+  disk). The icons are drawn, not taken from a font, so they look the same
+  on every platform.
+
 ### Added: About TaperTools
 - **Help › About TaperTools** on every platform: the version and build
   (commit and platform), with **Copy version info** for bug reports;

@@ -349,11 +349,10 @@ mod tests {
             channels: Some(vec![0, 1]),
         });
         app.editor.marks = vec![
-            Mark { frame: 0, title: "Intro".into(), performer: String::new(), ..Default::default() },
+            Mark { frame: 0, title: "Intro".into(), ..Default::default() },
             Mark {
                 frame: 44100 * 90,
                 title: "Scarlet Begonias >".into(),
-                performer: String::new(),
                 set: "Set 2".into(),
                 new_disc: true,
                 fade_in: 1.5,

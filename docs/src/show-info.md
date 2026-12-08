@@ -113,7 +113,7 @@ make.
 A picture (JPEG, PNG or GIF) for every track's tags, such as a ticket stub
 or poster. Players show it as the cover. **Drop it onto the Album art
 square** or click the square to choose a file; a preview shows what you
-picked, and **Remove** takes it off. A picture dropped anywhere on the
+picked, and the **✕** takes it off (the file stays on your disk). A picture dropped anywhere on the
 window, except on the Tools tab, lands here.
 
 Nothing is written yet: [Render](render.md#tags) embeds the picture in each
@@ -216,9 +216,10 @@ always lists as many tracks as Render writes.
   `Loose Ends > Butter Rum` in the Editor. The info file and the title tag
   keep it as you typed it, and the setlist counts both songs, so the
   tracks after it still find their sets and segues.
-- **Set**: taken from the setlist's headings, shown in grey. Type a set
-  (`Set 2`, `Encore`) to choose it yourself; the tracks after it that the
-  setlist doesn't name follow it.
+- **Set**: taken from the setlist's headings, shown in grey. Pick a set
+  from the list, or type another name under it, to choose it yourself; the
+  rest of the track's old set moves with it, and **↺** gives it back to the
+  setlist. It's the same set as the Editor's [Set column](editor.md#sets).
 
 ### Discs {#discs}
 
