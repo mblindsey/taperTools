@@ -416,8 +416,10 @@ LAME (LGPL), Rust codecs for Monkey's Audio, Shorten, TTA and Apple Lossless
 BSD-licensed SDK; the ALAC encoder is a lightly changed copy of the
 `alac-encoder` crate, a port of Apple's Apache-licensed encoder), VST 3
 bindings made from Steinberg's MIT-licensed VST 3 SDK, CLAP bindings made
-from the MIT-licensed CLAP headers, the egui toolkit and its fonts, and
-several hundred Rust crates.
+from the MIT-licensed CLAP headers, the repair method of Audacity's Repair
+effect (ported from its GPL-2.0-or-later `InterpolateAudio.cpp`, used under
+GPL-3.0-or-later), the egui toolkit and its fonts, and several hundred Rust
+crates.
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists them with their
 copyright notices, the [licenses](licenses/) folder holds the license texts
 of the C libraries and fonts, and
