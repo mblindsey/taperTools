@@ -364,8 +364,14 @@ documentation (`docs/`, Markdown files such as `README.md` and
 `CHANGELOG.md`, and screenshots) runs just the Linux tests, which check
 every tooltip's help link, and the guide build; the macOS and Windows
 tests, the license check and the builds are skipped. Every other pull
-request runs everything and keeps its builds as downloads under the run's
-**Artifacts**, so you can try them. Releases always run everything.
+request runs the fast lane: the tests on Linux, macOS and Windows, the
+license check and the static Linux x86_64 `taper` build. The full build
+matrix (every download listed above) runs on pushes to `main`, on tags
+and releases, and on pull requests that change `Cargo.toml`,
+`Cargo.lock`, a `build.rs`, `ci/` or `.github/`; its builds are kept as
+downloads under the run's **Artifacts**, so you can try them. To build
+everything for another branch, run
+`gh workflow run ci.yml --ref <branch>` (this never publishes a release).
 
 Contributors (and Claude) should follow the project rules in
 [CLAUDE.md](CLAUDE.md). [SPEC.md](SPEC.md) says what TaperTools does, what's

@@ -67,6 +67,20 @@ cargo deny check licenses
 Don't add Claude-Session links or claude.ai session URLs to commit
 messages, PR titles or PR descriptions.
 
+## CI rules
+- The main ruleset requires Test (ubuntu-latest), Test (macos-latest),
+  Test (windows-latest) and Dependency licenses. Don't rename them or
+  turn them into a matrix; list any ruleset change in the PR.
+- In ci.yml, skip jobs with job-level if:, never workflow-level paths
+  or branches filters (docs.yml has no required checks, so its paths
+  filters are fine).
+- PRs run the fast lane; the full matrix runs on main, v* tags,
+  release.yml's workflow_call, workflow_dispatch, and PRs touching
+  build or CI files. The release job never runs on workflow_dispatch.
+- Caches are saved only from main. Never write secrets into cached paths.
+- Pin every action to a full-length commit SHA with a version comment;
+  Dependabot updates them.
+
 ## Releases
 To release, bump `[workspace.package] version` in `Cargo.toml` and rename
 the CHANGELOG's Unreleased section to that version in one PR. On merge,
