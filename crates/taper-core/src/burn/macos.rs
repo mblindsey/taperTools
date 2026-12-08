@@ -4,7 +4,7 @@
 //! and CD-Text, and needs no special access.
 
 use std::ffi::{c_void, CStr, CString};
-use std::os::raw::{c_char, c_long};
+use std::os::raw::c_char;
 use std::sync::Mutex;
 
 use super::{Burner, BurnerInfo, DiscLayout, Media, MediaKind, PlanStream, WriteOptions};
@@ -19,7 +19,9 @@ type CFArrayRef = *const c_void;
 type CFMutableArrayRef = *mut c_void;
 type CFNumberRef = *const c_void;
 type CFDataRef = *const c_void;
-type CFIndex = c_long;
+// isize and `*mut` for CFRelease, as plugins/au.rs declares them: Rust requires one
+// signature per extern function.
+type CFIndex = isize;
 type OSStatus = i32;
 type DRDeviceRef = *const c_void;
 type DRBurnRef = *const c_void;
@@ -60,7 +62,7 @@ extern "C" {
     static kCFTypeArrayCallBacks: ArrayCallbacks;
     static kCFBooleanTrue: CFTypeRef;
     static kCFBooleanFalse: CFTypeRef;
-    fn CFRelease(cf: CFTypeRef);
+    fn CFRelease(cf: *mut c_void);
     fn CFEqual(a: CFTypeRef, b: CFTypeRef) -> u8;
     fn CFStringCreateWithCString(alloc: CFTypeRef, s: *const c_char, encoding: u32) -> CFStringRef;
     fn CFStringGetCString(s: CFStringRef, buf: *mut c_char, size: CFIndex, encoding: u32) -> u8;
@@ -158,7 +160,7 @@ impl Drop for Cf {
     fn drop(&mut self) {
         if !self.0.is_null() {
             // SAFETY: we own one reference.
-            unsafe { CFRelease(self.0) };
+            unsafe { CFRelease(self.0 as *mut c_void) };
         }
     }
 }
