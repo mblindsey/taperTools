@@ -11,6 +11,29 @@
 - In the light theme the Editor's lanes and mixer stay dark, like a mixing
   desk, and warnings and errors use darker colours so they stay readable.
 
+### Added: more of EAC's ripping and repair tools
+- **Peak level and track quality** for each track in the rip log, as EAC
+  gives them. Track quality is the reads a perfect disc needs as a
+  percentage of the reads made.
+- **Slow down on errors** (on by default; `--no-slow-down`): where a
+  stretch keeps reading differently, the drive is slowed a step at a time
+  (16x to 1x) until it settles, then sped up again 30 seconds later. The
+  log says where.
+- **Whole disc as one file** (`taper rip --image`): the disc ripped to a
+  single file with a cue sheet marking every track, gaps, hidden audio,
+  flags and CD-Text, like EAC's Copy Image and Create CUE Sheet. Burning
+  the cue sheet gives back the same disc.
+- **Repair problem spots** (Tools › Rip a CD, `taper repair --log`): the
+  suspicious and unreadable sectors a rip log lists are filled in from the
+  audio around them, into a `Repaired` folder; the rip is kept as it is.
+  **Repair clicks** (Tools, `taper repair --at`) does the same at times
+  you give. Both use Audacity's Repair method (least squares
+  autoregression, ported from Audacity's GPL code), up to 53 ms.
+- **DC offset** (Tools, `taper dc`): measure each channel's DC offset, or
+  write copies without it, changing nothing else.
+- The golden checksums gain `hires-dc.wav` and `cd-repaired.wav`: new
+  processes, so new outputs to keep identical on every platform.
+
 ### Changed: Upload warns about WAV files
 - Upload now reminds you when the folder holds WAV files: archive.org's
   MP3 and Ogg copies of WAV files come out without track titles or other

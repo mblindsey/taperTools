@@ -46,6 +46,9 @@ pub struct CdState {
     pub recovery: Recovery,
     pub max_rereads: u32,
     pub overread: bool,
+    pub slow_down: bool,
+    /// The whole disc as one file with a cue sheet.
+    pub image: bool,
     /// Read speed as a multiple of 1x; 0 chooses (4x for CD-RW).
     pub speed: u16,
     pub format: Option<OutputFormat>,
@@ -53,6 +56,8 @@ pub struct CdState {
     pub deemphasize: bool,
     /// The disc last read with Read disc.
     pub disc: Option<DiscPreview>,
+    /// The last rip's log, when it lists problem spots to repair.
+    pub last_problems: Option<PathBuf>,
 }
 
 impl Default for CdState {
@@ -68,11 +73,14 @@ impl Default for CdState {
             recovery: Recovery::default(),
             max_rereads: r.max_rereads,
             overread: r.overread,
+            slow_down: r.slow_down,
+            image: false,
             speed: 0,
             format: None,
             out_dir: None,
             deemphasize: false,
             disc: None,
+            last_problems: None,
         }
     }
 }
@@ -247,11 +255,13 @@ impl App {
                     ui.selectable_value(&mut self.cd.speed, s, speed_text(s));
                 }
             });
+            ui.checkbox(&mut self.cd.image, "Whole disc as one file (image + cue)").help("rip.image");
         });
         ui.horizontal(|ui| {
             ui.checkbox(&mut self.cd.burst, "Quick (one read)").help("rip.burst");
             ui.checkbox(&mut self.cd.c2, "Use C2 error pointers").help("rip.c2");
             ui.checkbox(&mut self.cd.overread, "Overread into lead-out").help("rip.overread");
+            ui.checkbox(&mut self.cd.slow_down, "Slow down on errors").help("rip.slow_down");
         });
         ui.horizontal(|ui| {
             ui.label("Error recovery").help("rip.recovery");
@@ -304,6 +314,7 @@ impl App {
                     tracks: Vec::new(),
                     deemphasize: self.cd.deemphasize,
                     speed: (self.cd.speed > 0).then_some(self.cd.speed),
+                    image: self.cd.image,
                 };
                 let path = d.path.clone();
                 self.start(ctx, "Rip", move |r| {
@@ -316,7 +327,13 @@ impl App {
                                 r.line(l);
                             }
                             r.line(format!("Log: {}", rep.log.display()));
-                            r.send(Msg::AddFiles(rep.tracks.iter().map(|t| t.path.clone()).collect()));
+                            let mut files: Vec<PathBuf> = rep.tracks.iter().map(|t| t.path.clone()).collect();
+                            files.dedup();
+                            r.send(Msg::AddFiles(files));
+                            if !rep.ok {
+                                r.line("Repair problem spots… fills them in from the audio around them, in a copy.");
+                                r.send(Msg::RipProblems(rep.log.clone()));
+                            }
                             rep.ok
                         }
                         Err(e) => {
@@ -325,6 +342,17 @@ impl App {
                         }
                     }
                 });
+            }
+            if ui.add_enabled(!busy, egui::Button::new("Repair problem spots…")).help("rip.repair").clicked() {
+                let log = self.cd.last_problems.take().or_else(|| {
+                    rfd::FileDialog::new()
+                        .set_title("A rip log with problem spots")
+                        .add_filter("Rip logs", &["log"])
+                        .pick_file()
+                });
+                if let Some(log) = log {
+                    self.start(ctx, "Repair problem spots", move |r| repair_rip(&r, &log));
+                }
             }
             if ui.add_enabled(!busy, egui::Button::new("Check a rip log…")).help("rip.check_log").clicked() {
                 if let Some(files) = rfd::FileDialog::new().add_filter("Rip logs", &["log"]).pick_files() {
@@ -359,6 +387,7 @@ impl App {
             agree: self.cd.recovery.agree(),
             max_rereads: self.cd.max_rereads,
             overread: self.cd.overread,
+            slow_down: self.cd.slow_down,
             ..Default::default()
         }
     }
@@ -408,6 +437,47 @@ impl App {
                 ui.end_row();
             }
         });
+    }
+}
+
+/// Repairs the problem spots a rip log lists, into a Repaired folder.
+fn repair_rip(r: &Reporter, log: &std::path::Path) -> bool {
+    use taper_core::repair::{self, SpotResult};
+    r.line(format!("Repairing the problem spots {} lists...", log.display()));
+    match repair::repair_rip(log) {
+        Ok(done) if done.is_empty() => {
+            r.line("The log lists no suspicious or unreadable sectors: nothing to repair.");
+            true
+        }
+        Ok(done) => {
+            let mut all = true;
+            for f in &done {
+                let name = f.input.file_name().unwrap_or_default().to_string_lossy();
+                for s in &f.spots {
+                    match s {
+                        SpotResult::Repaired(s) => {
+                            r.line(format!("OK      {name}  {}", repair::describe_spot(s, 44100)))
+                        }
+                        SpotResult::TooLong(s) => {
+                            all = false;
+                            r.line(format!(
+                                "TOO LONG  {name}  {}: left as it is; listen there",
+                                repair::describe_spot(s, 44100)
+                            ));
+                        }
+                    }
+                }
+            }
+            if let Some(dir) = done[0].output.parent() {
+                r.line(format!("Repaired copies in {}", dir.display()));
+            }
+            r.send(Msg::AddFiles(done.iter().map(|f| f.output.clone()).collect()));
+            all
+        }
+        Err(e) => {
+            r.line(format!("FAILED  {e}"));
+            false
+        }
     }
 }
 

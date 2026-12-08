@@ -23,6 +23,8 @@
 //!    wrong" flags after error correction, a good sign of fading CD-R
 //!    dye), flagged sectors are re-read even when two reads agree, and
 //!    flagged copies don't count as votes ([`ReadOptions::c2`]).
+//!    Where a stretch keeps disagreeing, the drive is slowed down a step at
+//!    a time and sped up again later ([`ReadOptions::slow_down`]).
 //! 3. The drive's read offset is corrected ([`RipOptions::offset`]):
 //!    every drive starts reading a little early or late, by a fixed number
 //!    of samples per model. With the right correction, rips of one disc
@@ -31,9 +33,12 @@
 //!    lead-out do ([`ReadOptions::overread`]). [`find_offset`] finds a
 //!    drive's offset from a reference rip, and [`test_drive`] checks what
 //!    a drive can do (C2, accurate stream, cache, overread).
-//! 4. Each track is written (any output format) with its CRC32 and the
-//!    first pass's CRC32 (EAC's copy and test CRCs), and marked verified,
-//!    unverified or with problems ([`Check`]).
+//! 4. Each track is written (any output format), or the whole disc as one
+//!    image ([`RipOptions::image`]), and checked: its CRC32 and the first
+//!    pass's CRC32 (EAC's copy and test CRCs), its peak level and quality
+//!    ([`track_quality`]), and whether it is verified, unverified or has
+//!    problems ([`Check`]). [`crate::repair::repair_rip`] can fill the
+//!    problem spots in afterwards.
 //! 5. A log (ending with a checksum of its text: [`check_log`]), a cue
 //!    sheet and (for FLAC) an `.ffp` go with the tracks.
 //!
@@ -420,7 +425,22 @@ pub struct ReadOptions {
     /// from past the disc's last sector, on drives that can. Without it (or
     /// on a drive that can't), those few samples are left silent.
     pub overread: bool,
+    /// Slow the drive down where a stretch keeps reading differently (like
+    /// EAC's "allow speed reduction during extraction"): a slower read
+    /// often settles a worn or fading spot. The speed goes back up once the
+    /// rip is past it ([`SLOW_STRETCH`]).
+    pub slow_down: bool,
+    /// The speed reading starts at, as a multiple of 1x (`None`: as fast as
+    /// the drive goes). [`rip`] sets it; slowing down returns to it.
+    pub speed: Option<u16>,
 }
+
+/// The speeds [`ReadOptions::slow_down`] steps down through, as multiples
+/// of 1x.
+pub const SLOW_STEPS: [u16; 5] = [16, 8, 4, 2, 1];
+/// Sectors (30 seconds) read at the lower speed after a slow-down before
+/// going back to the rip's own speed.
+pub const SLOW_STRETCH: u32 = 30 * 75;
 
 impl Default for ReadOptions {
     fn default() -> Self {
@@ -432,6 +452,8 @@ impl Default for ReadOptions {
             c2: true,
             agree: r.agree(),
             overread: true,
+            slow_down: true,
+            speed: None,
         }
     }
 }
@@ -504,6 +526,84 @@ pub struct ReadReport {
     /// as the first pass read it: EAC's "test CRC". A track whose copy CRC
     /// (of the audio kept) differs had sectors corrected by re-reading.
     pub test_crcs: Vec<u32>,
+    /// Re-reading, chunk by chunk: first sector, sectors, and how many
+    /// times the chunk was read again. With the two passes every sector
+    /// has, this gives each track's quality ([`track_quality`]).
+    pub reread_chunks: Vec<(u32, u32, u32)>,
+    /// Where the drive was slowed down ([`ReadOptions::slow_down`]): the
+    /// sector, and the new speed as a multiple of 1x.
+    pub slowed: Vec<(u32, u16)>,
+}
+
+/// A track's quality, as EAC gives it: the reads a perfect disc needs (two
+/// of every sector) as a percentage of the reads made, from
+/// [`ReadReport::reread_chunks`]. 100 % means no sector of sectors
+/// `start..end` had to be read again.
+pub fn track_quality(report: &ReadReport, start: u32, end: u32) -> f64 {
+    let base = 2 * (end.saturating_sub(start)) as u64;
+    if base == 0 {
+        return 100.0;
+    }
+    let extra: u64 = report
+        .reread_chunks
+        .iter()
+        .map(|&(lba, n, tries)| {
+            let (a, b) = (lba.max(start), (lba + n).min(end));
+            b.saturating_sub(a) as u64 * tries as u64
+        })
+        .sum();
+    100.0 * base as f64 / (base + extra) as f64
+}
+
+/// The drive's speed while reading, for [`ReadOptions::slow_down`].
+struct Speed {
+    /// The rip's own speed (`None`: as fast as the drive goes).
+    start: Option<u16>,
+    now: Option<u16>,
+    /// Where to go back to `start`.
+    restore_at: Option<u32>,
+    /// Slowing down is off, or the drive refused a speed: don't try.
+    stuck: bool,
+}
+
+impl Speed {
+    fn new(opts: &ReadOptions) -> Speed {
+        Speed { start: opts.speed, now: opts.speed, restore_at: None, stuck: !opts.slow_down }
+    }
+
+    /// One step slower, if there is one. Returns whether the speed changed.
+    fn lower(&mut self, drive: &mut dyn Drive, lba: u32, report: &mut ReadReport) -> bool {
+        if self.stuck {
+            return false;
+        }
+        let now = self.now;
+        let Some(next) = SLOW_STEPS.into_iter().find(|&x| now.map_or(true, |n| x < n)) else { return false };
+        if drive.set_speed(next.saturating_mul(KBPS_1X)).is_err() {
+            self.stuck = true;
+            return false;
+        }
+        self.now = Some(next);
+        report.slowed.push((lba, next));
+        true
+    }
+
+    /// Back to the rip's own speed once past the slow stretch.
+    fn maybe_restore(&mut self, drive: &mut dyn Drive, lba: u32, progress: &mut dyn FnMut(Progress)) {
+        if self.now == self.start || self.restore_at.is_some_and(|r| lba < r) {
+            return;
+        }
+        self.restore_at = None;
+        if drive.set_speed(self.start.map_or(MAX_SPEED, |x| x.saturating_mul(KBPS_1X))).is_ok() {
+            self.now = self.start;
+            progress(Progress::Note(format!(
+                "back to {} at {}",
+                self.start.map_or("full speed".to_string(), |x| format!("{x}x")),
+                position(lba)
+            )));
+        } else {
+            self.stuck = true;
+        }
+    }
 }
 
 /// CRC32s of byte ranges of a stream fed in order from its start, with
@@ -656,6 +756,7 @@ pub(crate) fn file_range_crcs(f: &mut File, ranges: &[(i64, u64)]) -> Result<Vec
 /// [`ReadOptions`] says. `cancel` stops it between chunks. For each of
 /// `crc_ranges` (start and length in bytes of `out`; the start may be
 /// negative), the first pass's CRC32 goes into [`ReadReport::test_crcs`].
+/// [`ReadOptions::speed`] should be the speed the drive is set to.
 #[allow(clippy::too_many_arguments)]
 pub fn read_secure(
     drive: &mut dyn Drive,
@@ -704,10 +805,12 @@ pub fn read_secure(
     progress(Progress::Stage("Checking (pass 2 of 2)".into()));
     let mut lba = first;
     let mut first_copy = vec![0u8; CHUNK as usize * SECTOR];
+    let mut speed = Speed::new(opts);
     for (crc, flagged_a) in crcs {
         if cancel() {
             return Err(Error::msg("stopped"));
         }
+        speed.maybe_restore(drive, lba, progress);
         let n = CHUNK.min(end - lba);
         let len = n as usize * SECTOR;
         let b = &mut buf[..len];
@@ -718,7 +821,7 @@ pub fn read_secure(
             out.seek(SeekFrom::Start(pos)).map_err(io)?;
             out.read_exact(&mut first_copy[..len]).map_err(io)?;
             let copies = [(&first_copy[..len], &flagged_a[..]), (&*b, &flagged_b[..])];
-            let chosen = settle(drive, lba, first, end, copies, c2, opts, &mut report, progress);
+            let chosen = settle(drive, lba, first, end, copies, c2, opts, &mut speed, &mut report, progress);
             out.seek(SeekFrom::Start(pos)).map_err(io)?;
             out.write_all(&chosen).map_err(io)?;
             out.seek(SeekFrom::End(0)).map_err(io)?;
@@ -748,6 +851,7 @@ fn settle(
     copies: [(&[u8], &[u32]); 2],
     c2: bool,
     opts: &ReadOptions,
+    speed: &mut Speed,
     report: &mut ReadReport,
     progress: &mut dyn FnMut(Progress),
 ) -> Vec<u8> {
@@ -780,7 +884,16 @@ fn settle(
     }
     let mut buf = vec![0u8; len];
     let mut tries = 0;
+    // Slow down after every few re-reads that haven't settled it.
+    let step = (opts.max_rereads / 5).max(3);
     while tries < opts.max_rereads && !votes.iter().all(settled) {
+        if tries > 0 && tries % step == 0 && speed.lower(drive, lba, report) {
+            progress(Progress::Note(format!(
+                "slowed to {}x at {} (reads kept disagreeing)",
+                speed.now.unwrap_or(1),
+                position(lba)
+            )));
+        }
         report.flush_failures += flush_cache(drive, lba, first, end, opts.cache_flush_sectors);
         let (bad, flagged) = read_chunk(drive, lba, &mut buf, c2);
         report.c2.extend(&flagged);
@@ -789,6 +902,13 @@ fn settle(
         }
         tries += 1;
         report.rereads += 1;
+    }
+    if tries > 0 {
+        report.reread_chunks.push((lba, n as u32, tries));
+    }
+    if speed.now != speed.start {
+        // Stay slow for a while after the last slow-down or trouble spot.
+        speed.restore_at = Some(lba + n as u32 + SLOW_STRETCH);
     }
     let mut out = Vec::with_capacity(len);
     for (i, v) in votes.iter().enumerate() {
@@ -844,6 +964,10 @@ pub struct RipOptions {
     /// as the drive goes, but [`CD_RW_SPEED`] for a CD-RW. Slower reads
     /// help with a fading or scratched CD-R too.
     pub speed: Option<u16>,
+    /// Rip the whole disc to one file (a disc image) with a cue sheet that
+    /// marks every track in it, like EAC's "Copy Image and Create CUE
+    /// sheet", instead of a file per track. Every track is ripped.
+    pub image: bool,
 }
 
 /// How well a ripped track is known to be right.
@@ -890,6 +1014,21 @@ pub struct TrackResult {
     pub unreadable: Vec<String>,
     /// Sectors the drive flagged with C2 errors, as m:ss.ff within the track.
     pub c2: Vec<String>,
+    /// The loudest sample of the track as on the disc (0 to 32768), as
+    /// EAC's "peak level" gives it in percent ([`TrackResult::peak_percent`]).
+    pub peak: u32,
+    /// The track's quality in percent ([`track_quality`]); `None` when it
+    /// was read once.
+    pub quality: Option<f64>,
+    /// In a disc image, where the track starts in it, in sectors.
+    pub image_start: Option<u32>,
+}
+
+impl TrackResult {
+    /// The peak level as a percentage of full scale.
+    pub fn peak_percent(&self) -> f64 {
+        self.peak as f64 * 100.0 / 32768.0
+    }
 }
 
 /// What a rip did.
@@ -964,6 +1103,11 @@ pub fn rip(
     if wanted.is_empty() {
         return Err(Error::msg("none of the chosen tracks is an audio track on this disc"));
     }
+    if opts.image && wanted.len() != audio.len() {
+        return Err(Error::msg(
+            "a disc image is of the whole disc: rip every track, or choose tracks without the image",
+        ));
+    }
     let det = details::read(drive, &dtoc, progress);
     let info = opts.info.clone().or_else(|| det.cd_text.as_ref().map(|t| t.to_disc_info(audio.len())));
     let mut notes = det.notes.clone();
@@ -976,7 +1120,10 @@ pub fn rip(
     let speed = opts.speed.or(rw.then_some(CD_RW_SPEED));
     let speed_text = match speed {
         Some(x) => match drive.set_speed(x.saturating_mul(KBPS_1X)) {
-            Ok(()) => format!("{x}x{}", if rw && opts.speed.is_none() { " (slower for CD-RW)" } else { "" }),
+            Ok(()) => {
+                eff.read.speed = Some(x);
+                format!("{x}x{}", if rw && opts.speed.is_none() { " (slower for CD-RW)" } else { "" })
+            }
             Err(e) => {
                 notes.push(format!("the read speed couldn't be set to {x}x: {e}"));
                 "as the drive chooses".into()
@@ -1075,13 +1222,14 @@ pub fn rip(
     let _cleanup = Remove(&tmp_path);
 
     let shift = opts.offset as i64 * 4;
+    let crc_starts: Vec<u32> = pieces.iter().map(|p| p.start).collect();
     let crc_ranges: Vec<(i64, u64)> = pieces
         .iter()
         .map(|p| ((p.start as i64 - ra as i64) * SECTOR as i64 + shift, (p.end - p.start) as u64 * SECTOR as u64))
         .collect();
     let started = std::time::SystemTime::now();
     let read = read_secure(drive, ra, rb, &mut tmp, &eff.read, &crc_ranges, progress, cancel);
-    if speed.is_some() {
+    if speed.is_some() || (eff.read.secure && eff.read.slow_down) {
         let _ = drive.set_speed(MAX_SPEED);
     }
     let read = read?;
@@ -1094,98 +1242,128 @@ pub fn rip(
     }
 
     let raw_len = (rb - ra) as u64 * SECTOR as u64;
-    let mut results = Vec::new();
-    let mut written: Vec<(&Piece, PathBuf)> = Vec::new();
+    // Where a piece's audio starts in the temporary file, in bytes.
+    let at = |p: &Piece| (p.start as i64 - ra as i64) * SECTOR as i64 + shift;
+    let bytes_of = |p: &Piece| (p.end - p.start) as u64 * SECTOR as u64;
+    let emphasized = |p: &Piece| {
+        p.ti.map_or_else(
+            || dtoc.control.first().is_some_and(|c| c & 1 != 0),
+            |ti| dtoc.control.get(ti).is_some_and(|c| c & 1 != 0),
+        )
+    };
+    // Hidden audio that is all digital silence isn't worth a file: the cue
+    // sheet keeps the gap instead. A disc image keeps it, as on the disc.
     let mut hidden_silent = false;
-    for (pi, piece) in pieces.iter().enumerate() {
+    if !opts.image {
+        if let Some(h) = pieces.iter().position(|p| p.ti.is_none()) {
+            let (_, peak) = piece_stats(&mut tmp, raw_len, at(&pieces[h]), bytes_of(&pieces[h]))?;
+            if peak == 0 {
+                hidden_silent = true;
+                pieces.remove(h);
+            }
+        }
+    }
+    if opts.image && pieces.windows(2).any(|w| w[0].end != w[1].start) {
+        return Err(Error::msg("this disc's audio tracks aren't one after another, so they can't make one image"));
+    }
+    let titles: Vec<Option<String>> = pieces
+        .iter()
+        .map(|p| match p.ti.and_then(|ti| audio.iter().position(|(i, _)| *i == ti)) {
+            Some(ai) => info.as_ref().and_then(|d| d.tracks.get(ai)).map(|x| x.title.clone()).filter(|t| !t.is_empty()),
+            None => Some("Hidden track".to_string()),
+        })
+        .collect();
+    let folder_stem = folder.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let ext = opts.spec.format.extension();
+    let spec = OutputSpec { dir: None, ..opts.spec.clone() };
+    // The files: each track on its own, or the whole disc as one image.
+    let mut files: Vec<(PathBuf, std::ops::Range<usize>)> = Vec::new();
+    if opts.image {
+        files.push((folder.join(format!("{folder_stem}.{ext}")), 0..pieces.len()));
+    } else {
+        for (pi, piece) in pieces.iter().enumerate() {
+            let base = match &titles[pi] {
+                Some(tt) => format!("{:02} {}", piece.number, tt),
+                None => format!("{:02} Track {:02}", piece.number, piece.number),
+            };
+            files.push((folder.join(format!("{}.{ext}", crate::util::safe_file_name(&base, '_'))), pi..pi + 1));
+        }
+    }
+    for (path, range) in &files {
         if cancel() {
             return Err(Error::msg("stopped"));
         }
-        let (s, e) = (piece.start, piece.end);
-        let bytes = (e - s) as u64 * SECTOR as u64;
-        let at = |done: u64| s as i64 * SECTOR as i64 - ra as i64 * SECTOR as i64 + shift + done as i64;
-        if piece.ti.is_none() {
-            // Hidden audio that is all digital silence isn't worth a file:
-            // the cue sheet keeps the gap instead.
-            let mut block = vec![0u8; 1 << 20];
-            let mut done = 0u64;
-            let mut silent = true;
-            while done < bytes && silent {
-                let n = (bytes - done).min(block.len() as u64) as usize;
-                fill(&mut tmp, raw_len, at(done), &mut block[..n])?;
-                silent = block[..n].iter().all(|&x| x == 0);
-                done += n as u64;
-            }
-            if silent {
-                hidden_silent = true;
-                continue;
-            }
-        }
-        let ai = piece.ti.and_then(|ti| audio.iter().position(|(i, _)| *i == ti));
-        let title = match ai {
-            Some(ai) => info.as_ref().and_then(|d| d.tracks.get(ai)).map(|x| x.title.clone()).filter(|t| !t.is_empty()),
-            None => Some("Hidden track".to_string()),
-        };
-        let base = match &title {
-            Some(tt) => format!("{:02} {}", piece.number, tt),
-            None => format!("{:02} Track {:02}", piece.number, piece.number),
-        };
-        let name = format!("{}.{}", crate::util::safe_file_name(&base, '_'), opts.spec.format.extension());
-        let path = folder.join(name);
-        progress(Progress::Stage(if piece.number == 0 {
+        let first = &pieces[range.start];
+        progress(Progress::Stage(if opts.image {
+            "Writing the disc image".into()
+        } else if first.number == 0 {
             "Writing the hidden track".into()
         } else {
-            format!("Writing track {}", piece.number)
+            format!("Writing track {}", first.number)
         }));
-        let emphasized = piece.ti.map_or_else(
-            || dtoc.control.first().is_some_and(|c| c & 1 != 0),
-            |ti| dtoc.control.get(ti).is_some_and(|c| c & 1 != 0),
-        );
-        let deemph = opts.deemphasize && emphasized;
-        let mut crc = crc32fast::Hasher::new();
-        let spec = OutputSpec { dir: None, ..opts.spec.clone() };
-        crate::ops::write_audio(&path, &spec, PcmFormat::CD, Some(bytes), |w| {
-            let mut de = deemph.then(|| crate::dsp::Deemphasis::new(PcmFormat::CD));
-            let mut q = crate::dsp::Quantizer::new(PcmFormat::CD);
-            let (mut floats, mut out) = (Vec::new(), Vec::new());
-            let mut done = 0u64;
-            let mut block = vec![0u8; 1 << 20];
-            while done < bytes {
-                let n = (bytes - done).min(block.len() as u64) as usize;
-                fill(&mut tmp, raw_len, at(done), &mut block[..n])?;
-                crc.update(&block[..n]);
-                match de.as_mut() {
-                    Some(de) => {
-                        floats.clear();
-                        floats.extend(
-                            block[..n].chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0),
-                        );
-                        de.process(&mut floats);
-                        out.clear();
-                        q.quantize(&floats, &mut out);
-                        w.write(&out)?;
+        let total: u64 = pieces[range.clone()].iter().map(bytes_of).sum();
+        let mut written_so_far = 0u64;
+        crate::ops::write_audio(path, &spec, PcmFormat::CD, Some(total), |w| {
+            for piece in &pieces[range.clone()] {
+                let bytes = bytes_of(piece);
+                let mut de =
+                    (opts.deemphasize && emphasized(piece)).then(|| crate::dsp::Deemphasis::new(PcmFormat::CD));
+                let mut q = crate::dsp::Quantizer::new(PcmFormat::CD);
+                let (mut floats, mut out) = (Vec::new(), Vec::new());
+                let mut done = 0u64;
+                let mut block = vec![0u8; 1 << 20];
+                while done < bytes {
+                    let n = (bytes - done).min(block.len() as u64) as usize;
+                    fill(&mut tmp, raw_len, at(piece) + done as i64, &mut block[..n])?;
+                    match de.as_mut() {
+                        Some(de) => {
+                            floats.clear();
+                            floats.extend(
+                                block[..n].chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0),
+                            );
+                            de.process(&mut floats);
+                            out.clear();
+                            q.quantize(&floats, &mut out);
+                            w.write(&out)?;
+                        }
+                        None => w.write(&block[..n])?,
                     }
-                    None => w.write(&block[..n])?,
+                    done += n as u64;
+                    written_so_far += n as u64;
+                    progress(Progress::Sectors(written_so_far / SECTOR as u64, total / SECTOR as u64));
                 }
-                done += n as u64;
-                progress(Progress::Sectors(done / SECTOR as u64, bytes / SECTOR as u64));
             }
             Ok(())
         })?;
-        let tags = match (ai, &info) {
-            (Some(ai), Some(info)) => Some(crate::disc::track_tags(info, ai)),
-            (None, Some(info)) => Some(crate::tags::TagSet {
-                title: title.clone(),
+        let tags = match &info {
+            Some(info) if opts.image => Some(crate::tags::TagSet {
                 artist: (!info.artist.is_empty()).then(|| info.artist.clone()),
                 album: (!info.title.is_empty()).then(|| info.title.clone()),
-                track: Some(0),
+                title: (!info.title.is_empty()).then(|| info.title.clone()),
                 ..Default::default()
             }),
-            _ => None,
+            Some(info) => match first.ti.and_then(|ti| audio.iter().position(|(i, _)| *i == ti)) {
+                Some(ai) => Some(crate::disc::track_tags(info, ai)),
+                None => Some(crate::tags::TagSet {
+                    title: titles[range.start].clone(),
+                    artist: (!info.artist.is_empty()).then(|| info.artist.clone()),
+                    album: (!info.title.is_empty()).then(|| info.title.clone()),
+                    track: Some(0),
+                    ..Default::default()
+                }),
+            },
+            None => None,
         };
         if let Some(t) = tags {
-            let _ = crate::tags::write(&path, &t, crate::tags::WriteMode::Merge);
+            let _ = crate::tags::write(path, &t, crate::tags::WriteMode::Merge);
         }
+    }
+
+    // Each track's checks, from the audio as on the disc.
+    let mut results = Vec::new();
+    for (pi, piece) in pieces.iter().enumerate() {
+        let (s, e) = (piece.start, piece.end);
+        let (crc, peak) = piece_stats(&mut tmp, raw_len, at(piece), bytes_of(piece))?;
         let in_track =
             |v: &[u32]| -> Vec<String> { v.iter().filter(|&&x| x >= s && x < e).map(|&x| position(x - s)).collect() };
         let (suspicious, unreadable) = (in_track(&read.suspicious), in_track(&read.unreadable));
@@ -1196,25 +1374,38 @@ pub fn rip(
         } else {
             Check::Unverified
         };
+        // `read`'s sectors count from `ra`.
+        let path = files.iter().find(|(_, r)| r.contains(&pi)).map(|f| f.0.clone()).unwrap_or_default();
         results.push(TrackResult {
             number: piece.number,
-            path: path.clone(),
-            crc32: crc.finalize(),
-            test_crc: if opts.read.secure { read.test_crcs.get(pi).copied() } else { None },
+            path,
+            crc32: crc,
+            test_crc: if opts.read.secure {
+                crc_starts.iter().position(|&x| x == piece.start).and_then(|i| read.test_crcs.get(i)).copied()
+            } else {
+                None
+            },
             check,
-            deemphasized: deemph,
+            deemphasized: opts.deemphasize && emphasized(piece),
             suspicious,
             unreadable,
             c2: in_track(&read.c2),
+            peak,
+            quality: opts.read.secure.then(|| track_quality(&read, s, e)),
+            image_start: opts.image.then(|| s - pieces[0].start),
         });
-        written.push((piece, path));
     }
+    let written: Vec<(&Piece, PathBuf)> = pieces.iter().zip(&results).map(|(p, r)| (p, r.path.clone())).collect();
 
     // Cue sheet, checksums and log.
-    let stem = folder.file_name().unwrap_or_default().to_string_lossy().into_owned();
-    let cue = cue_sheet(&dtoc, &det, info.as_ref(), &written, hidden_silent.then_some(hidden), opts.deemphasize);
+    let stem = folder_stem;
+    let cue = if opts.image {
+        image_cue_sheet(&dtoc, &det, info.as_ref(), &pieces, &files[0].0, opts.deemphasize)
+    } else {
+        cue_sheet(&dtoc, &det, info.as_ref(), &written, hidden_silent.then_some(hidden), opts.deemphasize)
+    };
     let _ = crate::util::write_file_replacing(&folder.join(format!("{stem}.cue")), cue.as_bytes());
-    let paths: Vec<PathBuf> = written.iter().map(|(_, p)| p.clone()).collect();
+    let paths: Vec<PathBuf> = files.iter().map(|(p, _)| p.clone()).collect();
     if opts.spec.format == OutputFormat::Flac {
         let ffp = folder.join(format!("{stem}.ffp"));
         if let Ok(text) = crate::checksum::create(crate::checksum::ChecksumKind::Ffp, &paths, &ffp, |_| {}) {
@@ -1261,9 +1452,104 @@ fn fill(f: &mut File, len: u64, at: i64, buf: &mut [u8]) -> Result<()> {
     Ok(())
 }
 
+/// CRC32 and peak (the largest sample magnitude, 0 to 32768) of the raw
+/// bytes `[at, at + len)` of the temporary file (silence outside it).
+fn piece_stats(f: &mut File, raw_len: u64, at: i64, len: u64) -> Result<(u32, u32)> {
+    let mut crc = crc32fast::Hasher::new();
+    let mut peak = 0u32;
+    let mut block = vec![0u8; 1 << 20];
+    let mut done = 0u64;
+    while done < len {
+        let n = (len - done).min(block.len() as u64) as usize;
+        fill(f, raw_len, at + done as i64, &mut block[..n])?;
+        crc.update(&block[..n]);
+        for b in block[..n].chunks_exact(2) {
+            peak = peak.max(i16::from_le_bytes([b[0], b[1]]).unsigned_abs() as u32);
+        }
+        done += n as u64;
+    }
+    Ok((crc.finalize(), peak))
+}
+
 /// mm:ss:ff, as cue sheets write times.
 fn cue_time(sectors: u32) -> String {
     format!("{:02}:{:02}:{:02}", sectors / 4500, sectors / 75 % 60, sectors % 75)
+}
+
+/// A cue sheet's first lines: the disc's ID, TaperTools, and its names.
+fn cue_disc_head(toc: &Toc, info: Option<&DiscInfo>) -> String {
+    let q = crate::cue::quote;
+    let mut s =
+        format!("REM DISCID {:08X}\nREM COMMENT \"TaperTools {}\"\n", toc.freedb_id(), env!("CARGO_PKG_VERSION"));
+    if let Some(d) = info {
+        if !d.artist.is_empty() {
+            s.push_str(&format!("PERFORMER {}\n", q(&d.artist)));
+        }
+        if !d.title.is_empty() {
+            s.push_str(&format!("TITLE {}\n", q(&d.title)));
+        }
+    }
+    s
+}
+
+/// A cue sheet's `TRACK` line for the TOC's track `ti`, with its names and
+/// flags (`PRE` only while the audio still has its pre-emphasis).
+fn cue_track_head(dtoc: &DriveToc, info: Option<&DiscInfo>, ti: usize, deemphasized: bool) -> String {
+    let q = crate::cue::quote;
+    let toc = &dtoc.toc;
+    let t = toc.tracks[ti];
+    let ai = toc.tracks[..ti].iter().filter(|t| t.audio).count();
+    let mut head = format!("  TRACK {:02} AUDIO\n", t.number);
+    if let Some(tr) = info.and_then(|d| d.tracks.get(ai)) {
+        if !tr.title.is_empty() {
+            head.push_str(&format!("    TITLE {}\n", q(&tr.title)));
+        }
+        if let Some(a) = tr.artist.as_ref().or(info.map(|d| &d.artist)).filter(|a| !a.is_empty()) {
+            head.push_str(&format!("    PERFORMER {}\n", q(a)));
+        }
+    }
+    let control = dtoc.control.get(ti).copied().unwrap_or(0);
+    let flags: Vec<&str> = [(control & 2 != 0, "DCP"), (control & 1 != 0 && !deemphasized, "PRE")]
+        .iter()
+        .filter(|f| f.0)
+        .map(|f| f.1)
+        .collect();
+    if !flags.is_empty() {
+        head.push_str(&format!("    FLAGS {}\n", flags.join(" ")));
+    }
+    head
+}
+
+/// The cue sheet of a disc image: one `FILE`, every track's `INDEX 01` at
+/// its place in it, each gap as the track's `INDEX 00`, and hidden audio
+/// before track 1 as track 1's `INDEX 00` at the image's start. Burning it
+/// disc-at-once gives back the same disc.
+fn image_cue_sheet(
+    dtoc: &DriveToc,
+    det: &details::DiscDetails,
+    info: Option<&DiscInfo>,
+    pieces: &[Piece],
+    image: &Path,
+    deemphasized: bool,
+) -> String {
+    let mut s = cue_disc_head(&dtoc.toc, info);
+    let name = image.file_name().unwrap_or_default().to_string_lossy();
+    s.push_str(&format!("FILE {} WAVE\n", crate::cue::quote(&name)));
+    let origin = pieces.first().map_or(0, |p| p.start);
+    let hidden = pieces.first().is_some_and(|p| p.ti.is_none());
+    for p in pieces {
+        let Some(ti) = p.ti else { continue };
+        s.push_str(&cue_track_head(dtoc, info, ti, deemphasized));
+        let at = p.start - origin;
+        let gap = det.pregaps.get(ti).copied().flatten().unwrap_or(0);
+        if ti == 0 && hidden {
+            s.push_str("    INDEX 00 00:00:00\n");
+        } else if ti > 0 && gap > 0 && gap <= at {
+            s.push_str(&format!("    INDEX 00 {}\n", cue_time(at - gap)));
+        }
+        s.push_str(&format!("    INDEX 01 {}\n", cue_time(at)));
+    }
+    s
 }
 
 /// The rip's cue sheet: one file per track, with each track's pregap at the
@@ -1280,16 +1566,7 @@ fn cue_sheet(
 ) -> String {
     let toc = &dtoc.toc;
     let q = crate::cue::quote;
-    let mut s =
-        format!("REM DISCID {:08X}\nREM COMMENT \"TaperTools {}\"\n", toc.freedb_id(), env!("CARGO_PKG_VERSION"));
-    if let Some(d) = info {
-        if !d.artist.is_empty() {
-            s.push_str(&format!("PERFORMER {}\n", q(&d.artist)));
-        }
-        if !d.title.is_empty() {
-            s.push_str(&format!("TITLE {}\n", q(&d.title)));
-        }
-    }
+    let mut s = cue_disc_head(toc, info);
     let name = |p: &PathBuf| p.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let mut prev: Option<(usize, u32)> = None; // (TOC index, its length) of the file just listed
     let mut hidden_file: Option<String> = None;
@@ -1298,26 +1575,7 @@ fn cue_sheet(
             hidden_file = Some(name(path));
             continue;
         };
-        let t = toc.tracks[ti];
-        let ai = toc.tracks[..ti].iter().filter(|t| t.audio).count();
-        let mut head = format!("  TRACK {:02} AUDIO\n", t.number);
-        if let Some(tr) = info.and_then(|d| d.tracks.get(ai)) {
-            if !tr.title.is_empty() {
-                head.push_str(&format!("    TITLE {}\n", q(&tr.title)));
-            }
-            if let Some(a) = tr.artist.as_ref().or(info.map(|d| &d.artist)).filter(|a| !a.is_empty()) {
-                head.push_str(&format!("    PERFORMER {}\n", q(a)));
-            }
-        }
-        let control = dtoc.control.get(ti).copied().unwrap_or(0);
-        let flags: Vec<&str> = [(control & 2 != 0, "DCP"), (control & 1 != 0 && !deemphasized, "PRE")]
-            .iter()
-            .filter(|f| f.0)
-            .map(|f| f.1)
-            .collect();
-        if !flags.is_empty() {
-            head.push_str(&format!("    FLAGS {}\n", flags.join(" ")));
-        }
+        let head = cue_track_head(dtoc, info, ti, deemphasized);
         let gap = det.pregaps.get(ti).copied().flatten().unwrap_or(0);
         let file = format!("FILE {} WAVE\n", q(&name(path)));
         if ti == 0 {
@@ -1409,7 +1667,17 @@ fn log_text(
             "off"
         }
     ));
-    s.push_str(&format!("Output:             {}\n", opts.spec.format.extension().to_uppercase()));
+    s.push_str(&format!(
+        "Output:             {}{}\n",
+        opts.spec.format.extension().to_uppercase(),
+        if opts.image { ", the whole disc as one image with a cue sheet" } else { "" }
+    ));
+    if opts.read.secure {
+        s.push_str(&format!(
+            "Speed reduction:    {}\n",
+            if opts.read.slow_down { "on (slower where reads keep disagreeing)" } else { "off" }
+        ));
+    }
     match &det.cd_text {
         Some(t) => s.push_str(&format!(
             "CD-Text:            {} - {}\n",
@@ -1478,6 +1746,22 @@ fn log_text(
         read.unreadable.len(),
         if read.c2_used { format!(", {} flagged with C2 errors", read.c2.len()) } else { String::new() }
     ));
+    if !read.slowed.is_empty() {
+        // One entry per place: "16x, 8x, 4x at 0:01.03".
+        let mut at: Vec<(u32, Vec<String>)> = Vec::new();
+        for &(l, x) in &read.slowed {
+            match at.last_mut() {
+                Some((p, v)) if *p == l => v.push(format!("{x}x")),
+                _ => at.push((l, vec![format!("{x}x")])),
+            }
+        }
+        let at: Vec<String> = at.iter().map(|(l, v)| format!("{} at {}", v.join(", "), position(*l))).collect();
+        s.push_str(&format!(
+            "  Slowed down where reads kept disagreeing: {}. The speed went back up {} seconds after.\n",
+            at.join(", "),
+            SLOW_STRETCH / 75
+        ));
+    }
     if read.flush_failures > 0 {
         s.push_str(&format!(
             "  {} of the reads meant to clear the drive's cache before a re-read failed, so some re-reads may \
@@ -1488,6 +1772,9 @@ fn log_text(
     for t in tracks {
         let label = if t.number == 0 { "Hidden".to_string() } else { format!("Track {:>2}", t.number) };
         s.push_str(&format!("\n{label}  {}\n", t.path.file_name().unwrap_or_default().to_string_lossy()));
+        if let Some(at) = t.image_start {
+            s.push_str(&format!("  Starts at:        {} in the image\n", position(at)));
+        }
         if let Some(c) = t.test_crc {
             s.push_str(&format!("  Test CRC:         {c:08X}\n"));
         }
@@ -1499,6 +1786,10 @@ fn log_text(
                 _ => "",
             }
         ));
+        s.push_str(&format!("  Peak level:       {:.1} %\n", t.peak_percent()));
+        if let Some(q) = t.quality {
+            s.push_str(&format!("  Track quality:    {:.1} %\n", (q * 10.0).floor() / 10.0));
+        }
         s.push_str(&format!("  Check:            {}\n", t.check.describe()));
         if t.deemphasized {
             s.push_str("  De-emphasized:    yes (the CRC is of the audio as on the disc)\n");
@@ -1597,6 +1888,8 @@ mod tests {
         no_overread: bool,
         /// Each read starts a few samples off (no accurate stream).
         jitter: bool,
+        /// Sectors that read differently every time above 4x.
+        slow_only: Vec<u32>,
         /// How often each flaky sector has been read.
         reads: Cell<Vec<(u32, u32)>>,
     }
@@ -1627,6 +1920,7 @@ mod tests {
                 speeds: Vec::new(),
                 no_overread: false,
                 jitter: false,
+                slow_only: vec![],
                 reads: Cell::new(Vec::new()),
             }
         }
@@ -1679,6 +1973,12 @@ mod tests {
                     buf[(s - lba) as usize * SECTOR + 100] ^= 0x55;
                 }
             }
+            let fast = self.speeds.last().map_or(true, |&k| k > 4 * KBPS_1X);
+            for &s in &self.slow_only {
+                if fast && (lba..lba + n as u32).contains(&s) {
+                    buf[(s - lba) as usize * SECTOR + 9] ^= self.count(s) as u8 | 1;
+                }
+            }
             for &s in &self.c2_flaky {
                 // Damaged the same way on its first two reads: two reads
                 // agree, and only the C2 flags tell that they are wrong.
@@ -1727,6 +2027,7 @@ mod tests {
             tracks: vec![],
             deemphasize: false,
             speed: None,
+            image: false,
         }
     }
 
@@ -1821,6 +2122,87 @@ mod tests {
     }
 
     #[test]
+    fn a_spot_that_reads_well_only_slowly_is_read_slowly_then_full_speed_again() {
+        let mut d = SimDrive::new(&[3000], 0);
+        d.slow_only = vec![100];
+        let dir = tempfile::tempdir().unwrap();
+        let rep = rip(&mut d, &opts(dir.path(), 0), &mut |_| {}, &|| false).unwrap();
+        assert!(rep.ok, "{}", rep.log_text);
+        assert_eq!(read_all(&rep.tracks[0].path), d.audio);
+        // 16x, 8x, then 4x, where it reads well; full speed again later.
+        let x = |k: u16| k * KBPS_1X;
+        assert_eq!(d.speeds, vec![x(16), x(8), x(4), MAX_SPEED, MAX_SPEED], "{:?}", d.speeds);
+        assert!(
+            rep.log_text.contains("Slowed down where reads kept disagreeing: 16x, 8x, 4x at 0:01.03."),
+            "{}",
+            rep.log_text
+        );
+        assert!(rep.tracks[0].quality.unwrap() < 100.0);
+
+        // Without slowing down, it never settles.
+        let mut d = SimDrive::new(&[3000], 0);
+        d.slow_only = vec![100];
+        let dir = tempfile::tempdir().unwrap();
+        let mut o = opts(dir.path(), 0);
+        o.read.slow_down = false;
+        let rep = rip(&mut d, &o, &mut |_| {}, &|| false).unwrap();
+        assert!(!rep.ok);
+        assert_eq!(rep.tracks[0].check, Check::Problems);
+        assert!(rep.log_text.contains("Speed reduction:    off"));
+    }
+
+    /// Music-like CD audio (two tones, stereo) for `sectors` sectors.
+    fn tones(sectors: usize) -> Vec<u8> {
+        (0..sectors * SAMPLES_PER_SECTOR)
+            .flat_map(|i| {
+                let t = i as f64 / 44100.0;
+                let l = 0.4 * (2.0 * std::f64::consts::PI * 440.0 * t).sin();
+                let r = 0.3 * (2.0 * std::f64::consts::PI * 277.0 * t + 1.0).sin();
+                [l, r].into_iter().flat_map(|v| ((v * 32767.0) as i16).to_le_bytes())
+            })
+            .collect()
+    }
+
+    #[test]
+    fn unreadable_sectors_are_repaired_from_the_audio_around_them() {
+        for image in [false, true] {
+            let mut d = SimDrive::new(&[100, 300], 0);
+            d.audio = tones(400);
+            d.dead = vec![250];
+            let dir = tempfile::tempdir().unwrap();
+            let mut o = opts(dir.path(), 6);
+            o.image = image;
+            let rep = rip(&mut d, &o, &mut |_| {}, &|| false).unwrap();
+            assert!(!rep.ok);
+            let t = &rep.tracks[1];
+            assert_eq!(t.unreadable, vec!["0:02.00".to_string()], "{}", rep.log_text);
+            let fixed = crate::repair::repair_rip(&rep.log).unwrap();
+            assert_eq!(fixed.len(), 1);
+            assert!(matches!(fixed[0].spots[..], [crate::repair::SpotResult::Repaired(_)]), "{:?}", fixed[0].spots);
+            let out = read_all(&fixed[0].output);
+            let ripped = read_all(&t.path);
+            assert_eq!(out.len(), ripped.len());
+            // The track's sector 150 (disc sector 250) came out silent; read
+            // with offset 6 on a drive with none, it starts 6 samples early.
+            let base = if image { 100 * SECTOR } else { 0 };
+            let bad = base + 150 * SECTOR - 6 * 4..base + 151 * SECTOR - 6 * 4;
+            assert!(ripped[bad.clone()].iter().all(|&b| b == 0));
+            assert_eq!(&out[..bad.start], &ripped[..bad.start]);
+            assert_eq!(&out[bad.end..], &ripped[bad.end..]);
+            // Filled in close to what the disc holds (offset-corrected truth).
+            let truth = &d.audio[bad.start - base + 100 * SECTOR + 24..bad.end - base + 100 * SECTOR + 24];
+            let err = out[bad.clone()]
+                .chunks_exact(2)
+                .zip(truth.chunks_exact(2))
+                .map(|(a, b)| (i16::from_le_bytes([a[0], a[1]]) as i32 - i16::from_le_bytes([b[0], b[1]]) as i32).abs())
+                .max()
+                .unwrap();
+            assert!(err < 300, "largest error {err} (of 32767)");
+            assert!(fixed[0].output.parent().unwrap().ends_with("Repaired"));
+        }
+    }
+
+    #[test]
     fn rip_corrects_the_offset_and_writes_identical_tracks() {
         // A drive that delivers audio 30 samples late, corrected with +30.
         let mut d = SimDrive::new(&[100, 160, 90], 30);
@@ -1839,8 +2221,14 @@ mod tests {
             assert_eq!(t.crc32, crc32fast::hash(&got));
             assert_eq!(t.test_crc, Some(t.crc32));
             assert_eq!(t.check, Check::Verified);
+            let peak = got.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]).unsigned_abs() as u32).max();
+            assert_eq!(Some(t.peak), peak);
+            // Only track 2 (sector 120) had to be read again.
+            assert_eq!(t.quality.unwrap() < 100.0, i == 1, "track {}: {:?}", i + 1, t.quality);
         }
         assert!(rep.ok, "{}", rep.log_text);
+        assert!(rep.log_text.contains("Track quality:    100.0 %"), "{}", rep.log_text);
+        assert!(rep.log_text.contains("Peak level:       100.0 %"), "{}", rep.log_text);
         assert!(rep.log_text.contains("Read offset:        +30 samples"));
         assert!(rep.log_text.contains("Overread:           into the lead-out"), "{}", rep.log_text);
         assert!(rep.log_text.contains("Accurate stream:    yes"));

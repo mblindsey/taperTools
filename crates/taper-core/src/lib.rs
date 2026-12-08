@@ -103,6 +103,7 @@ pub mod profile;
 pub mod project;
 pub mod recenter;
 pub mod render;
+pub mod repair;
 pub mod resample;
 pub mod rip;
 pub mod setlists;
