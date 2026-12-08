@@ -14,9 +14,26 @@ use taper_core::project::{PlannedTrack, Show as SavedShow};
 /// A setlist found online, or why not.
 type Lookup = Result<Setlist, String>;
 
+/// An online abbreviation lookup's answer: band, abbreviation, where it
+/// came from, and notes on lookups that failed.
+type AbbrAnswer = (String, String, String, Vec<String>);
+
 #[derive(Default)]
 pub(crate) struct ShowState {
     pub artist: String,
+    /// The band's abbreviation for file and folder names.
+    pub abbr: String,
+    /// The abbreviation was filled in by TaperTools (not typed), so it
+    /// follows the artist.
+    pub abbr_auto: bool,
+    /// Where the abbreviation came from ("built-in list", "etree wiki").
+    pub abbr_source: String,
+    /// The band the abbreviation was filled in for.
+    abbr_for: String,
+    /// What goes after the date in file and folder names.
+    pub name_extra: String,
+    /// An online abbreviation lookup: (band, abbreviation, where from, notes).
+    abbr_rx: Option<Receiver<AbbrAnswer>>,
     /// Album title for the tags; empty uses "date venue".
     pub album: String,
     pub date: String,
@@ -206,6 +223,78 @@ impl ShowState {
         });
     }
 
+    /// Look the band's abbreviation up online (the etree wiki's list, then
+    /// the Live Music Archive) in the background.
+    pub fn lookup_abbr(&mut self, ctx: &egui::Context, store: &taper_core::profile::Store) {
+        let band = self.artist.trim().to_string();
+        if band.is_empty() || self.abbr_rx.is_some() {
+            return;
+        }
+        let store = store.clone();
+        let (tx, rx) = channel();
+        self.abbr_rx = Some(rx);
+        self.abbr_source = "looking it up…".into();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let (a, src, notes) = taper_core::bands::resolve(&store, &band, true);
+            let _ = tx.send((band, a, src.label().to_string(), notes));
+            ctx.request_repaint();
+        });
+    }
+
+    /// Take a finished abbreviation lookup, if it's still for this band.
+    pub fn poll_abbr(&mut self) {
+        let Some(rx) = &self.abbr_rx else { return };
+        match rx.try_recv() {
+            Ok((band, a, src, notes)) => {
+                self.abbr_rx = None;
+                if band == self.artist.trim() {
+                    self.abbr = a;
+                    self.abbr_auto = true;
+                    self.abbr_source = if notes.is_empty() { src } else { format!("{src}; {}", notes.join("; ")) };
+                } else {
+                    self.abbr_source.clear();
+                }
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.abbr_rx = None;
+                self.abbr_source.clear();
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
+        }
+    }
+
+    /// Keep an abbreviation TaperTools filled in up to date with the
+    /// artist, without going online: your list, the built-in list, or the
+    /// band's initials. A typed one is left alone.
+    pub fn sync_abbr(&mut self, store: &taper_core::profile::Store) {
+        if !(self.abbr_auto || self.abbr.trim().is_empty()) || self.abbr_rx.is_some() {
+            return;
+        }
+        let band = self.artist.trim();
+        let (a, src) = if band.is_empty() {
+            (String::new(), String::new())
+        } else {
+            match taper_core::bands::resolve_offline(store, band) {
+                Some((a, s)) => (a, s.label().to_string()),
+                None => {
+                    (taper_core::bands::initials(band), taper_core::bands::AbbrSource::Initials.label().to_string())
+                }
+            }
+        };
+        // An online answer for this band stays until the artist changes.
+        let online = self.abbr_source.starts_with("etree") || self.abbr_source.starts_with("Live Music");
+        if online && self.abbr_for == band {
+            return;
+        }
+        if self.abbr != a || self.abbr_source != src {
+            self.abbr = a;
+            self.abbr_source = src;
+        }
+        self.abbr_auto = true;
+        self.abbr_for = band.to_string();
+    }
+
     /// Take a finished lookup: fill the setlist and any empty details.
     pub fn poll_setlist(&mut self) {
         let Some(rx) = &self.rx else { return };
@@ -312,6 +401,10 @@ impl App {
                     if let Some(st) = self.current_profile().and_then(|p| p.info_style.clone()) {
                         self.show.style = st;
                     }
+                    // And so do its file and folder names.
+                    if let Some(n) = self.current_profile().and_then(|p| p.naming.clone()) {
+                        self.render.naming = n;
+                    }
                 }
             });
             egui::CollapsingHeader::new("Edit profiles")
@@ -326,12 +419,76 @@ impl App {
             let profile = self.current_profile().cloned();
             let saved_site = self.store.band_sites.get(self.show.artist.trim()).cloned();
             let cursor_note = self.cursor_note();
+            self.show.poll_abbr();
+            self.show.sync_abbr(&self.store);
+            let mut lookup_abbr = false;
+            let mut save_abbr = None;
+            let sample_track = {
+                let parts = self.name_parts();
+                let n = &self.render.naming;
+                let t = taper_core::naming::TrackParts { track: 1, ..Default::default() };
+                (n.folder(&parts), n.track(&parts, &t))
+            };
+            let naming = &mut self.render.naming;
             let s = &mut self.show;
             let mut art_problem = None;
             let mut remember_site = None;
             let hint = |v: &Option<String>| v.clone().unwrap_or_default();
             egui::Grid::new("show-grid").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
                 field(ui, "Artist", "show.artist", &mut s.artist);
+                ui.label("Abbreviation").help("show.abbr");
+                ui.horizontal(|ui| {
+                    let r = ui
+                        .add(egui::TextEdit::singleline(&mut s.abbr).hint_text("goose").desired_width(90.0))
+                        .help("show.abbr");
+                    if r.changed() {
+                        s.abbr_auto = false;
+                        s.abbr_source.clear();
+                    }
+                    if r.lost_focus() && !s.abbr_auto && !s.abbr.trim().is_empty() && !s.artist.trim().is_empty() {
+                        save_abbr = Some((s.artist.trim().to_string(), s.abbr.trim().to_string()));
+                    }
+                    if !s.abbr_source.is_empty() {
+                        ui.weak(format!("from {}", s.abbr_source));
+                    }
+                    if ui
+                        .add_enabled(!s.artist.trim().is_empty(), egui::Button::new("Look up online"))
+                        .help("show.abbr")
+                        .clicked()
+                    {
+                        lookup_abbr = true;
+                    }
+                });
+                ui.end_row();
+                ui.label("Name extra").help("show.name_extra");
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut s.name_extra)
+                            .hint_text("early, late, a mic name")
+                            .desired_width(140.0),
+                    )
+                    .help("show.name_extra");
+                    for (label, id, sep) in [
+                        ("before", "extra-before", &mut naming.extra_before),
+                        ("after", "extra-after", &mut naming.extra_after),
+                    ] {
+                        ui.weak(label);
+                        egui::ComboBox::from_id_salt(id)
+                            .width(56.0)
+                            .selected_text(sep.label())
+                            .show_ui(ui, |ui| {
+                                for v in taper_core::naming::Separator::ALL {
+                                    ui.selectable_value(sep, v, v.label());
+                                }
+                            })
+                            .response
+                            .help("show.name_extra");
+                    }
+                    if !sample_track.0.is_empty() {
+                        ui.weak(format!("{}/{}", sample_track.0, sample_track.1));
+                    }
+                });
+                ui.end_row();
                 ui.label("Date").help("show.date");
                 ui.add(egui::TextEdit::singleline(&mut s.date).hint_text("yyyy-mm-dd").desired_width(f32::INFINITY))
                     .help("show.date");
@@ -490,6 +647,21 @@ impl App {
             )
             .help("show.songs");
             ui.weak("The Editor's split list names your tracks from these songs (its Fill names button).");
+            if lookup_abbr {
+                let store = self.store.clone();
+                self.show.lookup_abbr(ctx, &store);
+            }
+            if let Some((band, abbr)) = save_abbr {
+                let abbr = taper_core::naming::sanitize(&abbr).to_lowercase();
+                if !abbr.is_empty() && self.store.abbreviations.get(&band) != Some(&abbr) {
+                    self.store.abbreviations.insert(band.clone(), abbr.clone());
+                    self.status = match self.store.save() {
+                        Ok(()) => format!("Saved {abbr} as the abbreviation for {band}"),
+                        Err(e) => format!("Could not save: {e}"),
+                    };
+                    self.show.abbr_source = "your list".into();
+                }
+            }
             if let Some((band, site)) = remember_site {
                 self.store.band_sites.insert(band.clone(), site);
                 self.status = match self.store.save() {

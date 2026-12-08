@@ -14,7 +14,6 @@ use taper_core::checksum::{self, ChecksumKind, Status};
 use taper_core::flac::{FlacOptions, VerifyOutcome};
 use taper_core::infofile;
 use taper_core::naming::{self, ShowDate, ShowName, YearStyle};
-use taper_core::online;
 use taper_core::ops::{self, BreakShift, CmpResult, FixOptions, OutputSpec, SplitNames};
 use taper_core::profile::{Profile, Store};
 use taper_core::setlists::{self, Keys, Options as SetlistOptions};
@@ -274,7 +273,7 @@ enum Cmd {
     /// Look up a band's taper abbreviation (gd, ph, wsp...)
     Abbr {
         band: String,
-        /// Ask the Live Music Archive when the band isn't in your or the built-in list
+        /// Ask the etree wiki's list, then the Live Music Archive, when the band isn't in your or the built-in list
         #[arg(long)]
         online: bool,
         /// Save this abbreviation for the band in your own list
@@ -489,9 +488,23 @@ struct RenderArgs {
     /// A text file with one track name per line (end a name with > for a segue)
     #[arg(long)]
     titles: Option<PathBuf>,
-    /// File names: %n track number, %t title, %p performer (default "%n %t")
+    /// Track file names, as wildcards: {abbr} {date} {extra} {disc} {set} {track} {title} {artist}
+    /// (default "{abbr}{date}{extra}{disc}{set}t{track}", which gives goose2026-11-04t01)
     #[arg(short = 'n', long)]
     names: Option<String>,
+    /// The show folder's name, as wildcards (default "{abbr}{date}{extra}"; {format} adds flac16 or flac24).
+    /// Not used with --dir, which names the folder itself
+    #[arg(long)]
+    folder: Option<String>,
+    /// The band's abbreviation for file and folder names (default: your list, the built-in list, or initials)
+    #[arg(long)]
+    abbr: Option<String>,
+    /// The Name extra: what goes after the date in file and folder names (early, late, a mic name)
+    #[arg(long)]
+    extra: Option<String>,
+    /// Put set numbers in track names (s1t01), counting tracks from 01 in each set
+    #[arg(long)]
+    set_numbers: bool,
     /// The band or performer (for the tags, the info file and the folder name)
     #[arg(long)]
     artist: Option<String>,
@@ -507,7 +520,7 @@ struct RenderArgs {
     /// Taper profile to fill in source, lineage and taper (default: the project's, or your default)
     #[arg(short = 'P', long)]
     profile: Option<String>,
-    /// Output folder (default: the project's, or a folder named after the show next to the recording)
+    /// Output folder, used as named (default: the project's, or a folder named by --folder next to the recording)
     #[arg(short = 'd', long)]
     dir: Option<PathBuf>,
     /// Output format: flac, wav, aiff, wv, ape, shn, tta, alac, or (for listening copies) mp3, ogg, opus
@@ -2806,9 +2819,20 @@ fn render_project(a: &RenderArgs) -> Result<taper_core::project::Project> {
         (&mut show.date, &a.date),
         (&mut show.venue, &a.venue),
         (&mut show.city, &a.city),
+        (&mut show.abbr, &a.abbr),
+        (&mut show.name_extra, &a.extra),
     ] {
         if let Some(v) = v {
             *field = v.clone();
+        }
+    }
+    if show.abbr.trim().is_empty() && !show.artist.trim().is_empty() {
+        // Your own list first; the core falls back to the built-in list
+        // and the band's initials.
+        if let Ok(store) = Store::load() {
+            if let Some((x, _)) = taper_core::bands::resolve_offline(&store, &show.artist) {
+                show.abbr = x;
+            }
         }
     }
     let r = &mut p.render;
@@ -2840,8 +2864,12 @@ fn render_project(a: &RenderArgs) -> Result<taper_core::project::Project> {
         };
     }
     if let Some(n) = &a.names {
-        r.file_names = n.clone();
+        r.naming.file_names = n.clone();
     }
+    if let Some(f) = &a.folder {
+        r.naming.folder_names = f.clone();
+    }
+    r.naming.set_numbers |= a.set_numbers;
     r.md5 |= a.md5;
     r.ffp &= !a.no_ffp;
     r.cue |= a.write_cue;
@@ -2885,6 +2913,10 @@ fn render_cmd(a: RenderArgs) -> Result<bool> {
         let fmt = taper_core::render::output_format(&p.recording.layout, &opts)?;
         println!("writes:    {}", p.render.format_line(Some(fmt)).unwrap_or_default());
         println!("into:      {}", folder.display());
+        let (errors, warnings) = taper_core::project::name_problems(&p.render.naming, &p.track_paths(&folder));
+        for w in errors.iter().chain(&warnings) {
+            println!("names:     {w}");
+        }
         let marks = p.marks();
         let show_end = p.trim.end_in(rec_frames);
         if p.trim.is_set(rec_frames) {
@@ -3392,22 +3424,11 @@ fn setlist_cmd(
 
 /// Resolve an abbreviation, going online if asked; prints where it came from.
 fn resolve_abbr(store: &Store, band: &str, online_ok: bool) -> Result<(String, &'static str)> {
-    use taper_core::bands::{self, AbbrSource};
-    if let Some((a, src)) = bands::resolve_offline(store, band) {
-        return Ok((a, if src == AbbrSource::Yours { "your list" } else { "built-in list" }));
+    let (a, src, notes) = taper_core::bands::resolve(store, band, online_ok);
+    for n in notes {
+        eprintln!("note: {n}");
     }
-    if online_ok {
-        match online::lookup_lma_band(band) {
-            Ok(Some(b)) => {
-                if let Some(a) = b.abbreviation {
-                    return Ok((a, "Live Music Archive"));
-                }
-            }
-            Ok(None) => eprintln!("note: {band} has no Live Music Archive collection"),
-            Err(e) => eprintln!("warning: Live Music Archive lookup failed: {e:#}"),
-        }
-    }
-    Ok((bands::initials(band), "initials (not an established abbreviation)"))
+    Ok((a, src.label()))
 }
 
 fn abbr_cmd(band: &str, online_ok: bool, set: Option<String>) -> Result<bool> {

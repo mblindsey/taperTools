@@ -71,9 +71,12 @@ taper render show.ttproj -f mp3 -d ~/Music/mp3s --no-project
 taper render show.ttproj --dry-run     # list what it would write
 ```
 
-Options change only what they name: `-f` the format, `-d` the folder, `-b`
-and `-r` the bit depth and sample rate, `--start` and `--end` the trims,
-`--force` replaces tracks already there. Everything else (the splits and
+Options change only what they name: `-f` the format, `-d` the exact
+folder, `-n` and `--folder` the [file and folder name
+patterns](render.md#file-names), `--abbr` and `--extra` the abbreviation
+and [Name extra](show-info.md#name-extra), `--set-numbers` set numbers in
+track names, `-b` and `-r` the bit depth and sample rate, `--start` and
+`--end` the trims, `--force` replaces tracks already there. Everything else (the splits and
 their fades, the processing, the show details) comes from the project;
 change those in the app.
 

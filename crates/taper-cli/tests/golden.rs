@@ -103,7 +103,7 @@ fn steps() -> Vec<(&'static str, Vec<&'static str>)> {
         ("split/split-02.wav", vec![]),
         // A full render: tracks, tags, checksums.
         (
-            "release/01 One.flac",
+            "release/tb2024-05-04t01.flac",
             vec![
                 "render",
                 "field.wav",
@@ -126,7 +126,7 @@ fn steps() -> Vec<(&'static str, Vec<&'static str>)> {
                 "--no-project",
             ],
         ),
-        ("release/02 Two.flac", vec![]),
+        ("release/tb2024-05-04t02.flac", vec![]),
         ("release/release.ffp", vec![]),
     ]
 }

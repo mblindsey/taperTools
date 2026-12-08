@@ -780,11 +780,35 @@ tip = "Where the tracks go, how they're named, and what is written with them."
 doc = "render.md#output-folder"
 
 [render.out_dir]
-tip = "The folder for the finished tracks. By default a new folder named after the show, next to the recording."
+tip = "The exact folder for the tracks, set with taper render --dir. Use a named folder instead goes back to a folder named by Folder name."
 doc = "render.md#output-folder"
 
+[render.save_in]
+tip = "Where the show's folder is made. By default next to the recording."
+doc = "render.md#output-folder"
+
+[render.folder_names]
+tip = "The show folder's name, as wildcards. The default gives goose2026-11-04; the etree preset adds the format (goose2026-11-04.flac24). The info file, ffp and md5 take this name, without the format."
+doc = "render.md#folder-name"
+
 [render.file_names]
-tip = "How the track files are named: %n track number, %t title, %p performer."
+tip = "How the track files are named, as wildcards. The default gives goose2026-11-04t01, with d1 and s1 added when discs or set numbers are on. Song titles stay out of file names unless you add {title}."
+doc = "render.md#file-names"
+
+[render.set_numbers]
+tip = "Put the set in track names (goose2026-11-04s2t01), with tracks numbered from 01 in each set. An encore counts as part of the set before it."
+doc = "render.md#file-names"
+
+[render.title_case]
+tip = "How {title} and {artist} are written in file names: lowercase (loose_ends-butter_rum) or as typed (Loose_Ends-Butter_Rum)."
+doc = "render.md#titles-in-file-names"
+
+[render.two_digit_year]
+tip = "26-11-04 instead of 2026-11-04 in track names, the older etree style. Folders always get four digits, as archive.org asks."
+doc = "render.md#file-names"
+
+[render.save_naming]
+tip = "Keep these file and folder names in the profile chosen on Show info, for its next shows."
 doc = "render.md#file-names"
 
 [render.tags]
@@ -1189,6 +1213,14 @@ doc = "show-info.md#show-details"
 [show.artist]
 tip = "The band or performer. Also used to look up the setlist."
 doc = "show-info.md#show-details"
+
+[show.abbr]
+tip = "The band's abbreviation that starts file and folder names (goose, gd, ph). Filled in from your list, the built-in list or the band's initials; Look up online asks the etree wiki and the Live Music Archive. One you type is saved to your list for the band."
+doc = "show-info.md#abbreviation"
+
+[show.name_extra]
+tip = "Something to add after the date in file and folder names, such as early, late or a mic name, and what goes before and after it (none, -, . or _)."
+doc = "show-info.md#name-extra"
 
 [show.date]
 tip = "The show date, best as YYYY-MM-DD (1977-05-08). Also used to look up the setlist. Filled in from the file's tags or a taper-style name such as gd1977-05-08 when it can be."
