@@ -316,6 +316,11 @@ const TAPERS_SECTION_AUDIO: &[&str] = &["flac", "wav", "wave", "aif", "aiff", "a
 /// refuses MP3s next to lossless files). The Taper's Section also takes
 /// only FLAC, WAV and AIFF, expects an info file (.txt), and asks for FLAC
 /// fingerprints (.ffp) where it can have them.
+///
+/// WAV files get a warning for either place: archive.org doesn't carry a
+/// WAV file's tags over to its MP3 and Ogg copies, so they come out
+/// without track titles. Uploaders reported this on archive.org's forums (posts
+/// 41069 and 429223); FLAC's tags carry over to the copies.
 pub fn files(folder: &Path, destination: Destination) -> Result<Files> {
     let place = destination.name();
     let ts = destination == Destination::TapersSection;
@@ -324,6 +329,7 @@ pub fn files(folder: &Path, destination: Destination) -> Result<Files> {
     let (mut flac, mut txt, mut ffp) = (false, false, false);
     let mut odd_names = Vec::new();
     let mut other_lossless = Vec::new();
+    let mut wav = 0;
     for f in super::folder_files(folder)? {
         let ext = f.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
         let name = f.to_string_lossy().to_string();
@@ -359,6 +365,7 @@ pub fn files(folder: &Path, destination: Destination) -> Result<Files> {
         }
         match ext.as_str() {
             "flac" => flac = true,
+            "wav" | "wave" => wav += 1,
             "txt" => txt = true,
             "ffp" => ffp = true,
             _ => {}
@@ -376,6 +383,13 @@ pub fn files(folder: &Path, destination: Destination) -> Result<Files> {
             odd_names.len(),
             if odd_names.len() == 1 { " has" } else { "s have" },
             odd_names.join(", ")
+        ));
+    }
+    if wav > 0 {
+        out.warnings.push(format!(
+            "{wav} WAV file{}: archive.org's MP3 and Ogg copies of WAV files come out without track titles or \
+             other tags. FLAC keeps them: convert first (Tools › Convert), or upload anyway.",
+            if wav == 1 { "" } else { "s" }
         ));
     }
     if audio == 0 {
@@ -760,6 +774,28 @@ mod tests {
         assert!(f.problems.iter().any(|p| p.contains("kx2024-09-20t02.shn")), "{:?}", f.problems);
         // The LMA takes SHN, and doesn't ask for an info file.
         assert!(files(dir, Destination::Lma).unwrap().problems.is_empty());
+    }
+
+    #[test]
+    fn wav_files_get_a_tags_warning() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        std::fs::write(dir.join("kx2024-09-20.txt"), b"x").unwrap();
+        std::fs::write(dir.join("kx2024-09-20t01.wav"), b"x").unwrap();
+        std::fs::write(dir.join("kx2024-09-20t02.WAV"), b"x").unwrap();
+        for dest in [Destination::Lma, Destination::TapersSection] {
+            let f = files(dir, dest).unwrap();
+            // A warning, not a problem: both places take WAV.
+            assert!(f.problems.is_empty(), "{:?}", f.problems);
+            assert_eq!(f.warnings.len(), 1, "{:?}", f.warnings);
+            assert!(f.warnings[0].starts_with("2 WAV files:"), "{}", f.warnings[0]);
+            assert!(f.warnings[0].contains("track titles"), "{}", f.warnings[0]);
+        }
+        // FLAC alone gets no such warning.
+        let flac = tempfile::tempdir().unwrap();
+        std::fs::write(flac.path().join("kx2024-09-20t01.flac"), b"x").unwrap();
+        let f = files(flac.path(), Destination::Lma).unwrap();
+        assert!(!f.warnings.iter().any(|w| w.contains("WAV")), "{:?}", f.warnings);
     }
 
     #[test]
