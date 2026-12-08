@@ -19,6 +19,18 @@
 - Rip logs end with a **checksum** of their text; **Check a rip log…**
   (`--check-log`) shows a log edited or damaged after the rip.
 
+### Fixed: Show info paste, tooltips and segue marks
+- Pasting text copied in another app (a text editor, a browser) into any
+  box works again, and copying out of TaperTools reaches other apps. The
+  app was built without the system clipboard, so copy and paste only
+  worked inside TaperTools.
+- Tooltips no longer pop up while another app is in front of TaperTools.
+  The mouse is ignored over a window in the background, except that the
+  scroll wheel still scrolls it.
+- A segue marked in Show info's setlist (by **mark segues >** or typed)
+  now reaches the info file preview and the rendered info file, also
+  when the Editor's split names were filled in before the mark was there.
+
 ### Changed: CI does less repeated work
 - A pull request runs CI once instead of twice (pushes to its branch no
   longer start a second run), and one that changes only documentation runs

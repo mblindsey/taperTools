@@ -106,6 +106,13 @@ yourself, one song per line. End a line with ` >` when the song runs
 straight into the next. **mark segues >** adds those marks to a setlist
 that's looked up.
 
+The info file shows a segue on a track whose name ends in ` >`, or whose
+name matches a song marked ` >` in this box. So split names filled in
+before you ticked **mark segues >** (or fixed a mark here) still get their
+marks, without filling the names again. When a song is played twice, the
+first track with that name takes the first mark, and so on in order. File
+names never carry the mark.
+
 The Editor's split list names your tracks from these songs (its
 [Fill names](editor.md#setlist) button).
 
@@ -127,3 +134,4 @@ The box at the bottom shows the info file as Render would write it now:
 these details, your profile, the track list from the Editor's splits (with
 times) and the notes. The checksum files are added when Render makes them.
 To change it, change the details above or the track names in the Editor.
+You can select text in it and copy it to another app.
