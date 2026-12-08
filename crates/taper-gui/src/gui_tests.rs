@@ -189,6 +189,41 @@ fn editor_in_theme(choice: crate::theme::Choice, shot: &str) {
     snapshot(&mut h, shot);
 }
 
+/// Makes the guide's picture of the retro themes, `themes-retro.png`: the
+/// Editor's lanes and mixer in each, side by side in menu order. Run by
+/// hand on Linux, then look at it:
+/// `cargo test -p taper-gui docs_theme_pictures -- --ignored`.
+#[test]
+#[ignore]
+fn docs_theme_pictures() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("show.wav");
+    cd_wav(&f, 44100 * 5, 4);
+    let (w, h, gap) = (424u32, 540u32, 8u32);
+    let n = crate::theme::Choice::RETRO.len() as u32;
+    let mut sheet = image::RgbaImage::from_pixel(w * n + gap * (n - 1), h, image::Rgba([255, 255, 255, 255]));
+    for (i, choice) in crate::theme::Choice::RETRO.into_iter().enumerate() {
+        let mut hs = app();
+        hs.state_mut().appearance.choice = choice;
+        add_files(&mut hs, std::slice::from_ref(&f));
+        click(&mut hs, "Editor");
+        for _ in 0..200 {
+            hs.step();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        hs.hover_at(egui::pos2(1350.0, 890.0));
+        hs.run();
+        let img = hs.render().unwrap();
+        // The lanes (from the overview strip) down to the mixer's foot.
+        let crop = image::imageops::crop_imm(&img, 388, 225, w, h).to_image();
+        image::imageops::replace(&mut sheet, &crop, i64::from(i as u32 * (w + gap)), 0);
+    }
+    let sheet =
+        image::imageops::resize(&sheet, sheet.width() * 3 / 5, h * 3 / 5, image::imageops::FilterType::Lanczos3);
+    let images = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/src/images");
+    sheet.save(images.join("themes-retro.png")).unwrap();
+}
+
 /// In the light theme the Editor's lanes and the mixer stay dark, like a
 /// mixing desk; a retro theme paints them in its own colours.
 #[test]
