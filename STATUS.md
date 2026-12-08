@@ -48,10 +48,12 @@ There are no GitHub issues yet; the IDs below are from the review triage.
    handle (K-2).
 3. Plugin hosting: re-read latency after `restartComponent` (P14), Windows
    mixed-DPI windows (P10), X11 resize read-back (P13).
-4. Library diagnostics channel so `taper-core` stops using `eprintln!` (L3).
-5. Mac runners: Intel runners are being phased out by GitHub; plan to move
+4. Shorten parity in CI: SPEC.md requires output byte-identical to the
+   original `shorten`; add it to `reference.rs`.
+5. Library diagnostics channel so `taper-core` stops using `eprintln!` (L3).
+6. Mac runners: Intel runners are being phased out by GitHub; plan to move
    packaging back to Apple Silicon runners before they go.
-6. Smaller deferred items: VST3 threading, symlink reads, project version,
+7. Smaller deferred items: VST3 threading, symlink reads, project version,
    MSRV, `cargo audit` (FU-3..5); path canonicalization on Windows/macOS
    (L7); upload retry vs Stop (L9).
 
