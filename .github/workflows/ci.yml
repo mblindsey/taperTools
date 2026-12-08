@@ -150,7 +150,7 @@ jobs:
       # difference for a person to look at.
       - name: Keep differing GUI screenshots
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: gui-snapshots-${{ runner.os }}
           path: |
