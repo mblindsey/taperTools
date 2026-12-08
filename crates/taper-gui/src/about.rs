@@ -17,6 +17,35 @@ const LICENSE: &str = include_str!("../../../LICENSE");
 const NOTICES: &str = include_str!("../../../THIRD_PARTY_NOTICES.md");
 const REPO: &str = env!("CARGO_PKG_REPOSITORY");
 
+/// The app icon, a DAT cassette (made by `ci/icons/make_icons.py`).
+const ICON_128: &[u8] = include_bytes!("../assets/icon/tapertools-128.png");
+/// The window and taskbar icon. On macOS eframe also puts it in the Dock,
+/// so there it's the rounded-square tile that the app bundle uses.
+const WINDOW_ICON: &[u8] = if cfg!(target_os = "macos") {
+    include_bytes!("../assets/icon/tapertools-macos.png")
+} else {
+    include_bytes!("../assets/icon/tapertools-256.png")
+};
+
+/// The icon for the app's windows.
+pub fn window_icon() -> egui::IconData {
+    eframe::icon_data::from_png_bytes(WINDOW_ICON).unwrap_or_default()
+}
+
+/// The icon as a texture, for the About window. Loaded once.
+fn icon_texture(ctx: &egui::Context) -> Option<egui::TextureHandle> {
+    let id = egui::Id::unique("about-icon-texture");
+    if let Some(t) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
+        return Some(t);
+    }
+    let img = image::load_from_memory(ICON_128).ok()?.to_rgba8();
+    let size = [img.width() as usize, img.height() as usize];
+    let color = egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw());
+    let t = ctx.load_texture("about-icon", color, egui::TextureOptions::LINEAR);
+    ctx.data_mut(|d| d.insert_temp(id, t.clone()));
+    Some(t)
+}
+
 /// Which version and build of TaperTools this is.
 #[derive(Clone, Debug)]
 pub struct BuildInfo {
@@ -173,6 +202,9 @@ fn contents(ui: &mut egui::Ui, state: &mut AboutState) {
     let b = &state.build;
     ui.set_width(480.0);
     ui.vertical_centered(|ui| {
+        if let Some(t) = icon_texture(ui.ctx()) {
+            ui.add(egui::Image::new(&t).fit_to_exact_size(egui::vec2(96.0, 96.0)));
+        }
         ui.heading(egui::RichText::new("TaperTools").strong().size(24.0));
         ui.label("Gets concert tapes ready to share.");
         ui.add_space(6.0);
@@ -276,6 +308,13 @@ mod tests {
         assert_eq!(BuildInfo::current().version, env!("CARGO_PKG_VERSION"));
         assert!(LICENSE.contains("GNU GENERAL PUBLIC LICENSE"));
         assert!(NOTICES.starts_with("# Third-party notices"));
+    }
+
+    #[test]
+    fn icons_decode() {
+        let i = window_icon();
+        assert!(i.width >= 256 && i.height == i.width, "{}x{}", i.width, i.height);
+        assert_eq!(image::load_from_memory(ICON_128).unwrap().width(), 128);
     }
 
     /// The macOS About panel and the guide carry the same copyright line.

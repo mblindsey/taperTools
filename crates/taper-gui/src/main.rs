@@ -56,7 +56,10 @@ fn main() -> eframe::Result {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size(layout.window_size())
             .with_min_inner_size([760.0, 480.0])
-            .with_drag_and_drop(true),
+            .with_drag_and_drop(true)
+            .with_icon(about::window_icon())
+            // Matches tapertools.desktop, so Wayland desktops show its icon.
+            .with_app_id("tapertools"),
         ..Default::default()
     };
     // Files given on the command line (or dropped on the app icon) start in

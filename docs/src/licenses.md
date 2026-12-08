@@ -2,8 +2,8 @@
 
 ## About TaperTools {#about}
 
-**Help › About TaperTools** shows which version you have and where it came
-from:
+**Help › About TaperTools** shows the app's icon (a DAT cassette labelled
+TaperTools), which version you have and where it came from:
 
 - the **version** (such as 0.1.9) and the **build**: the commit it was built
   from, for copies built by the project, and your platform. **Copy version

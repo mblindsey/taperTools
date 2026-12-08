@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=TaperTools
+Comment=Get concert tapes ready to share
+Exec=tapertools %F
+Icon=tapertools
+Terminal=false
+Categories=AudioVideo;Audio;
+StartupWMClass=tapertools
