@@ -1,7 +1,8 @@
-//! Light and dark mode.
+//! Light and dark mode, and the retro themes.
 //!
 //! The Theme setting (the button beside Help in the tab bar) is System,
-//! Light or Dark, kept in `appearance.toml` in the settings folder. System,
+//! Light, Dark or one of the retro themes ([`retro`]), kept in
+//! `appearance.toml` in the settings folder. System,
 //! the default, follows the computer's own setting and switches with it
 //! while the app is open:
 //! - macOS and Windows: eframe reads the system theme and is told when it
@@ -11,37 +12,60 @@
 //!   and most other desktops answer) every couple of seconds. With no
 //!   portal, or no preference set there, the app is dark.
 //!
-//! The editor's waveform lanes and the mixer dock are dark in both themes,
-//! like a mixing desk; the colours of text on the window's own background
-//! (warnings, errors) come from [`warn`] and [`error`] so they stay
-//! readable on light and dark backgrounds alike.
+//! The editor's waveform lanes and the mixer dock paint themselves in the
+//! [`desk`] colours: dark in both standard themes, like a mixing desk, and
+//! the retro theme's own colours otherwise, with clip red always the same.
+//! The colours of text on the window's own background (warnings, errors)
+//! come from [`warn`] and [`error`] so they stay readable on light and dark
+//! backgrounds alike.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Arc;
 
-use eframe::egui::{self, Color32, ThemePreference};
+use std::cell::Cell;
+
+use eframe::egui::{self, Color32, CornerRadius, Stroke, Theme, ThemePreference};
 use serde::{Deserialize, Serialize};
 
 /// What the user picked.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "kebab-case")]
 pub enum Choice {
     /// Follow the computer's light or dark setting.
     #[default]
     System,
     Light,
     Dark,
+    // Retro themes: original looks after an era of gear or screens.
+    /// A late-70s silver cassette deck.
+    SilverDeck,
+    /// A 60s/70s broadcast desk and reel-to-reel.
+    StudioConsole,
+    /// A DAT or MiniDisc recorder's display.
+    DeckLcd,
+    /// A late-90s desktop media player.
+    MediaPlayer,
+    /// A green-screen terminal.
+    Phosphor,
 }
 
 impl Choice {
-    pub const ALL: [Choice; 3] = [Choice::System, Choice::Light, Choice::Dark];
+    /// The standard themes, then the retro ones (the menu's two groups).
+    pub const STANDARD: [Choice; 3] = [Choice::System, Choice::Light, Choice::Dark];
+    pub const RETRO: [Choice; 5] =
+        [Choice::SilverDeck, Choice::StudioConsole, Choice::DeckLcd, Choice::MediaPlayer, Choice::Phosphor];
 
     pub fn label(self) -> &'static str {
         match self {
             Choice::System => "Match system",
             Choice::Light => "Light",
             Choice::Dark => "Dark",
+            Choice::SilverDeck => "Brushed Silver Deck",
+            Choice::StudioConsole => "Studio Console",
+            Choice::DeckLcd => "Digital Deck LCD",
+            Choice::MediaPlayer => "Late-90s Media Player",
+            Choice::Phosphor => "Phosphor Green",
         }
     }
 }
@@ -62,7 +86,7 @@ pub struct Appearance {
     /// (Linux), from [`watch_system`]: see [`NONE`], [`LIGHT`], [`DARK`].
     system: Option<Arc<AtomicU8>>,
     /// What was last given to egui, so it's only set when it changes.
-    applied: Option<ThemePreference>,
+    applied: Option<(Choice, ThemePreference)>,
 }
 
 /// Values of the Linux watcher's shared byte.
@@ -105,10 +129,13 @@ impl Appearance {
 
     /// What egui should use now.
     pub fn preference(&self) -> ThemePreference {
+        if let Some(r) = retro(self.choice) {
+            return if r.look.dark { ThemePreference::Dark } else { ThemePreference::Light };
+        }
         match self.choice {
             Choice::Light => ThemePreference::Light,
             Choice::Dark => ThemePreference::Dark,
-            Choice::System => match self.system.as_ref().map(|s| s.load(Ordering::Relaxed)) {
+            _ => match self.system.as_ref().map(|s| s.load(Ordering::Relaxed)) {
                 Some(LIGHT) => ThemePreference::Light,
                 Some(DARK) => ThemePreference::Dark,
                 // eframe's own idea of the system theme (macOS, Windows),
@@ -118,13 +145,26 @@ impl Appearance {
         }
     }
 
-    /// Gives egui the theme, once a frame (cheap when nothing changed).
+    /// Gives egui the theme, and the editor and mixer their colours
+    /// ([`desk`]), once a frame (cheap when nothing changed).
     pub fn apply(&mut self, ctx: &egui::Context) {
         let pref = self.preference();
-        if self.applied != Some(pref) {
+        let now = (self.choice, pref);
+        if self.applied != Some(now) {
+            match retro(self.choice) {
+                Some(r) => {
+                    let base = if r.look.dark { Theme::Dark } else { Theme::Light };
+                    ctx.set_visuals_of(base, r.look.visuals());
+                }
+                None => {
+                    ctx.set_visuals_of(Theme::Dark, egui::Visuals::dark());
+                    ctx.set_visuals_of(Theme::Light, egui::Visuals::light());
+                }
+            }
             ctx.set_theme(pref);
-            self.applied = Some(pref);
+            self.applied = Some(now);
         }
+        DESK.with(|d| d.set(retro(self.choice).map_or(STANDARD_DESK, |r| r.desk)));
     }
 
     /// The Theme button: a menu of System, Light and Dark.
@@ -132,7 +172,15 @@ impl Appearance {
         let mut picked = None;
         let r = ui
             .menu_button("Theme", |ui| {
-                for c in Choice::ALL {
+                for c in Choice::STANDARD {
+                    if ui.radio(self.choice == c, c.label()).clicked() {
+                        picked = Some(c);
+                        ui.close();
+                    }
+                }
+                ui.separator();
+                ui.weak("Retro");
+                for c in Choice::RETRO {
                     if ui.radio(self.choice == c, c.label()).clicked() {
                         picked = Some(c);
                         ui.close();
@@ -148,19 +196,371 @@ impl Appearance {
     }
 }
 
-/// Draws the rest of `ui` in the dark theme, whichever theme the window
-/// is in: for the editor's lanes and the mixer, which paint their own dark
-/// backgrounds.
+/// Draws the rest of `ui` in the dark theme when the window is in the
+/// standard Light theme: for the editor's lanes and the mixer, which paint
+/// their own dark backgrounds. (A retro theme paints them in its own
+/// colours, which go with its widgets.)
 pub fn dark_inside(ui: &mut egui::Ui) {
-    if !ui.visuals().dark_mode {
+    if desk().standard && !ui.visuals().dark_mode {
         let dark = ui.ctx().style_of(egui::Theme::Dark).visuals.clone();
         *ui.visuals_mut() = dark;
     }
 }
 
+// ---------------------------------------------------------------- desk
+
+/// The colours the editor's lanes, waveform, meters and mixer are painted
+/// in. They draw themselves rather than taking egui's widget colours, so
+/// each theme gives them a set of its own. Clip red ([`CLIP_RED`]) is the
+/// same in every theme, so a clip always looks like a clip.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Desk {
+    /// The standard set (Light and Dark).
+    pub standard: bool,
+    /// What [`Desk::gray`] 0 and 255 become: the painted surfaces' greys
+    /// are shades between these two (black and white in the standard set).
+    pub lo: Color32,
+    pub hi: Color32,
+    pub wave: Color32,
+    /// The whole show's waveform in the overview strip.
+    pub overview: Color32,
+    pub playhead: Color32,
+    pub mark: Color32,
+    pub selected: Color32,
+    pub suggest: Color32,
+    pub trim: Color32,
+    pub fade: Color32,
+    /// The on state of FX, power and the master.
+    pub accent: Color32,
+    /// Meter segments: up to -18 dB, -18 to -6 dB, -6 to 0 dB.
+    pub meter_low: Color32,
+    pub meter_mid: Color32,
+    pub meter_high: Color32,
+}
+
+/// Clip and over indicators: the same red in every theme.
+pub const CLIP_RED: Color32 = Color32::from_rgb(230, 50, 50);
+
+impl Desk {
+    /// The painted grey `n` (0 = darkest surface, 255 = brightest text) in
+    /// this theme's colours. In the standard set it's `Color32::from_gray(n)`.
+    pub fn gray(&self, n: u8) -> Color32 {
+        let mix = |lo: u8, hi: u8| {
+            let (lo, hi, n) = (u32::from(lo), u32::from(hi), u32::from(n));
+            ((lo * (255 - n) + hi * n + 127) / 255) as u8
+        };
+        Color32::from_rgb(mix(self.lo.r(), self.hi.r()), mix(self.lo.g(), self.hi.g()), mix(self.lo.b(), self.hi.b()))
+    }
+
+    /// Whether the painted surfaces are light (dark text on them).
+    pub fn is_light(&self) -> bool {
+        let lum = |c: Color32| 0.2126 * c.r() as f32 + 0.7152 * c.g() as f32 + 0.0722 * c.b() as f32;
+        lum(self.lo) > lum(self.hi)
+    }
+
+    /// A painted grey given as a colour (its red channel), as [`Desk::gray`].
+    pub fn tint(&self, gray: Color32) -> Color32 {
+        self.gray(gray.r())
+    }
+}
+
+const fn rgb(r: u8, g: u8, b: u8) -> Color32 {
+    Color32::from_rgb(r, g, b)
+}
+
+pub const STANDARD_DESK: Desk = Desk {
+    standard: true,
+    lo: Color32::BLACK,
+    hi: Color32::WHITE,
+    wave: rgb(70, 150, 230),
+    overview: rgb(60, 100, 150),
+    playhead: rgb(90, 220, 120),
+    mark: rgb(240, 150, 40),
+    selected: rgb(255, 220, 60),
+    suggest: rgb(80, 220, 230),
+    trim: rgb(215, 215, 225),
+    fade: rgb(240, 225, 140),
+    accent: rgb(64, 190, 170),
+    meter_low: rgb(60, 180, 90),
+    meter_mid: rgb(220, 200, 60),
+    meter_high: rgb(235, 130, 40),
+};
+
+thread_local! {
+    /// This frame's desk colours, set by [`Appearance::apply`]. (Per thread:
+    /// the app draws on one, and each GUI test runs on its own.)
+    static DESK: Cell<Desk> = const { Cell::new(STANDARD_DESK) };
+}
+
+/// The editor's and mixer's colours for the theme in use.
+pub fn desk() -> Desk {
+    DESK.with(Cell::get)
+}
+
+// ---------------------------------------------------------------- retro
+
+/// The window's colours in a retro theme, built on egui's light or dark
+/// look.
+#[derive(Clone, Copy, Debug)]
+pub struct Look {
+    pub dark: bool,
+    /// Panels (the window's background) and windows / menus.
+    pub panel: Color32,
+    pub window: Color32,
+    /// Text boxes and other sunken fields.
+    pub field: Color32,
+    /// Stripes and faint backgrounds.
+    pub faint: Color32,
+    /// Buttons: at rest, under the pointer, pressed.
+    pub button: Color32,
+    pub hover: Color32,
+    pub press: Color32,
+    /// Button and frame edges.
+    pub edge: Color32,
+    pub text: Color32,
+    pub selection: Color32,
+    pub link: Color32,
+    pub radius: u8,
+}
+
+impl Look {
+    pub fn visuals(&self) -> egui::Visuals {
+        let mut v = if self.dark { egui::Visuals::dark() } else { egui::Visuals::light() };
+        let r = CornerRadius::same(self.radius);
+        v.panel_fill = self.panel;
+        v.window_fill = self.window;
+        v.extreme_bg_color = self.field;
+        v.text_edit_bg_color = Some(self.field);
+        v.faint_bg_color = self.faint;
+        v.code.bg_color = self.faint;
+        v.hyperlink_color = self.link;
+        v.override_text_color = Some(self.text);
+        v.selection.bg_fill = self.selection;
+        v.selection.stroke = Stroke::new(1.0, self.text);
+        v.window_stroke = Stroke::new(1.0, self.edge);
+        v.window_corner_radius = CornerRadius::same(self.radius.saturating_add(2));
+        v.menu_corner_radius = r;
+        v.warn_fg_color = warn_for(self.dark);
+        v.error_fg_color = error_for(self.dark);
+        let w = &mut v.widgets;
+        w.noninteractive.bg_fill = self.panel;
+        w.noninteractive.weak_bg_fill = self.panel;
+        w.noninteractive.bg_stroke = Stroke::new(1.0, self.edge.gamma_multiply(0.6));
+        w.noninteractive.fg_stroke.color = self.text;
+        for (wv, fill) in [
+            (&mut w.inactive, self.button),
+            (&mut w.hovered, self.hover),
+            (&mut w.active, self.press),
+            (&mut w.open, self.press),
+        ] {
+            wv.bg_fill = fill;
+            wv.weak_bg_fill = fill;
+            wv.fg_stroke.color = self.text;
+            wv.corner_radius = r;
+        }
+        w.noninteractive.corner_radius = r;
+        w.inactive.bg_stroke = Stroke::new(1.0, self.edge);
+        w.hovered.bg_stroke = Stroke::new(1.0, self.text.gamma_multiply(0.7));
+        w.active.bg_stroke = Stroke::new(1.0, self.text);
+        v
+    }
+}
+
+/// A retro theme: the window's look and the desk's colours.
+#[derive(Clone, Copy, Debug)]
+pub struct Retro {
+    pub look: Look,
+    pub desk: Desk,
+}
+
+pub fn retro(c: Choice) -> Option<Retro> {
+    Some(match c {
+        Choice::System | Choice::Light | Choice::Dark => return None,
+        // Light aluminium panels, black legends, amber meter needles.
+        Choice::SilverDeck => Retro {
+            look: Look {
+                dark: false,
+                panel: rgb(214, 216, 220),
+                window: rgb(226, 228, 232),
+                field: rgb(244, 245, 247),
+                faint: rgb(204, 207, 212),
+                button: rgb(194, 197, 203),
+                hover: rgb(180, 184, 191),
+                press: rgb(162, 167, 175),
+                edge: rgb(118, 122, 130),
+                text: rgb(22, 24, 28),
+                selection: rgb(232, 170, 70),
+                link: rgb(30, 70, 150),
+                radius: 2,
+            },
+            desk: Desk {
+                standard: false,
+                lo: rgb(236, 237, 240),
+                hi: rgb(16, 18, 22),
+                wave: rgb(52, 84, 140),
+                overview: rgb(110, 135, 180),
+                playhead: rgb(20, 120, 60),
+                mark: rgb(200, 110, 0),
+                selected: rgb(170, 120, 0),
+                suggest: rgb(0, 125, 150),
+                trim: rgb(60, 62, 70),
+                fade: rgb(150, 110, 20),
+                accent: rgb(205, 130, 20),
+                meter_low: rgb(60, 150, 70),
+                meter_mid: rgb(210, 170, 30),
+                meter_high: rgb(225, 110, 30),
+            },
+        },
+        // Cream and putty panels, dark green controls, a light-blue reel.
+        Choice::StudioConsole => Retro {
+            look: Look {
+                dark: false,
+                panel: rgb(232, 225, 205),
+                window: rgb(240, 234, 216),
+                field: rgb(250, 246, 234),
+                faint: rgb(222, 214, 192),
+                button: rgb(212, 203, 178),
+                hover: rgb(198, 188, 160),
+                press: rgb(182, 171, 142),
+                edge: rgb(110, 100, 80),
+                text: rgb(34, 32, 26),
+                selection: rgb(150, 196, 170),
+                link: rgb(30, 90, 140),
+                radius: 3,
+            },
+            desk: Desk {
+                standard: false,
+                lo: rgb(240, 234, 216),
+                hi: rgb(30, 28, 24),
+                wave: rgb(30, 95, 72),
+                overview: rgb(90, 140, 120),
+                playhead: rgb(30, 110, 190),
+                mark: rgb(195, 100, 20),
+                selected: rgb(180, 130, 0),
+                suggest: rgb(60, 140, 190),
+                trim: rgb(70, 60, 50),
+                fade: rgb(150, 100, 30),
+                accent: rgb(40, 115, 82),
+                meter_low: rgb(50, 140, 70),
+                meter_mid: rgb(200, 160, 30),
+                meter_high: rgb(210, 100, 30),
+            },
+        },
+        // A charcoal body, grey-green LCD text and orange LEDs.
+        Choice::DeckLcd => Retro {
+            look: Look {
+                dark: true,
+                panel: rgb(30, 32, 32),
+                window: rgb(38, 40, 40),
+                field: rgb(18, 24, 18),
+                faint: rgb(40, 44, 42),
+                button: rgb(52, 56, 56),
+                hover: rgb(66, 70, 70),
+                press: rgb(82, 88, 86),
+                edge: rgb(86, 94, 86),
+                text: rgb(182, 198, 164),
+                selection: rgb(84, 104, 58),
+                link: rgb(240, 150, 60),
+                radius: 2,
+            },
+            desk: Desk {
+                standard: false,
+                lo: rgb(10, 16, 10),
+                hi: rgb(196, 212, 176),
+                wave: rgb(160, 196, 110),
+                overview: rgb(110, 140, 80),
+                playhead: rgb(245, 145, 45),
+                mark: rgb(245, 145, 45),
+                selected: rgb(255, 200, 90),
+                suggest: rgb(120, 200, 200),
+                trim: rgb(200, 212, 186),
+                fade: rgb(220, 200, 110),
+                accent: rgb(245, 145, 45),
+                meter_low: rgb(140, 190, 90),
+                meter_mid: rgb(210, 200, 80),
+                meter_high: rgb(245, 145, 45),
+            },
+        },
+        // Gunmetal panels, square bevelled buttons, bright green readouts.
+        Choice::MediaPlayer => Retro {
+            look: Look {
+                dark: true,
+                panel: rgb(44, 48, 56),
+                window: rgb(52, 56, 66),
+                field: rgb(8, 10, 12),
+                faint: rgb(52, 57, 66),
+                button: rgb(70, 76, 88),
+                hover: rgb(86, 92, 106),
+                press: rgb(58, 62, 72),
+                edge: rgb(120, 128, 142),
+                text: rgb(212, 222, 230),
+                selection: rgb(36, 120, 60),
+                link: rgb(90, 200, 255),
+                radius: 0,
+            },
+            desk: Desk {
+                standard: false,
+                lo: rgb(6, 8, 10),
+                hi: rgb(205, 220, 230),
+                wave: rgb(60, 230, 90),
+                overview: rgb(40, 150, 60),
+                playhead: rgb(250, 250, 120),
+                mark: rgb(255, 170, 40),
+                selected: rgb(255, 240, 80),
+                suggest: rgb(90, 200, 255),
+                trim: rgb(200, 210, 220),
+                fade: rgb(230, 220, 120),
+                accent: rgb(60, 230, 90),
+                meter_low: rgb(40, 220, 70),
+                meter_mid: rgb(230, 220, 40),
+                meter_high: rgb(255, 140, 30),
+            },
+        },
+        // Green on black, every grey a shade of phosphor.
+        Choice::Phosphor => Retro {
+            look: Look {
+                dark: true,
+                panel: rgb(4, 10, 5),
+                window: rgb(6, 16, 8),
+                field: rgb(0, 0, 0),
+                faint: rgb(8, 22, 11),
+                button: rgb(10, 36, 16),
+                hover: rgb(16, 58, 26),
+                press: rgb(24, 82, 36),
+                edge: rgb(30, 120, 50),
+                text: rgb(80, 255, 110),
+                selection: rgb(20, 96, 40),
+                link: rgb(170, 255, 180),
+                radius: 0,
+            },
+            desk: Desk {
+                standard: false,
+                lo: rgb(0, 0, 0),
+                hi: rgb(90, 255, 120),
+                wave: rgb(60, 220, 90),
+                overview: rgb(30, 130, 50),
+                playhead: rgb(210, 255, 210),
+                mark: rgb(220, 255, 120),
+                selected: rgb(255, 255, 190),
+                suggest: rgb(0, 200, 170),
+                trim: rgb(140, 230, 150),
+                fade: rgb(180, 240, 120),
+                accent: rgb(90, 255, 120),
+                meter_low: rgb(40, 190, 70),
+                meter_mid: rgb(150, 235, 80),
+                meter_high: rgb(225, 255, 130),
+            },
+        },
+    })
+}
+
 /// A warning's text colour (orange), readable on the window's background.
 pub fn warn(ui: &egui::Ui) -> Color32 {
-    if ui.visuals().dark_mode {
+    warn_for(ui.visuals().dark_mode)
+}
+
+fn warn_for(dark: bool) -> Color32 {
+    if dark {
         Color32::from_rgb(220, 150, 60)
     } else {
         Color32::from_rgb(170, 95, 0)
@@ -169,7 +569,11 @@ pub fn warn(ui: &egui::Ui) -> Color32 {
 
 /// An error's text colour (red), readable on the window's background.
 pub fn error(ui: &egui::Ui) -> Color32 {
-    if ui.visuals().dark_mode {
+    error_for(ui.visuals().dark_mode)
+}
+
+fn error_for(dark: bool) -> Color32 {
+    if dark {
         Color32::from_rgb(230, 100, 90)
     } else {
         Color32::from_rgb(190, 30, 30)
@@ -285,6 +689,31 @@ mod tests {
     }
 
     #[test]
+    fn standard_desk_greys_are_plain_greys() {
+        for n in 0..=255u8 {
+            assert_eq!(STANDARD_DESK.gray(n), Color32::from_gray(n));
+        }
+    }
+
+    #[test]
+    fn retro_themes_keep_their_base_and_text_readable() {
+        for c in Choice::RETRO {
+            let r = retro(c).unwrap();
+            let a = Appearance { choice: c, ..Default::default() };
+            let want = if r.look.dark { ThemePreference::Dark } else { ThemePreference::Light };
+            assert_eq!(a.preference(), want, "{c:?}");
+            // Text stands well clear of the panels behind it.
+            let lum = |c: Color32| 0.2126 * c.r() as f32 + 0.7152 * c.g() as f32 + 0.0722 * c.b() as f32;
+            assert!((lum(r.look.text) - lum(r.look.panel)).abs() > 120.0, "{c:?}");
+            assert!((lum(r.desk.gray(230)) - lum(r.desk.gray(16))).abs() > 120.0, "{c:?}");
+            // Nothing else is clip red.
+            for x in [r.desk.wave, r.desk.playhead, r.desk.mark, r.desk.accent, r.desk.meter_high] {
+                assert_ne!(x, CLIP_RED, "{c:?}");
+            }
+        }
+    }
+
+    #[test]
     fn saved_file_round_trips() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("appearance.toml");
@@ -294,6 +723,8 @@ mod tests {
         assert_eq!(text.trim(), "theme = \"light\"");
         let back: Saved = toml::from_str(&text).unwrap();
         assert_eq!(back.theme, Choice::Light);
+        a.set(Choice::DeckLcd);
+        assert_eq!(std::fs::read_to_string(&path).unwrap().trim(), "theme = \"deck-lcd\"");
         // Anything unreadable is System.
         let junk: Saved = toml::from_str("theme = \"purple\"").unwrap_or_default();
         assert_eq!(junk.theme, Choice::System);

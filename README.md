@@ -323,7 +323,8 @@ taper torrent create flac16 -t https://tracker.example/announce --private
    Show info, Editor, Render, Upload, plus Tools) with drag and
    drop, a job queue, tooltips with Learn more links into the user guide,
    light and dark themes that follow the computer's setting (or a fixed
-   choice, under Theme), and projects (`.ttproj`) that save the whole show. Files joins a
+   choice, under Theme) plus five retro themes after old taping gear and
+   screens, and projects (`.ttproj`) that save the whole show. Files joins a
    recorder's 2 GB parts and handles polywavs; Render writes tracks, tags,
    checksums, cue sheet and info file in one pass (also `taper render`);
    Show info holds the tags, album art (drag and drop), profile and setlist;

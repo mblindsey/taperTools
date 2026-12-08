@@ -171,15 +171,13 @@ fn theme_menu_switches_light_and_dark() {
     assert_eq!(h.ctx.theme(), egui::Theme::Dark);
 }
 
-/// The Editor with a recording in light mode: its lanes and the mixer
-/// stay dark, like a mixing desk, with everything around them light.
-#[test]
-fn editor_in_light_mode() {
+/// The Editor with a recording in `choice`, compared with `shot`.
+fn editor_in_theme(choice: crate::theme::Choice, shot: &str) {
     let dir = tempfile::tempdir().unwrap();
     let f = dir.path().join("show.wav");
     cd_wav(&f, 44100 * 5, 4);
     let mut h = app();
-    h.state_mut().appearance.choice = crate::theme::Choice::Light;
+    h.state_mut().appearance.choice = choice;
     add_files(&mut h, std::slice::from_ref(&f));
     click(&mut h, "Editor");
     for _ in 0..200 {
@@ -188,7 +186,60 @@ fn editor_in_light_mode() {
     }
     h.hover_at(egui::pos2(1350.0, 890.0));
     h.run();
-    snapshot(&mut h, "light_editor_recording");
+    snapshot(&mut h, shot);
+}
+
+/// In the light theme the Editor's lanes and the mixer stay dark, like a
+/// mixing desk; a retro theme paints them in its own colours.
+#[test]
+fn editor_in_light_mode() {
+    editor_in_theme(crate::theme::Choice::Light, "light_editor_recording");
+}
+
+#[test]
+fn editor_in_silver_deck() {
+    editor_in_theme(crate::theme::Choice::SilverDeck, "retro_silver_deck");
+}
+
+#[test]
+fn editor_in_studio_console() {
+    editor_in_theme(crate::theme::Choice::StudioConsole, "retro_studio_console");
+}
+
+#[test]
+fn editor_in_deck_lcd() {
+    editor_in_theme(crate::theme::Choice::DeckLcd, "retro_deck_lcd");
+}
+
+#[test]
+fn editor_in_media_player() {
+    editor_in_theme(crate::theme::Choice::MediaPlayer, "retro_media_player");
+}
+
+#[test]
+fn editor_in_phosphor() {
+    editor_in_theme(crate::theme::Choice::Phosphor, "retro_phosphor");
+}
+
+/// A retro theme picked from the Theme menu is used and saved, and going
+/// back to Dark puts egui's own dark look back.
+#[test]
+fn theme_menu_picks_a_retro_theme() {
+    let mut h = app();
+    let standard_dark = h.ctx.style_of(egui::Theme::Dark).visuals.panel_fill;
+    click(&mut h, "Theme");
+    click(&mut h, "Phosphor Green");
+    h.run();
+    assert_eq!(h.state().appearance.choice, crate::theme::Choice::Phosphor);
+    assert_eq!(h.ctx.theme(), egui::Theme::Dark);
+    let phosphor = crate::theme::retro(crate::theme::Choice::Phosphor).unwrap();
+    assert_eq!(h.ctx.style_of(egui::Theme::Dark).visuals.panel_fill, phosphor.look.panel);
+    assert_eq!(crate::theme::desk(), phosphor.desk);
+    click(&mut h, "Theme");
+    click(&mut h, "Dark");
+    h.run();
+    assert_eq!(h.ctx.style_of(egui::Theme::Dark).visuals.panel_fill, standard_dark);
+    assert!(crate::theme::desk().standard);
 }
 
 /// A fixed build, so the About window's pictures don't change with each
