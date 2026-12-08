@@ -101,7 +101,9 @@ fn steps() -> Vec<(&'static str, Vec<&'static str>)> {
             vec!["split", "joined.wav", "--at", "0:01.30", "-d", "split", "-n", "split-%n", "-f", "wav"],
         ),
         ("split/split-02.wav", vec![]),
-        // A full render: tracks, tags, checksums.
+        // A full render: tracks, tags, checksums. The FLACs keep the BWF
+        // coding history, which names the TaperTools version, so a release's
+        // version bump changes their checksums and re-blesses them.
         (
             "release/tb2024-05-04t01.flac",
             vec![
