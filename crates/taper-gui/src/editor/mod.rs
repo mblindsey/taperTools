@@ -361,14 +361,6 @@ impl Default for EditorState {
     }
 }
 
-const MARK_COLOR: Color32 = Color32::from_rgb(240, 150, 40);
-const SELECTED_COLOR: Color32 = Color32::from_rgb(255, 220, 60);
-const PLAYHEAD_COLOR: Color32 = Color32::from_rgb(90, 220, 120);
-const WAVE_COLOR: Color32 = Color32::from_rgb(70, 150, 230);
-const SUGGEST_COLOR: Color32 = Color32::from_rgb(80, 220, 230);
-const TRIM_COLOR: Color32 = Color32::from_rgb(215, 215, 225);
-const FADE_COLOR: Color32 = Color32::from_rgb(240, 225, 140);
-
 /// `h:mm:ss.cc` or `m:ss.cc`.
 fn clock(frame: u64, rate: u32) -> String {
     let rate = rate.max(1) as u64;
@@ -1709,7 +1701,7 @@ impl App {
                     }
                     None => format!("{n} suggested split{}", if n == 1 { "" } else { "s" }),
                 };
-                ui.colored_label(SUGGEST_COLOR, text).help("editor.suggestions");
+                ui.colored_label(crate::theme::desk().suggest, text).help("editor.suggestions");
                 if ui
                     .add_enabled(cur.is_some_and(|i| i > 0), egui::Button::new("Previous"))
                     .help("editor.suggestions")
@@ -2240,19 +2232,19 @@ impl App {
             hp.rect_filled(
                 Rect::from_min_max(ov_row.min, Pos2::new(headers.right(), ov_row.bottom())),
                 2.0,
-                Color32::from_gray(30),
+                crate::theme::desk().gray(30),
             );
             hp.text(
                 Pos2::new(ov_row.left() + 8.0, ov_row.center().y),
                 Align2::LEFT_CENTER,
                 format!("{} track{}", n_ch, if n_ch == 1 { "" } else { "s" }),
                 FontId::proportional(12.0),
-                Color32::from_gray(170),
+                crate::theme::desk().gray(170),
             );
             hp.rect_filled(
                 Rect::from_min_size(headers.min, Vec2::new(headers.width(), ruler_h)),
                 0.0,
-                Color32::from_gray(16),
+                crate::theme::desk().gray(16),
             );
             for c in 0..n_ch {
                 let top = lane_edges[c];
@@ -2275,13 +2267,13 @@ impl App {
                         }
                     }
                     None => {
-                        hp.rect_filled(r, 0.0, Color32::from_gray(30));
+                        hp.rect_filled(r, 0.0, crate::theme::desk().gray(30));
                         hp.text(
                             r.left_center() + Vec2::new(10.0, 0.0),
                             Align2::LEFT_CENTER,
                             format!("{}  not in the mix", c + 1),
                             FontId::proportional(12.0),
-                            Color32::from_gray(140),
+                            crate::theme::desk().gray(140),
                         );
                     }
                 }
@@ -2415,8 +2407,8 @@ fn lean_gauge(ui: &mut egui::Ui, status: Option<Status>) -> egui::Response {
             None => "play to see the lean".to_string(),
             Some((None, _)) => "too quiet to tell".to_string(),
             Some((Some(lean), corr)) => {
-                mark(lean, Color32::GRAY);
-                mark(lean + corr, PLAYHEAD_COLOR);
+                mark(lean, crate::theme::desk().gray(160));
+                mark(lean + corr, crate::theme::desk().playhead);
                 let side = |db: f64| if db > 0.0 { "left" } else { "right" };
                 if lean.abs() < 0.5 {
                     "centered".to_string()
@@ -2491,7 +2483,7 @@ fn draw_joins(ed: &EditorState, painter: &egui::Painter, rect: Rect) {
 
 fn draw_overview(ed: &EditorState, painter: &egui::Painter, rect: Rect, total: u64, pos: u64) {
     let Some(f) = &ed.file else { return };
-    painter.rect_filled(rect, 2.0, Color32::from_gray(24));
+    painter.rect_filled(rect, 2.0, crate::theme::desk().gray(24));
     let peaks = f.peaks.peaks.lock().unwrap_or_else(|e| e.into_inner());
     let w = rect.width().max(1.0);
     let per = total as f64 / w as f64;
@@ -2510,7 +2502,7 @@ fn draw_overview(ed: &EditorState, painter: &egui::Painter, rect: Rect, total: u
         let px = rect.left() + x as f32 + 0.5;
         painter.line_segment(
             [Pos2::new(px, mid - hi.clamp(-1.0, 1.0) * half), Pos2::new(px, mid - lo.clamp(-1.0, 1.0) * half)],
-            Stroke::new(1.0, Color32::from_rgb(60, 100, 150)),
+            Stroke::new(1.0, crate::theme::desk().overview),
         );
     }
     drop(peaks);
@@ -2540,23 +2532,29 @@ fn draw_overview(ed: &EditorState, painter: &egui::Painter, rect: Rect, total: u
         let x = fx(g.split as f64);
         painter.line_segment(
             [Pos2::new(x, rect.bottom() - 8.0), Pos2::new(x, rect.bottom())],
-            Stroke::new(1.0, SUGGEST_COLOR),
+            Stroke::new(1.0, crate::theme::desk().suggest),
         );
     }
     for m in ed.marks.iter().skip(1) {
         let x = fx(m.frame as f64);
-        painter.line_segment([Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())], Stroke::new(1.0, MARK_COLOR));
+        painter.line_segment(
+            [Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())],
+            Stroke::new(1.0, crate::theme::desk().mark),
+        );
     }
     let v0 = fx(ed.view_start);
     let v1 = fx(ed.view_start + ed.fpp * ed.last_width as f64).max(v0 + 2.0);
     painter.rect_stroke(
         Rect::from_min_max(Pos2::new(v0, rect.top()), Pos2::new(v1, rect.bottom())),
         0.0,
-        Stroke::new(1.0, Color32::WHITE),
+        Stroke::new(1.0, crate::theme::desk().gray(255)),
         egui::StrokeKind::Inside,
     );
     let x = fx(pos as f64);
-    painter.line_segment([Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())], Stroke::new(1.0, PLAYHEAD_COLOR));
+    painter.line_segment(
+        [Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())],
+        Stroke::new(1.0, crate::theme::desk().playhead),
+    );
 }
 
 /// The square a fade handle is grabbed by, for a handle at `x`: beside
@@ -2609,7 +2607,7 @@ fn draw_edits(
                     Align2::CENTER_TOP,
                     "trimmed",
                     FontId::proportional(11.0),
-                    TRIM_COLOR.gamma_multiply(0.7),
+                    crate::theme::desk().trim.gamma_multiply(0.7),
                 );
             }
         }
@@ -2628,7 +2626,7 @@ fn draw_edits(
                     continue;
                 }
                 let w = if active == Some(h) { 3.0 } else { 2.0 };
-                let stroke = Stroke::new(w, TRIM_COLOR);
+                let stroke = Stroke::new(w, crate::theme::desk().trim);
                 let inward = if h == Handle::TrimStart { 6.0 } else { -6.0 };
                 painter.line_segment([Pos2::new(x, wave.top()), Pos2::new(x, wave.bottom())], stroke);
                 for y in [wave.top() + 1.0, wave.bottom() - 1.0] {
@@ -2659,7 +2657,7 @@ fn draw_edits(
                     x += 1.0;
                 }
                 pts.push(Pos2::new(x1, y(x1)));
-                painter.add(egui::Shape::line(pts, Stroke::new(1.5, FADE_COLOR)));
+                painter.add(egui::Shape::line(pts, Stroke::new(1.5, crate::theme::desk().fade)));
             }
         }
         // The square to drag it by: filled when there's a fade.
@@ -2668,11 +2666,16 @@ fn draw_edits(
             continue;
         }
         if active == Some(h) {
-            painter.rect_filled(r.expand(1.0), 1.0, Color32::WHITE);
+            painter.rect_filled(r.expand(1.0), 1.0, crate::theme::desk().gray(255));
         } else if b > a {
-            painter.rect_filled(r, 1.0, FADE_COLOR);
+            painter.rect_filled(r, 1.0, crate::theme::desk().fade);
         } else {
-            painter.rect_stroke(r, 1.0, Stroke::new(1.0, FADE_COLOR.gamma_multiply(0.6)), egui::StrokeKind::Inside);
+            painter.rect_stroke(
+                r,
+                1.0,
+                Stroke::new(1.0, crate::theme::desk().fade.gamma_multiply(0.6)),
+                egui::StrokeKind::Inside,
+            );
         }
     }
 
@@ -2728,7 +2731,7 @@ fn lane(edges: &[f32], wave: Rect, c: usize, ch: usize) -> (f32, f32) {
 
 fn draw_wave(ed: &EditorState, painter: &egui::Painter, rect: Rect, edges: &[f32], rate: u32, pos: u64) {
     let Some(f) = &ed.file else { return };
-    painter.rect_filled(rect, 2.0, Color32::from_gray(16));
+    painter.rect_filled(rect, 2.0, crate::theme::desk().gray(16));
     let ruler_h = 16.0;
     let wave = Rect::from_min_max(Pos2::new(rect.left(), rect.top() + ruler_h), rect.max);
 
@@ -2743,7 +2746,7 @@ fn draw_wave(ed: &EditorState, painter: &egui::Painter, rect: Rect, edges: &[f32
                 painter.rect_filled(
                     Rect::from_min_max(Pos2::new(a, wave.top()), Pos2::new(b, wave.bottom())),
                     0.0,
-                    Color32::from_gray(26),
+                    crate::theme::desk().gray(26),
                 );
             }
         }
@@ -2763,14 +2766,14 @@ fn draw_wave(ed: &EditorState, painter: &egui::Painter, rect: Rect, edges: &[f32
         if x >= rect.left() {
             painter.line_segment(
                 [Pos2::new(x, rect.top() + ruler_h - 5.0), Pos2::new(x, rect.top() + ruler_h)],
-                Stroke::new(1.0, Color32::GRAY),
+                Stroke::new(1.0, crate::theme::desk().gray(160)),
             );
             painter.text(
                 Pos2::new(x + 2.0, rect.top() + 1.0),
                 Align2::LEFT_TOP,
                 if step < 0.01 { format!("{:.3}s", t) } else { clock((t * rate as f64).round() as u64, rate) },
                 FontId::monospace(10.0),
-                Color32::GRAY,
+                crate::theme::desk().gray(160),
             );
         }
         k += 1;
@@ -2786,12 +2789,12 @@ fn draw_wave(ed: &EditorState, painter: &egui::Painter, rect: Rect, edges: &[f32
         let half = lane_h / 2.0 - 1.0;
         painter.line_segment(
             [Pos2::new(wave.left(), mid), Pos2::new(wave.right(), mid)],
-            Stroke::new(1.0, Color32::from_gray(50)),
+            Stroke::new(1.0, crate::theme::desk().gray(50)),
         );
         if c > 0 {
             painter.line_segment(
                 [Pos2::new(wave.left(), top), Pos2::new(wave.right(), top)],
-                Stroke::new(1.0, Color32::from_gray(40)),
+                Stroke::new(1.0, crate::theme::desk().gray(40)),
             );
         }
         let y = |v: f32| mid - v.clamp(-1.0, 1.0) * half;
@@ -2804,10 +2807,10 @@ fn draw_wave(ed: &EditorState, painter: &egui::Painter, rect: Rect, edges: &[f32
                     let pts: Vec<Pos2> = (a..b)
                         .map(|fr| Pos2::new(x_of(fr as f64), y(d.samples[(fr - d.start) as usize * d.channels + c])))
                         .collect();
-                    painter.add(egui::Shape::line(pts.clone(), Stroke::new(1.0, WAVE_COLOR)));
+                    painter.add(egui::Shape::line(pts.clone(), Stroke::new(1.0, crate::theme::desk().wave)));
                     if ed.fpp < 0.15 {
                         for p in pts {
-                            painter.circle_filled(p, 2.0, WAVE_COLOR);
+                            painter.circle_filled(p, 2.0, crate::theme::desk().wave);
                         }
                     }
                     continue;
@@ -2835,8 +2838,10 @@ fn draw_wave(ed: &EditorState, painter: &egui::Painter, rect: Rect, edges: &[f32
             if let Some((lo, hi)) = mm {
                 let px = wave.left() + x as f32 + 0.5;
                 let (y0, y1) = (y(hi), y(lo));
-                painter
-                    .line_segment([Pos2::new(px, y0), Pos2::new(px, y1.max(y0 + 1.0))], Stroke::new(1.0, WAVE_COLOR));
+                painter.line_segment(
+                    [Pos2::new(px, y0), Pos2::new(px, y1.max(y0 + 1.0))],
+                    Stroke::new(1.0, crate::theme::desk().wave),
+                );
             }
         }
     }
@@ -2887,10 +2892,14 @@ fn draw_wave(ed: &EditorState, painter: &egui::Painter, rect: Rect, edges: &[f32
             Pos2::new(b.min(wave.right()), wave.bottom()),
         );
         if band.width() > 0.0 {
-            painter.rect_filled(band, 0.0, SUGGEST_COLOR.gamma_multiply(if current { 0.16 } else { 0.08 }));
+            painter.rect_filled(
+                band,
+                0.0,
+                crate::theme::desk().suggest.gamma_multiply(if current { 0.16 } else { 0.08 }),
+            );
         }
         let x = x_of(g.split as f64);
-        let stroke = Stroke::new(if current { 2.0 } else { 1.0 }, SUGGEST_COLOR);
+        let stroke = Stroke::new(if current { 2.0 } else { 1.0 }, crate::theme::desk().suggest);
         let mut y = wave.top() + 14.0;
         while y < wave.bottom() {
             painter.line_segment([Pos2::new(x, y), Pos2::new(x, (y + 6.0).min(wave.bottom()))], stroke);
@@ -2898,11 +2907,11 @@ fn draw_wave(ed: &EditorState, painter: &egui::Painter, rect: Rect, edges: &[f32
         }
         let r = Rect::from_min_size(Pos2::new(x, wave.top()), Vec2::new(14.0, 13.0));
         if current {
-            painter.rect_filled(r, 2.0, SUGGEST_COLOR);
+            painter.rect_filled(r, 2.0, crate::theme::desk().suggest);
             painter.text(r.center(), Align2::CENTER_CENTER, "?", FontId::monospace(10.0), Color32::BLACK);
         } else {
             painter.rect_stroke(r, 2.0, stroke, egui::StrokeKind::Inside);
-            painter.text(r.center(), Align2::CENTER_CENTER, "?", FontId::monospace(10.0), SUGGEST_COLOR);
+            painter.text(r.center(), Align2::CENTER_CENTER, "?", FontId::monospace(10.0), crate::theme::desk().suggest);
         }
     }
 
@@ -2912,7 +2921,7 @@ fn draw_wave(ed: &EditorState, painter: &egui::Painter, rect: Rect, edges: &[f32
         if x < rect.left() - 20.0 || x > rect.right() + 20.0 {
             continue;
         }
-        let color = if ed.selected == Some(i) { SELECTED_COLOR } else { MARK_COLOR };
+        let color = if ed.selected == Some(i) { crate::theme::desk().selected } else { crate::theme::desk().mark };
         painter.line_segment([Pos2::new(x, wave.top()), Pos2::new(x, wave.bottom())], Stroke::new(1.5, color));
         let label = format!("{:02}", i + 1);
         let r = Rect::from_min_size(Pos2::new(x, wave.top()), Vec2::new(20.0, 13.0));
@@ -2923,7 +2932,10 @@ fn draw_wave(ed: &EditorState, painter: &egui::Painter, rect: Rect, edges: &[f32
     // Playhead.
     let x = x_of(pos as f64);
     if x >= rect.left() && x <= rect.right() {
-        painter.line_segment([Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())], Stroke::new(1.5, PLAYHEAD_COLOR));
+        painter.line_segment(
+            [Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())],
+            Stroke::new(1.5, crate::theme::desk().playhead),
+        );
     }
 }
 

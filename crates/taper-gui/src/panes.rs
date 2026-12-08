@@ -275,7 +275,7 @@ impl Layout {
         .default_size(pane.default)
         .size_range(min..=max);
         let panel = match pane.fill {
-            Some(fill) => panel.frame(egui::Frame::new().fill(fill).inner_margin(6.0)),
+            Some(fill) => panel.frame(egui::Frame::new().fill(crate::theme::desk().tint(fill)).inner_margin(6.0)),
             None => panel,
         };
         let was_open = self.is_open(pane);

@@ -30,7 +30,7 @@ tip = "Open the TaperTools guide at the page for this tab. Hover any control and
 doc = "getting-started.md#getting-help"
 
 [app.theme]
-tip = "Light or dark. Match system (the default) follows your computer's own light or dark setting, and switches when it does."
+tip = "Light or dark, or one of five retro looks. Match system (the default) follows your computer's own light or dark setting, and switches when it does."
 doc = "getting-started.md#theme"
 
 [app.keyboard]

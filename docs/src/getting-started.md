@@ -119,6 +119,33 @@ looks:
 
 In either theme the Editor's track lanes, waveform and mixer stay dark,
 like a mixing desk, so the waveform and meters read the same way in both.
+
+### Retro themes {#retro-themes}
+
+Below those, the Theme menu has five retro looks, each after an era of
+taping gear or screens. They're original designs, not copies of any
+product:
+
+- **Brushed Silver Deck**: a late-70s cassette deck. Light aluminium
+  panels, black legends and amber meters.
+- **Studio Console**: a 60s and 70s broadcast desk and reel-to-reel. Cream
+  panels, dark green controls and a light-blue accent.
+- **Digital Deck LCD**: a DAT or MiniDisc recorder. A charcoal body,
+  grey-green display text and orange LEDs.
+- **Late-90s Media Player**: gunmetal panels, square buttons and bright
+  green readouts.
+- **Phosphor Green**: a green-screen terminal. Green on black throughout.
+
+![The Editor's lanes and mixer in each retro theme, from left to right as listed above](images/themes-retro.png)
+
+A retro theme colours the whole window, the Editor's waveform, overview,
+markers and meters, and the mixer. Two things stay the same in every
+theme: **clip red** (the clip lights and the red ticks for clipped
+samples) is always the same red, so a clip always looks like a clip, and
+the text keeps the usual font, with times and lists in monospace as
+always. A retro theme doesn't follow the computer's light or dark
+setting; pick Match system to go back to that.
+
 TaperTools remembers your choice in `appearance.toml` in its settings
 folder.
 

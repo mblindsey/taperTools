@@ -6,9 +6,10 @@
 //! meters were last reset, and the CLIP light stays on until it's clicked,
 //! so a clip that flashed past while you looked away isn't missed.
 
+use crate::theme::desk;
 use std::time::{Duration, Instant};
 
-use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, Vec2};
+use eframe::egui::{self, Align2, FontId, Pos2, Rect, Sense, Stroke, Vec2};
 
 use crate::help::HelpExt;
 
@@ -18,10 +19,7 @@ pub const FLOOR_DB: f32 = -60.0;
 const FALL_DB_PER_SEC: f32 = 20.0 / 1.7;
 const HOLD: Duration = Duration::from_millis(1500);
 
-const GREEN: Color32 = Color32::from_rgb(60, 180, 90);
-const YELLOW: Color32 = Color32::from_rgb(220, 200, 60);
-const ORANGE: Color32 = Color32::from_rgb(235, 130, 40);
-pub const CLIP_RED: Color32 = Color32::from_rgb(230, 50, 50);
+pub use crate::theme::CLIP_RED;
 
 pub struct Meter {
     level: [f32; 2],
@@ -120,13 +118,15 @@ impl Meter {
                 Align2::LEFT_CENTER,
                 if c == 0 { "L" } else { "R" },
                 FontId::monospace(9.0),
-                Color32::GRAY,
+                desk().gray(160),
             );
             let bar = Rect::from_min_size(Pos2::new(bar_left, top), Vec2::new(bar_width, bar_h));
-            painter.rect_filled(bar, 1.0, Color32::from_gray(30));
+            painter.rect_filled(bar, 1.0, desk().gray(30));
             // Zones: green to -18 dBFS, yellow to -6, orange above.
             let level = self.level[c];
-            for (from, to, color) in [(FLOOR_DB, -18.0, GREEN), (-18.0, -6.0, YELLOW), (-6.0, 0.0, ORANGE)] {
+            for (from, to, color) in
+                [(FLOOR_DB, -18.0, desk().meter_low), (-18.0, -6.0, desk().meter_mid), (-6.0, 0.0, desk().meter_high)]
+            {
                 if level > from {
                     let r = Rect::from_min_max(Pos2::new(x_of(from), top), Pos2::new(x_of(level.min(to)), top + bar_h));
                     painter.rect_filled(r, 0.0, color);
@@ -134,7 +134,7 @@ impl Meter {
             }
             if self.hold[c] > FLOOR_DB {
                 let x = x_of(self.hold[c]);
-                let color = if self.hold[c] >= -0.01 { CLIP_RED } else { Color32::WHITE };
+                let color = if self.hold[c] >= -0.01 { CLIP_RED } else { desk().gray(255) };
                 painter.line_segment([Pos2::new(x, top), Pos2::new(x, top + bar_h)], Stroke::new(2.0, color));
             }
             // Highest peak since reset.
@@ -145,25 +145,25 @@ impl Meter {
                 Align2::RIGHT_CENTER,
                 text,
                 FontId::monospace(10.0),
-                if m >= -0.01 { CLIP_RED } else { Color32::LIGHT_GRAY },
+                if m >= -0.01 { CLIP_RED } else { desk().gray(220) },
             );
             // Clip light: with the word on it, so it doesn't rely on colour.
             let led = Rect::from_min_size(Pos2::new(rect.right() - clip_w + 2.0, top), Vec2::new(clip_w - 2.0, bar_h));
             let on = self.clip[c];
-            painter.rect_filled(led, 2.0, if on { CLIP_RED } else { Color32::from_gray(40) });
+            painter.rect_filled(led, 2.0, if on { CLIP_RED } else { desk().gray(40) });
             painter.text(
                 led.center(),
                 Align2::CENTER_CENTER,
                 "CLIP",
                 FontId::monospace(8.0),
-                if on { Color32::WHITE } else { Color32::from_gray(90) },
+                if on { desk().gray(255) } else { desk().gray(90) },
             );
         }
         // Scale.
         let st = rect.top() + bar_h * 2.0 + gap + 1.0;
         for db in [-60.0f32, -48.0, -36.0, -24.0, -18.0, -12.0, -6.0, -3.0, 0.0] {
             let x = x_of(db);
-            painter.line_segment([Pos2::new(x, st), Pos2::new(x, st + 2.0)], Stroke::new(1.0, Color32::GRAY));
+            painter.line_segment([Pos2::new(x, st), Pos2::new(x, st + 2.0)], Stroke::new(1.0, desk().gray(160)));
             // -3 is too close to its neighbours for a label at this size.
             if db == -3.0 {
                 continue;
@@ -174,7 +174,7 @@ impl Meter {
                 align,
                 format!("{}", db as i32),
                 FontId::monospace(9.0),
-                Color32::GRAY,
+                desk().gray(160),
             );
         }
         // The numbers and lights on the right: click to reset, with their own help.
@@ -195,9 +195,11 @@ fn y_of(db: f32, top: f32, bottom: f32) -> f32 {
 /// Fill a vertical bar up to `level` dB in the green/yellow/orange zones,
 /// with a hold line.
 fn paint_vbar(painter: &egui::Painter, bar: Rect, level: f32, hold: f32) {
-    painter.rect_filled(bar, 1.0, Color32::from_gray(22));
+    painter.rect_filled(bar, 1.0, desk().gray(22));
     let (t, b) = (bar.top(), bar.bottom());
-    for (from, to, color) in [(FLOOR_DB, -18.0, GREEN), (-18.0, -6.0, YELLOW), (-6.0, 0.0, ORANGE)] {
+    for (from, to, color) in
+        [(FLOOR_DB, -18.0, desk().meter_low), (-18.0, -6.0, desk().meter_mid), (-6.0, 0.0, desk().meter_high)]
+    {
         if level > from {
             let r = Rect::from_min_max(
                 Pos2::new(bar.left(), y_of(level.min(to), t, b)),
@@ -208,7 +210,7 @@ fn paint_vbar(painter: &egui::Painter, bar: Rect, level: f32, hold: f32) {
     }
     if hold > FLOOR_DB {
         let y = y_of(hold, t, b);
-        let color = if hold >= -0.01 { CLIP_RED } else { Color32::WHITE };
+        let color = if hold >= -0.01 { CLIP_RED } else { desk().gray(255) };
         painter.line_segment([Pos2::new(bar.left(), y), Pos2::new(bar.right(), y)], Stroke::new(2.0, color));
     }
 }
@@ -229,7 +231,7 @@ fn paint_vscale(painter: &egui::Painter, x: f32, top: f32, bottom: f32, align: A
             align,
             format!("{}", -(db as i32)),
             FontId::monospace(8.0),
-            Color32::from_gray(130),
+            desk().gray(130),
         );
     }
 }
@@ -259,17 +261,17 @@ impl Meter {
                 Align2::CENTER_TOP,
                 text,
                 FontId::monospace(9.0),
-                if m >= -0.01 { CLIP_RED } else { Color32::LIGHT_GRAY },
+                if m >= -0.01 { CLIP_RED } else { desk().gray(220) },
             );
             let led = Rect::from_min_size(Pos2::new(x - 1.0, rect.bottom() - led_h), Vec2::new(bar_w + 2.0, led_h));
             let on = self.clip[c];
-            painter.rect_filled(led, 2.0, if on { CLIP_RED } else { Color32::from_gray(40) });
+            painter.rect_filled(led, 2.0, if on { CLIP_RED } else { desk().gray(40) });
             painter.text(
                 led.center(),
                 Align2::CENTER_CENTER,
                 if c == 0 { "L" } else { "R" },
                 FontId::monospace(8.0),
-                if on { Color32::WHITE } else { Color32::from_gray(110) },
+                if on { desk().gray(255) } else { desk().gray(110) },
             );
         }
         paint_vscale(&painter, rect.left() + scale_w - 2.0, top, bottom, Align2::RIGHT_CENTER);
@@ -336,7 +338,7 @@ impl TrackMeter {
         paint_vbar(&painter, bar, self.level, self.hold);
         paint_vscale(&painter, bar.right() + 2.0, bar.top(), bar.bottom(), Align2::LEFT_CENTER);
         let led = Rect::from_min_size(rect.min, Vec2::new(bar_w, led_h));
-        painter.rect_filled(led, 2.0, if self.over { CLIP_RED } else { Color32::from_gray(40) });
+        painter.rect_filled(led, 2.0, if self.over { CLIP_RED } else { desk().gray(40) });
         if resp.clicked() {
             self.over = false;
         }

@@ -11,6 +11,13 @@
 - In the light theme the Editor's lanes and mixer stay dark, like a mixing
   desk, and warnings and errors use darker colours so they stay readable.
 
+### Added: retro themes
+- Five more looks in the Theme menu, each an original design after an era
+  of gear or screens: **Brushed Silver Deck**, **Studio Console**,
+  **Digital Deck LCD**, **Late-90s Media Player** and **Phosphor Green**.
+  They colour the window and the Editor's waveform, markers, meters and
+  mixer; clip red stays the same red in every theme.
+
 ### Changed: a simpler split list
 - The Editor's split list is number, **Set**, start, length and title, with
   a trash can to delete a split. The Title box takes the rest of the width.

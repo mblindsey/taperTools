@@ -1,13 +1,15 @@
 //! Mixer controls in the style of a recording program's mixer: a pan knob,
 //! a fader, small lit buttons (mute, solo, polarity, FX), the lane header
 //! for a track in the editor, and a channel strip for the editor's mixer
-//! dock. The look is drawn here, not taken from the theme, so the strips
-//! read the same on any system.
+//! dock. The look is drawn here, not taken from egui's widgets, so the
+//! strips read the same on any system; its colours come from the theme's
+//! desk ([`crate::theme::desk`]).
 
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, Vec2};
 use taper_core::effects::{Mixer, Track};
 
 use crate::help::HelpExt;
+use crate::theme::desk;
 
 /// Colours that tell the tracks apart (lane stripes and strip labels).
 pub const TRACK_COLORS: [Color32; 8] = [
@@ -25,13 +27,13 @@ pub fn track_color(i: usize) -> Color32 {
     TRACK_COLORS[i % TRACK_COLORS.len()]
 }
 
-/// The accent for the on state of FX and the master.
-pub const ACCENT: Color32 = Color32::from_rgb(64, 190, 170);
 const MUTE_ON: Color32 = Color32::from_rgb(215, 75, 65);
 const SOLO_ON: Color32 = Color32::from_rgb(230, 190, 50);
 const INVERT_ON: Color32 = Color32::from_rgb(120, 150, 230);
-const PANEL: Color32 = Color32::from_gray(38);
-const PANEL_DARK: Color32 = Color32::from_gray(28);
+/// A strip's and a lane header's panel, and a dimmed one: painted greys
+/// (see [`crate::theme::Desk::gray`]).
+const PANEL: u8 = 38;
+const PANEL_DARK: u8 = 28;
 
 /// Width of a track strip in the dock.
 pub const STRIP_W: f32 = 78.0;
@@ -63,13 +65,19 @@ pub fn lit_button(ui: &mut egui::Ui, on: bool, text: &str, color: Color32, size:
         let hover = resp.hovered();
         let fill = match (on, hover) {
             (true, _) => color,
-            (false, true) => Color32::from_gray(66),
-            (false, false) => Color32::from_gray(52),
+            (false, true) => desk().gray(66),
+            (false, false) => desk().gray(52),
         };
         let p = ui.painter();
         p.rect_filled(rect, 3.0, fill);
-        p.rect_stroke(rect, 3.0, Stroke::new(1.0, Color32::from_gray(20)), egui::StrokeKind::Inside);
-        let text_color = if on { Color32::from_gray(15) } else { color.gamma_multiply(0.9) };
+        p.rect_stroke(rect, 3.0, Stroke::new(1.0, desk().gray(20)), egui::StrokeKind::Inside);
+        // Dark text on the lit colour in every theme; when off, the colour
+        // itself, deepened on a light desk so it stands out from the button.
+        let text_color = match (on, desk().is_light()) {
+            (true, _) => Color32::from_gray(15),
+            (false, false) => color.gamma_multiply(0.9),
+            (false, true) => color.lerp_to_gamma(desk().gray(255), 0.45),
+        };
         p.text(rect.center(), Align2::CENTER_CENTER, text, FontId::proportional(12.0), text_color);
     }
     resp
@@ -94,11 +102,11 @@ pub fn power_toggle(ui: &mut egui::Ui, on: &mut bool, size: Vec2) -> egui::Respo
     }
     if ui.is_rect_visible(rect) {
         let p = ui.painter();
-        let fill = if resp.hovered() { Color32::from_gray(66) } else { Color32::from_gray(52) };
+        let fill = if resp.hovered() { desk().gray(66) } else { desk().gray(52) };
         p.rect_filled(rect, 3.0, fill);
         let c = rect.center();
         let r = rect.height().min(rect.width()) * 0.28;
-        let color = if *on { ACCENT } else { Color32::from_gray(120) };
+        let color = if *on { desk().accent } else { desk().gray(120) };
         // A ring open at the top with a line through the gap.
         let pts: Vec<Pos2> = (0..=24)
             .map(|k| {
@@ -142,7 +150,7 @@ pub fn pan_knob(ui: &mut egui::Ui, pan: &mut f64, diameter: f32) -> egui::Respon
         let p = ui.painter();
         let c = rect.center();
         let r = diameter / 2.0 - 1.0;
-        p.circle_filled(c, r, Color32::from_gray(30));
+        p.circle_filled(c, r, desk().gray(30));
         // Arc from the top (centre) to the value.
         let start = -std::f32::consts::FRAC_PI_2;
         let span = *pan as f32 * 2.4;
@@ -154,18 +162,18 @@ pub fn pan_knob(ui: &mut egui::Ui, pan: &mut f64, diameter: f32) -> egui::Respon
                     Pos2::new(c.x + (r - 1.5) * a.cos(), c.y + (r - 1.5) * a.sin())
                 })
                 .collect();
-            p.add(egui::Shape::line(pts, Stroke::new(2.5, ACCENT)));
+            p.add(egui::Shape::line(pts, Stroke::new(2.5, desk().accent)));
         }
-        let body = if resp.hovered() || resp.dragged() { Color32::from_gray(150) } else { Color32::from_gray(125) };
+        let body = if resp.hovered() || resp.dragged() { desk().gray(150) } else { desk().gray(125) };
         p.circle_filled(c, r * 0.62, body);
-        p.circle_stroke(c, r * 0.62, Stroke::new(1.0, Color32::from_gray(60)));
+        p.circle_stroke(c, r * 0.62, Stroke::new(1.0, desk().gray(60)));
         let a = start + span;
         p.line_segment(
             [
                 Pos2::new(c.x + r * 0.15 * a.cos(), c.y + r * 0.15 * a.sin()),
                 Pos2::new(c.x + r * 0.6 * a.cos(), c.y + r * 0.6 * a.sin()),
             ],
-            Stroke::new(2.0, Color32::from_gray(20)),
+            Stroke::new(2.0, desk().gray(20)),
         );
     }
     resp
@@ -233,21 +241,21 @@ pub fn fader(ui: &mut egui::Ui, db: &mut f64, size: Vec2) -> egui::Response {
         let p = ui.painter();
         let x = rect.center().x;
         let groove = Rect::from_min_max(Pos2::new(x - 2.0, top), Pos2::new(x + 2.0, bottom));
-        p.rect_filled(groove, 2.0, Color32::from_gray(12));
+        p.rect_filled(groove, 2.0, desk().gray(12));
         // Unity mark.
         let y0 = bottom - fader_pos(0.0) as f32 * travel;
         p.line_segment(
             [Pos2::new(rect.left() + 2.0, y0), Pos2::new(rect.right() - 2.0, y0)],
-            Stroke::new(1.0, Color32::from_gray(90)),
+            Stroke::new(1.0, desk().gray(90)),
         );
         let y = bottom - fader_pos(*db) as f32 * travel;
         let cap = Rect::from_center_size(Pos2::new(x, y), Vec2::new(rect.width().min(26.0), cap_h));
-        let body = if resp.hovered() || resp.dragged() { Color32::from_gray(185) } else { Color32::from_gray(160) };
+        let body = if resp.hovered() || resp.dragged() { desk().gray(185) } else { desk().gray(160) };
         p.rect_filled(cap, 3.0, body);
-        p.rect_stroke(cap, 3.0, Stroke::new(1.0, Color32::from_gray(40)), egui::StrokeKind::Inside);
+        p.rect_stroke(cap, 3.0, Stroke::new(1.0, desk().gray(40)), egui::StrokeKind::Inside);
         p.line_segment(
             [Pos2::new(cap.left() + 3.0, y), Pos2::new(cap.right() - 3.0, y)],
-            Stroke::new(2.0, Color32::from_gray(30)),
+            Stroke::new(2.0, desk().gray(30)),
         );
     }
     resp
@@ -273,7 +281,7 @@ fn fx_buttons(ui: &mut egui::Ui, t: &mut Track, fx_open: bool, act: &mut StripAc
     let n = t.plugins.len();
     let lit = fx_open || (n > 0 && !t.fx_bypass);
     let label = if n > 0 { format!("FX {n}") } else { "FX".into() };
-    if lit_button(ui, lit, &label, ACCENT, Vec2::new(w, 20.0)).help("mixer.fx").clicked() {
+    if lit_button(ui, lit, &label, desk().accent, Vec2::new(w, 20.0)).help("mixer.fx").clicked() {
         act.open_fx = true;
     }
     let mut on = !t.fx_bypass;
@@ -309,10 +317,10 @@ pub fn lane_header(
 ) -> StripAction {
     let mut act = StripAction::default();
     let painter = ui.painter_at(rect);
-    let shade = if selected_dim { PANEL_DARK } else { PANEL };
+    let shade = desk().gray(if selected_dim { PANEL_DARK } else { PANEL });
     painter.rect_filled(rect, 0.0, shade);
     painter.rect_filled(Rect::from_min_size(rect.min, Vec2::new(5.0, rect.height())), 0.0, track_color(index));
-    painter.line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, Color32::from_gray(18)));
+    painter.line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, desk().gray(18)));
     let inner = Rect::from_min_max(rect.min + Vec2::new(10.0, 4.0), rect.max - Vec2::new(6.0, 4.0));
     let mut child =
         ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(egui::Align::Min)));
@@ -375,7 +383,7 @@ pub fn track_strip(
     let mut act = StripAction::default();
     let (rect, _) = ui.allocate_exact_size(Vec2::new(STRIP_W, height), Sense::hover());
     let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 3.0, PANEL);
+    painter.rect_filled(rect, 3.0, desk().gray(PANEL));
     let foot = Rect::from_min_max(Pos2::new(rect.left(), rect.bottom() - 18.0), rect.max);
     painter.rect_filled(foot, 3.0, track_color(index).gamma_multiply(0.75));
     let name = if label.is_empty() { format!("Ch {}", t.channel + 1) } else { label.to_string() };
@@ -446,10 +454,10 @@ pub fn master_strip(
     let mut act = StripAction::default();
     let (rect, _) = ui.allocate_exact_size(Vec2::new(MASTER_W, height), Sense::hover());
     let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 3.0, Color32::from_gray(44));
+    painter.rect_filled(rect, 3.0, desk().gray(44));
     let foot = Rect::from_min_max(Pos2::new(rect.left(), rect.bottom() - 18.0), rect.max);
-    painter.rect_filled(foot, 3.0, Color32::from_gray(70));
-    painter.text(foot.center(), Align2::CENTER_CENTER, "MASTER", FontId::proportional(11.0), Color32::from_gray(230));
+    painter.rect_filled(foot, 3.0, desk().gray(70));
+    painter.text(foot.center(), Align2::CENTER_CENTER, "MASTER", FontId::proportional(11.0), desk().gray(230));
     let inner = Rect::from_min_max(rect.min + Vec2::new(4.0, 4.0), Pos2::new(rect.right() - 4.0, foot.top() - 3.0));
     let mut child =
         ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(egui::Align::Center)));
@@ -461,7 +469,7 @@ pub fn master_strip(
         act.take(&r);
         let lit = m.fx_open || (m.fx_count > 0 && *m.fx_on);
         let label = if m.fx_count > 0 { format!("FX {}", m.fx_count) } else { "FX".into() };
-        if lit_button(ui, lit, &label, ACCENT, Vec2::new(32.0, 20.0)).help("mixer.master_fx").clicked() {
+        if lit_button(ui, lit, &label, desk().accent, Vec2::new(32.0, 20.0)).help("mixer.master_fx").clicked() {
             act.open_fx = true;
         }
     });
