@@ -121,6 +121,8 @@ enum Msg {
     Plugins(Vec<taper_core::plugins::PluginInfo>),
     /// What Read disc found in a CD drive.
     Disc(Box<cd::DiscPreview>),
+    /// A drive's read offset, found from a reference rip: drive name and offset.
+    DriveOffset(String, i32),
     /// Files to add to the Files tab (a rip's tracks).
     AddFiles(Vec<PathBuf>),
     /// What's on a data disc, for Import from disc.
@@ -536,6 +538,13 @@ impl App {
                     self.poly.channels = rows;
                 }
                 Msg::Disc(p) => self.cd.disc = Some(*p),
+                Msg::DriveOffset(name, offset) => {
+                    self.store.drive_offsets.insert(name.clone(), offset);
+                    let _ = self.store.save();
+                    if self.cd.offset_for == name {
+                        self.cd.offset = offset;
+                    }
+                }
                 Msg::AddFiles(paths) => added = paths,
                 Msg::ImportScan(scan) => {
                     self.dimport.ticked = vec![true; scan.shows.len()];
