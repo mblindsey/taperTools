@@ -6,6 +6,7 @@
 
 use super::*;
 use taper_core::dsp::Dither;
+use taper_core::naming::{self, NameParts};
 use taper_core::project::{self as shared, Note, RenderSettings as SavedRender, Show as SavedShow};
 use taper_core::render::Phase;
 use taper_core::PcmFormat;
@@ -21,10 +22,13 @@ pub(crate) struct RenderState {
     /// Empty for the recording's own rate.
     pub rate: String,
     pub dither: Dither,
-    /// Where the tracks go; `None` makes a folder next to the recording.
+    /// The exact folder the tracks go in, when one was set (`taper render
+    /// --dir`); `None` makes a folder named by `naming` in `save_in`.
     pub out_dir: Option<PathBuf>,
-    /// File names: %n track number, %t title, %p performer.
-    pub pattern: String,
+    /// Where the show folder is made; `None` is next to the recording.
+    pub save_in: Option<PathBuf>,
+    /// How the show folder and the tracks are named.
+    pub naming: taper_core::naming::Naming,
     pub ffp: bool,
     pub md5: bool,
     pub cue: bool,
@@ -99,14 +103,27 @@ impl App {
         })
     }
 
-    /// The folder Render writes to: the one chosen, or a new folder next to
-    /// the recording named after the show.
+    /// The show's part of every file and folder name, with `{format}` from
+    /// the format the tracks will be written in.
+    pub(crate) fn name_parts(&self) -> NameParts {
+        let bits = self.planned_output_format().map(|f| f.bits_per_sample);
+        SavedShow::from(&self.show).name_parts(shared::format_tag(self.render.format, bits))
+    }
+
+    /// The folder Render writes to: the one set with `taper render --dir`,
+    /// or a folder named by the folder pattern in "Save in" (next to the
+    /// recording unless another place was chosen).
     pub(crate) fn render_folder(&self) -> Option<PathBuf> {
         if let Some(d) = &self.render.out_dir {
             return Some(d.clone());
         }
         let first = self.editor.recording().first()?;
-        Some(shared::default_folder(first, &SavedShow::from(&self.show), self.render.format))
+        let name = self.render.naming.folder(&self.name_parts());
+        if name.is_empty() {
+            return Some(shared::default_folder(first, &SavedShow::from(&self.show), self.render.format));
+        }
+        let parent = self.render.save_in.clone().or_else(|| first.parent().map(Path::to_path_buf)).unwrap_or_default();
+        Some(parent.join(name))
     }
 
     pub(crate) fn render_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
@@ -233,24 +250,120 @@ impl App {
             ui.separator();
             help::section(ui, "Where and what", "render.output");
             let folder = self.render_folder();
+            let dests = folder.as_ref().map(|f| self.planned_dests(f)).unwrap_or_default();
+            let (errors, warnings) = shared::name_problems(&self.render.naming, &dests);
+            let first = self.editor.recording().first().and_then(|f| f.parent()).map(Path::to_path_buf);
             let r = &mut self.render;
+            egui::Grid::new("render-where").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
+                if let Some(d) = r.out_dir.clone() {
+                    ui.label("Output folder").help("render.out_dir");
+                    ui.horizontal(|ui| {
+                        ui.monospace(d.display().to_string());
+                        if ui.button("Use a named folder instead").help("render.out_dir").clicked() {
+                            r.out_dir = None;
+                        }
+                    });
+                    ui.end_row();
+                } else {
+                    ui.label("Save in").help("render.save_in");
+                    ui.horizontal(|ui| {
+                        let shown = r.save_in.clone().or(first.clone());
+                        ui.monospace(shown.map(|p| p.display().to_string()).unwrap_or_default());
+                        if ui.button("Choose…").help("render.save_in").clicked() {
+                            if let Some(d) = rfd::FileDialog::new().pick_folder() {
+                                r.save_in = Some(d);
+                            }
+                        }
+                        if r.save_in.is_some() && ui.button("Next to the recording").help("render.save_in").clicked() {
+                            r.save_in = None;
+                        }
+                    });
+                    ui.end_row();
+                    ui.label("Folder name").help("render.folder_names");
+                    ui.horizontal(|ui| {
+                        ui.add(egui::TextEdit::singleline(&mut r.naming.folder_names).desired_width(220.0))
+                            .help("render.folder_names");
+                        egui::ComboBox::from_id_salt("render-folder-preset")
+                            .selected_text("Presets")
+                            .show_ui(ui, |ui| {
+                                for (pat, label) in [
+                                    (naming::DEFAULT_FOLDER_NAMES, "goose2026-11-04"),
+                                    (naming::FORMAT_FOLDER_NAMES, "goose2026-11-04.flac24 (etree)"),
+                                ] {
+                                    ui.selectable_value(&mut r.naming.folder_names, pat.to_string(), label);
+                                }
+                            })
+                            .response
+                            .help("render.folder_names");
+                    });
+                    ui.end_row();
+                }
+                ui.label("File names").help("render.file_names");
+                ui.horizontal(|ui| {
+                    ui.add(egui::TextEdit::singleline(&mut r.naming.file_names).desired_width(220.0))
+                        .help("render.file_names");
+                    if ui.button("Standard").help("render.file_names").clicked() {
+                        r.naming.file_names = naming::DEFAULT_FILE_NAMES.into();
+                    }
+                    ui.checkbox(&mut r.naming.set_numbers, "Set numbers in file names").help("render.set_numbers");
+                });
+                ui.end_row();
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.weak("Wildcards:");
+                for (w, what) in naming::WILDCARDS {
+                    ui.weak(w).on_hover_text(what);
+                }
+            });
+            // What the names come out as, before anything is written.
+            if let Some(f) = &folder {
+                let name = |p: &PathBuf| p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Makes").help("render.file_names");
+                    ui.monospace(format!("{}/", name(f)));
+                    match dests.as_slice() {
+                        [] => {}
+                        [one] => {
+                            ui.monospace(name(one));
+                        }
+                        [a, .., b] => {
+                            ui.monospace(format!("{} … {}", name(a), name(b)));
+                        }
+                    }
+                });
+            }
             ui.horizontal(|ui| {
-                ui.label("Output folder:").help("render.out_dir");
-                ui.monospace(folder.as_ref().map(|p| p.display().to_string()).unwrap_or_default());
-                if ui.button("Choose…").help("render.out_dir").clicked() {
-                    if let Some(d) = rfd::FileDialog::new().pick_folder() {
-                        r.out_dir = Some(d);
+                let name = self.selected_profile.clone();
+                if ui
+                    .add_enabled(name.is_some(), egui::Button::new("Save as the profile's names"))
+                    .help("render.save_naming")
+                    .clicked()
+                {
+                    let naming = self.render.naming.clone();
+                    if let Some(p) = name.as_deref().and_then(|n| self.store.profiles.iter_mut().find(|p| p.name == n))
+                    {
+                        p.naming = Some(naming);
+                        self.status = match self.store.save() {
+                            Ok(()) => {
+                                format!("Saved the file and folder names in {}", name.clone().unwrap_or_default())
+                            }
+                            Err(e) => format!("Could not save: {e}"),
+                        };
                     }
                 }
-                if r.out_dir.is_some() && ui.button("Use a new folder next to the recording").clicked() {
-                    r.out_dir = None;
-                }
+                ui.label("Title case in file names").help("render.title_case");
+                let tc = &mut self.render.naming.title_case;
+                ui.selectable_value(tc, naming::TitleCase::Lower, "lowercase").help("render.title_case");
+                ui.selectable_value(tc, naming::TitleCase::AsTyped, "as typed").help("render.title_case");
+                ui.checkbox(&mut self.render.naming.two_digit_year, "Two-digit years").help("render.two_digit_year");
             });
-            ui.horizontal(|ui| {
-                ui.label("File names").help("render.file_names");
-                ui.add(egui::TextEdit::singleline(&mut r.pattern).desired_width(160.0)).help("render.file_names");
-                ui.weak("%n track number, %t title, %p performer");
-            });
+            for e in &errors {
+                ui.colored_label(egui::Color32::LIGHT_RED, e);
+            }
+            for w in &warnings {
+                ui.colored_label(egui::Color32::YELLOW, w);
+            }
+            let r = &mut self.render;
             ui.horizontal_wrapped(|ui| {
                 ui.checkbox(&mut r.tags, "Write tags from Show info").help("render.tags");
                 ui.add_enabled(r.format == OutputFormat::Flac, egui::Checkbox::new(&mut r.ffp, ".ffp"))
@@ -306,14 +419,15 @@ impl App {
         }
     }
 
-    /// Why Render can't run now, if it can't.
-    /// The track files Render will write into `folder`, from the splits'
-    /// names and the file name pattern.
+    /// The track files Render will write into `folder`, from the name
+    /// patterns, the show's sets and discs and the splits' titles.
     fn planned_dests(&self, folder: &std::path::Path) -> Vec<PathBuf> {
-        let (_, titles, performers) = self.editor.splits();
-        shared::track_paths(folder, &self.render.pattern, &titles, &performers, &self.show.artist, self.render.format)
+        let info = self.show.info(self.current_profile(), &self.editor.planned_tracks(), None, None);
+        let tracks = shared::track_parts(&self.render.naming, &info);
+        shared::track_paths(folder, &self.render.naming, &self.name_parts(), &tracks, self.render.format)
     }
 
+    /// Why Render can't run now, if it can't.
     fn render_problem(&self) -> Option<String> {
         if let Err(e) = self.process_options() {
             return Some(format!("Editor: {e}"));
@@ -339,6 +453,11 @@ impl App {
                     taper_core::infofile::frames_length(*f),
                     self.show.style.disc_minutes
                 ));
+            }
+        }
+        if let Some(folder) = self.render_folder() {
+            if let Some(e) = shared::name_problems(&self.render.naming, &self.planned_dests(&folder)).0.first() {
+                return Some(e.clone());
             }
         }
         if !self.render.overwrite {

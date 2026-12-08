@@ -34,6 +34,14 @@ tracks and times are written, and what's added at the end. Set them on Show
 info under [Info file style](show-info.md#style) and press **Save as the
 profile's style**. Choosing the profile for a show brings its style.
 
+## File and folder names {#naming}
+
+A profile can keep how your shows are named too: the
+[folder and file name patterns](render.md#file-names), set numbers, title
+case, two-digit years and the [Name extra](show-info.md#name-extra)'s
+separators. Set them on the Render tab and press **Save as the profile's
+names**; choosing the profile for a show brings them.
+
 ## Folder tags {#folder-tags}
 
 Short words added to show folder names when the command-line

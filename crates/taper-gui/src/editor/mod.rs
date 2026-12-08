@@ -765,15 +765,6 @@ impl EditorState {
         self.file.as_ref().map(|f| f.format)
     }
 
-    /// Split points after the first (frames), and every track's title and performer.
-    pub(crate) fn splits(&self) -> (Vec<u64>, Vec<String>, Vec<String>) {
-        (
-            self.marks.iter().skip(1).map(|m| m.frame).collect(),
-            self.marks.iter().map(|m| m.title.clone()).collect(),
-            self.marks.iter().map(|m| m.performer.clone()).collect(),
-        )
-    }
-
     /// Each track Render will write: title, length in seconds, set and
     /// disc break.
     pub(crate) fn planned_tracks(&self) -> Vec<PlannedTrack> {

@@ -21,8 +21,8 @@ use crate::error::{Error, IoContext, Result};
 use crate::format::PcmFormat;
 use crate::infofile::{self, InfoStyle, ShowInfo, TrackInfo};
 use crate::lossy::Mp3Mode;
-use crate::naming::ShowDate;
-use crate::ops::{self, OutputSpec, SampleFormat, SplitNames};
+use crate::naming::{self, NameParts, Naming, ShowDate, TrackParts};
+use crate::ops::{self, OutputSpec, SampleFormat};
 use crate::plugins::PluginSlot;
 use crate::profile::Profile;
 use crate::recenter::Recenter;
@@ -326,6 +326,12 @@ fn opt(v: &str) -> Option<String> {
 #[serde(default)]
 pub struct Show {
     pub artist: String,
+    /// The band's abbreviation for file and folder names (`goose`); empty
+    /// looks it up in the built-in list, or uses the band's initials.
+    pub abbr: String,
+    /// The Name extra: what goes after the date in file and folder names
+    /// (`early`, `gefell`), empty for none.
+    pub name_extra: String,
     /// Album title for the tags; empty uses "date venue".
     pub album: String,
     pub date: String,
@@ -408,6 +414,24 @@ pub fn set_heading(line: &str) -> Option<String> {
 }
 
 impl Show {
+    /// The show's part of every file and folder name. With no abbreviation
+    /// typed, the built-in list's or the band's initials.
+    pub fn name_parts(&self, format: String) -> NameParts {
+        let abbr = match self.abbr.trim() {
+            "" => crate::bands::built_in(&self.artist)
+                .map(str::to_string)
+                .unwrap_or_else(|| crate::bands::initials(&self.artist)),
+            a => a.to_string(),
+        };
+        NameParts {
+            abbr,
+            date: ShowDate::parse(self.date.trim()),
+            extra: self.name_extra.trim().to_string(),
+            artist: self.artist.trim().to_string(),
+            format,
+        }
+    }
+
     /// The setlist's songs, without set headings.
     pub fn songs(&self) -> Vec<String> {
         self.setlist
@@ -607,10 +631,13 @@ pub struct RenderSettings {
     /// Empty for the recording's own rate.
     pub rate: String,
     pub dither: Dither,
-    /// Where the tracks go; `None` makes a folder next to the recording.
+    /// The exact folder the tracks go in, when one was chosen (`taper render
+    /// --dir`); `None` makes a folder named by `naming` in `save_in`.
     pub out_dir: Option<PathBuf>,
-    /// File names: %n track number, %t title, %p performer.
-    pub file_names: String,
+    /// Where the show folder is made; `None` is next to the recording.
+    pub save_in: Option<PathBuf>,
+    /// How the show folder and the track files are named.
+    pub naming: Naming,
     pub ffp: bool,
     pub md5: bool,
     pub cue: bool,
@@ -635,7 +662,8 @@ impl Default for RenderSettings {
             rate: String::new(),
             dither: Dither::Tpdf,
             out_dir: None,
-            file_names: "%n %t".into(),
+            save_in: None,
+            naming: Naming::default(),
             ffp: true,
             md5: false,
             cue: false,
@@ -803,24 +831,75 @@ fn split_segue(name: &str) -> (&str, bool) {
     }
 }
 
-/// The track files for these split names, in `folder`. A segue mark
-/// ("Scarlet Begonias >") stays in the tags but not the file name.
+/// `{format}` in folder names: the extension and, for lossless formats,
+/// the bit depth (`flac16`, `flac24`, `wav24`), as etree names folders.
+pub fn format_tag(format: OutputFormat, bits: Option<u16>) -> String {
+    match bits {
+        Some(b) if !format.is_lossy() => format!("{}{b}", format.extension()),
+        _ => format.extension().to_string(),
+    }
+}
+
+/// Each track's disc, set and number as Render names it: discs from the
+/// disc breaks, sets from the show's sets (when set numbers are on), and
+/// numbers counted from 01 on each disc and set.
+pub fn track_parts(naming: &Naming, info: &infofile::ShowInfo) -> Vec<TrackParts> {
+    let discs = info.discs();
+    let sets: Vec<Option<u32>> = if naming.set_numbers {
+        let names: Vec<Option<String>> = info.tracks.iter().map(|t| t.set.clone()).collect();
+        naming::set_numbers(&names).into_iter().map(Some).collect()
+    } else {
+        vec![None; info.tracks.len()]
+    };
+    let keys: Vec<(Option<u32>, Option<u32>)> = discs.iter().copied().zip(sets.iter().copied()).collect();
+    let numbers = naming::numbers_within(&keys);
+    info.tracks
+        .iter()
+        .enumerate()
+        .map(|(i, t)| TrackParts {
+            disc: discs[i],
+            set: sets[i],
+            track: numbers[i],
+            title: t.title.clone().map(|x| if t.segue { format!("{x} >") } else { x }).unwrap_or_default(),
+        })
+        .collect()
+}
+
+/// The track files for these name parts, in `folder`.
 pub fn track_paths(
     folder: &Path,
-    pattern: &str,
-    titles: &[String],
-    performers: &[String],
-    artist: &str,
+    naming: &Naming,
+    parts: &NameParts,
+    tracks: &[TrackParts],
     format: OutputFormat,
 ) -> Vec<PathBuf> {
-    let names = SplitNames {
-        pattern: if pattern.trim().is_empty() { "%n".into() } else { pattern.to_string() },
-        titles: titles.iter().map(|t| opt(infofile::strip_footnotes(t).trim_end().trim_end_matches('>'))).collect(),
-        performers: performers.iter().map(|p| opt(p).or_else(|| opt(artist))).collect(),
-        first: 1,
-    };
     let ext = format.extension();
-    (0..titles.len()).map(|i| folder.join(format!("{}.{ext}", names.name(i)))).collect()
+    tracks
+        .iter()
+        .map(|t| {
+            let name = naming.track(parts, t);
+            folder.join(format!("{}.{ext}", if name.is_empty() { format!("{:02}", t.track) } else { name }))
+        })
+        .collect()
+}
+
+/// Why these track files can't be written: two with the same name, or a
+/// pattern problem. Warnings (a long name) come back separately.
+pub fn name_problems(naming: &Naming, paths: &[PathBuf]) -> (Vec<String>, Vec<String>) {
+    let mut errors = naming.problems();
+    let mut warnings = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for p in paths {
+        let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        if !seen.insert(name.clone()) {
+            errors.push(format!("two tracks would be named {name}: add {{track}} or {{title}} to File names"));
+            break;
+        }
+    }
+    if let Some(long) = paths.iter().filter_map(|p| p.file_stem()).find(|n| n.len() > 100) {
+        warnings.push(format!("{} is over 100 characters", long.to_string_lossy()));
+    }
+    (errors, warnings)
 }
 
 /// A name for a project file: "date artist.ttproj", or the recording's name.
@@ -1004,27 +1083,58 @@ impl Project {
         }
     }
 
-    /// Where the tracks go: the folder chosen, or one next to the recording.
+    /// The bit depth the tracks will have, as far as it's known.
+    fn planned_bits(&self) -> Option<u16> {
+        match self.render.sample() {
+            Ok(Some(s)) => Some(s.bits),
+            _ => self.recording.first().and_then(|f| audio::info(f).ok()).map(|a| a.format.bits_per_sample),
+        }
+    }
+
+    /// The show's part of every file and folder name.
+    pub fn name_parts(&self) -> NameParts {
+        self.show.name_parts(format_tag(self.render.output_format(), self.planned_bits()))
+    }
+
+    /// Where the tracks go: the folder chosen, or a folder named by the
+    /// folder pattern (`goose2026-11-04`) in "Save in", or next to the
+    /// recording.
     pub fn output_folder(&self) -> Option<PathBuf> {
         if let Some(d) = &self.render.out_dir {
             return Some(d.clone());
         }
-        Some(default_folder(self.recording.first()?, &self.show, self.render.output_format()))
+        let first = self.recording.first()?;
+        let name = self.render.naming.folder(&self.name_parts());
+        if name.is_empty() {
+            return Some(default_folder(first, &self.show, self.render.output_format()));
+        }
+        let parent = self.render.save_in.clone().or_else(|| first.parent().map(Path::to_path_buf)).unwrap_or_default();
+        Some(parent.join(name))
+    }
+
+    /// The name of the info file, ffp and md5 (without extension): the
+    /// folder's, less a `{format}` suffix.
+    pub fn side_stem(&self, folder: &Path) -> String {
+        let named = self.render.naming.side_files(&self.name_parts());
+        if self.render.out_dir.is_none() && !named.is_empty() {
+            return named;
+        }
+        folder
+            .canonicalize()
+            .ok()
+            .and_then(|d| d.file_name().map(|n| n.to_string_lossy().into_owned()))
+            .or_else(|| folder.file_name().map(|n| n.to_string_lossy().into_owned()))
+            .unwrap_or_else(|| "info".into())
+    }
+
+    /// Each track's disc, set and number as Render names it.
+    pub fn track_parts(&self) -> Vec<TrackParts> {
+        track_parts(&self.render.naming, &self.show.info(None, &self.planned_tracks(), None, None))
     }
 
     /// The track files Render will write into `folder`.
     pub fn track_paths(&self, folder: &Path) -> Vec<PathBuf> {
-        let marks = self.marks();
-        let titles: Vec<String> = marks.iter().map(|m| m.title.clone()).collect();
-        let performers: Vec<String> = marks.iter().map(|m| m.performer.clone()).collect();
-        track_paths(
-            folder,
-            &self.render.file_names,
-            &titles,
-            &performers,
-            &self.show.artist,
-            self.render.output_format(),
-        )
+        track_paths(folder, &self.render.naming, &self.name_parts(), &self.track_parts(), self.render.output_format())
     }
 
     /// The processing chain for rendering: the Editor's processing, the
@@ -1066,13 +1176,24 @@ pub struct Report {
 pub fn write_folder_checksum(files: &[PathBuf], kind: ChecksumKind, replace: bool) -> Result<Option<PathBuf>> {
     let files: Vec<PathBuf> = files.iter().filter(|p| checksum::applies_to(kind, p)).cloned().collect();
     let Some(dir) = files.first().and_then(|f| f.parent()).map(Path::to_path_buf) else { return Ok(None) };
-    let out = folder_checksum_path(&dir, kind);
+    write_checksum_file(&files, kind, &folder_checksum_path(&dir, kind), replace).map(Some)
+}
+
+/// Write one checksum file of `kind` for `files` at `out`.
+fn write_checksum_file(files: &[PathBuf], kind: ChecksumKind, out: &Path, replace: bool) -> Result<PathBuf> {
+    let files: Vec<PathBuf> = files.iter().filter(|p| checksum::applies_to(kind, p)).cloned().collect();
+    let out = out.to_path_buf();
     if !replace && out.exists() {
         return Err(Error::msg(format!("{} already exists", out.display())));
     }
     let text = checksum::create(kind, &files, &out, |_| {})?;
     crate::util::write_new_or_replacing(&out, replace, |tmp| std::fs::write(tmp, &text).at(tmp))?;
-    Ok(Some(out))
+    Ok(out)
+}
+
+/// A side file in `folder`: `<stem>.<ext>`.
+fn side_path(folder: &Path, stem: &str, ext: &str) -> PathBuf {
+    folder.join(format!("{stem}.{ext}"))
 }
 
 /// The checksum file of `kind` for the folder `dir`, named after it.
@@ -1139,6 +1260,12 @@ pub fn render(
         marks.iter().map(|m| opt(&m.performer).or_else(|| opt(&p.show.artist))).collect();
     let spec = p.render.spec(Some(folder.clone()));
     let dests = p.track_paths(&folder);
+    let (problems, _) = name_problems(&p.render.naming, &dests);
+    if let Some(e) = problems.first() {
+        return Err(Error::msg(e.clone()));
+    }
+    let stem = p.side_stem(&folder);
+    let checksum_path = |k: ChecksumKind| side_path(&folder, &stem, &format!("{k:?}").to_lowercase());
     let format = p.render.output_format();
     let checksums: Vec<ChecksumKind> =
         [(p.render.ffp && format == OutputFormat::Flac, ChecksumKind::Ffp), (p.render.md5, ChecksumKind::Md5)]
@@ -1149,13 +1276,12 @@ pub fn render(
         let name = p.show.album_title().unwrap_or_else(|| "tracks".into());
         folder.join(format!("{}.cue", ops::sanitize_file_name(&name)))
     });
-    let info_path = p.render.info.then(|| infofile::default_path(&folder));
+    let info_path = p.render.info.then(|| side_path(&folder, &stem, "txt"));
     if !spec.overwrite {
         // Every file this render writes, checked before anything is written,
         // so a folder's earlier tracks and side files are never replaced
         // without "Replace files already there".
-        let sides =
-            checksums.iter().map(|&k| folder_checksum_path(&folder, k)).chain(cue_path.clone()).chain(info_path);
+        let sides = checksums.iter().map(|&k| checksum_path(k)).chain(cue_path.clone()).chain(info_path.clone());
         if let Some(d) = dests.iter().cloned().chain(sides).find(|d| d.exists()) {
             return Err(Error::msg(format!("{} already exists", d.display())));
         }
@@ -1244,9 +1370,11 @@ pub fn render(
     // Checksums, after the tags (an .md5 covers the whole file).
     let written: Vec<PathBuf> = made.iter().map(|t| t.path.clone()).collect();
     for &kind in &checksums {
-        match write_folder_checksum(&written, kind, spec.overwrite) {
-            Ok(Some(path)) => note(Note::Done(format!("wrote {}", path.display()))),
-            Ok(None) => {}
+        if !written.iter().any(|f| checksum::applies_to(kind, f)) {
+            continue;
+        }
+        match write_checksum_file(&written, kind, &checksum_path(kind), spec.overwrite) {
+            Ok(path) => note(Note::Done(format!("wrote {}", path.display()))),
             Err(e) => failed(&mut note, format!("{kind:?} checksums: {e}")),
         }
     }
@@ -1321,7 +1449,7 @@ pub fn render(
         if p.show.style.len_table {
             info.len_table = Some(len_table(&written));
         }
-        write(infofile::default_path(&folder), p.show.info_file_text(&info), "info file", &mut note);
+        write(side_path(&folder, &stem, "txt"), p.show.info_file_text(&info), "info file", &mut note);
     }
     if p.render.save_project {
         // Always brought up to date: it's how this render is done again.
@@ -1559,10 +1687,46 @@ mod tests {
 
     #[test]
     fn segue_marks_stay_out_of_file_names() {
-        let titles = ["Intro".to_string(), "Scarlet Begonias >".to_string(), String::new()];
-        let got = track_paths(Path::new("/out"), "%n %t", &titles, &[], "", OutputFormat::Flac);
-        assert_eq!(got[0], Path::new("/out/01 Intro.flac"));
-        assert_eq!(got[1], Path::new("/out/02 Scarlet Begonias.flac"));
+        let naming = Naming { file_names: "{track}_{title}".into(), ..Naming::default() };
+        let t = |n, title: &str| TrackParts { track: n, title: title.into(), ..Default::default() };
+        let tracks = [t(1, "Intro"), t(2, "Scarlet Begonias >"), t(3, "")];
+        let got = track_paths(Path::new("/out"), &naming, &NameParts::default(), &tracks, OutputFormat::Flac);
+        assert_eq!(got[0], Path::new("/out/01_intro.flac"));
+        assert_eq!(got[1], Path::new("/out/02_scarlet_begonias.flac"));
+        assert_eq!(got[2], Path::new("/out/03.flac"));
+    }
+
+    #[test]
+    fn goose_names_by_set_and_disc() {
+        let (mut show, tracks) = goose();
+        show.abbr = "goose".into();
+        let info = show.info(None, &tracks, None, None);
+        let mut naming = Naming::default();
+        let parts = show.name_parts("flac24".into());
+        let names = |n: &Naming| -> Vec<String> {
+            track_paths(Path::new("/x"), n, &parts, &track_parts(n, &info), OutputFormat::Flac)
+                .iter()
+                .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+                .collect()
+        };
+        let plain = names(&naming);
+        assert_eq!(plain[0], "goose2026-11-04t01.flac");
+        assert_eq!(plain[13], "goose2026-11-04t14.flac");
+        naming.set_numbers = true;
+        let sets = names(&naming);
+        assert_eq!(sets[8], "goose2026-11-04s1t09.flac");
+        assert_eq!(sets[9], "goose2026-11-04s2t01.flac");
+        // The encore stays in set 2.
+        assert_eq!(sets[13], "goose2026-11-04s2t05.flac");
+        let (errors, _) = name_problems(
+            &naming,
+            &track_paths(Path::new("/x"), &naming, &parts, &track_parts(&naming, &info), OutputFormat::Flac),
+        );
+        assert!(errors.is_empty(), "{errors:?}");
+        let same = Naming { file_names: "{abbr}{date}".into(), ..Naming::default() };
+        let paths = track_paths(Path::new("/x"), &same, &parts, &track_parts(&same, &info), OutputFormat::Flac);
+        let (errors, _) = name_problems(&same, &paths);
+        assert_eq!(errors.len(), 2, "{errors:?}");
     }
 
     #[test]
@@ -1621,12 +1785,13 @@ mod tests {
         let mut notes = Vec::new();
         let r = render(&p, None, |n| notes.push(n), |_, _, _| Ok(())).unwrap();
         assert!(r.ok, "{notes:?}");
-        assert_eq!(r.folder, dir.path().join("2024-05-04 The Band flac"));
+        assert_eq!(r.folder, dir.path().join("band2024-05-04"));
         let frames: Vec<u64> = r.tracks.iter().map(|t| t.frames).collect();
         assert_eq!(frames, [44100 * 2, 44100 * 3]);
         let names: Vec<String> =
             r.tracks.iter().map(|t| t.path.file_name().unwrap().to_string_lossy().into_owned()).collect();
-        assert_eq!(names, ["01 Intro.flac", "02 Scarlet Begonias.flac"]);
+        assert_eq!(names, ["band2024-05-04t01.flac", "band2024-05-04t02.flac"]);
+        assert!(r.folder.join("band2024-05-04.txt").exists() && r.folder.join("band2024-05-04.md5").exists());
         let tags = tags::read(&r.tracks[1].path).unwrap();
         assert_eq!(tags.title.as_deref(), Some("Scarlet Begonias >"));
         assert_eq!(tags.artist.as_deref(), Some("The Band"));
@@ -1644,11 +1809,12 @@ mod tests {
         assert!(render(&back, None, |_| {}, |_, _, _| Ok(())).is_err());
         // Nor over the folder's checksum file, even with new track names:
         // refused before anything is written.
-        let ffp = r.folder.join("2024-05-04 The Band flac.ffp");
+        let ffp = r.folder.join("band2024-05-04.ffp");
         std::fs::write(&ffp, b"sentinel").unwrap();
         let mut renamed = back.clone();
         renamed.splits[0].title = "Tuning".into();
         renamed.splits[1].title = "Jam".into();
+        renamed.render.naming.file_names = "{track}_{title}".into();
         renamed.render.md5 = false;
         renamed.render.cue = false;
         renamed.render.info = false;
@@ -1656,7 +1822,7 @@ mod tests {
         let e = render(&renamed, None, |_| {}, |_, _, _| Ok(())).unwrap_err().to_string();
         assert!(e.contains(".ffp already exists"), "{e}");
         assert_eq!(std::fs::read(&ffp).unwrap(), b"sentinel");
-        assert!(!r.folder.join("01 Tuning.flac").exists());
+        assert!(!r.folder.join("01_tuning.flac").exists());
         let mut again = back;
         again.render.overwrite = true;
         assert!(render(&again, None, |_| {}, |_, _, _| Ok(())).unwrap().ok);
