@@ -2639,8 +2639,9 @@ fn render_project(a: &RenderArgs) -> Result<taper_core::project::Project> {
                 .enumerate()
                 .map(|(i, t)| Mark {
                     frame: if i == 0 { 0 } else { starts.get(i - 1).copied().unwrap_or(0) },
+                    // As in the app: every track takes the show's artist
+                    // (the sheet's PERFORMER, below), not one of its own.
                     title: t.title.clone().unwrap_or_default(),
-                    performer: t.performer.clone().unwrap_or_default(),
                     ..Default::default()
                 })
                 .collect();

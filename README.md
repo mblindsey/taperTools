@@ -251,7 +251,9 @@ The Editor tab is laid out like a recording program: one waveform lane per
 track (channel) with mute, solo, polarity, pan, level and FX at its left end, a
 mixer dock along the bottom (a strip per track plus the master), the
 processing panel (fades, EQ, plugins, level) on the left, and the split list on
-the right. Drag the lines between the parts to resize them: the panes, the
+the right (number, set, start, length and title of each track, with a trash
+can to delete a split; the set column fills down, so one pick places a whole
+set). Drag the lines between the parts to resize them: the panes, the
 track controls' width, the overview strip's height and each lane's height
 (double-click a line to put it back). Scroll to zoom, scroll sideways (or
 drag the overview strip) to move, click to place the playhead and press Space to play. While it plays, the

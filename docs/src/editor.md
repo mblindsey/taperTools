@@ -154,7 +154,8 @@ Unit plugins](process.md#plugins). **FX** opens it in a window:
   computer. Pick one and press **Add** to put it at the end of the chain. Add
   as many as you like; they run from the top down.
 - The tick box beside each plugin turns just that one on or off (bypass).
-- **Up** and **Down** change the order, and **Remove** takes it out.
+- **Up** and **Down** change the order, and the trash can deletes it, with
+  its settings.
 - **Settings** shows the plugin's controls as sliders.
 - **Chain on** (the power button on the strip) turns the whole chain off at
   once, so you can compare with and without, and back on with everything as
@@ -166,7 +167,7 @@ the plugins delay the sound (many look ahead a little), the other tracks are
 delayed to match, so everything stays lined up and the files keep their
 length.
 
-![A track's FX chain with two CLAP plugins and a VST3 one, the second switched off and the first one's settings open](images/editor-fx-chain.png)
+![A track's FX chain with two CLAP plugins and a VST3 one, the second switched off](images/editor-fx-chain.png)
 
 You hear the plugins as the Editor plays (with [Hear the
 processing](#hear-process-settings) on), and Render applies them. Changing a plugin's settings, switching plugins on and off,
@@ -234,7 +235,9 @@ the beginning of the file.
 - Double-click the waveform to add a split there.
 - Drag a split to move it.
 - Select a split (click it, or its number in the track list) and press
-  **Delete split** (Delete key) to remove it.
+  **Delete split** (Delete key) to remove it, or click the trash can at the
+  end of its row in the split list. Either joins its track to the one
+  before, and Undo brings it back.
 - **Hear split** (P key) plays from three seconds before the selected
   split, so you can check it lands in the right place.
 
@@ -490,19 +493,27 @@ and what it's called. It's a common way to share track splits.
   write a cue sheet for the finished tracks. To keep your work, save a
   [project](projects.md): it keeps much more than a cue sheet.
 
+A cue sheet's own PERFORMER fills in the Artist on Show info. A PERFORMER
+on a single track is left out: every track takes the
+show's artist, and a guest musician goes in the info file's notes.
+
 ## Track names {#track-names}
 
-Type each track's name in the **Title** box (and **Performer**, if it
-differs from the band) in the split list on the right, or fill them from
-the setlist (below). The band, date and venue come from the
+![The split list: number, set, start, length, title and a trash can on each
+row](images/editor-split-list.png)
+
+Type each track's name in the **Title** box in the split list on the right,
+or fill them from the setlist (below). The Title box takes all the room the
+list has, and grows as you [widen the list](#layout). The band, date and venue come from the
 [Show info](show-info.md) tab; the **Show** line at the top of the list
 shows them.
 
 When you [render](render.md), each track's name becomes its title in the
 file's tags (and part of its file name only if you add `{title}` to the
 [file name pattern](render.md#titles-in-file-names)), along with the track
-number and count, the band (or the track's own performer) and the show's
-details. It's also the track's line in the info file.
+number and count, the band and the show's details. Every track gets the
+band from Show info as its artist. It's also the track's line in the info
+file.
 
 ### Names from the setlist {#setlist}
 
@@ -547,6 +558,27 @@ Each name has a **…** menu:
 Undo (Cmd+Z / Ctrl+Z) takes back a fill, an insert or a removal.
 
 How the track files are named is set on [Render](render.md#file-names).
+
+## Sets {#sets}
+
+The **Set** column shows each track's set, the same as the
+[Tracks](show-info.md#tracks) table on Show info: change it in either place.
+A set in grey comes from the setlist's headings (`Set 2:`, `Encore:`).
+
+- Click a set to pick **Set 1**, **Set 2**, **Set 3**, **Encore**,
+  **Encore 2** or **Soundcheck**, or type another name (`Late Show`) in the
+  box under the list and press Enter.
+- The rest of the track's old set moves with it. Sets play in a row, so
+  picking **Set 2** on the track that opened the second set moves every
+  track after it, up to the encore, in one go. With no setlist, the first
+  pick puts the whole show in that set and each later pick splits it.
+- **↺** beside a set you picked gives it, and the tracks that moved with
+  it, back to the setlist.
+
+Undo takes a pick back. The set is the heading the info file lists the
+track under. With **Set numbers in file names** on
+[Render](render.md#file-names), it's also the `s1` in the file name; an
+encore counts as part of the set before it.
 
 ## Splits become tracks {#splitting}
 

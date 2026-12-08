@@ -28,6 +28,7 @@ mod glfix;
 #[cfg(test)]
 mod gui_tests;
 mod help;
+mod icons;
 mod meta;
 mod mixer;
 mod panes;
