@@ -330,6 +330,9 @@ struct App {
     open_section: Option<&'static str>,
     /// Pane sizes, which panes are open and the window's size (see [`panes`]).
     layout: panes::Layout,
+    /// Hides the mouse from egui while another app is in front, so no
+    /// tooltips pop up behind it.
+    background_pointer: help::BackgroundPointer,
 }
 
 impl App {
@@ -410,6 +413,7 @@ impl App {
             dimport: Default::default(),
             open_section: None,
             layout: Default::default(),
+            background_pointer: Default::default(),
         }
     }
 
@@ -560,6 +564,10 @@ impl App {
 // ---------------------------------------------------------------- UI
 
 impl eframe::App for App {
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        self.background_pointer.filter(raw_input);
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         // Plugins are loaded and called on this thread, within this frame.
         let _gl = glfix::Guard::new();

@@ -517,7 +517,9 @@ Story inserted mid-show](images/editor-split-names.png)
    name that track yourself and fill from split 2.
 
 Songs that run straight into the next one end in ` >` (`Scarlet Begonias >`)
-when **mark segues >** is ticked on Show info.
+when **mark segues >** is ticked on Show info. The info file also marks a
+segue on any track named after a song with ` >` in Show info's setlist, so
+you don't need to fill the names again after ticking it.
 
 A recording rarely has exactly one track per song on the setlist: there may
 be banter before the first song, a long story mid-show, tuning, or an

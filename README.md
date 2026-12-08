@@ -34,6 +34,7 @@ A beginner-friendly guide to every tab is at
 **<https://mblindsey.github.io/taperTools/>** (sources in [`docs/`](docs/)).
 In the app, hover any control for a tooltip with a **Learn more** link, or
 press **F1** (**Cmd+?** on macOS) to open the guide at that control.
+Tooltips appear only while TaperTools is the app in front.
 
 ## Download
 
