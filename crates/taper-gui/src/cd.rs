@@ -416,11 +416,8 @@ impl App {
         }
         if !p.emphasized.is_empty() {
             ui.horizontal(|ui| {
-                ui.colored_label(
-                    egui::Color32::from_rgb(220, 160, 60),
-                    format!("Pre-emphasis on track {}.", ranges(&p.emphasized)),
-                )
-                .help("rip.emphasis");
+                ui.colored_label(crate::theme::warn(ui), format!("Pre-emphasis on track {}.", ranges(&p.emphasized)))
+                    .help("rip.emphasis");
                 ui.checkbox(&mut self.cd.deemphasize, "Remove it (de-emphasize)").help("rip.emphasis");
             });
         }
