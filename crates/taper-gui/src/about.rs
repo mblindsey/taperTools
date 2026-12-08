@@ -12,7 +12,7 @@ use eframe::egui;
 use crate::help::HelpExt;
 
 /// The copyright line, shown here, in the macOS About panel and in the guide.
-pub const COPYRIGHT: &str = "Copyright © 2026 the TaperTools contributors";
+pub const COPYRIGHT: &str = "Copyright © 2026–2027 Team Kansasouri";
 const LICENSE: &str = include_str!("../../../LICENSE");
 const NOTICES: &str = include_str!("../../../THIRD_PARTY_NOTICES.md");
 const REPO: &str = env!("CARGO_PKG_REPOSITORY");

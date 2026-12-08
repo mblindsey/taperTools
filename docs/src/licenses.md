@@ -25,7 +25,7 @@ About panel instead, with the version, build, copyright and the same links.
 TaperTools is free software: you can use, share and change it under the
 [GNU General Public License, version 3 or later](https://github.com/mblindsey/tapertools/blob/main/LICENSE).
 Its source code is at <https://github.com/mblindsey/tapertools>.
-Copyright © 2026 the TaperTools contributors.
+Copyright © 2026–2027 Team Kansasouri.
 
 TaperTools is built on the work of other projects, whose licenses all allow
 this:
