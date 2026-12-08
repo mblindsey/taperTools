@@ -356,7 +356,9 @@ on each platform, along with an import from a real (mounted) disc image.
 [TESTING.md](TESTING.md) describes them and how to add one.
 
 Contributors (and Claude) should follow the project rules in
-[CLAUDE.md](CLAUDE.md).
+[CLAUDE.md](CLAUDE.md). [SPEC.md](SPEC.md) says what TaperTools does, what's
+out of scope and what 1.0 means; [STATUS.md](STATUS.md) says where things
+stand and what's next.
 
 Dependabot (`.github/dependabot.yml`) opens weekly PRs that update the
 GitHub Actions the workflows use and the Rust crates in `Cargo.lock`. CI

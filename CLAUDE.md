@@ -83,3 +83,17 @@ and screenshots/images. Out-of-date docs or images are not acceptable.
 Local folders (xACT, credits, or any folder he grants access to) are
 read-only reference. Never commit, upload or share anything from them,
 except audio test files he has approved.
+
+## Coordinator handoff (applies only to the coordinator thread)
+Each coordinator runs for one release. When preparing a release PR:
+1. In the same PR, update STATUS.md for the next coordinator: Done
+   (this release), In flight (thread, branch, PR, state), Next,
+   Decisions, Open questions. Keep it under about 100 lines.
+2. After the release PR merges and the release is published, start
+   no new work. Reply to Michael with exactly this message to paste
+   into a new thread:
+   "You're the coordinator for TaperTools. Read STATUS.md, SPEC.md
+   and CLAUDE.md, check open PRs and issues on GitHub, delete merged
+   branches, then continue from 'Next'."
+3. Let in-flight worker threads finish; don't hand them new tasks.
+Worker threads ignore this section.
