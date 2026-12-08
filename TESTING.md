@@ -47,6 +47,10 @@ out exactly as it went in wherever that is the promise:
 - Shorten files with appended and separate seek tables, converted to FLAC;
 - a CD-R ripped through the demo drive (`TAPERTOOLS_DEMO_DRIVE`, a folder
   of WAV files played as a disc), compared with the disc bit for bit;
+- a show burned from its cue sheet (hidden audio, a gap, CD-Text) through
+  the demo burner (`TAPERTOOLS_DEMO_BURNER`, which writes the disc as a
+  folder the demo drive reads), checked, ripped back bit for bit, and a
+  wrong write offset caught;
 - an audio CD image (BIN/CUE) imported track by track;
 - a show copied off a data disc with ISO 9660 8.3 names (`TB2024_1.FLA;1`),
   its long names restored from the checksum files, and a damaged file
@@ -123,6 +127,8 @@ renders its frames with wgpu. It checks that:
 - **Tools › Fix SBEs** finds SBEs with **Check** and writes sector-aligned
   copies with **Fix**;
 - **Tools › Checksums** makes an `.md5`, and **Test files** passes;
+- **Tools › Burn a CD** burns the Files tab's files through the demo
+  burner and the check passes;
 - the Editor opens a recording without a sound device.
 
 The tests run on all three platforms. Screenshots are compared on Linux

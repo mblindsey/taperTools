@@ -20,6 +20,9 @@ files, or all of them). Open a section by clicking its name:
   Explorer's or your Linux file manager's right-click menu
 - [Rip a CD](rip.md): secure, bit-exact ripping of live music from CD-R
   and CD-RW, with CD-Text, gaps and hidden tracks kept
+- [Burn a CD](burn.md): burn a show to an audio CD in one pass, exactly
+  as its cue sheet lays it out (gaps, hidden audio, flags, CD-Text), then
+  read it back and check every track
 - [Import from disc](import.md): copy shows off old CD-R, DVD and BD-R data
   discs, retrying unreadable spots, and check them against their checksums;
   also writes out the tracks of an audio CD image (BIN/CUE)

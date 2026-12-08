@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Added: burn a CD
+- **Burn a CD** (Tools › Burn a CD, `taper burn`): a show to an audio CD
+  in one pass (disc-at-once), exactly as its cue sheet lays it out: gaps
+  with their audio, hidden audio before track 1, `PREGAP`/`POSTGAP`,
+  index points, pre-emphasis and copy flags, and CD-Text. Or audio files
+  in order, gapless; tracks that don't end on a CD sector stay seamless.
+- **Checks the disc** after burning: reads it back securely and compares
+  the table of contents and every track's CRC with the show. The burn log
+  ends with a checksum, like rip logs.
+- **Write offset**: the check finds a burner's write offset (with its
+  read offset set) and suggests it; it's remembered per burner.
+- Test write (laser off), write speed, and blanking a used CD-RW first.
+- Burns through libburn on Linux (built in), Disc Recording on macOS and
+  IMAPI2 on Windows. On Windows gaps aren't marked as index 00 (their
+  audio ends the track before), and there is no CD-Text or test write.
+
 ### Added: CD ripping to EAC's standard
 - **Error recovery** levels (Normal, High, Highest; `--recovery`): how many
   identical reads settle a sector whose reads disagree, from 3 up to 8 of

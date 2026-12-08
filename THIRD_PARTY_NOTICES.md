@@ -30,6 +30,18 @@ the complete source of TaperTools, which builds LAME from source, is
 available under the GPL at the address above; you can change LAME and rebuild
 with `cargo build --release`.
 
+## CD burning
+
+| Library | Copyright | License | Text |
+| --- | --- | --- | --- |
+| libburn 1.5.6 of the libburnia project (Linux only; vendored unaltered in `crates/libburn-sys/vendor`) | © 2002-2006 Derek Foreman and Ben Jansens, © 2006-2017 Mario Danic and Thomas Schmitt | GPL-2.0-or-later; used here under GPL-3.0-or-later | [licenses/libburn.txt](licenses/libburn.txt) |
+
+TaperTools burns CDs on Linux with libburn, built from its source into the
+programs (its C shim in `crates/libburn-sys/src` is TaperTools' own,
+GPL-3.0-or-later). On macOS it uses the system's Disc Recording framework
+and on Windows the system's IMAPI2, through the `windows` crate (MIT OR
+Apache-2.0); neither is shipped with TaperTools.
+
 ## Codecs written in Rust
 
 | Crate | What it does in TaperTools | License | Notes |

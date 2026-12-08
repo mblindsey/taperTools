@@ -20,8 +20,8 @@ torrent or the Live Music Archive:
 - **Save the project** and come back later to fix a split or a typo
   ([Projects](projects.md)).
 - **Convert**, **check**, **fix SBEs**, **tag**, **rename** and **make
-  torrents** in one-off jobs, **rip** live CD-Rs and **import** shows from
-  old data discs ([Tools](tools.md)).
+  torrents** in one-off jobs, **rip** live CD-Rs, **burn** shows to CD
+  and **import** shows from old data discs ([Tools](tools.md)).
 
 It brings together what xACT, Trader's Little Helper and CD Wave do, in one
 program for Windows, macOS and Linux, with nothing else to install.

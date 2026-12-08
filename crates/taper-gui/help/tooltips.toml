@@ -1281,6 +1281,11 @@ tip = """Rip a CD of live music (a traded or home-burned CD-R or CD-RW) as exact
 re-read where the reads differ, keep the gaps and CD-Text, and say where any trouble was."""
 doc = "rip.md#rip-a-cd"
 
+[tools.burn]
+tip = """Burn a show to an audio CD in one pass (disc-at-once), exactly as its cue sheet lays it out: gaps, hidden
+audio, flags and CD-Text included. The disc is then read back and checked against the show."""
+doc = "burn.md#burn-a-cd"
+
 [rip.drive]
 tip = """The CD drive to rip from. On a Mac only drives with a disc in them are listed; click Look again after
 inserting one."""
@@ -1433,3 +1438,60 @@ doc = "import.md#names"
 tip = """Copy the ticked shows, then check them. The log lists every file that needed retries, couldn't be read,
 or doesn't match; problems are in red."""
 doc = "import.md#import-from-disc"
+
+[burn.burner]
+tip = """The CD writer to burn with. Put a blank CD-R (or a CD-RW) in it; click Look again after connecting one."""
+doc = "burn.md#burner"
+
+[burn.source]
+tip = """What to burn: a cue sheet (its tracks, gaps, hidden audio, flags and CD-Text are burned as it says, from the
+files it names or FLACs of the same name), or audio files in track order, one track each. The audio must be CD
+quality: 16-bit, 44.1 kHz stereo."""
+doc = "burn.md#what-to-burn"
+
+[burn.files_tab]
+tip = """Burn the Files tab's ticked lossless files (or all of them), in their order there, one track each. Tracks
+that don't end on a CD sector boundary stay seamless."""
+doc = "burn.md#what-to-burn"
+
+[burn.write_offset]
+tip = """Every burner model writes its audio a fixed number of samples early or late. Checking a burn finds it (with
+the drive's read offset set): use the value it suggests, and later burns come out exact to the sample. It's
+remembered per burner."""
+doc = "burn.md#write-offset"
+
+[burn.read_offset]
+tip = """The same drive's read offset, as set in Rip a CD. Checking reads the disc back with it, so set it first:
+otherwise the check can't tell a read offset from a write offset."""
+doc = "burn.md#write-offset"
+
+[burn.speed]
+tip = """How fast to burn. Auto lets the drive choose. A slower speed can make a better burn on older drives and
+cheap discs; disc-at-once writes the whole disc in one pass either way."""
+doc = "burn.md#burning"
+
+[burn.blank]
+tip = """A CD-RW that has been written must be blanked first. Quickly erases only its table of contents (a minute or
+two); fully erases all of it (as long as a burn). A CD-R can't be blanked."""
+doc = "burn.md#cd-rw"
+
+[burn.verify]
+tip = """After burning, read the disc back securely (twice, re-reading where reads differ) and compare every track
+with the show, and the table of contents with the plan. A shift by a few samples is reported as the burner's
+write offset."""
+doc = "burn.md#checking-the-disc"
+
+[burn.cd_text]
+tip = """Write the names (album, performer, track titles) onto the disc as CD-Text, from the cue sheet or the files'
+tags. Players that show CD-Text show them. Windows can't write CD-Text."""
+doc = "burn.md#cd-text"
+
+[burn.simulate]
+tip = """Go through the whole burn with the laser off: checks that the drive, disc and speed work without using up a
+CD-R. Nothing is written. Windows can't test write."""
+doc = "burn.md#burning"
+
+[burn.burn]
+tip = """Burn the disc, then (if ticked) check it. The log below shows the layout, what was written and what the
+check found, and ends with a checksum that shows if it is edited later."""
+doc = "burn.md#burning"

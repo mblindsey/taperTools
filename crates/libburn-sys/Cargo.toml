@@ -1,0 +1,14 @@
+[package]
+name = "libburn-sys"
+description = "libburn 1.5.6 (libburnia project), built from its unaltered source, and a small C shim TaperTools uses to burn audio CDs on Linux"
+version = "1.5.6+taper.1"
+edition.workspace = true
+# libburn is GPL-2.0-or-later; the shim (src/shim.c) and the Rust code are TaperTools' own, GPL-3.0-or-later.
+license = "GPL-2.0-or-later AND GPL-3.0-or-later"
+repository.workspace = true
+rust-version.workspace = true
+links = "burn"
+build = "build.rs"
+
+[build-dependencies]
+cc = "1"
