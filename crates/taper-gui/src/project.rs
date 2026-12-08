@@ -86,6 +86,8 @@ impl From<&ShowState> for SavedShow {
     fn from(s: &ShowState) -> Self {
         SavedShow {
             artist: s.artist.clone(),
+            abbr: s.abbr.clone(),
+            name_extra: s.name_extra.clone(),
             album: s.album.clone(),
             date: s.date.clone(),
             venue: s.venue.clone(),
@@ -119,6 +121,9 @@ impl From<SavedShow> for ShowState {
     fn from(v: SavedShow) -> Self {
         let mut s = ShowState::default();
         s.artist = v.artist;
+        s.abbr_auto = v.abbr.trim().is_empty();
+        s.abbr = v.abbr;
+        s.name_extra = v.name_extra;
         s.album = v.album;
         s.date = v.date;
         s.venue = v.venue;
@@ -160,7 +165,8 @@ impl From<&RenderState> for SavedRender {
             rate: r.rate.clone(),
             dither: r.dither,
             out_dir: r.out_dir.clone(),
-            file_names: r.pattern.clone(),
+            save_in: r.save_in.clone(),
+            naming: r.naming.clone(),
             ffp: r.ffp,
             md5: r.md5,
             cue: r.cue,
@@ -185,7 +191,8 @@ impl From<SavedRender> for RenderState {
             rate: v.rate,
             dither: v.dither,
             out_dir: v.out_dir,
-            pattern: v.file_names,
+            save_in: v.save_in,
+            naming: v.naming,
             ffp: v.ffp,
             md5: v.md5,
             cue: v.cue,

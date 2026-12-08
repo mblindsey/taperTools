@@ -80,16 +80,87 @@ weren't on CD frames. A CD holds at most 99 tracks.
 
 ## Output folder {#output-folder}
 
-Out of the box, Render makes a new folder next to the recording, named
-after the show (`2024-05-04 The Band The Hall flac`). **Choose…** picks a
-folder of your own; **Use a new folder next to the recording** goes back.
+Render makes a folder for the show and puts everything in it. **Save in**
+is where that folder goes: next to the recording unless you **Choose…**
+another place (**Next to the recording** goes back). The folder's name
+comes from [Folder name](#folder-name). A project rendered with
+`taper render --dir` writes into that exact folder instead; **Use a named
+folder instead** goes back to a named one.
+
+## Folder name {#folder-name}
+
+The show folder is named the etree way, from wildcards (see
+[File names](#file-names) for the list). The default,
+`{abbr}{date}{extra}`, gives `goose2026-11-04`, which is also the
+show's archive.org identifier. The **etree** preset adds the format,
+`{abbr}{date}{extra}.{format}`, for `goose2026-11-04.flac24`, as etree's
+naming standards suggest.
+
+The info file, `.ffp` and `.md5` are named after the folder, without the
+format: `goose2026-11-04.txt` in `goose2026-11-04.flac24`.
+
+archive.org identifiers are 5 to 100 characters of letters, digits, `.`,
+`_` and `-`, unique across all of archive.org and fixed once the item
+exists. When someone already used yours, put something in the
+[Name extra](show-info.md#name-extra), such as your mics
+(`goose2026-11-04.gefell`).
 
 ## File names {#file-names}
 
-How the track files are named: `%n` is the track number, `%t` the title
-(from the Editor's split list) and `%p` the performer. `%n %t` gives
-`01 Bertha.flac`. For etree-style names such as `gd1977-05-08d1t01`, rename
-the rendered files with [Batch rename](tools.md#batch-rename).
+Track files are named the etree way too: the band's
+[abbreviation](show-info.md#abbreviation), the date, an optional
+[Name extra](show-info.md#name-extra), then the disc, set and track. The
+default pattern `{abbr}{date}{extra}{disc}{set}t{track}` gives:
+
+| Settings | Track name |
+| --- | --- |
+| Out of the box | `goose2026-11-04t01.flac` |
+| Discs on ([Show info](show-info.md#discs)) | `goose2026-11-04d1t01.flac` |
+| Name extra `early` | `goose2026-11-04earlyt01.flac` |
+| Name extra `gefell`, `_` after it, set numbers on | `goose2026-11-04gefell_s1t02.flac` |
+| Discs and set numbers on | `goose2026-11-04d1s1t01.flac` |
+
+Track numbers have two digits (three past 99) and start again at 01 on
+each disc, and on each set when **Set numbers in file names** is ticked.
+An encore counts as part of the set before it, so Goose's encore is
+`s2t06`. **Two-digit years** gives the older `goose26-11-04t01`; folders
+always get four.
+
+The wildcards, which work in both boxes:
+
+| Wildcard | Writes |
+| --- | --- |
+| `{abbr}` | the band's abbreviation, lower case: `goose`. One with a digit gets a hyphen before the date (`sts9-2026-11-04`) |
+| `{date}` | the show date: `2026-11-04` |
+| `{extra}` | the Name extra with its separators: `gefell_` |
+| `{disc}` | `d1`, `d2`... when discs are on |
+| `{set}` | `s1`, `s2`... when set numbers are on |
+| `{track}` | the track number: `01` |
+| `{title}` | the split's title, made safe for a file name |
+| `{artist}` | the artist, made safe for a file name |
+| `{format}` | the format and bit depth: `flac16`, `flac24`, `wav24` |
+
+A wildcard whose part is off or empty writes nothing. Anything else in a
+pattern is kept, with spaces written `_`; characters other than letters,
+digits, `.`, `_` and `-` are dropped. The line under the boxes shows the
+folder and the first and last track names before anything is written.
+Render stops when two tracks would get the same name, when **File names**
+has no `{track}`, or when a pattern has a wildcard it doesn't know, and
+warns when a name passes 100 characters.
+
+**Save as the profile's names** keeps these settings in the
+[profile](profiles.md) picked on Show info, for its next shows.
+
+### Titles in file names {#titles-in-file-names}
+
+A split's **Title** names the track in the tags and the info file, and
+helps you split, but it stays out of file names unless you add `{title}`.
+For example `{abbr}{date}t{track}_{title}` gives
+`goose2026-11-04t05_loose_ends-butter_rum.flac`. In a file name, footnote
+marks and a trailing segue mark are dropped, ` > ` is written `-`, `&` is
+written `and`, spaces are written `_`, and accents are folded.
+**Title case in file names** picks lowercase (the default) or as typed
+(`Loose_Ends-Butter_Rum`).
 
 ## Tags {#tags}
 
@@ -111,14 +182,15 @@ can't hold them.
 - **.md5**: a checksum of each *whole file*, so people can check their
   download.
 
-They're written into the output folder, named after it. More on the
+They're written into the show folder, named after it
+([without the format](#folder-name)). More on the
 [Checksums and checks](verify.md#checksum-files) page. To make or check
 checksum files on their own, use the Tools tab.
 
 ## Info file {#info-file}
 
-**Info file** writes the show's text file into the output folder, named
-after the folder: the details from [Show info](show-info.md), your profile,
+**Info file** writes the show's text file into the show folder, named
+after the folder ([without the format](#folder-name)): the details from [Show info](show-info.md), your profile,
 the track list with each track's set, title and time, the notes and links,
 laid out in your [info file style](show-info.md#style). If you
 [edited it by hand](show-info.md#edit-by-hand), your text is written as it

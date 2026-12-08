@@ -11,6 +11,37 @@
 - In the light theme the Editor's lanes and mixer stay dark, like a mixing
   desk, and warnings and errors use darker colours so they stay readable.
 
+### Changed: Upload warns about WAV files
+- Upload now reminds you when the folder holds WAV files: archive.org's
+  MP3 and Ogg copies of WAV files come out without track titles or other
+  tags, while FLAC's tags carry over. The reminder doesn't stop the
+  upload; convert to FLAC first in Tools › Convert to keep the titles.
+
+### Added: etree file and folder names
+- Render names tracks and the show folder the etree way out of the box:
+  `goose2026-11-04t01.flac` in `goose2026-11-04`, with `d1t01` when the
+  show is on discs and `s1t01` with **Set numbers in file names** (track
+  numbers start again on each disc and set; an encore stays in the set
+  before it). The info file, ffp and md5 take the folder's name.
+- File and folder names are wildcard patterns (`{abbr}`, `{date}`,
+  `{extra}`, `{disc}`, `{set}`, `{track}`, `{title}`, `{artist}`,
+  `{format}`), with an etree preset that adds `.flac16` / `.flac24` to the
+  folder, a preview of the names, and checks for duplicate names. Song
+  titles now stay out of file names unless the pattern has `{title}`,
+  lowercase unless **Title case** says as typed. A profile can keep these
+  settings. `taper render` takes them as `-n`, `--folder`, `--abbr`,
+  `--extra` and `--set-numbers`; the old `%n %t %p` render names are
+  gone (shntool-style `split` and `rename` keep theirs).
+- Show info has the band's **Abbreviation**, filled in from your list,
+  the built-in list or the band's initials, with **Look up online**
+  asking the etree wiki's Band Abbreviations page (fetched when needed and
+  kept 30 days) and the Live Music Archive; one you type is saved for the
+  band. And a **Name extra** (`early`, `late`, a mic name) with a choice of
+  separator before and after it.
+- Fixed: the built-in abbreviation for the Derek Trucks Band is `dt`, as
+  etree lists it (`dtb` is Donna the Buffalo). archive.org identifiers
+  shorter than 5 characters are now flagged.
+
 ### Added: burn a CD
 - **Burn a CD** (Tools › Burn a CD, `taper burn`): a show to an audio CD
   in one pass (disc-at-once), exactly as its cue sheet lays it out: gaps
