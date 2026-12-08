@@ -18,6 +18,35 @@
   IMAPI2 on Windows. On Windows gaps aren't marked as index 00 (their
   audio ends the track before), and there is no CD-Text or test write.
 
+### Added: a fuller info file, laid out on Show info
+- New details on Show info: **Location** (where the mics were),
+  **Recorded @** and **Seeded @** (filled in from the recording and
+  Render's format when left empty), **Extra lines** under the header (a
+  team name, or `Key: value` lines) and **Band site**, which a lookup on a
+  band's own site fills in and which can be remembered per band. Profiles
+  can carry extra lines too, and their email is optional.
+- A **Tracks** list shows one line per Editor split with its set and
+  length; a track can hold several songs (`Loose Ends > Butter Rum`), and
+  setlists can have `Set 1:` / `Encore:` headings. Tracks can be **laid
+  out on discs** for CD-R trading: tick where each disc starts or let
+  **Suggest discs** break at set ends and never mid-segue; disc times turn
+  red when a disc won't fit an 80- or 74-minute CD-R, and Render won't
+  write an over-full disc unless allowed.
+- **Info file style** sets the labels, how times are shown (`[5:01]`,
+  `(5:01)`, a column or none, in seconds or CD frames), track numbering,
+  the header layout, and whether seed notes (fades, normalizing,
+  resampling and dithering, sector boundaries), checksums and an shntool
+  len table go in. Checksums now stay in their own files unless ticked. A
+  style can be saved with a profile.
+- **Edit by hand** in the info file preview, for footnotes and anything
+  else: the edits are kept with the project, and when the splits change,
+  a bar offers to keep them, update only the track lines (keeping the
+  footnote marks) or start over. **Use these titles** copies edited titles
+  back to the splits. Footnote marks never reach the tags or file names,
+  and a **Plain ASCII tags** option folds accents for old players.
+- The tags gain TRANSFERRED_BY, and the credits read "Recorded by" and
+  "Transferred by".
+
 ### Added: CD ripping to EAC's standard
 - **Error recovery** levels (Normal, High, Highest; `--recovery`): how many
   identical reads settle a sector whose reads disagree, from 3 up to 8 of

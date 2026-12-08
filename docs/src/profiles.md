@@ -14,13 +14,25 @@ used when you don't choose one, and **Delete** removes it.
 
 - **Profile name**: just for you, for example "Schoeps rig".
 - **Taper**: your name or handle, as it should appear in info files.
-- **Email**: optional contact address.
+- **Email (optional)**: a contact address, shown after your name in info
+  files. Leave it empty to show your name only, as the Live Music Archive's
+  taper field expects.
 - **Source**: your usual recording chain, for example
   `Schoeps CMC6/MK4 (ORTF, FOB) > Sound Devices MixPre-6`.
 - **Lineage**: your usual transfer steps, for example
   `MixPre-6 > SD card > TaperTools (FLAC 8)`.
 - **Transfer by**: who did the transfer, when it's not the taper.
 - **Notes**: lines added to every info file made with this profile.
+- **Extra lines**: lines under every info file's header,
+  such as a team name, or `Key: value` lines. A show's own extra lines
+  follow them.
+
+## Info file style {#info-style}
+
+A profile also keeps how you like your info file laid out: the labels, how
+tracks and times are written, and what's added at the end. Set them on Show
+info under [Info file style](show-info.md#style) and press **Save as the
+profile's style**. Choosing the profile for a show brings its style.
 
 ## Folder tags {#folder-tags}
 

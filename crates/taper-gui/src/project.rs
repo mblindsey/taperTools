@@ -102,6 +102,15 @@ impl From<&ShowState> for SavedShow {
             segues: s.segues,
             setlist_site: s.setlist_site.clone(),
             setlist_page: s.setlist_page.clone(),
+            mic_location: s.mic_location.clone(),
+            format_recorded: s.format_recorded.clone(),
+            format_seeded: s.format_seeded.clone(),
+            extra_lines: s.extra_lines.clone(),
+            band_site: s.band_site.clone(),
+            style: s.style.clone(),
+            info_text: s.info_text.clone(),
+            info_base: s.info_base.clone(),
+            allow_overfull: s.allow_overfull,
         }
     }
 }
@@ -126,6 +135,15 @@ impl From<SavedShow> for ShowState {
         s.segues = v.segues;
         s.setlist_site = v.setlist_site;
         s.setlist_page = v.setlist_page;
+        s.mic_location = v.mic_location;
+        s.format_recorded = v.format_recorded;
+        s.format_seeded = v.format_seeded;
+        s.extra_lines = v.extra_lines;
+        s.band_site = v.band_site;
+        s.style = v.style;
+        s.info_text = v.info_text;
+        s.info_base = v.info_base;
+        s.allow_overfull = v.allow_overfull;
         s
     }
 }
@@ -329,10 +347,14 @@ mod tests {
                 frame: 44100 * 90,
                 title: "Scarlet Begonias >".into(),
                 performer: String::new(),
+                set: "Set 2".into(),
+                new_disc: true,
                 fade_in: 1.5,
                 fade_out: 0.0,
             },
         ];
+        app.show.style.discs = true;
+        app.show.info_text = Some("typed by hand\n".into());
         app.editor.trim = taper_core::project::Trim { start: 44100 * 12, end: Some(44100 * 600) };
         app.process.eq.push(EqBand::new(taper_core::effects::EqKind::HighPass, 40.0, 0.0));
         app.process.fade_out_on = true;
@@ -364,6 +386,9 @@ mod tests {
         assert_eq!(back.editor.gap_settings().sensitivity, 8.0);
         assert_eq!(back.show.artist, "The Band");
         assert_eq!(back.show.songs(), ["Intro", "Scarlet Begonias >"]);
+        assert!(back.show.style.discs);
+        assert_eq!(back.show.info_text.as_deref(), Some("typed by hand\n"));
+        assert_eq!(back.editor.marks[1].set, "Set 2");
         assert_eq!(back.render.format, OutputFormat::Mp3);
         assert_eq!(back.render.dither, Dither::Shaped);
     }

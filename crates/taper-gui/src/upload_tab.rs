@@ -140,7 +140,7 @@ impl App {
 
     /// The archive.org item these details make.
     fn lma_item(&self) -> lma::Item {
-        let info = self.show.info(self.current_profile(), &[], None);
+        let info = self.show.info(self.current_profile(), &[], None, None);
         let runtime = self.upload.scan.as_ref().map(|s| s.3.clone()).unwrap_or_default();
         // The LMA check holds only for the artist it was made for.
         let lma_check = match &self.upload.lma_check {
@@ -150,7 +150,10 @@ impl App {
         // The info file goes up as the Taper's Section's description: the
         // folder's own .txt when there is one, else what Render would write.
         let info_text = if self.upload.destination == Destination::TapersSection {
-            self.upload.info_txt.clone().unwrap_or_else(|| info.render())
+            self.upload
+                .info_txt
+                .clone()
+                .unwrap_or_else(|| taper_core::project::Show::from(&self.show).info_file_text(&info))
         } else {
             String::new()
         };
@@ -176,7 +179,7 @@ impl App {
 
     /// The identifier the show's details suggest.
     fn suggested_identifier(&self) -> String {
-        let info = self.show.info(self.current_profile(), &[], None);
+        let info = self.show.info(self.current_profile(), &[], None, None);
         let abbr = if self.upload.abbr.trim().is_empty() {
             let band = info.artist.clone().unwrap_or_default();
             taper_core::bands::resolve_offline(&self.store, &band)

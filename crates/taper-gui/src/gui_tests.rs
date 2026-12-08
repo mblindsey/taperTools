@@ -311,3 +311,133 @@ fn read_pcm(p: &Path) -> Vec<u8> {
     out.truncate(n);
     out
 }
+
+/// A WAV `seconds` long at 8 kHz mono that takes no disk space (a sparse
+/// file of silence), for shows with realistic track lengths.
+fn long_wav(path: &Path, seconds: u32) {
+    use std::io::Write;
+    let data = seconds * 8000 * 2;
+    let mut f = std::fs::File::create(path).unwrap();
+    let mut h = Vec::new();
+    h.extend_from_slice(b"RIFF");
+    h.extend_from_slice(&(36 + data).to_le_bytes());
+    h.extend_from_slice(b"WAVEfmt ");
+    h.extend_from_slice(&16u32.to_le_bytes());
+    h.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    h.extend_from_slice(&1u16.to_le_bytes()); // mono
+    h.extend_from_slice(&8000u32.to_le_bytes());
+    h.extend_from_slice(&16000u32.to_le_bytes());
+    h.extend_from_slice(&2u16.to_le_bytes());
+    h.extend_from_slice(&16u16.to_le_bytes());
+    h.extend_from_slice(b"data");
+    h.extend_from_slice(&data.to_le_bytes());
+    f.write_all(&h).unwrap();
+    f.set_len(44 + data as u64).unwrap();
+}
+
+/// A made-up show: two sets and an encore, about 2 hours, with the
+/// Editor's splits titled and Show info filled in.
+fn made_up_show(h: &mut Harness<'static, App>, dir: &Path) {
+    // (title, minutes, set)
+    let tracks = [
+        ("Lantern Road", 9, "Set 1"),
+        ("Copper Kettle >", 12, "Set 1"),
+        ("Night Ferry", 14, "Set 1"),
+        ("Saltwater", 8, "Set 1"),
+        ("Hollow Pines > Lantern Road (reprise)", 18, "Set 1"),
+        ("Ridgeline", 11, "Set 2"),
+        ("Barn Owl >", 16, "Set 2"),
+        ("Long Division >", 13, "Set 2"),
+        ("Night Ferry", 6, "Set 2"),
+        ("Fieldstone", 10, "Set 2"),
+        ("Last Bus Home", 7, "Encore"),
+    ];
+    let total: u32 = tracks.iter().map(|t| t.1 * 60).sum();
+    let f = dir.join("show.wav");
+    long_wav(&f, total);
+    add_files(h, std::slice::from_ref(&f));
+    click(h, "Editor");
+    run_until(h, "the recording to open", |a| a.editor.source_format().is_some());
+    let mut at = 0u64;
+    let marks = tracks
+        .iter()
+        .map(|(title, minutes, set)| {
+            let m = taper_core::project::Mark {
+                frame: at,
+                title: (*title).into(),
+                set: (*set).into(),
+                ..Default::default()
+            };
+            at += *minutes as u64 * 60 * 8000;
+            m
+        })
+        .collect();
+    let s = h.state_mut();
+    s.editor.marks = marks;
+    let show = &mut s.show;
+    show.artist = "The Fieldstone Ramblers".into();
+    show.date = "2024-08-17".into();
+    show.venue = "Riverside Grange Hall".into();
+    show.city = "Millbrook, VT".into();
+    show.source = "Schoeps MK4 > Sound Devices MixPre-6 II".into();
+    show.lineage = "SD card > Audacity > TaperTools > FLAC".into();
+    show.taper = "Sam Okafor".into();
+    show.transfer = "Sam Okafor".into();
+    show.mic_location = "FOB, DFC, 7 ft high".into();
+    show.format_recorded = "WAV 24-bit 48 kHz".into();
+    show.format_seeded = "FLAC 16-bit 44.1 kHz".into();
+    show.notes = "Rain on the roof during Saltwater.".into();
+    show.style.discs = true;
+    click(h, "Show info");
+    // Tall enough that the whole tab shows without scrolling, so a click
+    // reaches the Tracks section.
+    h.set_size(egui::vec2(1280.0, 3200.0));
+    h.run();
+}
+
+/// Show info lays the tracks out on discs: the disc count, a suggested
+/// break, totals and the info file preview follow the Editor's splits.
+#[test]
+fn show_info_lays_out_discs() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = app();
+    made_up_show(&mut h, dir.path());
+    click(&mut h, "Suggest discs");
+    let breaks: Vec<bool> = h.state().editor.marks.iter().map(|m| m.new_disc).collect();
+    assert_eq!(breaks.iter().filter(|b| **b).count(), 1, "{breaks:?}");
+    // The break falls at the set break, not after a segue.
+    assert!(breaks[5], "{breaks:?}");
+    let text = h.state_mut().info_preview();
+    assert!(text.contains("Disc 1 [1:01:00]"), "{text}");
+    assert!(text.contains("Disc 2 [1:03:00]"), "{text}");
+    assert!(text.contains("Location: FOB, DFC, 7 ft high"), "{text}");
+    assert!(text.contains("01. Ridgeline [11:00]"), "{text}");
+}
+
+/// Makes the guide's Show info pictures from a made-up show, into
+/// `docs/src/images/`. Run by hand on Linux, then look at them:
+/// `cargo test -p taper-gui docs_show_info_pictures -- --ignored`.
+#[test]
+#[ignore]
+fn docs_show_info_pictures() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = app();
+    made_up_show(&mut h, dir.path());
+    click(&mut h, "Suggest discs");
+    // Park the pointer where it highlights nothing.
+    h.hover_at(egui::pos2(1270.0, 3190.0));
+    h.run();
+    let top = |h: &Harness<'static, App>, label: &str| h.get_by_label(label).rect().top() as u32;
+    let details_end = top(&h, "Album art") - 12;
+    let tracks = top(&h, "Tracks") - 8;
+    let tracks_end = top(&h, "Info file style") - 6;
+    let preview = top(&h, "Info file preview") - 8;
+    let img = h.render().unwrap();
+    let images = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/src/images");
+    let crop = |name: &str, x: u32, y: u32, w: u32, h: u32| {
+        image::imageops::crop_imm(&img, x, y, w, h).to_image().save(images.join(name)).unwrap();
+    };
+    crop("show-info.png", 0, 0, 1280, details_end);
+    crop("show-info-tracks.png", 0, tracks, 900, tracks_end - tracks);
+    crop("show-info-preview.png", 0, preview, 900, 665);
+}

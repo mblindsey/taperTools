@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver};
 
 use super::*;
-use taper_core::infofile::ShowInfo;
+use taper_core::infofile::{self, HeaderStyle, InfoStyle, Numbering, ShowInfo, TimePrecision, TimeStyle, TrackLabel};
 use taper_core::online::Setlist;
-use taper_core::project::Show as SavedShow;
+use taper_core::project::{PlannedTrack, Show as SavedShow};
 
 /// A setlist found online, or why not.
 type Lookup = Result<Setlist, String>;
@@ -42,13 +42,35 @@ pub(crate) struct ShowState {
     pub setlist_page: String,
     /// What the lookup found or what went wrong.
     pub setlist_note: String,
-    /// The last setlist found, to redo the text when "segues" changes.
-    found: Vec<(String, bool)>,
+    /// The last setlist found as (set, song, segue), to redo the text when
+    /// "segues" changes.
+    found: Vec<(Option<String>, String, bool)>,
     /// The text as last filled from `found`, to tell whether it was edited.
     filled: String,
     /// What the recorder wrote into the recording's first file (BWF,
     /// iXML, markers, timecode), shown for reference.
     pub recorder: Option<taper_core::bwf::RecorderMeta>,
+    /// Where the microphones were.
+    pub mic_location: String,
+    /// The formats as typed; empty ones are filled in.
+    pub format_recorded: String,
+    pub format_seeded: String,
+    /// Lines of your own under the header.
+    pub extra_lines: String,
+    /// The band's site, or its page for this show.
+    pub band_site: String,
+    /// How the info file is laid out.
+    pub style: InfoStyle,
+    /// The info file as edited by hand, and the one TaperTools made when
+    /// the edits started (see [`taper_core::project::Show::info_base`]).
+    pub info_text: Option<String>,
+    pub info_base: String,
+    /// Render even when a disc is over-full.
+    pub allow_overfull: bool,
+    /// The recording's format line, read once per file.
+    recorded: Option<(PathBuf, Option<String>)>,
+    /// "Edit by hand" was unticked: asking before the edits go.
+    pub confirm_drop: bool,
     rx: Option<Receiver<Lookup>>,
 }
 
@@ -109,17 +131,34 @@ impl ShowState {
         fill_empty(&mut self.date, date);
     }
 
-    /// The setlist's songs, as the split names use them.
+    /// The setlist's songs, as the split names use them (set headings
+    /// such as "Set 1:" left out).
     pub fn songs(&self) -> Vec<String> {
-        self.setlist_text.lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_string).collect()
+        SavedShow { setlist: self.setlist_text.clone(), ..Default::default() }.songs()
     }
 
+    /// The setlist found, one song per line under its set's heading.
     fn songs_text(&self) -> String {
-        self.found
-            .iter()
-            .map(|(name, segue)| if *segue && self.segues { format!("{name} >") } else { name.clone() })
-            .collect::<Vec<_>>()
-            .join("\n")
+        let mut out = Vec::new();
+        let mut set = None;
+        for (heading, name, segue) in &self.found {
+            if heading.is_some() && *heading != set {
+                out.push(format!("{}:", heading.as_deref().unwrap_or_default()));
+                set.clone_from(heading);
+            }
+            out.push(if *segue && self.segues { format!("{name} >") } else { name.clone() });
+        }
+        out.join("\n")
+    }
+
+    /// The recording's format line ("WAV, 32-bit float / 48 kHz, 6
+    /// channels (polyphonic)"), read from its header once.
+    pub fn recorded_format(&mut self, first: Option<&Path>) -> Option<String> {
+        let first = first?;
+        if self.recorded.as_ref().map(|(p, _)| p.as_path()) != Some(first) {
+            self.recorded = Some((first.to_path_buf(), infofile::recorded_format(first)));
+        }
+        self.recorded.as_ref().and_then(|(_, f)| f.clone())
     }
 
     /// Turn segue marks on or off in a setlist that hasn't been edited.
@@ -173,8 +212,14 @@ impl ShowState {
         match rx.try_recv() {
             Ok(Ok(s)) => {
                 self.rx = None;
-                self.found =
-                    s.sets.iter().flat_map(|set| set.songs.iter().map(|g| (g.name.clone(), g.segue))).collect();
+                self.found = s
+                    .sets
+                    .iter()
+                    .flat_map(|set| {
+                        let name = (!set.name.trim().is_empty()).then(|| set.name.trim().to_string());
+                        set.songs.iter().map(move |g| (name.clone(), g.name.clone(), g.segue))
+                    })
+                    .collect();
                 if self.setlist_text.trim().is_empty() || self.setlist_text == self.filled {
                     self.setlist_text = self.songs_text();
                     self.filled = self.setlist_text.clone();
@@ -186,6 +231,10 @@ impl ShowState {
                 fill_empty(&mut self.notes, Some(taper_core::infofile::setlist_notes(&s).join("\n")));
                 self.setlist_site = if s.source.is_empty() { "setlist.fm".into() } else { s.source.clone() };
                 self.setlist_page = s.url.clone();
+                // A band's own site doubles as the band site link.
+                if taper_core::setlists::is_band_site(&s.source) {
+                    fill_empty(&mut self.band_site, Some(s.url.clone()));
+                }
                 self.setlist_note = format!(
                     "{} songs from {}{}. Check them and fix anything below.",
                     self.found.len(),
@@ -208,15 +257,20 @@ impl ShowState {
     }
 
     /// The show's info: these details, a profile filling the gaps, and the
-    /// tracks as (title, seconds). The same as Render writes.
+    /// tracks Render will write. The same as Render writes.
     pub fn info(
         &self,
         profile: Option<&taper_core::profile::Profile>,
-        tracks: &[(String, f64)],
-        format: Option<String>,
+        tracks: &[PlannedTrack],
+        recorded: Option<String>,
+        seeded: Option<String>,
     ) -> ShowInfo {
-        SavedShow::from(self).info(profile, tracks, format)
+        SavedShow::from(self).info(profile, tracks, recorded, seeded)
     }
+}
+
+fn p_name(n: &Option<String>) -> String {
+    n.clone().unwrap_or_default()
 }
 
 impl App {
@@ -233,11 +287,15 @@ impl App {
              Empty fields are left out, so fill in what you know.",
         );
         self.show.poll_setlist();
+        let first = self.editor.recording().first().cloned();
+        let recorded = self.show.recorded_format(first.as_deref());
+        let seeded = self.render.format_line(self.planned_output_format());
         egui::ScrollArea::vertical().id_salt("show").auto_shrink(false).show(ui, |ui| {
             help::section(ui, "Taper profile", "show.profile");
             ui.horizontal(|ui| {
                 ui.label("Use profile").help("show.profile");
                 let current = self.selected_profile.clone().unwrap_or_else(|| "(none)".into());
+                let before = self.selected_profile.clone();
                 egui::ComboBox::from_id_salt("show-profile")
                     .selected_text(current)
                     .show_ui(ui, |ui| {
@@ -248,7 +306,13 @@ impl App {
                     })
                     .response
                     .help("show.profile");
-                ui.weak("fills Source, Lineage and Taper when they're empty, and adds its notes");
+                ui.weak("fills Source, Lineage and the credits when they're empty, and adds its lines and notes");
+                // A profile's info file style comes with it.
+                if self.selected_profile != before {
+                    if let Some(st) = self.current_profile().and_then(|p| p.info_style.clone()) {
+                        self.show.style = st;
+                    }
+                }
             });
             egui::CollapsingHeader::new("Edit profiles")
                 .id_salt("profiles")
@@ -260,8 +324,11 @@ impl App {
             help::section(ui, "The show", "show.details");
             let keys = taper_core::setlists::Keys::from_profile(self.current_profile());
             let profile = self.current_profile().cloned();
+            let saved_site = self.store.band_sites.get(self.show.artist.trim()).cloned();
+            let cursor_note = self.cursor_note();
             let s = &mut self.show;
             let mut art_problem = None;
+            let mut remember_site = None;
             let hint = |v: &Option<String>| v.clone().unwrap_or_default();
             egui::Grid::new("show-grid").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
                 field(ui, "Artist", "show.artist", &mut s.artist);
@@ -282,20 +349,75 @@ impl App {
                 ui.end_row();
                 field(ui, "Genre", "show.genre", &mut s.genre);
                 let p = profile.as_ref();
+                let label = |l: &str, fallback: &str| {
+                    let l = l.trim().trim_end_matches(':').trim();
+                    if l.is_empty() { fallback.to_string() } else { l.to_string() }
+                };
+                let taper_label = label(&s.style.taper_label, "Taper");
+                let transfer_label = label(&s.style.transfer_label, "Transferred by");
+                let location_label = label(&s.style.location_label, "Location");
+                let recorded_label = label(&s.style.recorded_label, "Recorded @");
+                let seeded_label = label(&s.style.seeded_label, "Seeded @");
                 for (label, key, v, h) in [
                     ("Source", "show.source", &mut s.source, p.map(|p| hint(&p.source))),
                     ("Lineage", "show.lineage", &mut s.lineage, p.map(|p| hint(&p.lineage))),
-                    ("Taper", "show.taper", &mut s.taper, p.map(|p| hint(&p.taper))),
-                    ("Transfer by", "show.transfer", &mut s.transfer, p.map(|p| hint(&p.transfer))),
+                    (location_label.as_str(), "show.location", &mut s.mic_location, Some("SBD cage, FOB 20 ft...".into())),
+                    (taper_label.as_str(), "show.taper", &mut s.taper, p.map(|p| hint(&p.taper))),
+                    (transfer_label.as_str(), "show.transfer", &mut s.transfer, p.map(|p| hint(&p.transfer))),
+                    (recorded_label.as_str(), "show.recorded", &mut s.format_recorded, recorded.clone()),
+                    (seeded_label.as_str(), "show.seeded", &mut s.format_seeded, seeded.clone()),
                 ] {
                     ui.label(label).help(key);
                     ui.add(egui::TextEdit::singleline(v).hint_text(h.unwrap_or_default()).desired_width(f32::INFINITY))
                         .help(key);
                     ui.end_row();
                 }
+                ui.label("Extra lines").help("show.extra_lines");
+                ui.add(
+                    egui::TextEdit::multiline(&mut s.extra_lines)
+                        .hint_text(p.and_then(|p| p.extra_lines.clone()).unwrap_or_else(|| "TEAM NAME, or Key: value".into()))
+                        .desired_rows(2)
+                        .desired_width(f32::INFINITY),
+                )
+                .help("show.extra_lines");
+                ui.end_row();
                 ui.label("Notes").help("show.notes");
-                ui.add(egui::TextEdit::multiline(&mut s.notes).desired_rows(3).desired_width(f32::INFINITY))
-                    .help("show.notes");
+                ui.vertical(|ui| {
+                    ui.add(egui::TextEdit::multiline(&mut s.notes).desired_rows(3).desired_width(f32::INFINITY))
+                        .help("show.notes");
+                    if let Some(line) = &cursor_note {
+                        if ui
+                            .button("Note at the Editor's cursor")
+                            .on_hover_text(format!("Adds “{line}” to the notes, for you to finish"))
+                            .help("show.note_at_cursor")
+                            .clicked()
+                        {
+                            if !s.notes.trim().is_empty() && !s.notes.ends_with('\n') {
+                                s.notes.push('\n');
+                            }
+                            s.notes += line;
+                        }
+                    }
+                });
+                ui.end_row();
+                ui.label("Band site").help("show.band_site");
+                ui.horizontal(|ui| {
+                    let hint = saved_site.clone().unwrap_or_else(|| "the band's site, or its page for this show".into());
+                    ui.add(egui::TextEdit::singleline(&mut s.band_site).hint_text(hint).desired_width(360.0))
+                        .help("show.band_site");
+                    if s.band_site.trim().is_empty() {
+                        if let Some(site) = &saved_site {
+                            if ui.button("Use saved").help("show.band_site").clicked() {
+                                s.band_site = site.clone();
+                            }
+                        }
+                    } else if !s.artist.trim().is_empty()
+                        && saved_site.as_deref() != Some(s.band_site.trim())
+                        && ui.button("Remember for this band").help("show.band_site").clicked()
+                    {
+                        remember_site = Some((s.artist.trim().to_string(), s.band_site.trim().to_string()));
+                    }
+                });
                 ui.end_row();
                 ui.label("Album art").help("show.cover");
                 if let Some(e) = art::spot(ui, &mut s.cover, "show.cover") {
@@ -359,32 +481,401 @@ impl App {
             }
             ui.add(
                 egui::TextEdit::multiline(&mut s.setlist_text)
-                    .hint_text("One song per line. End a line with > when the song goes straight into the next.")
+                    .hint_text(
+                        "One song per line. End a line with > when the song goes straight into the next. \
+                         A line such as \"Set 2:\" or \"Encore:\" starts a set.",
+                    )
                     .desired_rows(6)
                     .desired_width(f32::INFINITY),
             )
             .help("show.songs");
             ui.weak("The Editor's split list names your tracks from these songs (its Fill names button).");
+            if let Some((band, site)) = remember_site {
+                self.store.band_sites.insert(band.clone(), site);
+                self.status = match self.store.save() {
+                    Ok(()) => format!("Saved the band site for {band}"),
+                    Err(e) => format!("Could not save: {e}"),
+                };
+            }
 
             ui.separator();
-            help::section(ui, "Info file preview", "show.preview");
-            ui.weak("What Render writes as the info file, with the track list from your splits in the Editor.");
-            let mut text = self.info_preview();
-            ui.add(
-                egui::TextEdit::multiline(&mut text)
-                    .font(egui::TextStyle::Monospace)
-                    .desired_width(f32::INFINITY)
-                    .desired_rows(12)
-                    .interactive(false),
-            )
-            .help("show.preview");
+            self.tracks_section(ui, recorded.clone(), seeded.clone());
+
+            ui.separator();
+            self.style_section(ui);
+
+            ui.separator();
+            self.preview_section(ui, recorded, seeded);
         });
     }
 
-    /// The info file as Render would write it now.
-    pub(crate) fn info_preview(&self) -> String {
+    /// "d1t02 (Jack Straw) at 5:30 " for the track under the Editor's
+    /// cursor, for a note on something heard there.
+    fn cursor_note(&self) -> Option<String> {
+        let (i, secs) = self.editor.cursor_in_track()?;
         let tracks = self.editor.planned_tracks();
-        self.show.info(self.current_profile(), &tracks, self.render.format_line(self.editor.source_format())).render()
+        let info = self.show.info(self.current_profile(), &tracks, None, None);
+        let discs = info.discs();
+        let n = match discs.get(i).copied().flatten() {
+            Some(d) => {
+                let first = discs.iter().position(|x| *x == Some(d)).unwrap_or(0);
+                let k = if self.show.style.numbering == Numbering::PerDisc { i - first + 1 } else { i + 1 };
+                format!("d{d}t{k:02}")
+            }
+            None => format!("t{:02}", i + 1),
+        };
+        let title = info.tracks.get(i).and_then(|t| t.title.clone()).unwrap_or_else(|| "?".into());
+        let title = infofile::strip_footnotes(title.trim_end_matches('>').trim()).into_owned();
+        Some(format!("{n} ({title}) at {} ", infofile::length(secs)))
+    }
+
+    /// The track list: each split's set and disc break, and the discs'
+    /// lengths.
+    fn tracks_section(&mut self, ui: &mut egui::Ui, recorded: Option<String>, seeded: Option<String>) {
+        help::section(ui, "Tracks", "show.tracks");
+        ui.weak("One line per split in the Editor, as the info file lists them. Titles are edited in the Editor's split list.");
+        let planned = self.editor.planned_tracks();
+        let info = self.show.info(self.current_profile(), &planned, recorded, seeded);
+        ui.horizontal_wrapped(|ui| {
+            ui.checkbox(&mut self.show.style.discs, "Lay the show out on discs").help("show.discs");
+            if self.show.style.discs {
+                egui::ComboBox::from_id_salt("disc-size")
+                    .selected_text(format!("{}-minute CD-R", self.show.style.disc_minutes))
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut self.show.style.disc_minutes, 80, "80-minute CD-R");
+                        ui.selectable_value(&mut self.show.style.disc_minutes, 74, "74-minute CD-R");
+                    })
+                    .response
+                    .help("show.disc_size");
+                if ui.button("Suggest discs").help("show.suggest_discs").clicked() {
+                    let input: Vec<(f64, Option<&str>, bool)> =
+                        info.tracks.iter().map(|t| (t.seconds, t.set.as_deref(), t.segue)).collect();
+                    let breaks = infofile::suggest_discs(&input, self.show.style.disc_minutes);
+                    for (m, b) in self.editor.marks.iter_mut().zip(breaks) {
+                        m.new_disc = b;
+                    }
+                }
+                ui.checkbox(&mut self.show.allow_overfull, "Allow discs that are too long").help("show.overfull");
+            }
+        });
+        let cap = infofile::disc_capacity(self.show.style.disc_minutes);
+        let discs = info.discs();
+        let mut changed = None;
+        egui::Grid::new("show-tracks").num_columns(5).striped(true).spacing([12.0, 2.0]).show(ui, |ui| {
+            ui.strong("#");
+            ui.strong("Title");
+            ui.strong("Set").help("show.track_set");
+            if self.show.style.discs {
+                ui.strong("New disc").help("show.new_disc");
+            } else {
+                ui.label("");
+            }
+            ui.strong("Length");
+            ui.end_row();
+            for (i, t) in info.tracks.iter().enumerate() {
+                let Some(m) = self.editor.marks.get(i) else { break };
+                ui.label(format!("{:02}", i + 1));
+                let title = t.title.clone().unwrap_or_else(|| "?".into());
+                ui.label(if t.segue && !title.ends_with('>') { format!("{title} >") } else { title });
+                let mut set = m.set.clone();
+                let auto = t.set.clone().unwrap_or_default();
+                if ui
+                    // Sized, not just a desired width: a grid cell would
+                    // squeeze it to a few letters.
+                    .add_sized(
+                        [110.0, ui.spacing().interact_size.y],
+                        egui::TextEdit::singleline(&mut set).hint_text(auto),
+                    )
+                    .help("show.track_set")
+                    .changed()
+                {
+                    changed = Some((i, Some(set), None));
+                }
+                if self.show.style.discs {
+                    let mut nd = m.new_disc || (i == 0);
+                    let r = ui.add_enabled(
+                        i > 0,
+                        egui::Checkbox::new(&mut nd, discs[i].map(|d| format!("disc {d}")).unwrap_or_default()),
+                    );
+                    if r.help("show.new_disc").changed() {
+                        changed = Some((i, None, Some(nd)));
+                    }
+                } else {
+                    ui.label("");
+                }
+                ui.label(infofile::length(t.seconds));
+                ui.end_row();
+            }
+        });
+        if let Some((i, set, nd)) = changed {
+            if let Some(m) = self.editor.marks.get_mut(i) {
+                if let Some(set) = set {
+                    m.set = set.trim().to_string();
+                }
+                if let Some(nd) = nd {
+                    m.new_disc = nd;
+                }
+            }
+        }
+        if self.show.style.discs {
+            ui.horizontal_wrapped(|ui| {
+                for (d, f) in info.disc_lengths() {
+                    let text = format!("Disc {d}: {}", infofile::frames_length(f));
+                    if f > cap {
+                        ui.colored_label(ui.visuals().error_fg_color, format!("{text} (too long)"))
+                            .help("show.disc_size");
+                    } else {
+                        ui.label(text);
+                    }
+                }
+            });
+        }
+    }
+
+    /// The labels and layout of the info file.
+    fn style_section(&mut self, ui: &mut egui::Ui) {
+        let id = ui.make_persistent_id("info-style");
+        egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, false)
+            .show_header(ui, |ui| help::section(ui, "Info file style", "show.style"))
+            .body(|ui| {
+                let st = &mut self.show.style;
+                egui::Grid::new("info-style-grid").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
+                    for (label, v) in [
+                        ("Taper's label", &mut st.taper_label),
+                        ("Transferer's label", &mut st.transfer_label),
+                        ("Mic location label", &mut st.location_label),
+                        ("Recorded format label", &mut st.recorded_label),
+                        ("Seeded format label", &mut st.seeded_label),
+                    ] {
+                        ui.label(label).help("show.labels");
+                        ui.add(egui::TextEdit::singleline(v).hint_text("(line left out)").desired_width(200.0))
+                            .help("show.labels");
+                        ui.end_row();
+                    }
+                    ui.label("Track numbers").help("show.track_style");
+                    egui::ComboBox::from_id_salt("track-label")
+                        .selected_text(match st.label {
+                            TrackLabel::Dotted => "01. Title",
+                            TrackLabel::Plain => "01 Title",
+                            TrackLabel::Track => "t01 Title",
+                            TrackLabel::DiscTrack => "d1t01 Title",
+                        })
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut st.label, TrackLabel::Dotted, "01. Title");
+                            ui.selectable_value(&mut st.label, TrackLabel::Plain, "01 Title");
+                            ui.selectable_value(&mut st.label, TrackLabel::Track, "t01 Title");
+                            ui.selectable_value(&mut st.label, TrackLabel::DiscTrack, "d1t01 Title");
+                        })
+                        .response
+                        .help("show.track_style");
+                    ui.end_row();
+                    ui.label("Times").help("show.time_style");
+                    ui.horizontal(|ui| {
+                        egui::ComboBox::from_id_salt("time-style")
+                            .selected_text(match st.time {
+                                TimeStyle::Brackets => "Title [12:59]",
+                                TimeStyle::Parens => "Title (12:59)",
+                                TimeStyle::Column => "in a column",
+                                TimeStyle::None => "none",
+                            })
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(&mut st.time, TimeStyle::Brackets, "Title [12:59]");
+                                ui.selectable_value(&mut st.time, TimeStyle::Parens, "Title (12:59)");
+                                ui.selectable_value(&mut st.time, TimeStyle::Column, "in a column");
+                                ui.selectable_value(&mut st.time, TimeStyle::None, "none");
+                            })
+                            .response
+                            .help("show.time_style");
+                        egui::ComboBox::from_id_salt("time-precision")
+                            .selected_text(match st.precision {
+                                TimePrecision::Seconds => "m:ss",
+                                TimePrecision::Frames => "m:ss.ff (CD frames)",
+                            })
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(&mut st.precision, TimePrecision::Seconds, "m:ss");
+                                ui.selectable_value(&mut st.precision, TimePrecision::Frames, "m:ss.ff (CD frames)");
+                            })
+                            .response
+                            .help("show.time_style");
+                    });
+                    ui.end_row();
+                    ui.label("On discs").help("show.numbering");
+                    egui::ComboBox::from_id_salt("numbering")
+                        .selected_text(match st.numbering {
+                            Numbering::PerDisc => "numbers restart on each disc",
+                            Numbering::RunOn => "numbers run on",
+                        })
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut st.numbering, Numbering::PerDisc, "numbers restart on each disc");
+                            ui.selectable_value(&mut st.numbering, Numbering::RunOn, "numbers run on");
+                        })
+                        .response
+                        .help("show.numbering");
+                    ui.end_row();
+                    ui.label("Header").help("show.header_style");
+                    egui::ComboBox::from_id_salt("header-style")
+                        .selected_text(match st.header {
+                            HeaderStyle::Lines => "venue and city on their own lines",
+                            HeaderStyle::VenueCity => "Venue - City on one line",
+                        })
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(
+                                &mut st.header,
+                                HeaderStyle::Lines,
+                                "venue and city on their own lines",
+                            );
+                            ui.selectable_value(&mut st.header, HeaderStyle::VenueCity, "Venue - City on one line");
+                        })
+                        .response
+                        .help("show.header_style");
+                    ui.end_row();
+                });
+                ui.horizontal_wrapped(|ui| {
+                    ui.checkbox(&mut st.seed_notes, "Seed notes").help("show.seed_notes");
+                    ui.checkbox(&mut st.checksums, "Include checksums").help("show.include_checksums");
+                    ui.checkbox(&mut st.len_table, "Include shntool len table").help("show.len_table");
+                    ui.checkbox(&mut st.ascii_tags, "Plain ASCII tags").help("show.ascii_tags");
+                });
+                ui.horizontal(|ui| {
+                    let name = self.selected_profile.clone();
+                    if ui
+                        .add_enabled(name.is_some(), egui::Button::new("Save as the profile's style"))
+                        .help("show.save_style")
+                        .clicked()
+                    {
+                        if let Some(p) =
+                            name.as_deref().and_then(|n| self.store.profiles.iter_mut().find(|p| p.name == n))
+                        {
+                            p.info_style = Some(self.show.style.clone());
+                            self.status = match self.store.save() {
+                                Ok(()) => format!("Saved the info file style in {}", p_name(&name)),
+                                Err(e) => format!("Could not save: {e}"),
+                            };
+                        }
+                    }
+                    if ui.button("Reset to the standard style").help("show.save_style").clicked() {
+                        self.show.style = InfoStyle { discs: self.show.style.discs, ..Default::default() };
+                    }
+                });
+            });
+    }
+
+    /// The info file, as Render would write it, or as edited by hand.
+    fn preview_section(&mut self, ui: &mut egui::Ui, recorded: Option<String>, seeded: Option<String>) {
+        help::section(ui, "Info file preview", "show.preview");
+        let generated = self.info_preview_with(recorded, seeded);
+        let mut by_hand = self.show.info_text.is_some();
+        ui.horizontal(|ui| {
+            if ui.checkbox(&mut by_hand, "Edit by hand").help("show.edit_by_hand").changed() {
+                if by_hand {
+                    self.show.info_text = Some(generated.clone());
+                    self.show.info_base = generated.clone();
+                } else {
+                    self.show.confirm_drop = true;
+                }
+            }
+        });
+        if self.show.confirm_drop {
+            ui.horizontal_wrapped(|ui| {
+                ui.colored_label(ui.visuals().warn_fg_color, "Throw away your hand edits?");
+                if ui.button("Throw them away").clicked() {
+                    self.show.info_text = None;
+                    self.show.confirm_drop = false;
+                }
+                if ui.button("Keep editing").clicked() {
+                    self.show.confirm_drop = false;
+                }
+            });
+        }
+        match self.show.info_text.clone() {
+            None => {
+                ui.weak("What Render writes as the info file, with the track list from your splits in the Editor.");
+                let mut text = generated;
+                ui.add(
+                    egui::TextEdit::multiline(&mut text)
+                        .font(egui::TextStyle::Monospace)
+                        .desired_width(f32::INFINITY)
+                        .desired_rows(12)
+                        .interactive(false),
+                )
+                .help("show.preview");
+            }
+            Some(mut text) => {
+                ui.weak("Render writes this text as it is. Add footnote marks (* ^ #) and notes freely.");
+                let splits = self.editor.marks.len();
+                let typed = infofile::track_titles(&text);
+                if generated != self.show.info_base {
+                    ui.horizontal_wrapped(|ui| {
+                        let what = if typed.len() != splits {
+                            format!(
+                                "The splits or details changed: {splits} splits, {} tracks in your text.",
+                                typed.len()
+                            )
+                        } else {
+                            "The splits or details changed since you started editing.".to_string()
+                        };
+                        ui.colored_label(ui.visuals().warn_fg_color, what);
+                        if ui.button("Keep my text").help("show.edit_by_hand").clicked() {
+                            self.show.info_base = generated.clone();
+                        }
+                        if ui.button("Update track lines only").help("show.edit_by_hand").clicked() {
+                            text = infofile::replace_tracks(&text, &generated);
+                            self.show.info_base = generated.clone();
+                        }
+                        if ui.button("Start over from the fields").help("show.edit_by_hand").clicked() {
+                            text = generated.clone();
+                            self.show.info_base = generated.clone();
+                        }
+                    });
+                }
+                let titles_differ = typed.len() == splits
+                    && typed.iter().zip(&self.editor.marks).any(|(t, m)| t.trim() != m.title.trim());
+                if titles_differ
+                    && ui
+                        .button("Use these titles")
+                        .on_hover_text("Copies the track titles from your text to the splits (and so the tags). Footnote marks stay out of the tags.")
+                        .help("show.use_titles")
+                        .clicked()
+                {
+                    for (m, t) in self.editor.marks.iter_mut().zip(&typed) {
+                        m.title = t.clone();
+                    }
+                    self.show.info_base = self.info_preview();
+                }
+                ui.add(
+                    egui::TextEdit::multiline(&mut text)
+                        .font(egui::TextStyle::Monospace)
+                        .desired_width(f32::INFINITY)
+                        .desired_rows(16),
+                )
+                .help("show.preview");
+                self.show.info_text = Some(text);
+            }
+        }
+    }
+
+    /// The info file as Render would make it now (hand edits aside).
+    pub(crate) fn info_preview(&mut self) -> String {
+        let first = self.editor.recording().first().cloned();
+        let recorded = self.show.recorded_format(first.as_deref());
+        let seeded = self.render.format_line(self.planned_output_format());
+        self.info_preview_with(recorded, seeded)
+    }
+
+    fn info_preview_with(&self, recorded: Option<String>, seeded: Option<String>) -> String {
+        let tracks = self.editor.planned_tracks();
+        let mut info = self.show.info(self.current_profile(), &tracks, recorded, seeded);
+        if self.show.style.seed_notes {
+            info.seed_notes = self.project(None).seed_notes(self.planned_output_format());
+            info.seed_notes.push("Sector boundaries: checked when Render writes the files".into());
+        }
+        if self.show.style.checksums {
+            info.checksums.push(("(checksum files)".into(), "added when Render writes them".into()));
+        }
+        if self.show.style.len_table {
+            info.len_table = Some("(shntool len table, added when Render writes the files)".into());
+        }
+        info.render()
     }
 
     pub(crate) fn profiles_editor(&mut self, ui: &mut egui::Ui) {
@@ -407,17 +898,27 @@ impl App {
         let mut lineage = o(&mut p.lineage);
         let mut transfer = o(&mut p.transfer);
         let mut notes = o(&mut p.notes);
+        let mut extra = o(&mut p.extra_lines);
         let mut key = o(&mut p.setlistfm_key);
         let mut pnet_key = o(&mut p.phishnet_key);
         let mut folder_tags = p.folder_tags.join(",");
         egui::Grid::new("prof").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
             field(ui, "Profile name", "profiles.name", &mut p.name);
             field(ui, "Taper (name or handle)", "profiles.taper", &mut taper);
-            field(ui, "Email", "profiles.email", &mut email);
+            field(ui, "Email (optional)", "profiles.email", &mut email);
             field(ui, "Source (recording chain)", "profiles.source", &mut source);
             field(ui, "Lineage (transfer chain)", "profiles.lineage", &mut lineage);
             field(ui, "Transfer by", "profiles.transfer", &mut transfer);
             field(ui, "Notes", "profiles.notes", &mut notes);
+            ui.label("Extra lines").help("profiles.extra_lines");
+            ui.add(
+                egui::TextEdit::multiline(&mut extra)
+                    .hint_text("Lines under every info file's header: a team name, or Key: value")
+                    .desired_rows(2)
+                    .desired_width(f32::INFINITY),
+            )
+            .help("profiles.extra_lines");
+            ui.end_row();
             field(ui, "Folder tags (e.g. aud,schoeps)", "profiles.folder_tags", &mut folder_tags);
             ui.label("setlist.fm API key").help("profiles.setlistfm_key");
             ui.add(egui::TextEdit::singleline(&mut key).password(true).desired_width(f32::INFINITY))
@@ -438,6 +939,7 @@ impl App {
         p.lineage = opt(&lineage);
         p.transfer = opt(&transfer);
         p.notes = opt(&notes);
+        p.extra_lines = (!extra.trim().is_empty()).then(|| extra.trim_end().to_string());
         p.setlistfm_key = opt(&key);
         p.phishnet_key = opt(&pnet_key);
         p.folder_tags = folder_tags.split(',').map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect();

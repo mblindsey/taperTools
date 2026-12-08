@@ -35,6 +35,12 @@ pub struct Profile {
     pub transfer: Option<String>,
     /// Extra lines added to every info file's notes.
     pub notes: Option<String>,
+    /// Lines of your own under every info file's header, such as a team
+    /// name: "Key: value" lines or free text.
+    pub extra_lines: Option<String>,
+    /// How your info files are laid out (labels, times, track numbers),
+    /// used for new shows.
+    pub info_style: Option<crate::infofile::InfoStyle>,
     /// Folder name parts after the date, e.g. ["aud", "schoeps"].
     pub folder_tags: Vec<String>,
     /// Your own setlist.fm API key (free from https://api.setlist.fm).
@@ -60,6 +66,9 @@ pub struct Store {
     pub profiles: Vec<Profile>,
     /// Your own band abbreviations, which win over the built-in list.
     pub abbreviations: std::collections::BTreeMap<String, String>,
+    /// Band sites, by band name: the info file's "Band Site" line when the
+    /// setlist doesn't come from the band's own site.
+    pub band_sites: std::collections::BTreeMap<String, String>,
     /// CD drives' read offsets (samples), by the name the drive reports,
     /// saved when set or found so each rip uses them.
     pub drive_offsets: std::collections::BTreeMap<String, i32>,

@@ -1116,7 +1116,7 @@ tip = "Your name or handle, as it should appear in info files."
 doc = "profiles.md#the-fields"
 
 [profiles.email]
-tip = "Optional contact address for the info file."
+tip = "Optional contact address, shown after your name in info files. Leave it empty for your name only."
 doc = "profiles.md#the-fields"
 
 [profiles.source]
@@ -1133,6 +1133,10 @@ doc = "profiles.md#the-fields"
 
 [profiles.notes]
 tip = "Text added to every info file made with this profile."
+doc = "profiles.md#the-fields"
+
+[profiles.extra_lines]
+tip = "Lines under every info file's header, such as a team name, or Key: value lines."
 doc = "profiles.md#the-fields"
 
 [profiles.folder_tags]
@@ -1203,11 +1207,35 @@ tip = "How the recording got from the recorder to these files. Empty uses your p
 doc = "show-info.md#show-details"
 
 [show.taper]
-tip = "Who recorded the show. Empty uses your profile's (shown in grey)."
+tip = "Who recorded the show (archive.org's taper). Empty uses your profile's (shown in grey)."
 doc = "show-info.md#show-details"
 
 [show.transfer]
-tip = "Who did the transfer, if not the taper. Empty uses your profile's (shown in grey)."
+tip = "Who transferred the show (archive.org's transferer). Empty uses your profile's (shown in grey)."
+doc = "show-info.md#show-details"
+
+[show.location]
+tip = "Where your microphones were, such as \"SBD cage\" or \"FOB, 20 ft\". An info file line only."
+doc = "show-info.md#show-details"
+
+[show.recorded]
+tip = "The format the show was recorded in. Empty reads it from the recording (shown in grey)."
+doc = "show-info.md#show-details"
+
+[show.seeded]
+tip = "The format of the files Render writes. Empty takes it from the Render tab (shown in grey)."
+doc = "show-info.md#show-details"
+
+[show.extra_lines]
+tip = "Lines of your own under the info file's header: a team name, or Key: value lines. Your profile's come first."
+doc = "show-info.md#show-details"
+
+[show.note_at_cursor]
+tip = "Starts a note for the spot under the Editor's cursor, such as \"d1t02 (Jack Straw) at 5:30\", for you to finish."
+doc = "show-info.md#show-details"
+
+[show.band_site]
+tip = "A link to the band's site, or its page for this show. Filled in when the setlist comes from the band's own site. Remember for this band saves it on this computer."
 doc = "show-info.md#show-details"
 
 [show.notes]
@@ -1235,7 +1263,7 @@ tip = "Add \" >\" after songs that run straight into the next one, as many taper
 doc = "show-info.md#setlist"
 
 [show.songs]
-tip = "The setlist, one song per line. Edit it freely; end a line with > for a segue."
+tip = "The setlist, one song per line. Edit it freely; end a line with > for a segue, and start a set with a line such as Set 2: or Encore:."
 doc = "show-info.md#setlist"
 
 [show.recorder]
@@ -1243,8 +1271,88 @@ tip = "What the recorder wrote into the recording: the recorder, when the take s
 doc = "show-info.md#recorder"
 
 [show.preview]
-tip = "The info file Render will write, from these details, your profile, the splits and the setlist. Read-only: change the boxes above."
+tip = "The info file Render will write, from these details, your profile, the splits and the setlist. Tick Edit by hand to type in it."
 doc = "show-info.md#preview"
+
+[show.edit_by_hand]
+tip = "Make the info file yours: type in it freely (footnotes and all) and Render writes it as it is. You're told when the splits change under it."
+doc = "show-info.md#edit-by-hand"
+
+[show.use_titles]
+tip = "Copy the titles in your text to the Editor's splits, and so the tags. Footnote marks stay out of the tags."
+doc = "show-info.md#edit-by-hand"
+
+[show.tracks]
+tip = "One line per split, as the info file lists them, with each track's set and, on discs, where each disc starts."
+doc = "show-info.md#tracks"
+
+[show.track_set]
+tip = "The track's set. Grey is the setlist's; type one (Set 2, Encore) to choose it yourself."
+doc = "show-info.md#tracks"
+
+[show.discs]
+tip = "List the tracks by disc, each with its own time, as for a show traded on CD-R."
+doc = "show-info.md#discs"
+
+[show.disc_size]
+tip = "The discs' size: an 80-minute CD-R holds 79:57, a 74-minute one 74:00. A disc that won't fit shows in red."
+doc = "show-info.md#discs"
+
+[show.suggest_discs]
+tip = "Fill in the disc breaks: as few discs as the show fits on, breaking at the end of a set where it can and never in a segue unless nothing else fits."
+doc = "show-info.md#discs"
+
+[show.new_disc]
+tip = "Start a new disc with this track."
+doc = "show-info.md#discs"
+
+[show.overfull]
+tip = "Let Render write a show with a disc too long for the chosen CD-R (for a larger medium)."
+doc = "show-info.md#discs"
+
+[show.style]
+tip = "How the info file is laid out: labels, track numbers, times and what's added at the end."
+doc = "show-info.md#style"
+
+[show.labels]
+tip = "The words before this line's value. Clear it to leave the line out."
+doc = "show-info.md#style"
+
+[show.track_style]
+tip = "How track numbers are written: 01. Title, 01 Title, t01 Title or d1t01 Title."
+doc = "show-info.md#style"
+
+[show.time_style]
+tip = "How each track's time is written, and to the second or to the CD frame (as shntool writes them)."
+doc = "show-info.md#style"
+
+[show.numbering]
+tip = "On discs, whether track numbers start again at 01 on each disc or run on."
+doc = "show-info.md#style"
+
+[show.header_style]
+tip = "Venue and city on their own lines (the Live Music Archive's order), or Venue - City on one line."
+doc = "show-info.md#style"
+
+[show.seed_notes]
+tip = "Add notes on what Render did: fades, normalizing, bit depth and dither, resampling and CD sector boundaries."
+doc = "show-info.md#style"
+
+[show.include_checksums]
+tip = "Add the .ffp and .md5 files' contents at the end. They're written as their own files either way."
+doc = "show-info.md#style"
+
+[show.len_table]
+tip = "Add an shntool len table of the rendered files at the end."
+doc = "show-info.md#style"
+
+[show.ascii_tags]
+tip = "Write the tags in plain ASCII, for old players: accents folded, curly quotes straightened."
+doc = "show-info.md#style"
+
+[show.save_style]
+tip = "Keep these choices in the chosen profile, so every show made with it starts the same way, or go back to the standard style."
+doc = "show-info.md#style"
 
 # ------------------------------------------------------------------ Projects
 

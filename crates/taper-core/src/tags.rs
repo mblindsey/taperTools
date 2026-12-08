@@ -75,6 +75,29 @@ pub struct TagSet {
     pub cover: Option<Cover>,
 }
 
+impl TagSet {
+    /// Every text field in plain ASCII, for old players (see
+    /// [`ascii_text`](crate::infofile::ascii_text)).
+    pub fn ascii_only(&mut self) {
+        use crate::infofile::ascii_text;
+        for f in [
+            &mut self.title,
+            &mut self.artist,
+            &mut self.album_artist,
+            &mut self.album,
+            &mut self.genre,
+            &mut self.comment,
+        ] {
+            if let Some(v) = f.as_mut() {
+                *v = ascii_text(v);
+            }
+        }
+        for (_, v) in &mut self.extra {
+            *v = ascii_text(v);
+        }
+    }
+}
+
 /// Album art: an image and its type.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Cover {
