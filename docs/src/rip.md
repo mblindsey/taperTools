@@ -14,7 +14,7 @@ each track boundary are heard as a click, much like a sector boundary
 error. A *secure*, gapless rip avoids both, or tells you exactly where the
 trouble is.
 
-![Tools › Rip a CD with a disc read: a CD-R with CD-Text names, its tracks and lengths, and the Rip button named after it](images/tools-rip-cd.png)
+![Tools › Rip a CD with a disc read: Test drive and Find from a reference rip beside the drive and offset, error recovery and overread settings, a CD-R with CD-Text names and its tracks, and the drive test results in the log](images/tools-rip-cd.png)
 
 ## The drive {#drive}
 
@@ -36,6 +36,44 @@ drive. Published lists of drive read offsets give it for most models
 the audio is correct but shifted by a few samples, which you can't hear;
 only checksums against other people's rips of the same disc differ.
 
+### Find the offset from a reference rip {#find-offset}
+
+If you can't find your drive in a list, TaperTools can work the offset
+out from a *reference rip*: one track of a CD-R you have, already ripped
+bit for bit with the right offset (by TaperTools on a drive whose offset
+you know, or by EAC or XLD with theirs set). Put that disc in the drive,
+click **Find from a reference rip…** and choose the track's file (FLAC,
+WAV or any format TaperTools reads). TaperTools finds which track it is
+by its length, lines the file's audio up with the disc's to the sample,
+and saves the difference as the drive's offset.
+
+The track must be whole, as ripped (gaps at the end of the track before
+them, the usual way), and not a pressed commercial CD: TaperTools doesn't
+look discs up in any database, so any disc you have both in the drive and
+as a correct rip will do. If the track is silence or repeats itself, pick
+another.
+
+## Test the drive {#drive-test}
+
+**Test drive** checks the drive with any audio CD in it, in about a
+minute, and lists in the log below:
+
+- **C2 error pointers**: whether the drive returns them (see
+  [C2 error pointers](#c2-error-pointers)).
+- **Accurate stream**: whether every read of a spot starts at the same
+  sample. Almost all drives made since about 2000 do. One that doesn't
+  makes the two reads of a secure rip disagree often, so rips are slow
+  and need many re-reads: use another drive if you can.
+- **Caches audio**: whether the drive keeps audio it has read in its
+  memory and answers a re-read from there. Secure reading always reads
+  elsewhere on the disc before a re-read, so a caching drive is still
+  checked properly; this tells you why re-reads take longer.
+- **Overread**: whether the drive can read into the lead-out (see
+  [Overread](#overread)).
+
+The rip log says whether the drive read with accurate stream for that
+rip, too.
+
 ## Ripping {#ripping}
 
 1. Click **Read disc**. TaperTools shows what is in the drive: CD-R or
@@ -53,8 +91,9 @@ or "Audio CD" and the disc's ID) gets:
   included, to burn an identical copy;
 - an `.ffp` for FLAC tracks;
 - a **log** with the drive, its offset and speed, the disc's table of
-  contents and gaps, and for each track its CRC, how well it is verified,
-  and any problem spots.
+  contents and gaps, and for each track its test and copy CRCs, how well
+  it is verified, and any problem spots. It ends with a
+  [checksum](#log-checksum) of its own text.
 
 The tracks are added to the Files tab. The log at the bottom of the window
 shows the summary.
@@ -64,7 +103,8 @@ shows the summary.
 The whole disc is read twice. Where the two reads differ, that stretch is
 read again (up to 20 times; **Re-reads up to** changes it), reading
 elsewhere on the disc in between so the drive can't just repeat what it
-has in its memory. A sector is accepted when three reads agree. One that
+has in its memory. A sector is accepted when three reads agree (more at a
+higher [error recovery](#error-recovery) level). One that
 never settles is kept as the most common version and listed in the log as
 **suspicious** (with its time in the track); one the drive can't read at
 all is left silent and listed as **unreadable**. Either way the log says
@@ -72,6 +112,11 @@ where to listen. If some of the reads elsewhere on the disc fail (on a
 badly worn disc, say), the log counts them under **Reading**: the drive
 may then have answered a re-read from its memory, so the sectors it lists
 as corrected are less certain.
+
+Each track has two CRCs in the log, as in EAC's logs: the **Test CRC** of
+the first pass, and the **Copy CRC** of the audio kept. They differ only
+where re-reading corrected sectors of the first pass, and the log says so.
+A quick (one read) rip has only a copy CRC.
 
 Each track's **Check** in the log says how sure the copy is:
 
@@ -83,6 +128,23 @@ Each track's **Check** in the log says how sure the copy is:
 - **NOT verified**: some sectors never read the same twice, or couldn't be
   read. Their times are listed: listen there, try another drive, a lower
   speed, or a cleaned disc.
+
+## Error recovery {#error-recovery}
+
+**Error recovery** sets how hard TaperTools works on a sector whose reads
+disagree, like EAC's error recovery quality:
+
+| Level | Identical reads needed | Re-reads up to |
+| --- | --- | --- |
+| Normal | 3 | 20 |
+| High | 5 | 40 |
+| Highest | 8 | 82 |
+
+The version accepted must also lead every other version by two reads.
+Sectors whose first two reads agree are accepted at any level, so on a
+good disc every level takes the same time. Use **High** or **Highest** for
+a worn or fading CD-R whose log shows corrected or suspicious sectors.
+Choosing a level sets **Re-reads up to**, which you can still change.
 
 ## C2 error pointers {#c2-error-pointers}
 
@@ -116,6 +178,28 @@ track*) is ripped as track 00, "Hidden track", and the cue sheet puts it
 back in front of track 1. Some drives can't read it; the log says so. If
 it is all silence, no file is made and the cue sheet keeps the gap
 (`PREGAP`).
+
+## Overread {#overread}
+
+With a positive read offset (most drives), the offset correction needs a
+few samples from past the disc's last sector, in the *lead-out*. With a
+negative offset it needs a few from before the first sector, in the
+*lead-in*. Drives that can read into the lead-out (**Overread into
+lead-out**, on by default) give those samples; on other drives, and always
+at the lead-in, they are left silent. That is usually silence anyway, and
+at most a few hundredths of a second. The log's **Disc edges** line says
+what happened. On a CD-Extra disc, a data session follows the audio
+instead of a lead-out, so it isn't read.
+
+## The log's checksum {#log-checksum}
+
+Each rip log ends with a line `Log checksum (SHA-256): …`, a checksum of
+the log's text. **Check a rip log…** (or `taper rip --check-log FILE`)
+says whether a log is unchanged since TaperTools wrote it, so a log that
+was edited, or damaged in copying, shows. Line ends changed between
+Windows and other systems don't count as changes. The checksum can't
+prove who wrote a log, since anyone can compute it; like EAC's, it guards
+against edits that aren't owned up to.
 
 ## CD-Text {#cd-text}
 
@@ -162,7 +246,10 @@ checks the copies against the show's checksum files.
 ```sh
 taper rip --list                        # the drives
 taper rip --offset 6 -d ~/Music         # rip (FLAC), saving the drive's offset
-taper rip --speed 4 --max-rereads 60    # a worn disc: slower, more re-reads
+taper rip --find-offset "01 Intro.flac" # find and save the offset from a reference rip
+taper rip --test-drive                  # C2, accurate stream, cache, overread
+taper rip --speed 4 --recovery highest  # a worn disc: slower, more reads must agree
+taper rip --check-log "Show.log"        # is a rip log unchanged?
 taper rip --deemphasize                 # remove pre-emphasis while ripping
 taper rip --tracks 2,5-7 --burst        # some tracks, one read
 taper rip -f wav --no-c2                # WAV, without C2 error pointers

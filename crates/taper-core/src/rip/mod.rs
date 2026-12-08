@@ -14,7 +14,8 @@
 //!    two reads differ, that stretch is read again (up to
 //!    [`ReadOptions::max_rereads`] times, reading elsewhere on the disc
 //!    in between so the drive can't answer from its cache) until each
-//!    sector has three identical copies. A sector that never settles is
+//!    sector has three identical copies (more at a higher [`Recovery`]
+//!    level, like EAC's error recovery quality). A sector that never settles is
 //!    kept as the most common copy and reported as suspicious; one that
 //!    can't be read at all is left silent and reported. This is the
 //!    "test and copy" plus "re-read on errors" approach of EAC and XLD.
@@ -25,10 +26,16 @@
 //! 3. The drive's read offset is corrected ([`RipOptions::offset`]):
 //!    every drive starts reading a little early or late, by a fixed number
 //!    of samples per model. With the right correction, rips of one disc
-//!    from different drives are bit-identical.
-//! 4. Each track is written (any output format) with its CRC32, and marked
-//!    verified, unverified or with problems ([`Check`]).
-//! 5. A log, a cue sheet and (for FLAC) an `.ffp` go with the tracks.
+//!    from different drives are bit-identical. Where the correction needs
+//!    samples from past the disc's end, drives that can read into the
+//!    lead-out do ([`ReadOptions::overread`]). [`find_offset`] finds a
+//!    drive's offset from a reference rip, and [`test_drive`] checks what
+//!    a drive can do (C2, accurate stream, cache, overread).
+//! 4. Each track is written (any output format) with its CRC32 and the
+//!    first pass's CRC32 (EAC's copy and test CRCs), and marked verified,
+//!    unverified or with problems ([`Check`]).
+//! 5. A log (ending with a checksum of its text: [`check_log`]), a cue
+//!    sheet and (for FLAC) an `.ffp` go with the tracks.
 //!
 //! The audio is read as one continuous stretch, so gapless (disc-at-once)
 //! discs come out with their track boundaries exactly as burned and no
@@ -43,6 +50,11 @@
 //! system-independent and tested with a simulated drive.
 
 pub mod details;
+mod features;
+
+pub use features::{
+    accurate_stream, find_offset, find_offset_from_file, looks_cached, test_drive, DriveTest, OffsetMatch, MAX_OFFSET,
+};
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -394,11 +406,72 @@ pub struct ReadOptions {
     /// don't count as votes. Turn off for a drive whose C2 flags are
     /// unreliable (one that flags sectors on discs that read fine).
     pub c2: bool,
+    /// Identical reads a sector needs, once its reads have disagreed,
+    /// before it is accepted (and it must lead any other version by two).
+    /// [`Recovery`] sets it with [`ReadOptions::max_rereads`].
+    pub agree: u32,
+    /// Read into the lead-out where the offset correction needs samples
+    /// from past the disc's last sector, on drives that can. Without it (or
+    /// on a drive that can't), those few samples are left silent.
+    pub overread: bool,
 }
 
 impl Default for ReadOptions {
     fn default() -> Self {
-        ReadOptions { secure: true, max_rereads: 20, cache_flush_sectors: 3000, c2: true }
+        let r = Recovery::Normal;
+        ReadOptions {
+            secure: true,
+            max_rereads: r.max_rereads(),
+            cache_flush_sectors: 3000,
+            c2: true,
+            agree: r.agree(),
+            overread: true,
+        }
+    }
+}
+
+/// How hard to work on sectors whose reads disagree, like EAC's "error
+/// recovery quality". Sectors whose two reads agree are accepted at any
+/// level; these only change how a disagreement is settled.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Recovery {
+    /// 3 identical reads, up to 20 re-reads: right for most CD-Rs.
+    #[default]
+    Normal,
+    /// 5 identical reads, up to 40 re-reads.
+    High,
+    /// 8 identical reads, up to 82 re-reads (EAC's most).
+    Highest,
+}
+
+impl Recovery {
+    pub const ALL: [Recovery; 3] = [Recovery::Normal, Recovery::High, Recovery::Highest];
+    /// [`ReadOptions::agree`] at this level.
+    pub fn agree(self) -> u32 {
+        match self {
+            Recovery::Normal => 3,
+            Recovery::High => 5,
+            Recovery::Highest => 8,
+        }
+    }
+    /// [`ReadOptions::max_rereads`] at this level.
+    pub fn max_rereads(self) -> u32 {
+        match self {
+            Recovery::Normal => 20,
+            Recovery::High => 40,
+            Recovery::Highest => 82,
+        }
+    }
+    pub fn name(self) -> &'static str {
+        match self {
+            Recovery::Normal => "Normal",
+            Recovery::High => "High",
+            Recovery::Highest => "Highest",
+        }
+    }
+    /// The level that `agree` reads belong to (the nearest at or below).
+    pub fn from_agree(agree: u32) -> Recovery {
+        Recovery::ALL.into_iter().rev().find(|r| r.agree() <= agree).unwrap_or(Recovery::Normal)
     }
 }
 
@@ -421,6 +494,70 @@ pub struct ReadReport {
     pub c2_used: bool,
     /// Sectors the drive flagged with C2 errors at least once.
     pub c2: Vec<u32>,
+    /// The CRC32 of each range asked for ([`read_secure`]'s `crc_ranges`)
+    /// as the first pass read it: EAC's "test CRC". A track whose copy CRC
+    /// (of the audio kept) differs had sectors corrected by re-reading.
+    pub test_crcs: Vec<u32>,
+}
+
+/// CRC32s of byte ranges of a stream fed in order from its start, with
+/// silence for whatever a range has before the stream's start or after its
+/// end (as [`fill`] gives the tracks).
+struct RangeCrcs {
+    /// Start (may be negative) and length of each range, in bytes.
+    ranges: Vec<(i64, u64)>,
+    hashers: Vec<crc32fast::Hasher>,
+    /// Bytes of each range hashed so far.
+    done: Vec<u64>,
+}
+
+impl RangeCrcs {
+    fn new(ranges: &[(i64, u64)]) -> RangeCrcs {
+        RangeCrcs {
+            ranges: ranges.to_vec(),
+            hashers: vec![crc32fast::Hasher::new(); ranges.len()],
+            done: vec![0; ranges.len()],
+        }
+    }
+
+    fn zeros(h: &mut crc32fast::Hasher, mut n: u64) {
+        let z = [0u8; 4096];
+        while n > 0 {
+            let k = n.min(z.len() as u64) as usize;
+            h.update(&z[..k]);
+            n -= k as u64;
+        }
+    }
+
+    /// Feeds stream bytes `[pos, pos + data.len())`.
+    fn feed(&mut self, pos: u64, data: &[u8]) {
+        for (i, &(start, len)) in self.ranges.iter().enumerate() {
+            let h = &mut self.hashers[i];
+            if self.done[i] == 0 && start < 0 {
+                let z = start.unsigned_abs().min(len);
+                Self::zeros(h, z);
+                self.done[i] = z;
+            }
+            let want = start + self.done[i] as i64;
+            let (from, to) = (want.max(pos as i64), (start + len as i64).min(pos as i64 + data.len() as i64));
+            if from == want && from < to {
+                h.update(&data[(from - pos as i64) as usize..(to - pos as i64) as usize]);
+                self.done[i] += (to - from) as u64;
+            }
+        }
+    }
+
+    /// The CRCs, with silence for what the stream didn't reach.
+    fn finish(self) -> Vec<u32> {
+        self.hashers
+            .into_iter()
+            .zip(self.ranges.iter().zip(self.done))
+            .map(|(mut h, (&(_, len), done))| {
+                Self::zeros(&mut h, len - done);
+                h.finalize()
+            })
+            .collect()
+    }
 }
 
 /// Progress while reading or writing.
@@ -492,13 +629,17 @@ fn flush_cache(drive: &mut dyn Drive, near: u32, first: u32, end: u32, sectors: 
 }
 
 /// Reads sectors `first..end` into `out` (from its start), as
-/// [`ReadOptions`] says. `cancel` stops it between chunks.
+/// [`ReadOptions`] says. `cancel` stops it between chunks. For each of
+/// `crc_ranges` (start and length in bytes of `out`; the start may be
+/// negative), the first pass's CRC32 goes into [`ReadReport::test_crcs`].
+#[allow(clippy::too_many_arguments)]
 pub fn read_secure(
     drive: &mut dyn Drive,
     first: u32,
     end: u32,
     out: &mut File,
     opts: &ReadOptions,
+    crc_ranges: &[(i64, u64)],
     progress: &mut dyn FnMut(Progress),
     cancel: &dyn Fn() -> bool,
 ) -> Result<ReadReport> {
@@ -507,6 +648,7 @@ pub fn read_secure(
     let total = (end - first) as u64;
     let mut buf = vec![0u8; CHUNK as usize * SECTOR];
     let mut crcs = Vec::new();
+    let mut test = RangeCrcs::new(crc_ranges);
     let io = |e: std::io::Error| Error::msg(format!("rip temporary file: {e}"));
     progress(Progress::Stage(if opts.secure { "Reading (pass 1 of 2)" } else { "Reading" }.into()));
     out.seek(SeekFrom::Start(0)).map_err(io)?;
@@ -524,10 +666,12 @@ pub fn read_secure(
         report.unreadable.extend(bad);
         crcs.push((crc32fast::hash(b), flagged.clone()));
         report.c2.extend(flagged);
+        test.feed((lba - first) as u64 * SECTOR as u64, b);
         out.write_all(b).map_err(io)?;
         lba += n;
         progress(Progress::Sectors((lba - first) as u64, total));
     }
+    report.test_crcs = test.finish();
     if !opts.secure {
         report.c2.sort_unstable();
         report.c2.dedup();
@@ -566,8 +710,9 @@ pub fn read_secure(
 }
 
 /// Re-reads a chunk whose two reads differ (or that the drive flagged with
-/// C2 errors) until each sector has settled: three identical copies, at
-/// least two more than any other version (or two identical and no other).
+/// C2 errors) until each sector has settled: [`ReadOptions::agree`]
+/// identical copies (3 unless asked for more), at least two more than any
+/// other version (or two identical and no other).
 /// A copy the drive flagged with C2 errors doesn't count; it is kept only
 /// for when no clean copy ever comes. Returns the chosen data.
 #[allow(clippy::too_many_arguments)]
@@ -604,7 +749,7 @@ fn settle(
         let mut c: Vec<u32> = v.iter().map(|x| x.1).collect();
         c.sort_unstable_by(|x, y| y.cmp(x));
         let (best, second) = (c.first().copied().unwrap_or(0), c.get(1).copied().unwrap_or(0));
-        (best >= 2 && second == 0) || (best >= 3 && best >= second + 2)
+        (best >= 2 && second == 0) || (best >= opts.agree.max(2) && best >= second + 2)
     };
     for (data, flagged) in copies {
         add(&mut votes, data, flagged);
@@ -709,6 +854,10 @@ pub struct TrackResult {
     /// CRC32 of the track's audio as on the disc (like EAC's "Copy CRC"),
     /// before any de-emphasis.
     pub crc32: u32,
+    /// CRC32 of the track as the first of the two passes read it (EAC's
+    /// "Test CRC"); `None` in burst mode, which reads once. It differs from
+    /// `crc32` where re-reading corrected sectors.
+    pub test_crc: Option<u32>,
     pub check: Check,
     /// The track was de-emphasized.
     pub deemphasized: bool,
@@ -839,7 +988,49 @@ pub fn rip(
     let (a, b) = (pieces[0].start, pieces[pieces.len() - 1].end);
     // Read a little more where the offset correction needs it.
     let ext = (opts.offset.unsigned_abs() as usize).div_ceil(SAMPLES_PER_SECTOR) as u32;
-    let (ra, rb) = if opts.offset < 0 { (a.saturating_sub(ext), b) } else { (a, (b + ext).min(disc_end)) };
+    let (ra, mut rb) = if opts.offset < 0 { (a.saturating_sub(ext), b) } else { (a, (b + ext).min(disc_end)) };
+    // What the disc's edges cost, in samples: before its first sector (the
+    // lead-in, which drives don't give) and after its last (the lead-out,
+    // which some drives can read: overreading).
+    let spc = SAMPLES_PER_SECTOR as i64;
+    let short_start = (-(a as i64 * spc + opts.offset as i64)).max(0);
+    let short_end = (b as i64 * spc + opts.offset as i64 - disc_end as i64 * spc).max(0);
+    let mut edges = Vec::new();
+    if short_start > 0 {
+        edges.push(format!(
+            "the first {short_start} samples of the disc lie in the lead-in, which drives can't read: they are silent"
+        ));
+    }
+    if short_end > 0 {
+        // Only past the disc's real end: a CD-Extra's audio is followed by
+        // its data session, not by a lead-out.
+        let can_try = eff.read.overread && toc.audio_leadout() == toc.leadout;
+        let n = b + ext - disc_end;
+        let mut probe = vec![0u8; n as usize * SECTOR];
+        if can_try && drive.read_audio(disc_end, &mut probe).is_ok() {
+            rb = b + ext;
+            edges.push(format!("read into the lead-out for the last {short_end} samples of the disc (overread)"));
+        } else {
+            edges.push(format!(
+                "the last {short_end} samples of the disc lie in the lead-out, which {}: they are silent",
+                if !eff.read.overread {
+                    "wasn't read (overread is off)"
+                } else if can_try {
+                    "this drive can't read"
+                } else {
+                    "is a data session on this disc"
+                }
+            ));
+        }
+    }
+    let accurate = if eff.read.secure { accurate_stream(drive, toc, 2, eff.read.cache_flush_sectors) } else { None };
+    if accurate == Some(false) {
+        notes.push(
+            "this drive doesn't read accurately (its reads start a few samples off each time), so reads disagree \
+             often and need re-reading. A drive with \"accurate stream\" rips faster and more surely"
+                .into(),
+        );
+    }
 
     let folder = opts.dir.join(folder_name(info.as_ref(), toc));
     std::fs::create_dir_all(&folder).map_err(|e| Error::msg(format!("{}: {e}", folder.display())))?;
@@ -859,8 +1050,13 @@ pub fn rip(
     }
     let _cleanup = Remove(&tmp_path);
 
+    let shift = opts.offset as i64 * 4;
+    let crc_ranges: Vec<(i64, u64)> = pieces
+        .iter()
+        .map(|p| ((p.start as i64 - ra as i64) * SECTOR as i64 + shift, (p.end - p.start) as u64 * SECTOR as u64))
+        .collect();
     let started = std::time::SystemTime::now();
-    let read = read_secure(drive, ra, rb, &mut tmp, &eff.read, progress, cancel);
+    let read = read_secure(drive, ra, rb, &mut tmp, &eff.read, &crc_ranges, progress, cancel);
     if speed.is_some() {
         let _ = drive.set_speed(MAX_SPEED);
     }
@@ -874,11 +1070,10 @@ pub fn rip(
     }
 
     let raw_len = (rb - ra) as u64 * SECTOR as u64;
-    let shift = opts.offset as i64 * 4;
     let mut results = Vec::new();
     let mut written: Vec<(&Piece, PathBuf)> = Vec::new();
     let mut hidden_silent = false;
-    for piece in &pieces {
+    for (pi, piece) in pieces.iter().enumerate() {
         if cancel() {
             return Err(Error::msg("stopped"));
         }
@@ -981,6 +1176,7 @@ pub fn rip(
             number: piece.number,
             path: path.clone(),
             crc32: crc.finalize(),
+            test_crc: if opts.read.secure { read.test_crcs.get(pi).copied() } else { None },
             check,
             deemphasized: deemph,
             suspicious,
@@ -1002,8 +1198,21 @@ pub fn rip(
         }
     }
     let ok = results.iter().all(|r| r.check != Check::Problems);
-    let log_text =
-        log_text(drive.name(), &dtoc, &det, &notes, &eff, &speed_text, info.as_ref(), &read, &results, started, ok);
+    let drive_lines = DriveLines { accurate, edges: &edges };
+    let log_text = sign_log(&log_text(
+        drive.name(),
+        &dtoc,
+        &det,
+        &notes,
+        &eff,
+        &speed_text,
+        info.as_ref(),
+        &read,
+        &results,
+        started,
+        ok,
+        &drive_lines,
+    ));
     let log = folder.join(format!("{stem}.log"));
     crate::util::write_file_replacing(&log, log_text.as_bytes())?;
     Ok(RipReport { folder, tracks: results, log, log_text, ok })
@@ -1121,6 +1330,7 @@ fn log_text(
     tracks: &[TrackResult],
     started: std::time::SystemTime,
     ok: bool,
+    drive_lines: &DriveLines,
 ) -> String {
     let toc = &dtoc.toc;
     let mut s = format!("TaperTools {} rip log\n\n", env!("CARGO_PKG_VERSION"));
@@ -1140,6 +1350,29 @@ fn log_text(
             )
         } else {
             "burst (one pass)".to_string()
+        }
+    ));
+    if opts.read.secure {
+        s.push_str(&format!(
+            "Error recovery:     {} ({} identical reads settle a sector whose reads disagree)\n",
+            Recovery::from_agree(opts.read.agree).name(),
+            opts.read.agree.max(2)
+        ));
+    }
+    s.push_str(&format!(
+        "Accurate stream:    {}\n",
+        match drive_lines.accurate {
+            Some(true) => "yes",
+            Some(false) => "no",
+            None => "not tested",
+        }
+    ));
+    s.push_str(&format!(
+        "Overread:           {}\n",
+        match (opts.read.overread, drive_lines.edges.iter().any(|e| e.contains("(overread)"))) {
+            (_, true) => "into the lead-out",
+            (true, false) => "on, where needed",
+            (false, false) => "off",
         }
     ));
     s.push_str(&format!(
@@ -1207,6 +1440,9 @@ fn log_text(
             )
         });
     }
+    for e in drive_lines.edges {
+        s.push_str(&format!("\nDisc edges: {e}.\n"));
+    }
     for n in notes {
         s.push_str(&format!("\nNote: {n}.\n"));
     }
@@ -1228,7 +1464,17 @@ fn log_text(
     for t in tracks {
         let label = if t.number == 0 { "Hidden".to_string() } else { format!("Track {:>2}", t.number) };
         s.push_str(&format!("\n{label}  {}\n", t.path.file_name().unwrap_or_default().to_string_lossy()));
-        s.push_str(&format!("  Copy CRC:         {:08X}\n", t.crc32));
+        if let Some(c) = t.test_crc {
+            s.push_str(&format!("  Test CRC:         {c:08X}\n"));
+        }
+        s.push_str(&format!(
+            "  Copy CRC:         {:08X}{}\n",
+            t.crc32,
+            match t.test_crc {
+                Some(c) if c != t.crc32 => "  (differs from the test: sectors were corrected by re-reading)",
+                _ => "",
+            }
+        ));
         s.push_str(&format!("  Check:            {}\n", t.check.describe()));
         if t.deemphasized {
             s.push_str("  De-emphasized:    yes (the CRC is of the audio as on the disc)\n");
@@ -1251,10 +1497,60 @@ fn log_text(
     s
 }
 
+/// What the log says about the drive and the disc's edges.
+struct DriveLines<'a> {
+    /// The drive reads accurately (see [`accurate_stream`]).
+    accurate: Option<bool>,
+    /// What happened at the disc's start and end, for the offset correction.
+    edges: &'a [String],
+}
+
+/// The last line of a rip log, before its checksum.
+const LOG_CHECKSUM: &str = "Log checksum (SHA-256): ";
+
+/// The checksum of a log's text: SHA-256 of everything before the checksum
+/// line, with Windows line ends read as plain ones.
+fn log_digest(body: &str) -> String {
+    use sha2::Digest;
+    let h = sha2::Sha256::digest(body.replace("\r\n", "\n").as_bytes());
+    h.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Adds the checksum line to a log, so a changed log can be told from the
+/// one TaperTools wrote ([`check_log`]).
+pub fn sign_log(text: &str) -> String {
+    format!("{text}\n{LOG_CHECKSUM}{}\n", log_digest(&format!("{text}\n")))
+}
+
+/// What [`check_log`] found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LogCheck {
+    /// The log is as TaperTools wrote it.
+    Unchanged,
+    /// The log was changed after it was written.
+    Changed,
+    /// The log has no checksum (made by an older TaperTools, or not ours).
+    NoChecksum,
+}
+
+/// Checks a rip log against its checksum line. The checksum shows that a
+/// log was edited or damaged after the rip; it can't prove who wrote it,
+/// since anyone can compute it.
+pub fn check_log(text: &str) -> LogCheck {
+    let Some(at) = text.rfind(LOG_CHECKSUM) else { return LogCheck::NoChecksum };
+    let given = text[at + LOG_CHECKSUM.len()..].trim();
+    if given.eq_ignore_ascii_case(&log_digest(&text[..at])) {
+        LogCheck::Unchanged
+    } else {
+        LogCheck::Changed
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::cell::Cell;
+    use std::time::Duration;
 
     /// A simulated drive: a disc of noise, read with an offset, with some
     /// sectors that read wrong now and then (`flaky`) or never (`dead`).
@@ -1273,6 +1569,10 @@ mod tests {
         extras: DiscExtras,
         /// Read speeds set, in kB/s.
         speeds: Vec<u16>,
+        /// Reads at or past the lead-out fail, as on most drives.
+        no_overread: bool,
+        /// Each read starts a few samples off (no accurate stream).
+        jitter: bool,
         /// How often each flaky sector has been read.
         reads: Cell<Vec<(u32, u32)>>,
     }
@@ -1301,6 +1601,8 @@ mod tests {
                 has_c2: false,
                 extras,
                 speeds: Vec::new(),
+                no_overread: false,
+                jitter: false,
                 reads: Cell::new(Vec::new()),
             }
         }
@@ -1338,8 +1640,12 @@ mod tests {
             if (lba..lba + n as u32).any(|s| self.dead.contains(&s)) {
                 return Err(Error::msg("read error"));
             }
+            if self.no_overread && lba + n as u32 > self.toc.leadout - LEAD_IN {
+                return Err(Error::msg("read past the end of the disc"));
+            }
+            let jitter = if self.jitter { (self.count(u32::MAX) % 4) as i64 } else { 0 };
             for (i, b) in buf.iter_mut().enumerate() {
-                let p = lba as i64 * SECTOR as i64 + i as i64 - self.offset * 4;
+                let p = lba as i64 * SECTOR as i64 + i as i64 - (self.offset + jitter) * 4;
                 *b = if p >= 0 && (p as usize) < self.audio.len() { self.audio[p as usize] } else { 0 };
             }
             let mut flags = vec![false; n];
@@ -1460,6 +1766,7 @@ mod tests {
             200,
             &mut f,
             &ReadOptions { cache_flush_sectors: 10, ..Default::default() },
+            &[],
             &mut |_| {},
             &|| false,
         )
@@ -1485,7 +1792,7 @@ mod tests {
         let mut f =
             File::options().read(true).write(true).create(true).truncate(true).open(dir.path().join("raw")).unwrap();
         let o = ReadOptions { cache_flush_sectors: 10, ..Default::default() };
-        let rep = read_secure(&mut d, 0, 200, &mut f, &o, &mut |_| {}, &|| false).unwrap();
+        let rep = read_secure(&mut d, 0, 200, &mut f, &o, &[], &mut |_| {}, &|| false).unwrap();
         assert!(rep.rereads > 0 && rep.flush_failures == 0, "{rep:?}");
     }
 
@@ -1503,14 +1810,18 @@ mod tests {
             let s = (toc.tracks[i].start - LEAD_IN) as usize * SECTOR;
             let e = s + toc.track_sectors(i) as usize * SECTOR;
             let got = read_all(&t.path);
-            // The last 30 samples of the disc lie in the lead-out: silent.
-            let want_end = if i == 2 { e - 30 * 4 } else { e };
-            assert_eq!(&got[..want_end - s], &truth[s..want_end], "track {}", i + 1);
+            // The last 30 samples of the disc come from overreading into the lead-out.
+            assert_eq!(got, &truth[s..e], "track {}", i + 1);
             assert_eq!(t.crc32, crc32fast::hash(&got));
+            assert_eq!(t.test_crc, Some(t.crc32));
             assert_eq!(t.check, Check::Verified);
         }
         assert!(rep.ok, "{}", rep.log_text);
         assert!(rep.log_text.contains("Read offset:        +30 samples"));
+        assert!(rep.log_text.contains("Overread:           into the lead-out"), "{}", rep.log_text);
+        assert!(rep.log_text.contains("Accurate stream:    yes"));
+        assert_eq!(check_log(&rep.log_text), LogCheck::Unchanged);
+        assert_eq!(check_log(&std::fs::read_to_string(&rep.log).unwrap()), LogCheck::Unchanged);
         let names: Vec<String> = std::fs::read_dir(&rep.folder)
             .unwrap()
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
@@ -1574,7 +1885,7 @@ mod tests {
         let mut d = SimDrive::new(&[120], 0);
         d.c2_flaky = vec![50];
         let mut f = raw(&dir.path().join("a"));
-        let rep = read_secure(&mut d, 0, 120, &mut f, &o, &mut |_| {}, &|| false).unwrap();
+        let rep = read_secure(&mut d, 0, 120, &mut f, &o, &[], &mut |_| {}, &|| false).unwrap();
         assert!(!rep.c2_used);
         let mut got = Vec::new();
         f.seek(SeekFrom::Start(0)).unwrap();
@@ -1585,7 +1896,7 @@ mod tests {
         d.c2_flaky = vec![50];
         d.has_c2 = true;
         let mut f = raw(&dir.path().join("b"));
-        let rep = read_secure(&mut d, 0, 120, &mut f, &o, &mut |_| {}, &|| false).unwrap();
+        let rep = read_secure(&mut d, 0, 120, &mut f, &o, &[], &mut |_| {}, &|| false).unwrap();
         assert!(rep.c2_used);
         assert_eq!(rep.c2, vec![50]);
         assert!(rep.suspicious.is_empty(), "{rep:?}");
@@ -1702,5 +2013,148 @@ mod tests {
         let rep = rip(&mut d, &o, &mut |_| {}, &|| false).unwrap();
         assert_eq!(d.speeds, vec![8 * KBPS_1X, MAX_SPEED]);
         assert!(rep.log_text.contains("Disc:               CD-R\n"), "{}", rep.log_text);
+    }
+
+    #[test]
+    fn a_drive_that_cant_overread_leaves_the_last_samples_silent() {
+        let mut d = SimDrive::new(&[100, 90], 30);
+        d.no_overread = true;
+        let dir = tempfile::tempdir().unwrap();
+        let rep = rip(&mut d, &opts(dir.path(), 30), &mut |_| {}, &|| false).unwrap();
+        let truth = SimDrive::new(&[100, 90], 0).audio;
+        let got = read_all(&rep.tracks[1].path);
+        let s = 100 * SECTOR;
+        assert_eq!(&got[..got.len() - 30 * 4], &truth[s..truth.len() - 30 * 4]);
+        assert!(got[got.len() - 30 * 4..].iter().all(|&b| b == 0));
+        assert!(rep
+            .log_text
+            .contains("the last 30 samples of the disc lie in the lead-out, which this drive can't read"));
+        // A negative offset can't reach before the disc's start at all.
+        let mut d = SimDrive::new(&[100, 90], -12);
+        let dir = tempfile::tempdir().unwrap();
+        let rep = rip(&mut d, &opts(dir.path(), -12), &mut |_| {}, &|| false).unwrap();
+        assert!(rep.log_text.contains("the first 12 samples of the disc lie in the lead-in"), "{}", rep.log_text);
+    }
+
+    #[test]
+    fn test_and_copy_crcs_differ_where_re_reading_corrected_the_first_pass() {
+        let mut d = SimDrive::new(&[80, 80], 0);
+        d.has_c2 = true;
+        d.c2_flaky = vec![100];
+        let dir = tempfile::tempdir().unwrap();
+        let rep = rip(&mut d, &opts(dir.path(), 0), &mut |_| {}, &|| false).unwrap();
+        assert_eq!(rep.tracks[0].test_crc, Some(rep.tracks[0].crc32));
+        assert_ne!(rep.tracks[1].test_crc, Some(rep.tracks[1].crc32));
+        assert_eq!(rep.tracks[1].check, Check::Verified);
+        assert!(rep.log_text.contains("differs from the test"), "{}", rep.log_text);
+        // Burst mode reads once: no test CRC.
+        let mut d = SimDrive::new(&[80], 0);
+        let dir = tempfile::tempdir().unwrap();
+        let mut o = opts(dir.path(), 0);
+        o.read.secure = false;
+        let rep = rip(&mut d, &o, &mut |_| {}, &|| false).unwrap();
+        assert_eq!(rep.tracks[0].test_crc, None);
+        assert!(!rep.log_text.contains("Test CRC"));
+    }
+
+    #[test]
+    fn range_crcs_pad_with_silence_past_either_end() {
+        let data: Vec<u8> = (0..100u8).collect();
+        let mut r = RangeCrcs::new(&[(-8, 20), (10, 30), (90, 20)]);
+        r.feed(0, &data[..37]);
+        r.feed(37, &data[37..]);
+        let mut a = vec![0u8; 8];
+        a.extend_from_slice(&data[..12]);
+        let mut c = data[90..].to_vec();
+        c.extend_from_slice(&[0; 10]);
+        assert_eq!(r.finish(), vec![crc32fast::hash(&a), crc32fast::hash(&data[10..40]), crc32fast::hash(&c)]);
+    }
+
+    #[test]
+    fn higher_error_recovery_needs_more_reads_to_agree() {
+        let run = |r: Recovery| {
+            let mut d = SimDrive::new(&[200], 0);
+            d.flaky = vec![57];
+            let dir = tempfile::tempdir().unwrap();
+            let mut f = File::options()
+                .read(true)
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .open(dir.path().join("raw"))
+                .unwrap();
+            let o = ReadOptions {
+                cache_flush_sectors: 10,
+                agree: r.agree(),
+                max_rereads: r.max_rereads(),
+                ..Default::default()
+            };
+            let rep = read_secure(&mut d, 0, 200, &mut f, &o, &[], &mut |_| {}, &|| false).unwrap();
+            assert!(rep.suspicious.is_empty(), "{rep:?}");
+            assert_eq!(rep.corrected, vec![57]);
+            rep.rereads
+        };
+        let (normal, highest) = (run(Recovery::Normal), run(Recovery::Highest));
+        assert!(highest > normal, "{normal} {highest}");
+        assert_eq!(Recovery::from_agree(5), Recovery::High);
+        assert_eq!(ReadOptions::default().agree, 3);
+    }
+
+    #[test]
+    fn drive_test_reports_accurate_stream_c2_and_overread() {
+        let mut d = SimDrive::new(&[400, 300], 6);
+        d.has_c2 = true;
+        let o = ReadOptions { cache_flush_sectors: 30, ..Default::default() };
+        let t = test_drive(&mut d, &o).unwrap();
+        assert!(t.c2);
+        assert_eq!(t.accurate_stream, Some(true));
+        assert_eq!(t.overread, Some(true));
+        assert!(t.caches.is_some());
+        assert_eq!(t.lines().len(), 5);
+        let mut d = SimDrive::new(&[400, 300], 6);
+        d.jitter = true;
+        d.no_overread = true;
+        let t = test_drive(&mut d, &o).unwrap();
+        assert!(!t.c2);
+        assert_eq!(t.accurate_stream, Some(false));
+        assert_eq!(t.overread, Some(false));
+    }
+
+    #[test]
+    fn cache_is_told_by_quick_re_reads() {
+        let ms = Duration::from_millis;
+        assert_eq!(looks_cached(&[]), None);
+        assert_eq!(looks_cached(&[(ms(40), ms(1)), (ms(40), ms(2)), (ms(40), ms(30))]), Some(true));
+        assert_eq!(looks_cached(&[(ms(40), ms(60)), (ms(40), ms(50)), (ms(40), ms(1))]), Some(false));
+    }
+
+    #[test]
+    fn offset_is_found_from_a_reference_rip() {
+        let truth = SimDrive::new(&[300, 250, 200], 0).audio;
+        let toc = Toc::from_track_lengths(&[300, 250, 200]).unwrap();
+        let track = |i: usize| {
+            let s = (toc.tracks[i].start - LEAD_IN) as usize * SECTOR;
+            truth[s..s + toc.track_sectors(i) as usize * SECTOR].to_vec()
+        };
+        for off in [30i64, -12, 667, -1164, 0] {
+            let mut d = SimDrive::new(&[300, 250, 200], off);
+            let m = find_offset(&mut d, &track(1)).unwrap();
+            assert_eq!(m, OffsetMatch { offset: off as i32, track: 2 });
+        }
+        let mut d = SimDrive::new(&[300, 250, 200], 6);
+        assert!(find_offset(&mut d, &track(1)[..SECTOR * 10]).unwrap_err().to_string().contains("as long as"));
+        let mut other = track(2);
+        other.iter_mut().for_each(|b| *b = b.wrapping_add(1));
+        assert!(find_offset(&mut d, &other).unwrap_err().to_string().contains("doesn't match"));
+        assert!(find_offset(&mut d, &vec![0u8; 200 * SECTOR]).is_err());
+    }
+
+    #[test]
+    fn log_checksum_shows_edits() {
+        let log = sign_log("TaperTools rip log\n\nTrack  1\n  Copy CRC: 1234ABCD\n");
+        assert_eq!(check_log(&log), LogCheck::Unchanged);
+        assert_eq!(check_log(&log.replace('\n', "\r\n")), LogCheck::Unchanged);
+        assert_eq!(check_log(&log.replace("1234ABCD", "1234ABCE")), LogCheck::Changed);
+        assert_eq!(check_log("TaperTools rip log\n"), LogCheck::NoChecksum);
     }
 }
