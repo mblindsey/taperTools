@@ -417,6 +417,8 @@ jobs:
           # The About panel (TaperTools menu › About TaperTools) shows the
           # Cargo version, the commit as the build, the copyright and Credits.html.
           cp ../ci/macos/Credits.html TaperTools.app/Contents/Resources/
+          # The app icon (made by ci/icons/make_icons.py).
+          cp ../crates/taper-gui/assets/icon/TaperTools.icns TaperTools.app/Contents/Resources/
           VERSION=$(cargo metadata --no-deps --format-version 1 --manifest-path ../Cargo.toml | jq -r '.packages[] | select(.name == "taper-gui") | .version')
           test -n "$VERSION"
           BUILD=${GITHUB_SHA::7}
@@ -429,6 +431,7 @@ jobs:
             <key>CFBundleIdentifier</key><string>io.github.tapertools</string>
             <key>CFBundleExecutable</key><string>tapertools</string>
             <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleIconFile</key><string>TaperTools</string>
             <key>CFBundleShortVersionString</key><string>${VERSION}</string>
             <key>CFBundleVersion</key><string>${BUILD}</string>
             <key>NSHumanReadableCopyright</key><string>Copyright © 2026–2027 Team Kansasouri</string>
@@ -472,6 +475,9 @@ jobs:
           cp taper-macos-universal/taper dist/taper-macos-universal
           cp taper-x86_64-pc-windows-msvc/taper.exe dist/taper-windows-x86_64.exe
           cp tapertools-x86_64-unknown-linux-gnu/tapertools dist/tapertools-linux-x86_64
+          # The Linux desktop app's launcher entry and icon (see the README).
+          cp src/crates/taper-gui/assets/tapertools.desktop dist/
+          cp src/crates/taper-gui/assets/icon/tapertools-256.png dist/tapertools.png
           cp tapertools-macos-universal/tapertools dist/tapertools-macos-universal
           cp tapertools-macos-universal/TaperTools-macos-universal.zip dist/
           cp tapertools-x86_64-pc-windows-msvc/tapertools.exe dist/tapertools-windows-x86_64.exe

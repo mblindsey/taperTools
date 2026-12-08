@@ -10,6 +10,11 @@
   readable in the window; and plain-language privacy and no-warranty
   notes. The **Help** button is now a menu with these, the guide and the
   keyboard shortcuts.
+- **An app icon**: a DAT cassette labelled TaperTools, on a rounded tile
+  on macOS (the app bundle and the Dock), in the Windows .exe and taskbar,
+  on Linux windows, and in the About window. The 16 to 32 pixel sizes are
+  a simplified version so the cassette still reads. Linux releases come
+  with `tapertools.desktop` and `tapertools.png` for a launcher.
 - The macOS About panel showed "main" instead of the version. It now shows
   the version, the build, the copyright and links.
 
