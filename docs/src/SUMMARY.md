@@ -29,3 +29,5 @@
 - [Keyboard shortcuts](keyboard.md)
 - [License and credits](licenses.md)
 - [Editing this guide and the tooltips](contributing.md)
+
+<!-- CI proof: docs-only change -->

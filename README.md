@@ -416,3 +416,5 @@ does so by reimplementing the same behavior. VST® is a registered trademark
 of Steinberg Media Technologies GmbH. setlist.fm, phish.net, the Internet
 Archive and the cloud storage services named here are trademarks of their
 owners and are named only to say what TaperTools works with.
+
+<!-- CI proof: docs-only change -->
