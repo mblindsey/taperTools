@@ -41,6 +41,11 @@ The LMA's rules, in short:
   Don't put MP3s in the folder: TaperTools refuses to upload a folder that
   has them, or Apple Lossless (`.m4a`) files, which the LMA doesn't take.
   No stream rips or commercial releases.
+- **FLAC keeps your track titles.** archive.org's MP3 and Ogg copies take
+  their track titles and other tags from your FLAC files, but not from WAV
+  files, so a WAV upload's copies come out untagged. A folder with
+  WAV files gets a reminder to convert them to FLAC in
+  [Convert](convert.md) first; it doesn't stop the upload.
 - **Venue, source and the setlist are required.** Write "unknown" for a
   venue or source you don't know.
 
@@ -76,6 +81,8 @@ Its rules, and what TaperTools checks before uploading:
   [Render](render.md) writes; it becomes the item's description.
 - **FLAC fingerprints if possible.** A folder of FLACs with no `.ffp`
   gets a reminder, which doesn't stop the upload.
+- **WAV gets the same reminder as on the LMA:** its MP3 copies have no
+  track titles, so FLAC is the better choice.
 
 The identifier (the end of the item's address) is checked and suggested as
 for the LMA. As there, it can't be changed after uploading, but the title
