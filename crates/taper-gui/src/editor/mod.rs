@@ -486,7 +486,7 @@ impl EditorState {
     }
 
     /// Remember the splits, trims and fades before a change, for undo.
-    fn checkpoint(&mut self) {
+    pub(crate) fn checkpoint(&mut self) {
         self.undo.push(self.snapshot());
         if self.undo.len() > 200 {
             self.undo.remove(0);
@@ -494,7 +494,7 @@ impl EditorState {
         self.redo.clear();
     }
 
-    fn undo(&mut self) {
+    pub(crate) fn undo(&mut self) {
         if let Some(s) = self.undo.pop() {
             self.redo.push(self.snapshot());
             self.restore(s);
@@ -760,6 +760,22 @@ impl EditorState {
         }
     }
 
+    /// The waveform is drawn in full and the clip scan is done (for the
+    /// guide's pictures).
+    #[cfg(test)]
+    pub(crate) fn settled(&self) -> bool {
+        self.file.as_ref().is_some_and(|f| {
+            f.peaks.finished.load(std::sync::atomic::Ordering::Relaxed)
+                && f.clips.result.lock().unwrap_or_else(|e| e.into_inner()).is_some()
+        }) && !self.finding
+    }
+
+    /// How many suggested splits are waiting (for the guide's pictures).
+    #[cfg(test)]
+    pub(crate) fn suggestion_count(&self) -> usize {
+        self.suggestions.len()
+    }
+
     /// The audio format of the open recording (picked channels only).
     pub(crate) fn source_format(&self) -> Option<PcmFormat> {
         self.file.as_ref().map(|f| f.format)
@@ -824,8 +840,9 @@ impl EditorState {
             .iter()
             .map(|t| Mark {
                 frame: from_cd_frames(t.index1, rate),
+                // A track's own PERFORMER is left out: every track takes
+                // the show's artist (the sheet's PERFORMER, below).
                 title: t.title.clone().unwrap_or_default(),
-                performer: t.performer.clone().unwrap_or_default(),
                 ..Default::default()
             })
             .filter(|m| m.frame < frames)
@@ -1029,7 +1046,7 @@ impl EditorState {
                 .map(|(i, m)| CueTrack {
                     number: i as u32 + 1,
                     title: opt(&m.title),
-                    performer: opt(&m.performer),
+                    performer: None,
                     index0: None,
                     index1: to_cd_frames(m.frame, rate),
                     file: Some(name.clone()),
@@ -1887,13 +1904,26 @@ impl App {
                         "Double-click the waveform or press S while playing to add a split; drag a split to move it.",
                     );
                 });
+                // Each track's set as the info file shows it: picked by hand
+                // or from the setlist (the same as Show info's Sets column).
+                let shown_sets: Vec<Option<String>> =
+                    show.info(profile, &ed.planned_tracks(), None, None).tracks.into_iter().map(|t| t.set).collect();
+                let mut set_pick: Option<(usize, String)> = None;
+                // Scroll bars beside the list, not floating over it, so one
+                // never covers the trash cans at the right end of the rows.
+                ui.spacing_mut().scroll.floating = false;
                 egui::ScrollArea::both().id_salt("editor-tracks").auto_shrink(false).show(ui, |ui| {
+                    // Title takes what the other columns leave (#, Set with
+                    // its ↺, Start, Length, the … menu, the trash can and the
+                    // gaps), down to 130 px.
+                    let fixed = 385.0;
+                    let title_w = (ui.available_width() - fixed).max(130.0);
                     egui::Grid::new("editor-track-grid").striped(true).num_columns(6).show(ui, |ui| {
                         ui.strong("#");
+                        ui.strong("Set").help("editor.split_set");
                         ui.strong("Start");
                         ui.strong("Length");
                         ui.strong("Title");
-                        ui.strong("Performer");
                         ui.label("");
                         ui.end_row();
                         // After the trims: track 1 starts at the trimmed start.
@@ -1904,6 +1934,16 @@ impl App {
                             let sel = ed.selected == Some(i);
                             if ui.selectable_label(sel, format!("{:02}", i + 1)).clicked() {
                                 jump = Some(i);
+                            }
+                            let shown = shown_sets.get(i).cloned().flatten();
+                            if let Some(set) = crate::show::set_picker(
+                                ui,
+                                ("editor-set", i),
+                                &m.set,
+                                shown.as_deref(),
+                                "editor.split_set",
+                            ) {
+                                set_pick = Some((i, set));
                             }
                             ui.monospace(clock(start, rate));
                             let len = end - start;
@@ -1923,8 +1963,11 @@ impl App {
                             }
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = 2.0;
-                                ui.add_sized([150.0, 18.0], egui::TextEdit::singleline(&mut m.title).hint_text("name"))
-                                    .help("editor.split_name");
+                                ui.add_sized(
+                                    [title_w, 18.0],
+                                    egui::TextEdit::singleline(&mut m.title).hint_text("name"),
+                                )
+                                .help("editor.split_name");
                                 ui.menu_button("…", |ui| {
                                     if ui
                                         .button("Insert a name here (the rest move down)")
@@ -1966,14 +2009,21 @@ impl App {
                                 .response
                                 .help("editor.name_menu");
                             });
-                            ui.add_sized([90.0, 18.0], egui::TextEdit::singleline(&mut m.performer));
-                            if i > 0 && ui.small_button("Remove").on_hover_text("Remove this split").clicked() {
+                            if i > 0
+                                && crate::icons::delete(ui, "Delete this split")
+                                    .help("editor.delete_split_row")
+                                    .clicked()
+                            {
                                 delete = Some(i);
                             }
                             ui.end_row();
                         }
                     });
                 });
+                if let Some((i, set)) = set_pick {
+                    ed.checkpoint();
+                    taper_core::project::pick_set(&mut ed.marks, &shown_sets, i, &set);
+                }
             });
         }
 
@@ -2992,12 +3042,7 @@ mod tests {
         titles
             .iter()
             .enumerate()
-            .map(|(i, t)| Mark {
-                frame: i as u64,
-                title: t.to_string(),
-                performer: String::new(),
-                ..Default::default()
-            })
+            .map(|(i, t)| Mark { frame: i as u64, title: t.to_string(), ..Default::default() })
             .collect()
     }
 

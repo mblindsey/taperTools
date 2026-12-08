@@ -62,7 +62,8 @@ Archive show it as the cover.
 
 **Drop a picture onto the Album art square** (from Finder or Explorer), or
 click the square to choose one. A preview appears, with **Change…** and
-**Remove** beside it. Pressing **Write tags to N files** copies the picture
+an **✕** beside it that takes the picture off (the file stays on your
+disk). Pressing **Write tags to N files** copies the picture
 into every file. With the Tools tab showing, a picture dropped anywhere on
 the window lands here; on any other tab it goes to
 [Show info's album art](show-info.md#album-art).

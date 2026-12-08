@@ -118,7 +118,10 @@ pub fn spot(ui: &mut egui::Ui, cover: &mut Option<PathBuf>, help_key: &str) -> O
                                 }
                             }
                         }
-                        if ui.button("Remove").help(help_key).clicked() {
+                        if crate::icons::remove(ui, "Take this picture off (the file stays on disk)")
+                            .help(help_key)
+                            .clicked()
+                        {
                             set(ui.ctx(), cover, None);
                         }
                     });

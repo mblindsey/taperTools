@@ -60,3 +60,16 @@ variables set it up without the real world's moving parts:
 | `TAPERTOOLS_DEMO_DRIVE` | Adds a "demo" CD drive that plays a folder of CD-quality WAV files (one per track) as a disc. A file named `00…` is hidden audio before track 1; an optional `disc.cue` gives CD-Text (`TITLE`, `PERFORMER`), `MEDIUM CD-R` or `CD-RW`, and per track `FLAGS PRE` and `PREGAP mm:ss:ff` |
 
 Use made-up bands and shows in screenshots, never real people's details.
+
+Some pictures are made by tests that drive the app with generated audio,
+so they can be made again after a change. Run them on Linux, then look at
+every picture before committing it:
+
+```sh
+cargo test -p taper-gui docs_show_info_pictures -- --ignored
+cargo test -p taper-gui docs_editor_pictures -- --ignored
+```
+
+The first makes the Show info and Render pictures; the second the Editor
+pictures that show the split list, the lanes and mixer, suggested splits,
+recorder marks and an FX chain (it builds the test plugin first).

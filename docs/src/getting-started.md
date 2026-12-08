@@ -122,6 +122,21 @@ like a mixing desk, so the waveform and meters read the same way in both.
 TaperTools remembers your choice in `appearance.toml` in its settings
 folder.
 
+## Delete and remove buttons {#delete-and-remove}
+
+Two small icons do the same job everywhere, as on macOS, Windows and
+Linux desktops:
+
+- **🗑 (trash can)** deletes something you made in TaperTools: a split, an
+  EQ band, a plugin with its settings, a profile. Undo brings back a split
+  or a band; a profile asks first.
+- **✕** takes something off a list and leaves it where it is: the album
+  art picture stays on your disk.
+
+Hover either one to see exactly what it does. Buttons in a toolbar that
+name a whole action, such as **Delete split (Del)** or **Clear trims**,
+keep their words.
+
 ## Getting help {#getting-help}
 
 - **Hover** over anything for a short explanation.

@@ -145,7 +145,8 @@ renders its frames with wgpu. It checks that:
 - **Tools › Checksums** makes an `.md5`, and **Test files** passes;
 - **Tools › Burn a CD** burns the Files tab's files through the demo
   burner and the check passes;
-- the Editor opens a recording without a sound device.
+- the Editor opens a recording without a sound device;
+- the split list's trash can deletes a split, and Undo brings it back.
 
 The tests run on all three platforms. Screenshots are compared on Linux
 only (Mesa's software Vulkan driver, `mesa-vulkan-drivers`, draws the same
@@ -161,10 +162,11 @@ UPDATE_SNAPSHOTS=1 cargo test -p taper-gui gui_tests
 When a screenshot differs on CI, the run keeps the new picture and a
 picture of the difference as an artifact named `gui-snapshots-Linux`.
 
-The guide's own pictures (`docs/src/images/`) are still made by hand (see
-the guide's [contributing page](docs/src/contributing.md#screenshots)):
+Most of the guide's own pictures (`docs/src/images/`) are made by hand
+(see the guide's [contributing page](docs/src/contributing.md#screenshots)):
 these tests show when the app changed, which is the reminder to update
-them.
+them. The Show info, Render and Editor pictures come from two ignored
+tests, `docs_show_info_pictures` and `docs_editor_pictures`, run by hand.
 
 ### Disc image {#disc-image}
 

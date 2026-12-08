@@ -583,6 +583,350 @@ fn docs_show_info_pictures() {
     image::imageops::crop_imm(&img, 0, 0, 1280, log).to_image().save(images.join("render-tab.png")).unwrap();
 }
 
+/// The split list deletes a split with the trash can at the end of its
+/// row, and shows each track's set.
+#[test]
+fn split_list_deletes_with_the_trash_can() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = app();
+    made_up_show(&mut h, dir.path());
+    h.set_size(egui::vec2(1360.0, 900.0));
+    click(&mut h, "Editor");
+    h.run();
+    // Every row but the first has one; the first track can't be deleted.
+    let n = h.query_all_by_label("Delete this split").count();
+    assert_eq!(n, 10);
+    h.query_all_by_label("Delete this split").next().unwrap().click();
+    h.run_steps(3);
+    let titles: Vec<String> = h.state().editor.marks.iter().map(|m| m.title.clone()).collect();
+    assert_eq!(titles.len(), 10, "{titles:?}");
+    assert_eq!(titles[0], "Lantern Road");
+    assert_eq!(titles[1], "Night Ferry", "split 2 joined the first track");
+    // Undo brings it back.
+    h.state_mut().editor.undo();
+    assert_eq!(h.state().editor.marks.len(), 11);
+}
+
+/// A WAV of songs (seconds each) at 44.1 kHz, 16-bit: noise that swells
+/// in and dies away at each end, so the waveform looks like music with
+/// quiet gaps between the songs.
+fn songs_wav(path: &Path, channels: u16, songs: &[u32]) {
+    let rate = 44100usize;
+    let mut data = Vec::new();
+    let mut x: u32 = 0x1234_5678;
+    for (k, &secs) in songs.iter().enumerate() {
+        let n = secs as usize * rate;
+        for i in 0..n {
+            // 1.5 s of near silence at each end, then 2 s to swell in.
+            let edge = i.min(n - i) as f32 / rate as f32;
+            let ramp = ((edge - 1.5) / 2.0).clamp(0.0, 1.0);
+            let swell = 0.7 + 0.3 * (i as f32 / rate as f32 * 0.9 + k as f32).sin();
+            let env = 0.01 + 0.99 * ramp * swell;
+            for c in 0..channels {
+                x ^= x << 13;
+                x ^= x >> 17;
+                x ^= x << 5;
+                let v = ((x >> 16) as i16 as f32 / 32768.0) * env * (1.0 - 0.12 * c as f32) * 16000.0;
+                data.extend_from_slice(&(v as i16).to_le_bytes());
+            }
+        }
+    }
+    let fmt = taper_core::PcmFormat { sample_rate: 44100, channels, bits_per_sample: 16, float: false };
+    let spec = OutputSpec { format: OutputFormat::Wav, ..Default::default() };
+    ops::write_audio(path, &spec, fmt, None, |w| w.write(&data)).unwrap();
+}
+
+/// Opens a recording in the Editor and waits for its waveform.
+fn open_in_editor(h: &mut Harness<'static, App>, f: &Path) {
+    let s = h.state_mut();
+    s.layout.set_open(&crate::panes::PROCESSING, false);
+    s.layout.set_open(&crate::panes::LOG, false);
+    add_files(h, &[f.to_path_buf()]);
+    click(h, "Editor");
+    // The clip scan of a long show takes a while in a debug build.
+    let start = Instant::now();
+    while !h.state().editor.settled() {
+        assert!(start.elapsed() < Duration::from_secs(600), "timed out waiting for the waveform");
+        h.step();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    h.run();
+    click(h, "Fit");
+}
+
+/// Splits at the start of each song (seconds), with these titles.
+fn marks(songs: &[u32], titles: &[&str]) -> Vec<taper_core::project::Mark> {
+    let mut at = 0u64;
+    songs
+        .iter()
+        .zip(titles)
+        .map(|(secs, title)| {
+            let m = taper_core::project::Mark { frame: at, title: (*title).into(), ..Default::default() };
+            at += *secs as u64 * 44100;
+            m
+        })
+        .collect()
+}
+
+/// Saves the window, or part of it, as a picture for the guide.
+fn picture(h: &mut Harness<'static, App>, name: &str, part: Option<egui::Rect>) {
+    let img = h.render().unwrap();
+    let images = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/src/images");
+    let img = match part {
+        Some(r) => {
+            image::imageops::crop_imm(&img, r.left() as u32, r.top() as u32, r.width() as u32, r.height() as u32)
+                .to_image()
+        }
+        None => img,
+    };
+    img.save(images.join(name)).unwrap();
+}
+
+/// Makes the guide's Editor pictures that show the split list, into
+/// `docs/src/images/`. Run by hand on Linux, then look at them:
+/// `cargo test -p taper-gui docs_editor_pictures -- --ignored`.
+#[test]
+#[ignore]
+fn docs_editor_pictures() {
+    let dir = tempfile::tempdir().unwrap();
+    // Where the pointer highlights nothing: the empty end of the mixer, or
+    // of the log when the mixer is closed.
+    let park = |h: &mut Harness<'static, App>| {
+        h.hover_at(egui::pos2(900.0, 700.0));
+        h.run();
+        h.event(egui::Event::PointerGone);
+        h.run();
+    };
+
+    // A four-channel show: the lanes, the mixer and the split list.
+    let songs = [65, 59, 62, 54];
+    let f = dir.path().join("show-4ch.wav");
+    songs_wav(&f, 4, &songs);
+    let mut h = app();
+    h.set_size(egui::vec2(1360.0, 768.0));
+    open_in_editor(&mut h, &f);
+    let s = h.state_mut();
+    s.editor.marks = marks(&songs, &["Opening Jam", "Cold Rain Waltz", "Highway Song", "Long Way Home"]);
+    s.show.artist = "The Band".into();
+    s.show.date = "2024-08-17".into();
+    s.show.venue = "Riverside Hall".into();
+    s.show.setlist_text = "Set 1:\nOpening Jam\nCold Rain Waltz\nHighway Song\nEncore:\nLong Way Home".into();
+    s.process.labels = (1..=4).map(|i| format!("Ch {i}")).collect();
+    s.editor.trim.start = 44100 * 26 / 5;
+    s.editor.trim.end = Some(44100 * 236);
+    s.process.fade_in_on = true;
+    s.process.fade_out_on = true;
+    h.run();
+    park(&mut h);
+    picture(&mut h, "tapertools-editor.png", None);
+    let s = h.state_mut();
+    s.process.mixer_on = true;
+    s.process.tracks[1].mute = true;
+    h.run();
+    park(&mut h);
+    picture(&mut h, "editor-lanes-and-mixer.png", None);
+
+    // The line between the first two lanes, with its tooltip.
+    h.state_mut().process.tracks[1].mute = false;
+    let lanes_top = h.get_by_label("Ch 1").rect().top() - 8.0;
+    let lane_h = h.get_by_label("Ch 2").rect().top() - h.get_by_label("Ch 1").rect().top();
+    h.hover_at(egui::pos2(150.0, lanes_top + lane_h));
+    h.run_steps(30);
+    picture(&mut h, "editor-resize-lanes.png", None);
+
+    // A track's FX chain: two CLAP plugins (the second switched off) and
+    // a VST3 one, from the test plugin.
+    let plugs = test_plugins();
+    let s = h.state_mut();
+    s.process.tracks[0].plugins = plugs
+        .into_iter()
+        .enumerate()
+        .map(|(i, plugin)| taper_core::plugins::PluginSlot { plugin, state: None, params: Vec::new(), bypass: i == 1 })
+        .collect();
+    s.process.fx_open = Some(crate::processing::FxTarget::Track(0));
+    h.run();
+    park(&mut h);
+    let chain = h.get_by_label("Chain on").rect();
+    picture(
+        &mut h,
+        "editor-fx-chain.png",
+        Some(egui::Rect::from_min_size(chain.min - egui::vec2(8.0, 8.0), egui::vec2(545.0, 320.0))),
+    );
+
+    // Suggested splits: Find gaps on a two-channel show, nothing named yet.
+    let songs = [70, 50, 65, 55];
+    let f = dir.path().join("show.wav");
+    songs_wav(&f, 2, &songs);
+    let mut h = app();
+    h.set_size(egui::vec2(1360.0, 768.0));
+    open_in_editor(&mut h, &f);
+    click(&mut h, "Find gaps");
+    run_until(&mut h, "the suggested splits", |a| a.editor.suggestion_count() > 0);
+    park(&mut h);
+    picture(&mut h, "editor-suggested-splits.png", None);
+
+    // The recorder's marks, offered as suggested splits.
+    let songs = [8, 12, 10];
+    let f = dir.path().join("250714_007.WAV");
+    songs_wav(&f, 2, &songs);
+    add_markers(&f, &[(8 * 44100, "Mark01"), (20 * 44100, "Mark02")]);
+    let mut h = app();
+    h.set_size(egui::vec2(1360.0, 768.0));
+    open_in_editor(&mut h, &f);
+    h.state_mut().layout.set_open(&crate::panes::MIXER, false);
+    h.state_mut().show.date = "2025-07-14".into();
+    h.run();
+    h.get_by_label_contains("Recorder marks").click();
+    h.run();
+    park(&mut h);
+    picture(&mut h, "editor-recorder-marks.png", None);
+
+    // Names from the setlist, and the split list on its own: sets from
+    // the setlist (grey) and one picked by hand.
+    let songs = [6, 9, 9, 8, 9, 9, 9, 31];
+    let f = dir.path().join("hp2024-09-20.wav");
+    songs_wav(&f, 2, &songs);
+    let mut h = app();
+    h.set_size(egui::vec2(1360.0, 900.0));
+    open_in_editor(&mut h, &f);
+    let s = h.state_mut();
+    s.layout.set_open(&crate::panes::MIXER, false);
+    s.layout.set_open(&crate::panes::LOG, true);
+    s.editor.marks = marks(
+        &songs,
+        &[
+            "Intro",
+            "Lantern Road",
+            "Cold Creek",
+            "Story",
+            "Paper Moon >",
+            "Wildflower Reel",
+            "Harbor Lights",
+            "Old Mill Waltz",
+        ],
+    );
+    s.show.artist = "The Hollow Pines".into();
+    s.show.date = "2024-09-20".into();
+    s.show.venue = "Granary Hall".into();
+    s.show.setlist_text = [
+        "Set 1:",
+        "Lantern Road",
+        "Cold Creek",
+        "Paper Moon >",
+        "Wildflower Reel",
+        "Set 2:",
+        "Harbor Lights",
+        "Old Mill Waltz",
+        "Ferryman >",
+        "Long Way Home",
+        "Sweet Tupelo Rain",
+        "Copper Kettle",
+        "Ridgeline >",
+        "Ridgeline Reprise",
+        "Encore:",
+        "Morning Train",
+        "Goodnight Hollow",
+    ]
+    .join("\n");
+    h.run();
+    h.hover_at(egui::pos2(1100.0, 860.0));
+    h.run();
+    h.event(egui::Event::PointerGone);
+    h.run();
+    picture(&mut h, "editor-split-names.png", None);
+    // The split list: the second set really started with Wildflower Reel.
+    let shown: Vec<Option<String>> = {
+        let a = h.state();
+        let planned = a.editor.planned_tracks();
+        a.show.info(None, &planned, None, None).tracks.into_iter().map(|t| t.set).collect()
+    };
+    taper_core::project::pick_set(&mut h.state_mut().editor.marks, &shown, 5, "Set 2");
+    h.run();
+    h.hover_at(egui::pos2(1100.0, 860.0));
+    h.run();
+    h.event(egui::Event::PointerGone);
+    h.run();
+    let top = h.get_by_label("Splits: the tracks Render will write").rect().top() - 6.0;
+    let left = h.get_by_label("Splits: the tracks Render will write").rect().left() - 6.0;
+    let bottom = h.get_all_by_label("Delete this split").last().unwrap().rect().bottom() + 8.0;
+    picture(
+        &mut h,
+        "editor-split-list.png",
+        Some(egui::Rect::from_min_max(egui::pos2(left, top), egui::pos2(1360.0, bottom))),
+    );
+}
+
+/// Adds the recorder's marks to a WAV: a `cue ` chunk with a label for
+/// each, as field recorders write them.
+fn add_markers(path: &Path, marks: &[(u32, &str)]) {
+    let mut wav = std::fs::read(path).unwrap();
+    let chunk = |out: &mut Vec<u8>, id: &[u8], body: &[u8]| {
+        out.extend_from_slice(id);
+        out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        out.extend_from_slice(body);
+        if body.len() % 2 == 1 {
+            out.push(0);
+        }
+    };
+    let mut cue = (marks.len() as u32).to_le_bytes().to_vec();
+    let mut adtl = b"adtl".to_vec();
+    for (i, (frame, label)) in marks.iter().enumerate() {
+        let id = i as u32 + 1;
+        cue.extend_from_slice(&id.to_le_bytes());
+        cue.extend_from_slice(&frame.to_le_bytes());
+        cue.extend_from_slice(b"data");
+        cue.extend_from_slice(&[0; 8]);
+        cue.extend_from_slice(&frame.to_le_bytes());
+        let mut l = id.to_le_bytes().to_vec();
+        l.extend_from_slice(label.as_bytes());
+        l.push(0);
+        chunk(&mut adtl, b"labl", &l);
+    }
+    chunk(&mut wav, b"cue ", &cue);
+    chunk(&mut wav, b"LIST", &adtl);
+    let riff = (wav.len() - 8) as u32;
+    wav[4..8].copy_from_slice(&riff.to_le_bytes());
+    std::fs::write(path, wav).unwrap();
+}
+
+/// The test plugin, built and listed: Gain (CLAP), Delayed Gain (CLAP)
+/// and Gain (vst3-rs example plugin).
+fn test_plugins() -> Vec<taper_core::plugins::PluginInfo> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let target = root.join("target/test-plugin");
+    let st = std::process::Command::new(env!("CARGO"))
+        .args(["build", "--quiet", "--manifest-path"])
+        .arg(root.join("crates/test-plugin/Cargo.toml"))
+        .arg("--target-dir")
+        .arg(&target)
+        .status()
+        .unwrap();
+    assert!(st.success(), "test plugin build failed");
+    let lib = if cfg!(windows) {
+        "tapertools_test_plugin.dll"
+    } else if cfg!(target_os = "macos") {
+        "libtapertools_test_plugin.dylib"
+    } else {
+        "libtapertools_test_plugin.so"
+    };
+    let bundle = target.join("debug/docs-bundle");
+    std::fs::create_dir_all(&bundle).unwrap();
+    let files: Vec<PathBuf> = ["Gain.clap", "Gain.vst3"]
+        .iter()
+        .map(|name| {
+            let out = bundle.join(name);
+            std::fs::copy(target.join("debug").join(lib), &out).unwrap();
+            out
+        })
+        .collect();
+    let (mut list, failed) = taper_core::plugins::scan_in_process(&files);
+    assert!(failed.is_empty(), "{failed:?}");
+    list.retain(|p| files.contains(&p.path));
+    // The two CLAP ones first, then the VST3 one.
+    list.sort_by_key(|p| (p.path.extension().is_some_and(|e| e == "vst3"), p.name.starts_with("Delayed")));
+    list
+}
+
 /// Makes the guide's Rip a CD picture (`docs/src/images/tools-rip-cd.png`)
 /// from a made-up CD-R on the demo drive: the disc read and ripped, with
 /// the end of the rip's log. Run by hand on Linux, then look at it:

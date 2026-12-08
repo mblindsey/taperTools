@@ -250,14 +250,18 @@ impl App {
                         }
                         ui.end_row();
                         ui.label("");
-                        ui.collapsing(format!("EQ ({})", t.eq.len()), |ui| {
-                            eq_editor(ui, &format!("t{i}"), &mut t.eq);
-                            if !t.eq.is_empty() {
-                                eq_curve(ui, &t.eq);
-                            }
-                        })
-                        .header_response
-                        .help("process.track_eq");
+                        // Each track's EQ header has the same text, so its
+                        // id comes from the track.
+                        ui.push_id(("track-eq", i), |ui| {
+                            ui.collapsing(format!("EQ ({})", t.eq.len()), |ui| {
+                                eq_editor(ui, &format!("t{i}"), &mut t.eq);
+                                if !t.eq.is_empty() {
+                                    eq_curve(ui, &t.eq);
+                                }
+                            })
+                            .header_response
+                            .help("process.track_eq");
+                        });
                         ui.end_row();
                     }
                 });
@@ -668,7 +672,7 @@ fn chain_ui(
             if ui.add_enabled(i + 1 < n, egui::Button::new("Down").small()).help("process.plugin_order").clicked() {
                 swap = Some((i, i + 1));
             }
-            if ui.small_button("Remove").help("process.plugin_order").clicked() {
+            if crate::icons::delete(ui, "Delete this plugin and its settings").help("process.plugin_delete").clicked() {
                 remove = Some(i);
             }
         });
@@ -979,7 +983,7 @@ fn eq_editor(ui: &mut egui::Ui, id: &str, eq: &mut Vec<EqBand>) {
             }
             ui.label("Q").help("eq.q");
             ui.add(egui::DragValue::new(&mut b.q).range(0.1..=20.0).speed(0.01)).help("eq.q");
-            if ui.small_button("Remove").help("eq.remove").clicked() {
+            if crate::icons::delete(ui, "Delete this band").help("eq.remove").clicked() {
                 remove = Some(i);
             }
         });

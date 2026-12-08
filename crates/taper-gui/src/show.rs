@@ -749,18 +749,7 @@ impl App {
                 ui.label(format!("{:02}", i + 1));
                 let title = t.title.clone().unwrap_or_else(|| "?".into());
                 ui.label(if t.segue && !title.ends_with('>') { format!("{title} >") } else { title });
-                let mut set = m.set.clone();
-                let auto = t.set.clone().unwrap_or_default();
-                if ui
-                    // Sized, not just a desired width: a grid cell would
-                    // squeeze it to a few letters.
-                    .add_sized(
-                        [110.0, ui.spacing().interact_size.y],
-                        egui::TextEdit::singleline(&mut set).hint_text(auto),
-                    )
-                    .help("show.track_set")
-                    .changed()
-                {
+                if let Some(set) = set_picker(ui, ("show-set", i), &m.set, t.set.as_deref(), "show.track_set") {
                     changed = Some((i, Some(set), None));
                 }
                 if self.show.style.discs {
@@ -780,10 +769,12 @@ impl App {
             }
         });
         if let Some((i, set, nd)) = changed {
+            if let Some(set) = set {
+                let shown: Vec<Option<String>> = info.tracks.iter().map(|t| t.set.clone()).collect();
+                self.editor.checkpoint();
+                taper_core::project::pick_set(&mut self.editor.marks, &shown, i, &set);
+            }
             if let Some(m) = self.editor.marks.get_mut(i) {
-                if let Some(set) = set {
-                    m.set = set.trim().to_string();
-                }
                 if let Some(nd) = nd {
                     m.new_disc = nd;
                 }
@@ -1133,15 +1124,79 @@ impl App {
                 self.store.default = Some(self.profile_edit.name.clone());
                 let _ = self.store.save();
             }
-            if ui.button("Delete").help("profiles.delete").clicked() {
-                let name = self.profile_edit.name.clone();
-                self.store.remove(&name);
-                let _ = self.store.save();
-                if self.selected_profile.as_deref() == Some(name.as_str()) {
-                    self.selected_profile = None;
+            // A profile can't be undone, so the trash can asks first.
+            let asking = egui::Id::unique("profile-delete-asking");
+            let name = self.profile_edit.name.clone();
+            if ui.data(|d| d.get_temp::<String>(asking)).as_deref() == Some(name.as_str()) {
+                ui.label(format!("Delete {name}?"));
+                if ui.button("Delete").help("profiles.delete").clicked() {
+                    self.store.remove(&name);
+                    let _ = self.store.save();
+                    if self.selected_profile.as_deref() == Some(name.as_str()) {
+                        self.selected_profile = None;
+                    }
+                    self.profile_edit = Profile::default();
+                    ui.data_mut(|d| d.remove::<String>(asking));
                 }
-                self.profile_edit = Profile::default();
+                if ui.button("Cancel").clicked() {
+                    ui.data_mut(|d| d.remove::<String>(asking));
+                }
+            } else if crate::icons::delete(ui, "Delete this profile").help("profiles.delete").clicked() {
+                ui.data_mut(|d| d.insert_temp(asking, name));
             }
         });
     }
+}
+
+/// A track's set, picked from a list or typed, for the Editor's split list
+/// and Show info's track table (both edit the same value). `hand` is the
+/// set picked by hand and `shown` the set the info file shows: grey when
+/// it comes from the setlist. Returns the new pick, or `Some("")` to give
+/// the track back to the setlist; the caller applies it with
+/// [`taper_core::project::pick_set`], so the rest of the old set follows.
+pub(crate) fn set_picker(
+    ui: &mut egui::Ui,
+    salt: impl std::hash::Hash + std::fmt::Debug + Copy,
+    hand: &str,
+    shown: Option<&str>,
+    help_key: &str,
+) -> Option<String> {
+    let mut pick = None;
+    let text = shown.filter(|s| !s.is_empty()).unwrap_or("—");
+    let label = if hand.is_empty() { egui::RichText::new(text).weak() } else { egui::RichText::new(text) };
+    let typed_id = ui.make_persistent_id((salt, "typed"));
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        egui::ComboBox::from_id_salt(salt)
+            .selected_text(label)
+            .width(72.0)
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .show_ui(ui, |ui| {
+                for name in taper_core::project::SET_NAMES {
+                    if ui.selectable_label(shown == Some(name), name).clicked() {
+                        pick = Some(name.to_string());
+                        ui.close();
+                    }
+                }
+                ui.separator();
+                let mut typed: String = ui.data(|d| d.get_temp(typed_id)).unwrap_or_default();
+                let r = ui.add(egui::TextEdit::singleline(&mut typed).hint_text("Other name").desired_width(110.0));
+                if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && !typed.trim().is_empty() {
+                    pick = Some(typed.trim().to_string());
+                    typed.clear();
+                    ui.close();
+                }
+                ui.data_mut(|d| d.insert_temp(typed_id, typed));
+            })
+            .response
+            .help(help_key);
+        if !hand.is_empty()
+            && crate::icons::reset(ui, "Take this set from the setlist again")
+                .on_hover_text("Take this set from the setlist again")
+                .clicked()
+        {
+            pick = Some(String::new());
+        }
+    });
+    pick
 }

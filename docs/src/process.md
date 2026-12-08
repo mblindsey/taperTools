@@ -98,8 +98,8 @@ treble knobs on a stereo but more precise. Common live-taping uses:
 - soften harsh cymbals or a shrill PA: cut a little around 3-6 kHz;
 - bring out vocals: boost a little around 1-3 kHz.
 
-**+ band** adds a band, and each band's row has its settings and a
-**Remove** button. When there are bands, a graph shows the combined effect
+**+ band** adds a band, and each band's row has its settings and a trash
+can that deletes it. When there are bands, a graph shows the combined effect
 from 20 Hz (left) to 20 kHz (right). The EQ under **EQ (all channels)**
 applies to everything; each mixer track can have its own as well.
 
@@ -198,7 +198,7 @@ your unsaved work down with it.
 ### The plugin chain {#plugin-chain}
 
 Plugins run in order from the top. **Up** and **Down** change the order,
-**Remove** takes a plugin out, and the tick box beside each one switches it
+the trash can deletes a plugin and its settings, and the tick box beside each one switches it
 off (bypass) while keeping it in the chain, to compare with and without.
 **Master chain on** switches the whole chain off and on.
 
