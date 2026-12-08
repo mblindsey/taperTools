@@ -51,6 +51,9 @@ These are the fields traders use to describe a recording:
   close a copy is to the original.
 - **Taper**: who recorded the show.
 
+Render also writes **TRANSFERRED_BY** (who transferred the show) from Show
+info, and reads it back when it makes an info file.
+
 ## Album art {#album-art}
 
 Album art is a picture stored inside each audio file, such as a ticket

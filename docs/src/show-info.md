@@ -15,11 +15,12 @@ the date the recorder wrote into the file, where they can be.
 ## Taper profile {#profile}
 
 A [taper profile](profiles.md) holds the details that stay the same from
-show to show: your name, your gear (source), your transfer steps (lineage)
-and your setlist.fm key. Choose one in **Use profile**: it fills **Source**,
-**Lineage**, **Taper** and **Transfer by** when you leave them empty (the
-boxes show its values in grey), and adds its notes to the info file. Choose
-"(none)" to leave it out.
+show to show: your name, your gear (source), your transfer steps (lineage),
+your setlist.fm key and how you like your info file laid out. Choose one in
+**Use profile**: it fills **Source**, **Lineage**, **Recorded by** and
+**Transferred by** when you leave them empty (the boxes show its values in
+grey), adds its extra lines and notes to the info file, and brings its
+[info file style](#style). Choose "(none)" to leave it out.
 
 Keep as many profiles as you like, one per rig say. **Edit profiles** opens
 them here: see [Taper profiles](profiles.md).
@@ -31,11 +32,40 @@ them here: see [Taper profiles](profiles.md).
 - **Album title** is the tags' album. Left empty, it's the date and venue
   (`2024-05-04 The Hall`).
 - **Genre** goes into the tags.
-- **Source**, **Lineage**, **Taper** and **Transfer by**: see
+- **Source** and **Lineage**: see
   [Source and lineage](glossary.md#source-and-lineage). Your profile fills
   them when empty.
+- **Location**: where your microphones were, such as
+  `SBD cage` or `FOB, 20 ft, center`. It's an info file line only:
+  archive.org has no field for it, and it isn't a tag.
+- **Recorded by** and **Transferred by**: who taped the show and who
+  transferred it (archive.org's *taper* and *transferer*). Your profile
+  fills them when empty. The labels are yours to change under
+  [Info file style](#style).
+- **Recorded @**: the format the show was recorded in. Left
+  empty, it's read from the recording, for example
+  `WAV, 32-bit float / 48 kHz, 6 channels (polyphonic)`.
+- **Seeded @**: the format of the files Render writes. Left empty, it's
+  taken from the Render tab, for example `FLAC, 24-bit / 48 kHz, 2 channels`.
+  Type in either box to say it your way.
+- **Extra lines**: lines of your own under the header, such
+  as a team name (`TEAM KANSASOURI`) or `Key: value` lines
+  (`Recorder: MixPre-6 II`). Your profile's extra lines come first.
 - **Notes**: anything else, such as "small cut in track 7" or thanks to
   whoever helped. One note per line in the info file; the tags' comment.
+  **Note at the Editor's cursor** adds the start of a
+  note for the spot the Editor's cursor is on, such as
+  `d1t02 (Jack Straw) at 5:30`, ready for you to finish
+  ("diginoise, cut and crossfaded").
+- **Band site**: a link to the band's site, or its page for
+  this show. When the setlist comes from the band's own site (El Goose,
+  phish.net and the other band sites below), its page is filled in for
+  you. **Remember for this band** saves the link on this computer, and
+  **Use saved** fills it in for the band's next show.
+
+Empty fields leave their line out: there's no "N/A" or "?" in the info
+file. The Live Music Archive requires a venue, source and setlist; the
+[Upload](upload.md) tab asks for "unknown" when you don't know one.
 
 ## Album art {#album-art}
 
@@ -94,7 +124,8 @@ those are often more accurate and have notes worth keeping, then
 | [BillyBase](https://billybase.net) | Billy Strings: paste the show's link, as the site can't be searched by date | nothing |
 | [setlist.fm](https://www.setlist.fm) | everyone | your free [setlist.fm key](profiles.md#setlistfm-key) |
 
-What it finds fills the **songs** box, one song per line, and any empty
+What it finds fills the **songs** box, one song per line under its set's
+heading (`Set 1:`, `Set 2:`, `Encore:`), and any empty
 Venue, City and Notes (with the show's notes and song notes: guests, teases,
 covers). The info file ends with a line naming the site and the show's
 page, as the sites ask. Every setlist found is **saved on this computer**
@@ -105,6 +136,10 @@ songs box is yours to edit: fix a song, add one, or type the whole setlist
 yourself, one song per line. End a line with ` >` when the song runs
 straight into the next. **mark segues >** adds those marks to a setlist
 that's looked up.
+
+A line such as `Set 2:`, `Encore:` or `Soundcheck:` starts a set; the
+info file lists each track under its set. The Editor's Fill names skips
+these lines.
 
 The info file shows a segue on a track whose name ends in ` >`, or whose
 name matches a song marked ` >` in this box. So split names filled in
@@ -128,10 +163,151 @@ found. It honors the site's robots.txt, and if the page no longer loads it
 tries the copy in the Internet Archive's
 [Wayback Machine](https://web.archive.org).
 
+## Tracks {#tracks}
+
+One line per split in the Editor, as the info file lists them: number,
+title, set and length. Each split is exactly one track, so the info file
+always lists as many tracks as Render writes.
+
+![Tracks on Show info: eleven tracks in two sets and an encore, laid out on two 80-minute discs with the second starting at the set break](images/show-info-tracks.png)
+
+- **Two songs on one track**: name the split
+  `Loose Ends > Butter Rum` in the Editor. The info file and the title tag
+  keep it as you typed it, and the setlist counts both songs, so the
+  tracks after it still find their sets and segues.
+- **Set**: taken from the setlist's headings, shown in grey. Type a set
+  (`Set 2`, `Encore`) to choose it yourself; the tracks after it that the
+  setlist doesn't name follow it.
+
+### Discs {#discs}
+
+Tick **Lay the show out on discs** to list the tracks by disc, as for a
+show traded on CD-R. Each disc gets a heading with its own time, numbers
+start again at 01 on each disc (or run on, if you choose under
+[Info file style](#style)), and a set that runs over two discs is headed
+"(cont.)" on the second.
+
+You choose where each disc starts: tick **New disc** on its first track.
+**Suggest discs** fills them in for you: as few discs as the show fits on,
+breaking at a set's end where it can, else after a track that doesn't
+segue, so a great segue isn't split unless nothing else fits. A set can be
+longer than a disc; then the break falls inside it. Move any break you
+like.
+
+The discs' times are shown under the list and turn red when a disc won't
+fit on the chosen **80-minute** (79:57) or **74-minute** CD-R. Times count
+whole CD frames per track, as a burner writes them. Render won't start with
+an over-full disc unless you tick **Allow discs that are too long** (for a
+larger medium). A disc over 74 minutes that fits on an 80-minute CD-R
+adds "Disc 2 needs an 80-minute CD-R" to the notes.
+
+## Info file style {#style}
+
+How the info file is laid out. **Save as the profile's style** keeps these
+choices in your [profile](profiles.md), so every show made with it starts
+the same way; **Reset to the standard style** goes back to the defaults.
+
+- **Labels**: the words before the taper, transferer, mic
+  location and format lines. The defaults are `Recorded by`,
+  `Transferred by`, `Location`, `Recorded @` and `Seeded @`. A label ending
+  in `@` or `:` is followed by a space, any other by `: `. Clear a label to
+  leave its line out. Labels are only words in the text: each value is kept
+  as its own field, so nothing depends on them.
+- **Track numbers**: `01. Title` (the default), `01 Title`, `t01 Title` or
+  `d1t01 Title`.
+- **Times**: `Title [12:59]` (the default), `Title (12:59)`, in a column,
+  or none; to the second (`12:59`, or `1:02:05` past an hour) or to the CD
+  frame (`12:59.38`, as shntool and CD Wave write them).
+- **On discs**: numbers restart on each disc, or run on.
+- **Header**: venue and city on their own lines (the default, the Live
+  Music Archive's fields in order), or `Venue - City, ST` on one line.
+- **Seed notes**: notes on what Render did, written from its
+  settings: fades, normalizing, bit depth and dither, resampling, and for
+  CD-quality files whether every track ends on a CD sector boundary.
+- **Include checksums**: adds the `.ffp` and `.md5` files' contents at the
+  end. They're written as their own files either way, which is what most
+  traders expect now, so this is off.
+- **Include shntool len table**: adds an `shntool len` table of the
+  rendered files at the end, with its `cdr` column showing any sector
+  boundary problems.
+- **Plain ASCII tags**: writes the tags in plain ASCII for
+  old car stereos and hardware players: accents folded (é to e), curly
+  quotes straightened, anything else left out. The info file keeps what
+  you typed.
+
 ## Info file preview {#preview}
 
 The box at the bottom shows the info file as Render would write it now:
 these details, your profile, the track list from the Editor's splits (with
-times) and the notes. The checksum files are added when Render makes them.
-To change it, change the details above or the track names in the Editor.
-You can select text in it and copy it to another app.
+times) and the notes, in the order etree and the Live Music Archive are
+used to:
+
+```text
+The Fieldstone Ramblers
+2024-08-17
+Riverside Grange Hall
+Millbrook, VT
+
+Source: Schoeps MK4 > Sound Devices MixPre-6 II
+Lineage: SD card > TaperTools (edits, tracking, FLAC 8)
+Location: FOB, DFC, 7 ft high
+Recorded by: Sam Okafor
+Transferred by: Sam Okafor
+Recorded @ WAV, 24-bit / 48 kHz, 2 channels
+Seeded @ FLAC, 16-bit / 44.1 kHz, 2 channels
+
+TEAM NAME
+
+Set 1
+01. Lantern Road [9:00]
+02. Copper Kettle > [12:00]
+03. Night Ferry * [14:00]
+04. Hollow Pines > Lantern Road (reprise) [18:00]
+
+Encore
+05. Last Bus Home [7:00]
+
+Total time: 1:00:00
+
+Notes:
+* with a fiddler from the opening band
+
+Band Site: https://fieldstone.example/shows/2024-08-17
+```
+
+![The info file preview on Show info: the made-up show above laid out on two discs, with set headings, times and the total](images/show-info-preview.png)
+
+An untitled track is listed as `?`, so someone can fill it in later. You
+can select text in the preview and copy it to another app.
+
+### Edit by hand {#edit-by-hand}
+
+Tick **Edit by hand** to make the text yours: type in it freely, and
+Render writes it exactly as it is. This is where footnotes go: add `*`,
+`^` or `#` (and `**`, `^^`, `##` for more) after a track's title and the
+matching note under Notes, as many or as few as you like. Your edits are
+saved with the project.
+
+If the splits or details change while you're editing, a bar above the text
+says so (for example "15 splits, 14 tracks in your text") and offers:
+
+- **Keep my text**: leave it as it is.
+- **Update track lines only**: replace the track list with the new one,
+  keeping the footnote marks you typed after each title. Everything else
+  stays as you typed it.
+- **Start over from the fields**: throw the edits away and start again.
+
+**Use these titles** copies the titles in your text to the Editor's
+splits, and so to the tags, when there are as many as there are splits.
+
+Unticking **Edit by hand** asks before your edits are thrown away.
+
+### What goes into the tags {#tag-titles}
+
+The info file keeps every character you type. The title tags get a light
+clean-up: footnote marks at the end are left out (they point to notes
+the tag doesn't carry, so `In Your Eyes *` is tagged `In Your Eyes`), and
+control characters and repeated spaces go. Segue marks stay:
+`Loose Ends > Butter Rum` is a fine title in FLAC, MP3, Ogg and M4A tags,
+and the Live Music Archive keeps it. File names are stricter: they never
+carry `>`, footnote marks or spaces.

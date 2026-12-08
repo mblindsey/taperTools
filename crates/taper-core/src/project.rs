@@ -19,7 +19,7 @@ use crate::dsp::Dither;
 use crate::effects::{EqBand, FadeCurve, Mixer, Normalize, ProcessOptions, Track};
 use crate::error::{Error, IoContext, Result};
 use crate::format::PcmFormat;
-use crate::infofile::{self, ShowInfo, TrackInfo};
+use crate::infofile::{self, InfoStyle, ShowInfo, TrackInfo};
 use crate::lossy::Mp3Mode;
 use crate::naming::ShowDate;
 use crate::ops::{self, OutputSpec, SampleFormat, SplitNames};
@@ -109,8 +109,18 @@ impl Recording {
 #[serde(default)]
 pub struct Mark {
     pub frame: u64,
+    /// The track's title: one song, or several joined with " > ", ending
+    /// in " >" when it segues into the next track.
     pub title: String,
     pub performer: String,
+    /// The set the track belongs to, when set by hand ("Set 2", "Encore");
+    /// empty takes it from the setlist.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub set: String,
+    /// A new disc starts with this track (when the info file lays the show
+    /// out on discs).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub new_disc: bool,
     #[serde(skip_serializing_if = "is_zero")]
     pub fade_in: f64,
     #[serde(skip_serializing_if = "is_zero")]
@@ -337,20 +347,116 @@ pub struct Show {
     /// Where the setlist came from (site and page), for the info file.
     pub setlist_site: String,
     pub setlist_page: String,
+    /// Where the microphones were ("SBD cage", "FOB, 20 ft").
+    pub mic_location: String,
+    /// The format recorded in, as typed; empty reads it from the recording.
+    pub format_recorded: String,
+    /// The format seeded in, as typed; empty takes it from Render.
+    pub format_seeded: String,
+    /// Lines of your own under the header ("TEAM KANSASOURI", "Key: value").
+    pub extra_lines: String,
+    /// The band's site, or its page for this show.
+    pub band_site: String,
+    /// How the info file is laid out.
+    pub style: InfoStyle,
+    /// The info file as edited by hand: Render writes it as it is.
+    pub info_text: Option<String>,
+    /// The info file TaperTools made when the hand edits started (or last
+    /// caught up), to tell when the splits or details change under them.
+    pub info_base: String,
+    /// Render even when a disc is over-full (for larger media).
+    pub allow_overfull: bool,
+}
+
+/// A track Render will write, as the info file lists it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PlannedTrack {
+    pub title: String,
+    pub seconds: f64,
+    /// The set chosen by hand; empty takes it from the setlist.
+    pub set: String,
+    pub new_disc: bool,
+}
+
+impl PlannedTrack {
+    pub fn new(title: &str, seconds: f64) -> PlannedTrack {
+        PlannedTrack { title: title.into(), seconds, ..Default::default() }
+    }
+}
+
+/// A set heading in a setlist: "Set 1:", "Set II", "Encore", "Encore 2:",
+/// "Soundcheck", or any short line ending in a colon. Returns the set's
+/// name without the colon.
+pub fn set_heading(line: &str) -> Option<String> {
+    let l = line.trim();
+    let bare = l.trim_end_matches(':').trim();
+    if bare.is_empty() || bare.contains('>') {
+        return None;
+    }
+    let lower = bare.to_lowercase();
+    let mut words = lower.split_whitespace();
+    let first = words.next().unwrap_or("");
+    let second = words.next();
+    let rest = words.next();
+    let named = match (first, second, rest) {
+        ("set", Some(n), None) => n.len() <= 4,
+        ("encore", None, None) | ("soundcheck", None, None) => true,
+        ("encore", Some(n), None) => n.chars().all(|c| c.is_ascii_digit()),
+        _ => false,
+    };
+    (named || (l.ends_with(':') && bare.chars().count() <= 24)).then(|| bare.to_string())
 }
 
 impl Show {
+    /// The setlist's songs, without set headings.
+    pub fn songs(&self) -> Vec<String> {
+        self.setlist
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && set_heading(l).is_none())
+            .map(str::to_string)
+            .collect()
+    }
+
+    /// The setlist as (set, song, segue), in order.
+    fn setlist_entries(&self) -> Vec<(Option<String>, String, bool)> {
+        let mut set = None;
+        let mut out = Vec::new();
+        for l in self.setlist.lines().map(str::trim).filter(|l| !l.is_empty()) {
+            if let Some(h) = set_heading(l) {
+                set = Some(h);
+                continue;
+            }
+            let (name, segue) = split_segue(l);
+            if !name.is_empty() {
+                out.push((set.clone(), name.to_lowercase(), segue));
+            }
+        }
+        out
+    }
     /// The album title: as typed, or "date venue".
     pub fn album_title(&self) -> Option<String> {
         opt(&self.album).or_else(|| opt(&format!("{} {}", self.date.trim(), self.venue.trim())))
     }
 
     /// The show's info: these details, a profile filling the gaps, and the
-    /// tracks as (title, seconds). A title ending in ">" is a segue, and so
-    /// is a track named after a setlist song marked with ">" (split names
-    /// are often filled in before "mark segues" is ticked or the setlist is
-    /// fixed, so the setlist's marks count too).
-    pub fn info(&self, profile: Option<&Profile>, tracks: &[(String, f64)], format: Option<String>) -> ShowInfo {
+    /// tracks Render will write. `recorded` and `seeded` are the formats
+    /// read from the recording and Render's settings, used when the show's
+    /// own are empty.
+    ///
+    /// Each track is matched to the setlist's songs in order: a title of
+    /// several songs ("Loose Ends > Butter Rum") uses one entry per song.
+    /// A matched track takes its set and segue mark from the setlist (split
+    /// names are often filled in before "mark segues" is ticked, so the
+    /// setlist's marks count too); an unmatched one stays in the set before
+    /// it, and a set picked by hand wins.
+    pub fn info(
+        &self,
+        profile: Option<&Profile>,
+        tracks: &[PlannedTrack],
+        recorded: Option<String>,
+        seeded: Option<String>,
+    ) -> ShowInfo {
         let mut info = ShowInfo {
             artist: opt(&self.artist),
             date: ShowDate::parse(self.date.trim()),
@@ -358,47 +464,89 @@ impl Show {
             city: opt(&self.city),
             source: opt(&self.source),
             lineage: opt(&self.lineage),
+            mic_location: opt(&self.mic_location),
             taper: opt(&self.taper),
             transfer: opt(&self.transfer),
-            format,
+            format_recorded: opt(&self.format_recorded).or(recorded),
+            format_seeded: opt(&self.format_seeded).or(seeded),
+            extra_lines: self.extra_lines.lines().map(|l| l.trim_end().to_string()).collect(),
             notes: self.notes.lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_string).collect(),
             setlist_url: opt(&self.setlist_page),
             setlist_source: opt(&self.setlist_page).and(opt(&self.setlist_site)),
+            band_site: opt(&self.band_site),
+            style: self.style.clone(),
             ..Default::default()
         };
         if let Some(p) = profile {
             info.apply_profile(p);
         }
-        // The setlist's songs as (name, segue), each used by one track at
-        // most, in order, so a song played twice keeps each mark in place.
-        let mut setlist: Vec<Option<(String, bool)>> = self
-            .setlist
-            .lines()
-            .map(split_segue)
-            .filter(|(n, _)| !n.is_empty())
-            .map(|(n, s)| Some((n.to_lowercase(), s)))
-            .collect();
+        // Each setlist entry is used by one track at most, in order, so a
+        // song played twice keeps each mark and set in place.
+        let mut setlist: Vec<Option<(Option<String>, String, bool)>> =
+            self.setlist_entries().into_iter().map(Some).collect();
+        let mut take = |key: &str| -> Option<(Option<String>, bool)> {
+            if key.is_empty() {
+                return None;
+            }
+            setlist
+                .iter_mut()
+                .find(|e| e.as_ref().is_some_and(|(_, n, _)| n == key))
+                .and_then(Option::take)
+                .map(|(set, _, segue)| (set, segue))
+        };
+        let mut sets: Vec<Option<String>> = Vec::new();
         info.tracks = tracks
             .iter()
             .enumerate()
-            .map(|(i, (title, secs))| {
-                let (title, marked) = split_segue(title);
-                let key = title.to_lowercase();
-                let listed = setlist
-                    .iter_mut()
-                    .find(|e| e.as_ref().is_some_and(|(n, _)| !key.is_empty() && *n == key))
-                    .and_then(Option::take)
-                    .is_some_and(|(_, s)| s);
+            .map(|(i, t)| {
+                let (title, marked) = split_segue(&t.title);
+                let songs: Vec<String> = title
+                    .split('>')
+                    .map(|p| infofile::strip_footnotes(p.trim()).trim().to_lowercase())
+                    .filter(|p| !p.is_empty())
+                    .collect();
+                let matched: Vec<(Option<String>, bool)> = songs.iter().filter_map(|k| take(k)).collect();
+                let listed = matched.last().is_some_and(|(_, s)| *s) && matched.len() == songs.len();
+                sets.push(opt(&t.set).or_else(|| matched.first().and_then(|(s, _)| s.clone())));
                 TrackInfo {
                     track: i as u32 + 1,
                     title: opt(title),
                     segue: marked || listed,
-                    seconds: *secs,
+                    new_disc: t.new_disc,
+                    seconds: t.seconds,
                     ..Default::default()
                 }
             })
             .collect();
+        // Unmatched tracks stay in the set before them; ones before the
+        // first known set take that set.
+        let mut last = None;
+        for s in sets.iter_mut() {
+            match s {
+                Some(v) => last = Some(v.clone()),
+                None => s.clone_from(&last),
+            }
+        }
+        let first_known = sets.iter().flatten().next().cloned();
+        for (t, s) in info.tracks.iter_mut().zip(sets) {
+            t.set = s.or_else(|| first_known.clone());
+        }
         info
+    }
+
+    /// The info file Render writes: the hand-edited text when there is one,
+    /// else `info` rendered.
+    pub fn info_file_text(&self, info: &ShowInfo) -> String {
+        match &self.info_text {
+            Some(t) => {
+                let mut t = t.clone();
+                if !t.ends_with('\n') {
+                    t.push('\n');
+                }
+                t
+            }
+            None => info.render(),
+        }
     }
 
     /// Tags every rendered track shares (titles and numbers are added per track).
@@ -419,6 +567,7 @@ impl Show {
             ("SOURCE", from_profile(&self.source, profile.map(|p| &p.source))),
             ("LINEAGE", from_profile(&self.lineage, profile.map(|p| &p.lineage))),
             ("TAPER", from_profile(&self.taper, profile.map(|p| &p.taper))),
+            ("TRANSFERRED_BY", from_profile(&self.transfer, profile.map(|p| &p.transfer))),
         ] {
             if let Some(v) = v {
                 t.extra.push((k.into(), v));
@@ -666,7 +815,7 @@ pub fn track_paths(
 ) -> Vec<PathBuf> {
     let names = SplitNames {
         pattern: if pattern.trim().is_empty() { "%n".into() } else { pattern.to_string() },
-        titles: titles.iter().map(|t| opt(t.trim_end().trim_end_matches('>'))).collect(),
+        titles: titles.iter().map(|t| opt(infofile::strip_footnotes(t).trim_end().trim_end_matches('>'))).collect(),
         performers: performers.iter().map(|p| opt(p).or_else(|| opt(artist))).collect(),
         first: 1,
     };
@@ -756,6 +905,91 @@ impl Project {
             m.insert(0, Mark::default());
         }
         m
+    }
+
+    /// The tracks Render will write, with their lengths (0 when the
+    /// recording can't be read), sets and disc breaks.
+    pub fn planned_tracks(&self) -> Vec<PlannedTrack> {
+        let marks = self.marks();
+        let frames = crate::layout::track_frames(&self.recording.layout).ok().and_then(|f| f.into_iter().max());
+        let rate = self
+            .recording
+            .first()
+            .and_then(|f| audio::info(f).ok())
+            .map(|a| a.format.sample_rate.max(1) as f64)
+            .unwrap_or(44100.0);
+        let end = frames.map(|f| self.trim.end_in(f)).unwrap_or(0);
+        (0..marks.len())
+            .map(|i| {
+                let a = if i == 0 { self.trim.start.max(marks[0].frame) } else { marks[i].frame };
+                let b = marks.get(i + 1).map_or(end, |m| m.frame).max(a);
+                let m = &marks[i];
+                PlannedTrack {
+                    title: m.title.clone(),
+                    seconds: (b - a) as f64 / rate,
+                    set: m.set.clone(),
+                    new_disc: m.new_disc,
+                }
+            })
+            .collect()
+    }
+
+    /// What the info file's seed notes say about how Render makes the
+    /// files: fades, normalizing, bit depth and dither, resampling. `out`
+    /// is the format written (when known).
+    pub fn seed_notes(&self, out: Option<PcmFormat>) -> Vec<String> {
+        let mut notes = Vec::new();
+        let pr = &self.processing;
+        let secs = |v: f64| format!("{} s", (v * 10.0).round() / 10.0);
+        match (pr.fade_in_on && pr.fade_in > 0.0, pr.fade_out_on && pr.fade_out > 0.0) {
+            (true, true) => notes.push(format!(
+                "Faded in at the start ({}) and out at the end ({}) of the show",
+                secs(pr.fade_in),
+                secs(pr.fade_out)
+            )),
+            (true, false) => notes.push(format!("Faded in at the start of the show ({})", secs(pr.fade_in))),
+            (false, true) => notes.push(format!("Faded out at the end of the show ({})", secs(pr.fade_out))),
+            (false, false) => {}
+        }
+        let edges =
+            self.marks().iter().map(|m| (m.fade_in > 0.0) as usize + (m.fade_out > 0.0) as usize).sum::<usize>();
+        if edges > 0 {
+            notes.push(format!("{edges} fade{} at track edges", if edges == 1 { "" } else { "s" }));
+        }
+        match pr.normalize {
+            NormKind::Off => {}
+            NormKind::Lufs => notes.push(format!("Normalized to {} LUFS", pr.lufs)),
+            NormKind::Peak => notes.push(format!("Normalized to a {} dBFS peak", pr.peak)),
+            NormKind::TruePeak => notes.push(format!("Normalized to a {} dBTP true peak", pr.peak)),
+        }
+        let source = self.recording.first().and_then(|f| audio::info(f).ok()).map(|a| a.format);
+        if let (Some(src), Ok(Some(to))) = (source, self.render.sample()) {
+            let name = |f: PcmFormat| format!("{}-bit{}", f.bits_per_sample, if f.float { " float" } else { "" });
+            let target =
+                out.map(name).unwrap_or_else(|| format!("{}-bit{}", to.bits, if to.float { " float" } else { "" }));
+            if target != name(src) {
+                let dither = self.render.dither.name();
+                notes.push(if self.render.dither == Dither::None {
+                    format!("{} to {target}, rounded without dither", name(src))
+                } else {
+                    format!("{} to {target}, {} dither", name(src), dither.to_uppercase())
+                });
+            }
+        }
+        if let (Some(src), Ok(Some(rate))) = (source, self.render.rate()) {
+            if rate != src.sample_rate {
+                let k = |r: u32| {
+                    let v = r as f64 / 1000.0;
+                    if v.fract() == 0.0 {
+                        format!("{v:.0} kHz")
+                    } else {
+                        format!("{v:.1} kHz")
+                    }
+                };
+                notes.push(format!("Resampled from {} to {}", k(src.sample_rate), k(rate)));
+            }
+        }
+        notes
     }
 
     /// How Render cuts the recording: the splits, the trims and each
@@ -853,6 +1087,29 @@ pub fn folder_checksum_path(dir: &Path, kind: ChecksumKind) -> PathBuf {
     dir.join(format!("{name}.{ext}"))
 }
 
+/// A seed note on the files' CD sector boundaries, for CD-quality files:
+/// whether every track ends on one (and so burns without clicks).
+fn sector_note(files: &[PathBuf]) -> Option<String> {
+    let rows = ops::len_rows(files);
+    let cd: Vec<&ops::LenRow> =
+        rows.iter().filter_map(|(_, r)| r.as_ref().ok()).filter(|r| r.info.format.is_cd_quality()).collect();
+    if cd.is_empty() || cd.len() != rows.len() {
+        return None;
+    }
+    let sbe = cd.iter().filter(|r| r.has_sbe()).count();
+    Some(match sbe {
+        0 => "Sector boundaries checked: every track ends on a CD sector boundary".into(),
+        n => format!("Sector boundaries checked: {n} track(s) don't end on a CD sector boundary"),
+    })
+}
+
+/// An `shntool len` table of the files, named without their folder.
+fn len_table(files: &[PathBuf]) -> String {
+    let rows: Vec<(PathBuf, Result<ops::LenRow>)> =
+        ops::len_rows(files).into_iter().map(|(p, r)| (PathBuf::from(p.file_name().unwrap_or_default()), r)).collect();
+    ops::format_len_table(&rows)
+}
+
 /// Render a project: write its tracks (the recording joined, trimmed,
 /// processed, cut at the splits and faded), then, as its render settings ask, their tags, the
 /// checksum files, a cue sheet, the info file and the project itself.
@@ -875,6 +1132,9 @@ pub fn render(
     let marks = p.marks();
     let edit = p.edit();
     let titles: Vec<Option<String>> = marks.iter().map(|m| opt(&m.title)).collect();
+    let ascii = p.show.style.ascii_tags;
+    let tag_titles: Vec<Option<String>> =
+        titles.iter().map(|t| t.as_deref().map(|t| infofile::tag_text(t, ascii)).filter(|t| !t.is_empty())).collect();
     let performers: Vec<Option<String>> =
         marks.iter().map(|m| opt(&m.performer).or_else(|| opt(&p.show.artist))).collect();
     let spec = p.render.spec(Some(folder.clone()));
@@ -898,6 +1158,19 @@ pub fn render(
             checksums.iter().map(|&k| folder_checksum_path(&folder, k)).chain(cue_path.clone()).chain(info_path);
         if let Some(d) = dests.iter().cloned().chain(sides).find(|d| d.exists()) {
             return Err(Error::msg(format!("{} already exists", d.display())));
+        }
+    }
+    if p.render.info && p.show.style.discs && !p.show.allow_overfull {
+        // A disc that won't fit is caught before anything is written.
+        let planned = p.planned_tracks();
+        let info = p.show.info(profile, &planned, None, None);
+        if let Some((d, f)) = info.overfull_discs().first() {
+            return Err(Error::msg(format!(
+                "disc {d} runs {} and won't fit on a {}-minute CD-R: move a disc break on Show info, \
+                 or tick \"Allow discs that are too long\"",
+                infofile::frames_length(*f),
+                p.show.style.disc_minutes
+            )));
         }
     }
     std::fs::create_dir_all(&folder).at(&folder)?;
@@ -941,6 +1214,9 @@ pub fn render(
     // Tags: the show's details, then each track's own.
     if p.render.tags {
         let mut base = p.show.tags(profile);
+        if ascii {
+            base.ascii_only();
+        }
         if let Some(c) = &p.show.cover {
             match tags::Cover::from_file(c) {
                 Ok(c) => base.cover = Some(c),
@@ -953,7 +1229,7 @@ pub fn render(
                 continue;
             }
             let mut set = base.clone();
-            set.title = titles.get(i).cloned().flatten();
+            set.title = tag_titles.get(i).cloned().flatten();
             if let Some(a) = performers.get(i).cloned().flatten() {
                 set.artist = Some(a);
             }
@@ -994,7 +1270,7 @@ pub fn render(
             .map(|(i, t)| {
                 (
                     t.path.file_name().unwrap_or_default().to_string_lossy().into_owned(),
-                    titles.get(i).cloned().flatten().unwrap_or_default(),
+                    tag_titles.get(i).cloned().flatten().unwrap_or_default(),
                     performers.get(i).cloned().flatten().filter(|a| Some(a) != performer.as_ref()),
                 )
             })
@@ -1003,34 +1279,49 @@ pub fn render(
         write(path, tracks_cue(title.as_deref(), performer.as_deref(), &files), "cue sheet", &mut note);
     }
     if p.render.info {
-        let tracks: Vec<(String, f64)> = made
+        let marks = p.marks();
+        let tracks: Vec<PlannedTrack> = made
             .iter()
             .enumerate()
             .map(|(i, t)| {
                 let secs = audio::info(&t.path)
                     .map(|a| a.data_len as f64 / a.format.bytes_per_sec() as f64)
                     .unwrap_or(t.frames as f64 / t.format.sample_rate.max(1) as f64);
-                (titles.get(i).cloned().flatten().unwrap_or_default(), secs)
+                let m = marks.get(i).cloned().unwrap_or_default();
+                PlannedTrack { title: m.title, seconds: secs, set: m.set, new_disc: m.new_disc }
             })
             .collect();
-        let fmt = p.render.format_line(made.first().map(|t| t.format));
-        let mut info = p.show.info(profile, &tracks, fmt);
+        let seeded = p.render.format_line(made.first().map(|t| t.format));
+        let recorded = p.recording.first().and_then(|f| infofile::recorded_format(f));
+        let mut info = p.show.info(profile, &tracks, recorded, seeded);
         for t in &mut info.tracks {
             if let Some(m) = made.get(t.track as usize - 1) {
                 t.path = m.path.clone();
             }
         }
-        if let Ok(rd) = std::fs::read_dir(&folder) {
-            let mut found: Vec<PathBuf> =
-                rd.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| has_ext(p, &["ffp", "md5"])).collect();
-            natural_sort_paths(&mut found);
-            for f in found {
-                if let Ok(t) = crate::util::read_text_capped(&f, 16 << 20) {
-                    info.checksums.push((f.file_name().unwrap_or_default().to_string_lossy().into_owned(), t));
+        let written: Vec<PathBuf> = made.iter().map(|t| t.path.clone()).collect();
+        if p.show.style.seed_notes {
+            info.seed_notes = p.seed_notes(made.first().map(|t| t.format));
+            if let Some(line) = sector_note(&written) {
+                info.seed_notes.push(line);
+            }
+        }
+        if p.show.style.checksums {
+            if let Ok(rd) = std::fs::read_dir(&folder) {
+                let mut found: Vec<PathBuf> =
+                    rd.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| has_ext(p, &["ffp", "md5"])).collect();
+                natural_sort_paths(&mut found);
+                for f in found {
+                    if let Ok(t) = crate::util::read_text_capped(&f, 16 << 20) {
+                        info.checksums.push((f.file_name().unwrap_or_default().to_string_lossy().into_owned(), t));
+                    }
                 }
             }
         }
-        write(infofile::default_path(&folder), info.render(), "info file", &mut note);
+        if p.show.style.len_table {
+            info.len_table = Some(len_table(&written));
+        }
+        write(infofile::default_path(&folder), p.show.info_file_text(&info), "info file", &mut note);
     }
     if p.render.save_project {
         // Always brought up to date: it's how this render is done again.
@@ -1084,11 +1375,11 @@ mod tests {
         // Split names filled before "mark segues" was ticked: the setlist's
         // marks still count, each song played twice keeping its own.
         let show = Show { setlist: "Butter Rum >\nLoose Ends ->\nButter Rum\nYeti\n".into(), ..Default::default() };
-        let tracks: Vec<(String, f64)> = ["Butter Rum", "loose ends", "Butter Rum", "Yeti >", "Encore Break"]
+        let tracks: Vec<PlannedTrack> = ["Butter Rum", "loose ends", "Butter Rum", "Yeti >", "Encore Break"]
             .iter()
-            .map(|t| (t.to_string(), 60.0))
+            .map(|t| PlannedTrack::new(t, 60.0))
             .collect();
-        let info = show.info(None, &tracks, None);
+        let info = show.info(None, &tracks, None, None);
         let got: Vec<(Option<&str>, bool)> = info.tracks.iter().map(|t| (t.title.as_deref(), t.segue)).collect();
         assert_eq!(
             got,
@@ -1101,8 +1392,169 @@ mod tests {
             ]
         );
         let text = info.render();
-        assert!(text.contains("t01  Butter Rum >"), "{text}");
-        assert!(text.contains("t03  Butter Rum   "), "{text}");
+        assert!(text.contains("01. Butter Rum > [1:00]\n02. loose ends > [1:00]\n03. Butter Rum [1:00]"), "{text}");
+    }
+
+    /// The Goose show from the spec: sets from the setlist's headings, two
+    /// songs kept on one track, footnote marks typed into titles, and the
+    /// header, credits and links laid out as on archive.org.
+    fn goose() -> (Show, Vec<PlannedTrack>) {
+        let show = Show {
+            artist: "Goose".into(),
+            date: "2026-11-04".into(),
+            venue: "The Midland Theater".into(),
+            city: "Kansas City, MO".into(),
+            source: "Microtech Gefell m20 (ORTF) > Naiant PFA > Sound Devices MixPre-6 II".into(),
+            lineage: "Reaper + Ozone 11 (edits, tracking, render) > .flac > xACT (tagging)".into(),
+            mic_location: "SBD cage".into(),
+            taper: "Robin Q Taper".into(),
+            transfer: "Robin Q Taper".into(),
+            extra_lines: "TEAM KANSASOURI".into(),
+            setlist: "Set 1:\nAnimal\nSilver Rising\nButter Rum >\nLoose Ends >\nButter Rum\nMr. Action\n\
+                      Elizabeth\nIn Your Eyes\nYeti\nSet 2:\nInto the Myst >\nEverything Must Go >\n\
+                      Give it Time\nMadhuvan\nEncore:\nThe Way It Is\n"
+                .into(),
+            notes: "* Peter Gabriel\n^ Bruce Hornsby".into(),
+            band_site: "https://elgoose.net/setlists/?date=2026-11-04".into(),
+            ..Default::default()
+        };
+        let tracks = [
+            ("Intro_Banter", 51.0),
+            ("Animal", 778.5),
+            ("Silver Rising", 654.0),
+            ("Butter Rum >", 524.5),
+            ("Loose Ends > Butter Rum", 424.0),
+            ("Mr. Action", 554.5),
+            ("Elizabeth", 673.5),
+            ("In Your Eyes *", 990.5),
+            ("Yeti", 689.5),
+            ("Into the Myst >", 1048.0),
+            ("Everything Must Go >", 1178.0),
+            ("Give it Time", 476.0),
+            ("Madhuvan", 1706.0),
+            ("The Way It Is ^", 808.0),
+        ]
+        .iter()
+        .map(|(t, s)| PlannedTrack::new(t, *s))
+        .collect();
+        (show, tracks)
+    }
+
+    #[test]
+    fn the_goose_info_file() {
+        let (show, tracks) = goose();
+        let text = show
+            .info(
+                None,
+                &tracks,
+                Some("WAV, 32-bit float / 48 kHz, 6 channels (polyphonic)".into()),
+                Some("FLAC, 24-bit / 48 kHz, 2 channels".into()),
+            )
+            .render();
+        let want = "Goose\n2026-11-04\nThe Midland Theater\nKansas City, MO\n\n\
+            Source: Microtech Gefell m20 (ORTF) > Naiant PFA > Sound Devices MixPre-6 II\n\
+            Lineage: Reaper + Ozone 11 (edits, tracking, render) > .flac > xACT (tagging)\n\
+            Location: SBD cage\n\
+            Recorded by: Robin Q Taper\n\
+            Transferred by: Robin Q Taper\n\
+            Recorded @ WAV, 32-bit float / 48 kHz, 6 channels (polyphonic)\n\
+            Seeded @ FLAC, 24-bit / 48 kHz, 2 channels\n\n\
+            TEAM KANSASOURI\n\n\
+            Set 1\n01. Intro_Banter [0:51]\n02. Animal [12:59]\n03. Silver Rising [10:54]\n04. Butter Rum > [8:45]\n\
+            05. Loose Ends > Butter Rum [7:04]\n06. Mr. Action [9:15]\n07. Elizabeth [11:14]\n\
+            08. In Your Eyes * [16:31]\n09. Yeti [11:30]\n\n\
+            Set 2\n10. Into the Myst > [17:28]\n11. Everything Must Go > [19:38]\n12. Give it Time [7:56]\n\
+            13. Madhuvan [28:26]\n\n\
+            Encore\n14. The Way It Is ^ [13:28]\n\n\
+            Total time: 2:55:56\n\n\
+            Notes:\n* Peter Gabriel\n^ Bruce Hornsby\n\n\
+            Band Site: https://elgoose.net/setlists/?date=2026-11-04\n";
+        assert!(text.starts_with(want), "got\n{text}");
+        // The tags leave footnote marks out, and keep the segues.
+        assert_eq!(infofile::tag_text("In Your Eyes *", false), "In Your Eyes");
+        assert_eq!(infofile::tag_text("Use Me** >", false), "Use Me >");
+        assert_eq!(infofile::tag_text("Loose Ends > Butter Rum", false), "Loose Ends > Butter Rum");
+        assert_eq!(infofile::tag_text("Caf\u{e9} \u{201c}Jam\u{201d}\t ^^", true), "Cafe \"Jam\"");
+    }
+
+    #[test]
+    fn discs_sets_and_hand_picked_breaks() {
+        let (mut show, mut tracks) = goose();
+        show.style.discs = true;
+        show.style.time = infofile::TimeStyle::Parens;
+        // Set 2 starts disc 2; the encore stays with it.
+        let plan: Vec<(f64, Option<String>, bool)> = {
+            let info = show.info(None, &tracks, None, None);
+            info.tracks.iter().map(|t| (t.seconds, t.set.clone(), t.segue)).collect()
+        };
+        let input: Vec<(f64, Option<&str>, bool)> = plan.iter().map(|(s, set, g)| (*s, set.as_deref(), *g)).collect();
+        let breaks = infofile::suggest_discs(&input, 80);
+        // 2:55:56 fits on three discs; both sets run past 80 minutes, so
+        // the breaks fall inside them, but never after a segue.
+        let at: Vec<usize> = breaks.iter().enumerate().filter(|(_, b)| **b).map(|(i, _)| i).collect();
+        assert_eq!(at.len(), 2, "{at:?}");
+        assert!(at.iter().all(|&b| !input[b - 1].2), "{at:?}");
+        // With room to spare, a set boundary wins.
+        let short: Vec<(f64, Option<&str>, bool)> = vec![
+            (1500.0, Some("Set 1"), false),
+            (1500.0, Some("Set 1"), false),
+            (1500.0, Some("Set 2"), false),
+            (1500.0, Some("Set 2"), false),
+        ];
+        assert_eq!(infofile::suggest_discs(&short, 80), [false, false, true, false]);
+        for (t, b) in tracks.iter_mut().zip(&breaks) {
+            t.new_disc = *b;
+        }
+        let info = show.info(None, &tracks, None, None);
+        assert!(info.overfull_discs().is_empty(), "{:?}", info.disc_lengths());
+        let text = info.render();
+        assert!(text.contains("Disc 1 ("), "{text}");
+        assert!(text.contains("\nSet 1 (1:29:00)\n01. Intro_Banter (0:51)"), "{text}");
+        assert!(text.contains("(cont.)"), "a set split over two discs says so:\n{text}");
+        // Numbers restart on each disc.
+        assert_eq!(text.matches("\n01. ").count(), at.len() + 1, "{text}");
+        // A disc moved by hand can overfill: it's reported.
+        for t in tracks.iter_mut() {
+            t.new_disc = false;
+        }
+        tracks[13].new_disc = true;
+        let info = show.info(None, &tracks, None, None);
+        assert_eq!(info.overfull_discs().len(), 1);
+        // A set picked by hand wins over the setlist's.
+        tracks[0].set = "Soundcheck".into();
+        let info = show.info(None, &tracks, None, None);
+        assert_eq!(info.tracks[0].set.as_deref(), Some("Soundcheck"));
+        assert_eq!(info.tracks[1].set.as_deref(), Some("Set 1"));
+    }
+
+    #[test]
+    fn set_headings_are_not_songs() {
+        for h in ["Set 1:", "Set II", "Encore", "Encore 2:", "Soundcheck", "Late show:"] {
+            assert!(set_heading(h).is_some(), "{h}");
+        }
+        for s in ["Animal", "Set the Controls for the Heart of the Sun", "Encore Break", "Butter Rum >"] {
+            assert!(set_heading(s).is_none(), "{s}");
+        }
+        let (show, _) = goose();
+        assert_eq!(show.songs().len(), 14);
+        assert_eq!(show.songs()[0], "Animal");
+    }
+
+    #[test]
+    fn hand_edits_keep_footnotes_when_tracks_change() {
+        let (show, mut tracks) = goose();
+        let text = show.info(None, &tracks, None, None).render();
+        let edited = text.replace("02. Animal [12:59]", "02. Animal ** [12:59]").replace("TEAM KANSASOURI", "TEAM K");
+        assert_eq!(infofile::track_titles(&edited)[1], "Animal **");
+        assert_eq!(infofile::track_titles(&edited).len(), 14);
+        // The tracks change under the hand edits: the track list follows,
+        // the footnote stays, and the rest is as typed.
+        tracks[1].seconds = 780.0;
+        let fresh = show.info(None, &tracks, None, None).render();
+        let merged = infofile::replace_tracks(&edited, &fresh);
+        assert!(merged.contains("02. Animal ** [13:00]"), "{merged}");
+        assert!(merged.contains("TEAM K\n"), "{merged}");
+        assert!(merged.contains("Total time: 2:55:58"), "{merged}");
     }
 
     #[test]

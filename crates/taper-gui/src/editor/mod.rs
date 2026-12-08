@@ -39,7 +39,7 @@ use taper_core::PcmFormat;
 /// A track start (the first is always at frame 0), and the recording:
 /// tracks side by side, each one or more files end to end, and the
 /// channels picked from them. Both are saved in project files as they are.
-pub(crate) use taper_core::project::{Mark, Recording, Trim};
+pub(crate) use taper_core::project::{Mark, PlannedTrack, Recording, Trim};
 
 /// Open a recording for playing and drawing.
 pub(crate) fn open_recording(rec: &Recording) -> Result<SeekSource, String> {
@@ -774,18 +774,30 @@ impl EditorState {
         )
     }
 
-    /// Each track Render will write: title and length in seconds.
-    pub(crate) fn planned_tracks(&self) -> Vec<(String, f64)> {
-        let Some(f) = &self.file else {
-            return self.marks.iter().map(|m| (m.title.clone(), 0.0)).collect();
-        };
-        let rate = f.format.sample_rate.max(1) as f64;
+    /// Each track Render will write: title, length in seconds, set and
+    /// disc break.
+    pub(crate) fn planned_tracks(&self) -> Vec<PlannedTrack> {
+        let rate = self.file.as_ref().map(|f| f.format.sample_rate.max(1) as f64);
         (0..self.marks.len())
             .map(|i| {
-                let (a, b) = self.track_span(i);
-                (self.marks[i].title.clone(), (b - a) as f64 / rate)
+                let m = &self.marks[i];
+                let seconds = rate.map_or(0.0, |r| {
+                    let (a, b) = self.track_span(i);
+                    (b - a) as f64 / r
+                });
+                PlannedTrack { title: m.title.clone(), seconds, set: m.set.clone(), new_disc: m.new_disc }
             })
             .collect()
+    }
+
+    /// The track under the cursor and how far into it the cursor is
+    /// (seconds), for a note about something heard there.
+    pub(crate) fn cursor_in_track(&self) -> Option<(usize, f64)> {
+        let f = self.file.as_ref()?;
+        let rate = f.format.sample_rate.max(1) as f64;
+        let i = (0..self.marks.len()).rev().find(|&i| self.track_span(i).0 <= self.cursor).unwrap_or(0);
+        let (a, _) = self.track_span(i);
+        Some((i, self.cursor.saturating_sub(a) as f64 / rate))
     }
 
     fn import_cue(&mut self, cue_path: &Path) {
@@ -2919,7 +2931,7 @@ mod tests {
         assert_eq!(ed.trim.end, Some(55 * s));
         // Track 1 now runs 3 s to 10 s; the last 50 s to 55 s.
         let planned = ed.planned_tracks();
-        assert!((planned[0].1 - 7.0).abs() < 1e-9 && (planned[2].1 - 5.0).abs() < 1e-9, "{planned:?}");
+        assert!((planned[0].seconds - 7.0).abs() < 1e-9 && (planned[2].seconds - 5.0).abs() < 1e-9, "{planned:?}");
         // No split in the trimmed parts, or the trims past a split.
         ed.add_mark(s);
         assert_eq!(ed.marks.len(), 3);

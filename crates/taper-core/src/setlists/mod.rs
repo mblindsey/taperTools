@@ -252,6 +252,13 @@ pub fn source(id: &str) -> Option<&'static Source> {
     sources().iter().find(|s| s.id.eq_ignore_ascii_case(id) || s.name.eq_ignore_ascii_case(id))
 }
 
+/// Whether the site named `name` (a [`Source`]'s id or name) is a band's
+/// own or fan site, rather than setlist.fm, which covers every band: its
+/// show page then doubles as the info file's band site link.
+pub fn is_band_site(name: &str) -> bool {
+    source(name.trim()).is_some_and(|s| !s.artists.is_empty())
+}
+
 /// Letters and digits only, lower case, `&` read as "and": for comparing band
 /// names.
 pub(crate) fn norm(s: &str) -> String {

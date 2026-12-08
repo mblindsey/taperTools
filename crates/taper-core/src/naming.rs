@@ -90,7 +90,7 @@ pub fn sanitize(s: &str) -> String {
     out.trim_start_matches('.').to_string()
 }
 
-fn fold_accent(c: char) -> char {
+pub(crate) fn fold_accent(c: char) -> char {
     match c {
         'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' => 'a',
         'À' | 'Á' | 'Â' | 'Ã' | 'Ä' | 'Å' => 'A',
