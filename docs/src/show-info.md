@@ -28,6 +28,8 @@ them here: see [Taper profiles](profiles.md).
 ## The show {#show-details}
 
 - **Artist** and **Date** (`YYYY-MM-DD`) are needed to look up the setlist.
+- **Abbreviation** and **Name extra** start the show's file and folder
+  names: see [below](#abbreviation).
 - **Venue** and **City** go at the top of the info file and into the tags.
 - **Album title** is the tags' album. Left empty, it's the date and venue
   (`2024-05-04 The Hall`).
@@ -66,6 +68,45 @@ them here: see [Taper profiles](profiles.md).
 Empty fields leave their line out: there's no "N/A" or "?" in the info
 file. The Live Music Archive requires a venue, source and setlist; the
 [Upload](upload.md) tab asks for "unknown" when you don't know one.
+
+### Abbreviation {#abbreviation}
+
+File and folder names start with the band's abbreviation, the etree way:
+`goose2026-11-04t01.flac` (see [File names](render.md#file-names)).
+TaperTools fills it in from the artist, looking in this order:
+
+1. your own list (one you type here is saved to it for that band);
+2. TaperTools' built-in list of well-known trading bands;
+3. the etree wiki's
+   [Band Abbreviations](https://wiki.etree.org/index.php?page=BandAbbreviations)
+   page;
+4. the band's [Live Music Archive](https://archive.org/details/etree)
+   collection: the start most of its shows' names share;
+5. the band's initials (`tlg` for Tea Leaf Green), or a one-word name whole.
+
+The first two and the last need no internet. **Look up online** asks the
+etree wiki and the Live Music Archive, and the note beside the box says
+where the abbreviation came from. The etree page is fetched only when
+needed and kept for 30 days, since the wiki reserves its rights; it's an
+older list, so for newer bands the Live Music Archive usually knows
+better. `taper abbr "Band Name" --online` does the same lookup.
+
+### Name extra {#name-extra}
+
+The **Name extra** goes after the date in file and folder names. Leave it
+empty for most shows. Use it for two shows on one day (`early`, `late`),
+or to tell your source from another taper's (`gefell`, `mk4`). Its two
+boxes pick what goes before and after it: none, `-`, `.` or `_`. Nothing
+is added when the Name extra is empty. For example:
+
+| Name extra, before, after | Track name |
+| --- | --- |
+| `early`, none, none | `goose2026-11-04earlyt01.flac` |
+| `gefell`, none, `_` (with set numbers) | `goose2026-11-04gefell_s1t02.flac` |
+| `dpa`, `.`, `.` | `goose2026-11-04.dpa.t01.flac` |
+
+The line beside the boxes shows the folder and first track name they
+make.
 
 ## Album art {#album-art}
 

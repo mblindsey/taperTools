@@ -20,6 +20,7 @@ use taper_core::util::{expand_inputs, natural_sort_paths};
 use taper_core::{infofile, OutputFormat};
 
 mod art;
+mod burn;
 mod cd;
 mod disc_import;
 mod editor;
@@ -123,6 +124,8 @@ enum Msg {
     Disc(Box<cd::DiscPreview>),
     /// A drive's read offset, found from a reference rip: drive name and offset.
     DriveOffset(String, i32),
+    /// The write offset checking a burn found: burner name and offset.
+    WriteOffset(String, i32),
     /// Files to add to the Files tab (a rip's tracks).
     AddFiles(Vec<PathBuf>),
     /// What's on a data disc, for Import from disc.
@@ -326,6 +329,7 @@ struct App {
     /// Tools section is first drawn, and again after a change).
     menus_status: Option<taper_core::integrate::Status>,
     cd: cd::CdState,
+    burn: burn::BurnState,
     dimport: disc_import::ImportState,
     /// A Tools section to open when the tab is next drawn (a right-click
     /// launch that needs one).
@@ -412,6 +416,7 @@ impl App {
             status: String::new(),
             menus_status: None,
             cd: Default::default(),
+            burn: Default::default(),
             dimport: Default::default(),
             open_section: None,
             layout: Default::default(),
@@ -549,6 +554,7 @@ impl App {
                         self.cd.offset = offset;
                     }
                 }
+                Msg::WriteOffset(name, offset) => self.burn.suggested = Some((name, offset)),
                 Msg::AddFiles(paths) => added = paths,
                 Msg::ImportScan(scan) => {
                     self.dimport.ticked = vec![true; scan.shows.len()];
@@ -1467,7 +1473,7 @@ impl App {
              for example making MP3s from FLACs you made earlier, or checking a download's checksums.",
         );
         egui::ScrollArea::vertical().id_salt("tools").auto_shrink(false).show(ui, |ui| {
-            let sections: [(&str, &str, ToolSection); 11] = [
+            let sections: [(&str, &str, ToolSection); 12] = [
                 ("Convert", "tools.convert", App::convert_section),
                 ("Checksums and checks", "tools.verify", App::verify_section),
                 ("Fix sector boundary errors (SBEs)", "tools.fix", App::fix_section),
@@ -1482,6 +1488,7 @@ impl App {
                 ),
                 ("Right-click menus", "tools.menus", App::menus_section),
                 ("Rip a CD", "tools.rip", App::rip_section),
+                ("Burn a CD", "tools.burn", App::burn_section),
                 ("Import from disc (CD-R, DVD, BD-R of files)", "tools.import", App::import_section),
             ];
             let open = self.open_section.take();

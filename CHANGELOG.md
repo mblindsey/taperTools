@@ -8,6 +8,47 @@
   tags, while FLAC's tags carry over. The reminder doesn't stop the
   upload; convert to FLAC first in Tools › Convert to keep the titles.
 
+### Added: etree file and folder names
+- Render names tracks and the show folder the etree way out of the box:
+  `goose2026-11-04t01.flac` in `goose2026-11-04`, with `d1t01` when the
+  show is on discs and `s1t01` with **Set numbers in file names** (track
+  numbers start again on each disc and set; an encore stays in the set
+  before it). The info file, ffp and md5 take the folder's name.
+- File and folder names are wildcard patterns (`{abbr}`, `{date}`,
+  `{extra}`, `{disc}`, `{set}`, `{track}`, `{title}`, `{artist}`,
+  `{format}`), with an etree preset that adds `.flac16` / `.flac24` to the
+  folder, a preview of the names, and checks for duplicate names. Song
+  titles now stay out of file names unless the pattern has `{title}`,
+  lowercase unless **Title case** says as typed. A profile can keep these
+  settings. `taper render` takes them as `-n`, `--folder`, `--abbr`,
+  `--extra` and `--set-numbers`; the old `%n %t %p` render names are
+  gone (shntool-style `split` and `rename` keep theirs).
+- Show info has the band's **Abbreviation**, filled in from your list,
+  the built-in list or the band's initials, with **Look up online**
+  asking the etree wiki's Band Abbreviations page (fetched when needed and
+  kept 30 days) and the Live Music Archive; one you type is saved for the
+  band. And a **Name extra** (`early`, `late`, a mic name) with a choice of
+  separator before and after it.
+- Fixed: the built-in abbreviation for the Derek Trucks Band is `dt`, as
+  etree lists it (`dtb` is Donna the Buffalo). archive.org identifiers
+  shorter than 5 characters are now flagged.
+
+### Added: burn a CD
+- **Burn a CD** (Tools › Burn a CD, `taper burn`): a show to an audio CD
+  in one pass (disc-at-once), exactly as its cue sheet lays it out: gaps
+  with their audio, hidden audio before track 1, `PREGAP`/`POSTGAP`,
+  index points, pre-emphasis and copy flags, and CD-Text. Or audio files
+  in order, gapless; tracks that don't end on a CD sector stay seamless.
+- **Checks the disc** after burning: reads it back securely and compares
+  the table of contents and every track's CRC with the show. The burn log
+  ends with a checksum, like rip logs.
+- **Write offset**: the check finds a burner's write offset (with its
+  read offset set) and suggests it; it's remembered per burner.
+- Test write (laser off), write speed, and blanking a used CD-RW first.
+- Burns through libburn on Linux (built in), Disc Recording on macOS and
+  IMAPI2 on Windows. On Windows gaps aren't marked as index 00 (their
+  audio ends the track before), and there is no CD-Text or test write.
+
 ### Added: a fuller info file, laid out on Show info
 - New details on Show info: **Location** (where the mics were),
   **Recorded @** and **Seeded @** (filled in from the recording and

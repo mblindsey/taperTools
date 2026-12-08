@@ -41,6 +41,9 @@ pub struct Profile {
     /// How your info files are laid out (labels, times, track numbers),
     /// used for new shows.
     pub info_style: Option<crate::infofile::InfoStyle>,
+    /// How your shows' folders and files are named (patterns, set numbers,
+    /// title case, separators), used for new shows.
+    pub naming: Option<crate::naming::Naming>,
     /// Folder name parts after the date, e.g. ["aud", "schoeps"].
     pub folder_tags: Vec<String>,
     /// Your own setlist.fm API key (free from https://api.setlist.fm).
@@ -72,6 +75,9 @@ pub struct Store {
     /// CD drives' read offsets (samples), by the name the drive reports,
     /// saved when set or found so each rip uses them.
     pub drive_offsets: std::collections::BTreeMap<String, i32>,
+    /// CD burners' write offset corrections (samples), by drive name,
+    /// saved when set or found by verifying a burn.
+    pub write_offsets: std::collections::BTreeMap<String, i32>,
 }
 
 /// The folder TaperTools keeps its settings in.

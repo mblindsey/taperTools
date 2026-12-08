@@ -780,11 +780,35 @@ tip = "Where the tracks go, how they're named, and what is written with them."
 doc = "render.md#output-folder"
 
 [render.out_dir]
-tip = "The folder for the finished tracks. By default a new folder named after the show, next to the recording."
+tip = "The exact folder for the tracks, set with taper render --dir. Use a named folder instead goes back to a folder named by Folder name."
 doc = "render.md#output-folder"
 
+[render.save_in]
+tip = "Where the show's folder is made. By default next to the recording."
+doc = "render.md#output-folder"
+
+[render.folder_names]
+tip = "The show folder's name, as wildcards. The default gives goose2026-11-04; the etree preset adds the format (goose2026-11-04.flac24). The info file, ffp and md5 take this name, without the format."
+doc = "render.md#folder-name"
+
 [render.file_names]
-tip = "How the track files are named: %n track number, %t title, %p performer."
+tip = "How the track files are named, as wildcards. The default gives goose2026-11-04t01, with d1 and s1 added when discs or set numbers are on. Song titles stay out of file names unless you add {title}."
+doc = "render.md#file-names"
+
+[render.set_numbers]
+tip = "Put the set in track names (goose2026-11-04s2t01), with tracks numbered from 01 in each set. An encore counts as part of the set before it."
+doc = "render.md#file-names"
+
+[render.title_case]
+tip = "How {title} and {artist} are written in file names: lowercase (loose_ends-butter_rum) or as typed (Loose_Ends-Butter_Rum)."
+doc = "render.md#titles-in-file-names"
+
+[render.two_digit_year]
+tip = "26-11-04 instead of 2026-11-04 in track names, the older etree style. Folders always get four digits, as archive.org asks."
+doc = "render.md#file-names"
+
+[render.save_naming]
+tip = "Keep these file and folder names in the profile chosen on Show info, for its next shows."
 doc = "render.md#file-names"
 
 [render.tags]
@@ -1178,6 +1202,14 @@ doc = "show-info.md#show-details"
 tip = "The band or performer. Also used to look up the setlist."
 doc = "show-info.md#show-details"
 
+[show.abbr]
+tip = "The band's abbreviation that starts file and folder names (goose, gd, ph). Filled in from your list, the built-in list or the band's initials; Look up online asks the etree wiki and the Live Music Archive. One you type is saved to your list for the band."
+doc = "show-info.md#abbreviation"
+
+[show.name_extra]
+tip = "Something to add after the date in file and folder names, such as early, late or a mic name, and what goes before and after it (none, -, . or _)."
+doc = "show-info.md#name-extra"
+
 [show.date]
 tip = "The show date, best as YYYY-MM-DD (1977-05-08). Also used to look up the setlist. Filled in from the file's tags or a taper-style name such as gd1977-05-08 when it can be."
 doc = "show-info.md#show-details"
@@ -1389,6 +1421,11 @@ tip = """Rip a CD of live music (a traded or home-burned CD-R or CD-RW) as exact
 re-read where the reads differ, keep the gaps and CD-Text, and say where any trouble was."""
 doc = "rip.md#rip-a-cd"
 
+[tools.burn]
+tip = """Burn a show to an audio CD in one pass (disc-at-once), exactly as its cue sheet lays it out: gaps, hidden
+audio, flags and CD-Text included. The disc is then read back and checked against the show."""
+doc = "burn.md#burn-a-cd"
+
 [rip.drive]
 tip = """The CD drive to rip from. On a Mac only drives with a disc in them are listed; click Look again after
 inserting one."""
@@ -1541,3 +1578,60 @@ doc = "import.md#names"
 tip = """Copy the ticked shows, then check them. The log lists every file that needed retries, couldn't be read,
 or doesn't match; problems are in red."""
 doc = "import.md#import-from-disc"
+
+[burn.burner]
+tip = """The CD writer to burn with. Put a blank CD-R (or a CD-RW) in it; click Look again after connecting one."""
+doc = "burn.md#burner"
+
+[burn.source]
+tip = """What to burn: a cue sheet (its tracks, gaps, hidden audio, flags and CD-Text are burned as it says, from the
+files it names or FLACs of the same name), or audio files in track order, one track each. The audio must be CD
+quality: 16-bit, 44.1 kHz stereo."""
+doc = "burn.md#what-to-burn"
+
+[burn.files_tab]
+tip = """Burn the Files tab's ticked lossless files (or all of them), in their order there, one track each. Tracks
+that don't end on a CD sector boundary stay seamless."""
+doc = "burn.md#what-to-burn"
+
+[burn.write_offset]
+tip = """Every burner model writes its audio a fixed number of samples early or late. Checking a burn finds it (with
+the drive's read offset set): use the value it suggests, and later burns come out exact to the sample. It's
+remembered per burner."""
+doc = "burn.md#write-offset"
+
+[burn.read_offset]
+tip = """The same drive's read offset, as set in Rip a CD. Checking reads the disc back with it, so set it first:
+otherwise the check can't tell a read offset from a write offset."""
+doc = "burn.md#write-offset"
+
+[burn.speed]
+tip = """How fast to burn. Auto lets the drive choose. A slower speed can make a better burn on older drives and
+cheap discs; disc-at-once writes the whole disc in one pass either way."""
+doc = "burn.md#burning"
+
+[burn.blank]
+tip = """A CD-RW that has been written must be blanked first. Quickly erases only its table of contents (a minute or
+two); fully erases all of it (as long as a burn). A CD-R can't be blanked."""
+doc = "burn.md#cd-rw"
+
+[burn.verify]
+tip = """After burning, read the disc back securely (twice, re-reading where reads differ) and compare every track
+with the show, and the table of contents with the plan. A shift by a few samples is reported as the burner's
+write offset."""
+doc = "burn.md#checking-the-disc"
+
+[burn.cd_text]
+tip = """Write the names (album, performer, track titles) onto the disc as CD-Text, from the cue sheet or the files'
+tags. Players that show CD-Text show them. Windows can't write CD-Text."""
+doc = "burn.md#cd-text"
+
+[burn.simulate]
+tip = """Go through the whole burn with the laser off: checks that the drive, disc and speed work without using up a
+CD-R. Nothing is written. Windows can't test write."""
+doc = "burn.md#burning"
+
+[burn.burn]
+tip = """Burn the disc, then (if ticked) check it. The log below shows the layout, what was written and what the
+check found, and ends with a checksum that shows if it is edited later."""
+doc = "burn.md#burning"

@@ -101,11 +101,12 @@ system warns you once:
 | Batch rename | `taper rename FILES -p "gd77-05-08d1t%n"` | Tokens from tags or position; `-n` previews |
 | MP3-source check | `taper lossy-check FILES` | Finds the brick-wall lowpass that lossy encoders leave behind |
 | Taper profiles | `taper profile set NAME --taper ... --email ... --source ... --lineage ...` | Saved gear and credits fill in info files; also holds your setlist.fm, phish.net and archive.org keys (`list`, `show`, `remove`, `path`) |
-| Band abbreviation | `taper abbr "Grateful Dead" [--online] [--set gd]` | Your list, a built-in list, then the Live Music Archive's own item names |
+| Band abbreviation | `taper abbr "Grateful Dead" [--online] [--set gd]` | Your list, a built-in list, then the etree wiki's Band Abbreviations page and the Live Music Archive's own item names |
 | Setlist | `taper setlist "Goose" 2023-12-31`, `taper setlist --url LINK`, `taper setlist --sources` | From the band's fan site when TaperTools knows one (phish.net, elgoose.net, jerrybase.com, davematthewsband.com, livefootsteps.org, cure-concerts.de ...), then setlist.fm; or from any show page you link. Saved on your computer once found (setlist.fm answers for 7 days, as its terms ask) |
 | Taper naming | `taper name FOLDER --artist ... --date ... [--rename-folder]` | `gd1977-05-08d1t01.flac` tracks and `gd1977-05-08.sbd.miller.flac16` folders; `--two-digit-year`, `-n` previews |
 | Right-click menus | `taper integrate install\|uninstall\|status [--app PATH]` | Adds TaperTools to Finder (Quick Actions), Explorer and Linux file managers: open, lengths, test, verify checksums, encode to FLAC, make .ffp/.md5. Also in the app under Tools. See [the guide](https://mblindsey.github.io/taperTools/right-click.html) |
 | Rip a CD | `taper rip [--offset N] [--find-offset FILE] [--test-drive] [--recovery LEVEL] [--speed X] [--deemphasize] [--burst] [--check-log LOG] [-f FORMAT] [-d DIR]` | Secure, bit-exact ripping of live music from CD-R and CD-RW, to EAC's standard: every sector read twice and re-read where the reads differ (error recovery levels up to 8 identical reads of 82), cache defeat, C2 error pointers, read offset correction (found from a reference rip), overread into the lead-out, a drive test (C2, accurate stream, cache, overread), slower reads for CD-RW; names and tags from the disc's CD-Text; gaps and hidden audio before track 1 kept (and in the cue sheet); pre-emphasis flagged or removed; a log with test and copy CRCs and a checksum, a cue sheet and `.ffp`. Linux, macOS and Windows. For archiving live recordings, not for copying commercial CDs |
+| Burn a CD | `taper burn CUE\|FILES [--drive D] [--speed X] [--write-offset N] [--blank\|--blank-full] [--simulate] [--no-verify] [--no-cd-text] [--dry-run] [--log FILE]` | Burns a show to an audio CD disc-at-once, exactly as its cue sheet lays it out: gaps (index 00) with their audio, hidden audio before track 1, `PREGAP`/`POSTGAP`, index points, pre-emphasis and copy flags, CD-Text; or files in order, gapless, with tracks off a sector boundary kept seamless. Write offset correction (found by the check), test write, CD-RW blanking. Then reads the disc back securely and compares the table of contents and every track's CRC with the show, in a log with a checksum. libburn on Linux, Disc Recording on macOS, IMAPI2 on Windows (no index 00 marks, CD-Text or test write there). See [the guide](https://mblindsey.github.io/taperTools/burn.html) |
 | Import from disc | `taper import [DISC] --to DIR [--list] [--show NAME] [--retries N]`, `taper import IMAGE.cue --to DIR [-f FORMAT]` | Copies the shows on a data disc (CD-R/RW, DVD±R/RW, BD-R of `.shn`, `.flac`, ... files) to DIR, re-reading spots that don't read and saving unreadable files only as `NAME.damaged`, then checks every copy against the show's `.md5`/`.ffp`/`.st5`/`.sfv` (case-insensitive names, shortened ISO 9660/Joliet names found by checksum and renamed back). Discs of a multi-disc set merge into one folder. Also writes out the tracks of an audio CD image (BIN/CUE) gaplessly. See [the guide](https://mblindsey.github.io/taperTools/import.html) |
 | Info file | `taper infofile FOLDER [--venue ... --city ...] [--checksums] [--write-tags]` | Etree-style .txt from tags, file names, lengths, your profile and the setlist and show notes (`--setlist-url LINK` to pick the page) |
 
@@ -230,8 +231,15 @@ taper render show.wav --at 4:12 9:30.500 --start 0:21.400 --end 118:02
 ```
 
 Files are joined end to end (`--side-by-side` puts each on its own track
-instead, for separate mic files). Tracks go into a new folder named after the
-show, next to the recording (`-d` to choose), with tags, an `.ffp` and a
+instead, for separate mic files). Tracks are named the etree way,
+`goose2026-11-04t01.flac` (`d1t01` with discs, `s1t01` with
+`--set-numbers`), and go into a folder named the same way
+(`goose2026-11-04`), next to the recording (`-d` names the exact folder).
+`-n` and `--folder` take wildcard patterns such as
+`{abbr}{date}{extra}{disc}{set}t{track}`, `--abbr` and `--extra` set the
+abbreviation and the Name extra, and song titles stay out of file names
+unless the pattern has `{title}` (see [File names](docs/src/render.md#file-names)).
+Each comes with tags, an `.ffp` and a
 project file to open in the app; `--md5`, `--write-cue`, `--no-info`,
 `--no-tags` and `--no-project` change what goes with them, and `--force`
 replaces tracks already there. `--start` and `--end` trim the head and tail
@@ -261,7 +269,8 @@ out; the fades are drawn as curves over the lanes, and Undo takes any of it
 back. A cue sheet
 next to the file is loaded automatically; **Import cue…** and **Export cue…**
 read and write single-file cue sheets. The Render tab writes one file per
-track, named from the titles (`%n %t` by default).
+track, named the etree way (`goose2026-11-04t01.flac`); titles go in the
+tags, and into file names only when you add `{title}` to the pattern.
 
 ### Levels and clipping (desktop app)
 
@@ -310,7 +319,7 @@ taper torrent create flac16 -t https://tracker.example/announce --private
    checksums, cue sheet and info file in one pass (also `taper render`);
    Show info holds the tags, album art (drag and drop), profile and setlist;
    Tools has Convert, checksums, Fix SBEs, Edit tags, ReplayGain, resample,
-   rename, torrents, CD ripping, import from disc and the shntool functions, and
+   rename, torrents, CD ripping and burning, import from disc and the shntool functions, and
    adds right-click menus to Finder, Explorer and Linux file managers.
 5. **Waveform editor** (first version done): track lanes and a mixer dock,
    waveform with zoom, playback with the live mixer, EQ, FX chains (plugins
@@ -336,6 +345,9 @@ taper torrent create flac16 -t https://tracker.example/announce --private
    Finder (Quick Actions), Explorer and Linux file managers (GNOME Files,
    Caja, Nemo, Dolphin). Ripping is for archiving live music: TaperTools
    doesn't look discs up in databases of commercial CDs.
+   Burning shows to audio CD disc-at-once (`taper burn`, Tools › Burn a
+   CD), exactly as the cue sheet says (gaps, hidden audio, flags,
+   CD-Text), with write offset correction and a secure read-back check.
    Importing shows from aging data discs (CD-R, DVD, BD-R) with retries
    over unreadable spots and checks against the shows' checksum files, and
    audio CD images (BIN/CUE) (`taper import`, Tools › Import from disc).

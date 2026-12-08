@@ -499,7 +499,8 @@ the setlist (below). The band, date and venue come from the
 shows them.
 
 When you [render](render.md), each track's name becomes its title in the
-file's tags (and, with `%t`, part of its file name), along with the track
+file's tags (and part of its file name only if you add `{title}` to the
+[file name pattern](render.md#titles-in-file-names)), along with the track
 number and count, the band (or the track's own performer) and the show's
 details. It's also the track's line in the info file.
 

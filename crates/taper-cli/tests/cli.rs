@@ -541,29 +541,50 @@ fn render_files_and_then_the_project() {
     ];
     let (ok, out) = taper_env(&[&args[..], &["--dry-run"]].concat(), d, &cfg);
     assert!(ok, "{out}");
-    assert!(out.contains("0:00.00    0:02.00  01 Intro.flac"), "{out}");
-    assert!(out.contains("0:02.00    0:03.00  02 Scarlet Begonias.flac"), "{out}");
-    assert!(!d.join("2024-05-04 The Band flac").exists(), "a dry run writes nothing");
+    assert!(out.contains("0:00.00    0:02.00  band2024-05-04t01.flac"), "{out}");
+    assert!(out.contains("0:02.00    0:03.00  band2024-05-04t02.flac"), "{out}");
+    assert!(!d.join("band2024-05-04").exists(), "a dry run writes nothing");
 
     let (ok, out) = taper_env(&args, d, &cfg);
     assert!(ok, "{out}");
-    let folder = d.join("2024-05-04 The Band flac");
-    for f in ["01 Intro.flac", "02 Scarlet Begonias.flac", "2024-05-04 The Band flac.ffp", "2024-05-04 The Band.ttproj"]
-    {
+    let folder = d.join("band2024-05-04");
+    for f in ["band2024-05-04t01.flac", "band2024-05-04t02.flac", "band2024-05-04.ffp", "2024-05-04 The Band.ttproj"] {
         assert!(folder.join(f).exists(), "{f} missing: {out}");
     }
-    let (ok, out) = taper_env(&["tags", "show", "2024-05-04 The Band flac/02 Scarlet Begonias.flac"], d, &cfg);
+    let (ok, out) = taper_env(&["tags", "show", "band2024-05-04/band2024-05-04t02.flac"], d, &cfg);
     assert!(ok && out.contains("Scarlet Begonias >") && out.contains("The Band"), "{out}");
 
     // The saved project renders again: not over the tracks without --force.
-    let project = "2024-05-04 The Band flac/2024-05-04 The Band.ttproj";
+    let project = "band2024-05-04/2024-05-04 The Band.ttproj";
     let (ok, out) = taper_env(&["render", project], d, &cfg);
     assert!(!ok && out.contains("--force"), "{out}");
     let (ok, out) = taper_env(&["render", project, "--force"], d, &cfg);
     assert!(ok, "{out}");
-    let (ok, out) = taper_env(&["render", project, "-f", "wav", "-d", "wavs", "--no-project"], d, &cfg);
+    // Another folder, format and names: titles only when the pattern asks.
+    let (ok, out) = taper_env(
+        &["render", project, "-f", "wav", "-d", "wavs", "--no-project", "-n", "{track}_{title}", "--extra", "sbd"],
+        d,
+        &cfg,
+    );
     assert!(ok, "{out}");
-    assert!(d.join("wavs/01 Intro.wav").exists() && !d.join("wavs/2024-05-04 The Band.ttproj").exists(), "{out}");
+    assert!(d.join("wavs/01_intro.wav").exists() && !d.join("wavs/2024-05-04 The Band.ttproj").exists(), "{out}");
+    // A Name extra, set numbers and the format in the folder name.
+    let (ok, out) = taper_env(
+        &[
+            "render",
+            project,
+            "--extra",
+            "sbd",
+            "--set-numbers",
+            "--folder",
+            "{abbr}{date}{extra}.{format}",
+            "--dry-run",
+        ],
+        d,
+        &cfg,
+    );
+    assert!(ok, "{out}");
+    assert!(out.contains("band2024-05-04sbd.flac16") && out.contains("band2024-05-04sbds1t02.flac"), "{out}");
     // A project's splits are its own.
     let (ok, out) = taper_env(&["render", project, "--at", "0:01"], d, &cfg);
     assert!(!ok && out.contains("are for audio files"), "{out}");
@@ -579,7 +600,8 @@ fn render_trims_the_head_and_tail() {
     let d = dir.path();
     write_cd_wav(&d.join("show.wav"), 176400 * 6, 3);
     let args = [
-        "render", "show.wav", "--at", "0:03", "--start", "0:01", "--end", "0:05", "-f", "wav", "-d", "out", "-n", "%n",
+        "render", "show.wav", "--at", "0:03", "--start", "0:01", "--end", "0:05", "-f", "wav", "-d", "out", "-n",
+        "{track}",
     ];
     let (ok, out) = taper_env(&[&args[..], &["--dry-run"]].concat(), d, &cfg);
     assert!(ok, "{out}");

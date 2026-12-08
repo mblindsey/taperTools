@@ -371,6 +371,12 @@ impl Drive for DemoDrive {
     }
 }
 
+/// A folder of CD-quality WAVs as a disc, the way the demo drive plays
+/// [`DEMO_ENV`]'s folder (the demo burner's discs are read back this way).
+pub fn open_demo_folder(dir: &Path) -> Result<Box<dyn Drive>> {
+    Ok(Box::new(DemoDrive::open(dir)?))
+}
+
 /// Opens a drive by its [`DriveInfo::path`].
 pub fn open(path: &str) -> Result<Box<dyn Drive>> {
     if path == DEMO_PATH {
@@ -503,7 +509,7 @@ pub struct ReadReport {
 /// CRC32s of byte ranges of a stream fed in order from its start, with
 /// silence for whatever a range has before the stream's start or after its
 /// end (as [`fill`] gives the tracks).
-struct RangeCrcs {
+pub(crate) struct RangeCrcs {
     /// Start (may be negative) and length of each range, in bytes.
     ranges: Vec<(i64, u64)>,
     hashers: Vec<crc32fast::Hasher>,
@@ -512,7 +518,7 @@ struct RangeCrcs {
 }
 
 impl RangeCrcs {
-    fn new(ranges: &[(i64, u64)]) -> RangeCrcs {
+    pub(crate) fn new(ranges: &[(i64, u64)]) -> RangeCrcs {
         RangeCrcs {
             ranges: ranges.to_vec(),
             hashers: vec![crc32fast::Hasher::new(); ranges.len()],
@@ -530,7 +536,7 @@ impl RangeCrcs {
     }
 
     /// Feeds stream bytes `[pos, pos + data.len())`.
-    fn feed(&mut self, pos: u64, data: &[u8]) {
+    pub(crate) fn feed(&mut self, pos: u64, data: &[u8]) {
         for (i, &(start, len)) in self.ranges.iter().enumerate() {
             let h = &mut self.hashers[i];
             if self.done[i] == 0 && start < 0 {
@@ -548,7 +554,7 @@ impl RangeCrcs {
     }
 
     /// The CRCs, with silence for what the stream didn't reach.
-    fn finish(self) -> Vec<u32> {
+    pub(crate) fn finish(self) -> Vec<u32> {
         self.hashers
             .into_iter()
             .zip(self.ranges.iter().zip(self.done))
@@ -626,6 +632,24 @@ fn flush_cache(drive: &mut dyn Drive, near: u32, first: u32, end: u32, sectors: 
         at += n;
     }
     failed
+}
+
+/// CRC32s of byte ranges of a file (as [`RangeCrcs`]: silence outside it).
+pub(crate) fn file_range_crcs(f: &mut File, ranges: &[(i64, u64)]) -> Result<Vec<u32>> {
+    let io = |e: std::io::Error| Error::msg(format!("temporary file: {e}"));
+    let mut crcs = RangeCrcs::new(ranges);
+    f.seek(SeekFrom::Start(0)).map_err(io)?;
+    let mut buf = vec![0u8; 1 << 20];
+    let mut pos = 0u64;
+    loop {
+        let n = f.read(&mut buf).map_err(io)?;
+        if n == 0 {
+            break;
+        }
+        crcs.feed(pos, &buf[..n]);
+        pos += n as u64;
+    }
+    Ok(crcs.finish())
 }
 
 /// Reads sectors `first..end` into `out` (from its start), as

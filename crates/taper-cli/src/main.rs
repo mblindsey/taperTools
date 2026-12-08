@@ -14,7 +14,6 @@ use taper_core::checksum::{self, ChecksumKind, Status};
 use taper_core::flac::{FlacOptions, VerifyOutcome};
 use taper_core::infofile;
 use taper_core::naming::{self, ShowDate, ShowName, YearStyle};
-use taper_core::online;
 use taper_core::ops::{self, BreakShift, CmpResult, FixOptions, OutputSpec, SplitNames};
 use taper_core::profile::{Profile, Store};
 use taper_core::setlists::{self, Keys, Options as SetlistOptions};
@@ -244,7 +243,7 @@ enum Cmd {
     /// Look up a band's taper abbreviation (gd, ph, wsp...)
     Abbr {
         band: String,
-        /// Ask the Live Music Archive when the band isn't in your or the built-in list
+        /// Ask the etree wiki's list, then the Live Music Archive, when the band isn't in your or the built-in list
         #[arg(long)]
         online: bool,
         /// Save this abbreviation for the band in your own list
@@ -299,6 +298,9 @@ enum Cmd {
     Integrate(IntegrateCmd),
     /// Rip a CD of live music (such as a traded CD-R) securely: every sector read twice, re-read where it differs
     Rip(RipArgs),
+    /// Burn a show to an audio CD disc-at-once, exactly as planned (gaps, hidden audio before track 1, flags,
+    /// CD-Text, write offset), then read it back and check every track
+    Burn(BurnArgs),
     /// Copy shows off a data disc (CD-R, DVD, BD-R of .shn/.flac/... files), retrying unreadable
     /// sectors, then check the copies against the shows' .md5/.ffp/.st5/.sfv files; or write out the
     /// tracks of an audio CD image (BIN/CUE)
@@ -456,9 +458,23 @@ struct RenderArgs {
     /// A text file with one track name per line (end a name with > for a segue)
     #[arg(long)]
     titles: Option<PathBuf>,
-    /// File names: %n track number, %t title, %p performer (default "%n %t")
+    /// Track file names, as wildcards: {abbr} {date} {extra} {disc} {set} {track} {title} {artist}
+    /// (default "{abbr}{date}{extra}{disc}{set}t{track}", which gives goose2026-11-04t01)
     #[arg(short = 'n', long)]
     names: Option<String>,
+    /// The show folder's name, as wildcards (default "{abbr}{date}{extra}"; {format} adds flac16 or flac24).
+    /// Not used with --dir, which names the folder itself
+    #[arg(long)]
+    folder: Option<String>,
+    /// The band's abbreviation for file and folder names (default: your list, the built-in list, or initials)
+    #[arg(long)]
+    abbr: Option<String>,
+    /// The Name extra: what goes after the date in file and folder names (early, late, a mic name)
+    #[arg(long)]
+    extra: Option<String>,
+    /// Put set numbers in track names (s1t01), counting tracks from 01 in each set
+    #[arg(long)]
+    set_numbers: bool,
     /// The band or performer (for the tags, the info file and the folder name)
     #[arg(long)]
     artist: Option<String>,
@@ -474,7 +490,7 @@ struct RenderArgs {
     /// Taper profile to fill in source, lineage and taper (default: the project's, or your default)
     #[arg(short = 'P', long)]
     profile: Option<String>,
-    /// Output folder (default: the project's, or a folder named after the show next to the recording)
+    /// Output folder, used as named (default: the project's, or a folder named by --folder next to the recording)
     #[arg(short = 'd', long)]
     dir: Option<PathBuf>,
     /// Output format: flac, wav, aiff, wv, ape, shn, tta, alac, or (for listening copies) mp3, ogg, opus
@@ -848,6 +864,47 @@ struct RipArgs {
     out: OutArgs,
 }
 
+#[derive(Args)]
+struct BurnArgs {
+    /// A cue sheet (gaps, hidden audio, flags and CD-Text as it says), or audio files in track order (CD quality:
+    /// 16-bit, 44.1 kHz stereo). SBE marks in files are kept seamless
+    #[arg(required_unless_present = "list")]
+    inputs: Vec<PathBuf>,
+    /// List the CD writers and exit
+    #[arg(long)]
+    list: bool,
+    /// The burner: /dev/sr0 (Linux), as --list shows (macOS), D: (Windows). Default: the first one found
+    #[arg(long)]
+    drive: Option<String>,
+    /// Write speed, e.g. 8 for 8x (default: as the drive chooses)
+    #[arg(long)]
+    speed: Option<u16>,
+    /// Go through the whole burn with the laser off, to check the drive and disc (not on Windows)
+    #[arg(long)]
+    simulate: bool,
+    /// Blank a used CD-RW first (only its table of contents; see --blank-full)
+    #[arg(long)]
+    blank: bool,
+    /// Blank a used CD-RW first, all of it (slower)
+    #[arg(long, conflicts_with = "blank")]
+    blank_full: bool,
+    /// The burner's write offset correction in samples, as a verify finds it. Saved for next time
+    #[arg(long, allow_hyphen_values = true)]
+    write_offset: Option<i32>,
+    /// Don't read the disc back to check it
+    #[arg(long)]
+    no_verify: bool,
+    /// Don't write CD-Text (the names from the cue sheet or the files' tags)
+    #[arg(long)]
+    no_cd_text: bool,
+    /// Plan the disc, print its layout and exit without burning
+    #[arg(long)]
+    dry_run: bool,
+    /// Also write the burn log to this file
+    #[arg(long)]
+    log: Option<PathBuf>,
+}
+
 #[derive(Clone, Copy, clap::ValueEnum)]
 enum RecoveryArg {
     Normal,
@@ -1088,6 +1145,112 @@ fn rip_cmd(a: RipArgs) -> Result<bool> {
     let report = rip::rip(drive.as_mut(), &opts, &mut progress, &|| false)?;
     println!("{}", report.log_text);
     println!("Tracks, log and cue sheet in {}", report.folder.display());
+    Ok(report.ok)
+}
+
+fn burn_cmd(a: BurnArgs) -> Result<bool> {
+    use taper_core::burn::{self, BurnOptions, WriteOptions};
+    use taper_core::rip::{self, Progress};
+    let burners = burn::burners();
+    if a.list {
+        if burners.is_empty() {
+            println!("No CD writers found.");
+        }
+        for b in &burners {
+            println!("{:<14} {}", b.path, b.name);
+        }
+        return Ok(true);
+    }
+    let plan = burn::plan(&a.inputs)?;
+    let problems = plan.problems();
+    if a.dry_run || !problems.is_empty() {
+        println!("{}", plan.describe());
+        for p in &problems {
+            eprintln!("error: {p}");
+        }
+        return Ok(problems.is_empty());
+    }
+    let path = match a.drive.clone().or_else(|| burners.first().map(|d| d.path.clone())) {
+        Some(p) => p,
+        None => bail!("no CD writer found (name one with --drive)"),
+    };
+    // The read offset (for verifying) is kept by the drive's name as the
+    // ripper sees it, where it can open the drive by the same path.
+    let reader_name = rip::open(&path).ok().map(|d| d.name());
+    let mut burner = burn::open(&path)?;
+    let name = burner.name();
+    let mut store = Store::load()?;
+    let write_offset = match a.write_offset {
+        Some(o) => {
+            if store.write_offsets.get(&name) != Some(&o) {
+                store.write_offsets.insert(name.clone(), o);
+                store.save()?;
+            }
+            o
+        }
+        None => store.write_offsets.get(&name).copied().unwrap_or(0),
+    };
+    let read_offset = reader_name
+        .as_ref()
+        .and_then(|n| store.drive_offsets.get(n))
+        .or_else(|| store.drive_offsets.get(&name))
+        .copied();
+    if read_offset.is_none() && !a.no_verify {
+        eprintln!(
+            "note: the read offset of {name} isn't set (taper rip --offset N), so verifying assumes 0 and may \
+             report a shift that is really the read offset."
+        );
+    }
+    let opts = BurnOptions {
+        write: WriteOptions { speed: a.speed, simulate: a.simulate, cd_text: !a.no_cd_text },
+        write_offset,
+        blank: if a.blank {
+            Some(true)
+        } else if a.blank_full {
+            Some(false)
+        } else {
+            None
+        },
+        verify: !a.no_verify,
+        read_offset: read_offset.unwrap_or(0),
+    };
+    // One line per stage, its percentage rewritten in place.
+    let (mut last_stage, mut shown) = (String::new(), None);
+    let mut progress = |p: Progress| match p {
+        Progress::Stage(s) => {
+            if shown.take().is_some() {
+                eprintln!();
+            }
+            eprintln!("{s}...");
+            last_stage = s;
+        }
+        Progress::Sectors(d, t) => {
+            if let Some(pc) = (d * 100).checked_div(t).filter(|&pc| shown != Some(pc)) {
+                eprint!("\r  {last_stage}: {pc:>3}%");
+                shown = Some(pc);
+            }
+        }
+        Progress::Note(n) => {
+            if shown.take().is_some() {
+                eprintln!();
+            }
+            eprintln!("  {n}");
+        }
+    };
+    let report = burn::burn(burner.as_mut(), &plan, &opts, &mut progress, &|| false);
+    if shown.is_some() {
+        eprintln!();
+    }
+    let report = report?;
+    println!("{}", report.log_text);
+    if let Some(p) = &a.log {
+        std::fs::write(p, &report.log_text).map_err(|e| anyhow!("{}: {e}", p.display()))?;
+    }
+    if let Some(w) = report.verify.as_ref().and_then(|v| v.suggested_write_offset) {
+        if w != write_offset {
+            println!("To burn exactly with {name}, add --write-offset {w} (it's then saved for next time).");
+        }
+    }
     Ok(report.ok)
 }
 
@@ -1400,6 +1563,7 @@ fn run(cmd: Cmd) -> Result<bool> {
         Cmd::Skt(c) => skt_cmd(c),
         Cmd::Integrate(c) => integrate_cmd(c),
         Cmd::Rip(a) => rip_cmd(a),
+        Cmd::Burn(a) => burn_cmd(a),
         Cmd::Import(a) => import_cmd(a),
     }
 }
@@ -2536,9 +2700,20 @@ fn render_project(a: &RenderArgs) -> Result<taper_core::project::Project> {
         (&mut show.date, &a.date),
         (&mut show.venue, &a.venue),
         (&mut show.city, &a.city),
+        (&mut show.abbr, &a.abbr),
+        (&mut show.name_extra, &a.extra),
     ] {
         if let Some(v) = v {
             *field = v.clone();
+        }
+    }
+    if show.abbr.trim().is_empty() && !show.artist.trim().is_empty() {
+        // Your own list first; the core falls back to the built-in list
+        // and the band's initials.
+        if let Ok(store) = Store::load() {
+            if let Some((x, _)) = taper_core::bands::resolve_offline(&store, &show.artist) {
+                show.abbr = x;
+            }
         }
     }
     let r = &mut p.render;
@@ -2570,8 +2745,12 @@ fn render_project(a: &RenderArgs) -> Result<taper_core::project::Project> {
         };
     }
     if let Some(n) = &a.names {
-        r.file_names = n.clone();
+        r.naming.file_names = n.clone();
     }
+    if let Some(f) = &a.folder {
+        r.naming.folder_names = f.clone();
+    }
+    r.naming.set_numbers |= a.set_numbers;
     r.md5 |= a.md5;
     r.ffp &= !a.no_ffp;
     r.cue |= a.write_cue;
@@ -2615,6 +2794,10 @@ fn render_cmd(a: RenderArgs) -> Result<bool> {
         let fmt = taper_core::render::output_format(&p.recording.layout, &opts)?;
         println!("writes:    {}", p.render.format_line(Some(fmt)).unwrap_or_default());
         println!("into:      {}", folder.display());
+        let (errors, warnings) = taper_core::project::name_problems(&p.render.naming, &p.track_paths(&folder));
+        for w in errors.iter().chain(&warnings) {
+            println!("names:     {w}");
+        }
         let marks = p.marks();
         let show_end = p.trim.end_in(rec_frames);
         if p.trim.is_set(rec_frames) {
@@ -3122,22 +3305,11 @@ fn setlist_cmd(
 
 /// Resolve an abbreviation, going online if asked; prints where it came from.
 fn resolve_abbr(store: &Store, band: &str, online_ok: bool) -> Result<(String, &'static str)> {
-    use taper_core::bands::{self, AbbrSource};
-    if let Some((a, src)) = bands::resolve_offline(store, band) {
-        return Ok((a, if src == AbbrSource::Yours { "your list" } else { "built-in list" }));
+    let (a, src, notes) = taper_core::bands::resolve(store, band, online_ok);
+    for n in notes {
+        eprintln!("note: {n}");
     }
-    if online_ok {
-        match online::lookup_lma_band(band) {
-            Ok(Some(b)) => {
-                if let Some(a) = b.abbreviation {
-                    return Ok((a, "Live Music Archive"));
-                }
-            }
-            Ok(None) => eprintln!("note: {band} has no Live Music Archive collection"),
-            Err(e) => eprintln!("warning: Live Music Archive lookup failed: {e:#}"),
-        }
-    }
-    Ok((bands::initials(band), "initials (not an established abbreviation)"))
+    Ok((a, src.label()))
 }
 
 fn abbr_cmd(band: &str, online_ok: bool, set: Option<String>) -> Result<bool> {
