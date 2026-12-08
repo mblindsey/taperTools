@@ -11,7 +11,7 @@ rust-version.workspace = true
 libflac-sys = { version = "0.3.4", default-features = false, features = ["build-flac"] }
 md-5 = "0.10"
 sha1 = "0.10"
-sha2 = "0.10"
+sha2 = "0.11"
 crc32fast = "1"
 thiserror = "2"
 oxideav-shorten = { version = "0.0.4", default-features = false }
