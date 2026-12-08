@@ -1,0 +1,290 @@
+//! The About window: which version and build this is, where the source code
+//! lives, the copyright and license notices the GPL asks an interactive
+//! program to show, and plain-language privacy and warranty notes.
+//!
+//! It opens from Help › About TaperTools on every platform. On macOS the
+//! app menu's own "About TaperTools" shows the system's About panel instead,
+//! which reads the version, build, copyright and Credits.html from the app
+//! bundle that CI builds (see `macos-universal-gui` in `.github/workflows/ci.yml`).
+
+use eframe::egui;
+
+use crate::help::HelpExt;
+
+/// The copyright line, shown here, in the macOS About panel and in the guide.
+pub const COPYRIGHT: &str = "Copyright © 2026 the TaperTools contributors";
+const LICENSE: &str = include_str!("../../../LICENSE");
+const NOTICES: &str = include_str!("../../../THIRD_PARTY_NOTICES.md");
+const REPO: &str = env!("CARGO_PKG_REPOSITORY");
+
+/// Which version and build of TaperTools this is.
+#[derive(Clone, Debug)]
+pub struct BuildInfo {
+    pub version: &'static str,
+    /// The commit it was built from: set when GitHub Actions built it.
+    pub commit: Option<&'static str>,
+    /// The branch or tag GitHub Actions built (`v0.1.9`, `main`, `64/merge`).
+    pub git_ref: Option<&'static str>,
+    pub os: &'static str,
+    pub arch: &'static str,
+    pub debug: bool,
+}
+
+impl BuildInfo {
+    /// This program's own build.
+    pub fn current() -> BuildInfo {
+        BuildInfo {
+            version: env!("CARGO_PKG_VERSION"),
+            commit: option_env!("GITHUB_SHA").filter(|s| !s.is_empty()),
+            git_ref: option_env!("GITHUB_REF_NAME").filter(|s| !s.is_empty()),
+            os: std::env::consts::OS,
+            arch: std::env::consts::ARCH,
+            debug: cfg!(debug_assertions),
+        }
+    }
+
+    /// The commit, shortened the way GitHub shows it.
+    pub fn short_commit(&self) -> Option<&'static str> {
+        self.commit.map(|c| &c[..c.len().min(7)])
+    }
+
+    /// "macOS, Apple Silicon", "Windows, x86-64"...
+    pub fn platform(&self) -> String {
+        let os = match self.os {
+            "macos" => "macOS",
+            "windows" => "Windows",
+            "linux" => "Linux",
+            o => o,
+        };
+        let arch = match (self.os, self.arch) {
+            ("macos", "aarch64") => "Apple Silicon",
+            ("macos", "x86_64") => "Intel",
+            (_, "x86_64") => "x86-64",
+            (_, "aarch64") => "ARM64",
+            (_, a) => a,
+        };
+        format!("{os}, {arch}")
+    }
+
+    /// The build line under the version: "Build 1e09173 · macOS, Apple Silicon".
+    pub fn build_line(&self) -> String {
+        let build = match self.short_commit() {
+            Some(c) => format!("Build {c}"),
+            None => "Built from source".to_string(),
+        };
+        let debug = if self.debug { " · debug build" } else { "" };
+        format!("{build} · {}{debug}", self.platform())
+    }
+
+    /// Everything above on one line, to paste into a bug report.
+    pub fn summary(&self) -> String {
+        format!("TaperTools {} ({})", self.version, self.build_line())
+    }
+
+    /// The tag or commit to link the source at: the release's tag, the
+    /// commit it was built from, or `main` for a build made elsewhere.
+    pub fn source_ref(&self) -> String {
+        match (self.git_ref, self.commit) {
+            (Some(r), _) if r.starts_with('v') && r[1..] == *self.version => r.to_string(),
+            (_, Some(c)) => c.to_string(),
+            _ => "main".to_string(),
+        }
+    }
+
+    /// A file of the source code, at this build's version.
+    pub fn source_url(&self, path: &str) -> String {
+        format!("{REPO}/blob/{}/{path}", self.source_ref())
+    }
+
+    /// This version's release notes: its release page for a release build.
+    pub fn release_notes_url(&self) -> String {
+        match self.git_ref {
+            Some(r) if r.starts_with('v') && r[1..] == *self.version => format!("{REPO}/releases/tag/{r}"),
+            _ => self.source_url("CHANGELOG.md"),
+        }
+    }
+}
+
+/// Which notice text the window is showing, if any.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Showing {
+    #[default]
+    Nothing,
+    License,
+    Notices,
+}
+
+pub struct AboutState {
+    pub open: bool,
+    pub build: BuildInfo,
+    pub showing: Showing,
+}
+
+impl Default for AboutState {
+    fn default() -> Self {
+        AboutState { open: false, build: BuildInfo::current(), showing: Showing::Nothing }
+    }
+}
+
+/// Plain-language privacy note. It describes what the code does: keep it
+/// true when anything that goes online, or stores keys, changes.
+pub const PRIVACY: &str = "TaperTools collects nothing about you. It has no account, no \
+analytics, no ads and no tracking, and it doesn't check for updates on its own.\n\n\
+It goes online only when you ask it to: to look up a setlist (setlist.fm, phish.net and \
+other fan sites), to find a band on archive.org or upload a show there, or to open a link \
+like the ones above in your web browser. Each request carries only what that lookup or \
+upload needs, and that site's own privacy policy covers it.\n\n\
+Your settings, taper profiles and projects stay on this computer. archive.org keys are kept \
+in the system's keychain; setlist site API keys are kept with your taper profiles. Plugins \
+you load are other people's programs, with their own rules.";
+
+/// Plain-language warranty and sharing note. Not an agreement: the GPL is
+/// TaperTools' only license.
+pub const NO_WARRANTY: &str = "There's no separate user agreement to accept. The GNU GPL is \
+TaperTools' only license, and you don't need to accept it to run the program, only to share \
+or change it.\n\n\
+TaperTools comes with no warranty, to the extent the law allows (see sections 15 and 16 of \
+the license). Keep your masters, and back them up before you process them.\n\n\
+What you share is up to you: follow the band's taping and trading policy, and the rules of \
+the sites you upload to, such as archive.org's terms of use and the Live Music Archive's \
+rules.";
+
+/// Draws the About window while it's open.
+pub fn window(ctx: &egui::Context, state: &mut AboutState) {
+    if !state.open {
+        return;
+    }
+    let mut open = true;
+    egui::Window::new("About TaperTools")
+        .open(&mut open)
+        .collapsible(false)
+        .resizable(false)
+        .default_width(480.0)
+        .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 60.0))
+        .show(ctx, |ui| contents(ui, state));
+    if !open || ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+        state.open = false;
+        state.showing = Showing::Nothing;
+    }
+}
+
+fn contents(ui: &mut egui::Ui, state: &mut AboutState) {
+    let b = &state.build;
+    ui.set_width(480.0);
+    ui.vertical_centered(|ui| {
+        ui.heading(egui::RichText::new("TaperTools").strong().size(24.0));
+        ui.label("Gets concert tapes ready to share.");
+        ui.add_space(6.0);
+        ui.label(egui::RichText::new(format!("Version {}", b.version)).strong());
+        ui.weak(b.build_line());
+        if ui.small_button("Copy version info").help("about.copy").clicked() {
+            ui.ctx().copy_text(b.summary());
+        }
+    });
+    ui.add_space(8.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.hyperlink_to("Source code on GitHub", REPO).help("about.source");
+        ui.label("·");
+        ui.hyperlink_to("Release notes", b.release_notes_url()).help("about.release_notes");
+        ui.label("·");
+        ui.hyperlink_to("Report a problem", format!("{REPO}/issues")).help("about.issues");
+        ui.label("·");
+        ui.hyperlink_to("User guide", crate::help::docs_url()).help("about.guide");
+    });
+    ui.separator();
+    ui.label(COPYRIGHT);
+    ui.label(
+        "TaperTools is free software: you can share it and change it under the GNU General Public \
+         License, version 3 or (at your option) any later version. It comes with ABSOLUTELY NO \
+         WARRANTY.",
+    );
+    ui.horizontal(|ui| {
+        let mut toggle = |ui: &mut egui::Ui, label: &str, key: &str, which: Showing| {
+            let on = state.showing == which;
+            if ui.selectable_label(on, label).help(key).clicked() {
+                state.showing = if on { Showing::Nothing } else { which };
+            }
+        };
+        toggle(ui, "License", "about.license", Showing::License);
+        toggle(ui, "Third-party notices", "about.notices", Showing::Notices);
+        ui.hyperlink_to("All license texts online", state.build.source_url("THIRD_PARTY_LICENSES.html"))
+            .help("about.notices");
+    });
+    let text = match state.showing {
+        Showing::Nothing => None,
+        Showing::License => Some(LICENSE),
+        Showing::Notices => Some(NOTICES),
+    };
+    if let Some(text) = text {
+        egui::ScrollArea::vertical().max_height(240.0).auto_shrink([false, true]).show(ui, |ui| {
+            ui.label(egui::RichText::new(text).monospace().size(11.0));
+        });
+    }
+    ui.separator();
+    egui::CollapsingHeader::new("Privacy").id_salt("about-privacy").show(ui, |ui| {
+        ui.label(PRIVACY);
+    });
+    egui::CollapsingHeader::new("No warranty, and sharing responsibly").id_salt("about-terms").show(ui, |ui| {
+        ui.label(NO_WARRANTY);
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn release() -> BuildInfo {
+        BuildInfo {
+            version: "0.1.9",
+            commit: Some("1e091731234567890abcdef1234567890abcdef0"),
+            git_ref: Some("v0.1.9"),
+            os: "macos",
+            arch: "aarch64",
+            debug: false,
+        }
+    }
+
+    #[test]
+    fn release_build_links_its_tag() {
+        let b = release();
+        assert_eq!(b.build_line(), "Build 1e09173 · macOS, Apple Silicon");
+        assert_eq!(b.summary(), "TaperTools 0.1.9 (Build 1e09173 · macOS, Apple Silicon)");
+        assert_eq!(b.source_url("LICENSE"), "https://github.com/mblindsey/tapertools/blob/v0.1.9/LICENSE");
+        assert_eq!(b.release_notes_url(), "https://github.com/mblindsey/tapertools/releases/tag/v0.1.9");
+    }
+
+    #[test]
+    fn main_build_links_its_commit() {
+        let b = BuildInfo { git_ref: Some("main"), os: "windows", arch: "x86_64", ..release() };
+        assert_eq!(b.build_line(), "Build 1e09173 · Windows, x86-64");
+        assert_eq!(
+            b.release_notes_url(),
+            "https://github.com/mblindsey/tapertools/blob/1e091731234567890abcdef1234567890abcdef0/CHANGELOG.md"
+        );
+    }
+
+    #[test]
+    fn local_build_links_main() {
+        let b = BuildInfo { commit: None, git_ref: None, os: "linux", arch: "aarch64", debug: true, ..release() };
+        assert_eq!(b.build_line(), "Built from source · Linux, ARM64 · debug build");
+        assert_eq!(b.source_url("LICENSE"), "https://github.com/mblindsey/tapertools/blob/main/LICENSE");
+    }
+
+    #[test]
+    fn current_build_is_this_version() {
+        assert_eq!(BuildInfo::current().version, env!("CARGO_PKG_VERSION"));
+        assert!(LICENSE.contains("GNU GENERAL PUBLIC LICENSE"));
+        assert!(NOTICES.starts_with("# Third-party notices"));
+    }
+
+    /// The macOS About panel and the guide carry the same copyright line.
+    #[test]
+    fn copyright_matches_the_mac_bundle_and_guide() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        for f in [".github/workflows/ci.yml", "docs/src/licenses.md", "README.md"] {
+            let text = std::fs::read_to_string(root.join(f)).unwrap().replace('\n', " ");
+            let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+            assert!(text.contains(COPYRIGHT), "{f} doesn't say {COPYRIGHT:?}");
+        }
+    }
+}

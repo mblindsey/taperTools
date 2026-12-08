@@ -19,6 +19,7 @@ use taper_core::tags::{self, TagSet, WriteMode};
 use taper_core::util::{expand_inputs, natural_sort_paths};
 use taper_core::{infofile, OutputFormat};
 
+mod about;
 mod art;
 mod burn;
 mod cd;
@@ -339,6 +340,8 @@ struct App {
     /// Hides the mouse from egui while another app is in front, so no
     /// tooltips pop up behind it.
     background_pointer: help::BackgroundPointer,
+    /// The About window (Help › About TaperTools).
+    about: about::AboutState,
 }
 
 impl App {
@@ -421,6 +424,7 @@ impl App {
             open_section: None,
             layout: Default::default(),
             background_pointer: Default::default(),
+            about: Default::default(),
         }
     }
 
@@ -624,9 +628,25 @@ impl eframe::App for App {
                     ui.selectable_value(&mut self.tab, t, name).help(t.help_key());
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("Help").help("app.help").clicked() {
-                        help::open(&ctx, self.tab.help_key());
-                    }
+                    ui.menu_button("Help", |ui| {
+                        let guide = if cfg!(target_os = "macos") { "Cmd+?" } else { "F1" };
+                        if ui.add(egui::Button::new("TaperTools guide").shortcut_text(guide)).help("app.help").clicked()
+                        {
+                            help::open(&ctx, self.tab.help_key());
+                        }
+                        if ui.button("Keyboard shortcuts").help("app.keyboard").clicked() {
+                            help::open(&ctx, "app.keyboard");
+                        }
+                        if ui.button("Report a problem").help("about.issues").clicked() {
+                            ctx.open_url(egui::OpenUrl::new_tab(concat!(env!("CARGO_PKG_REPOSITORY"), "/issues")));
+                        }
+                        ui.separator();
+                        if ui.button("About TaperTools").help("app.about").clicked() {
+                            self.about.open = true;
+                        }
+                    })
+                    .response
+                    .help("app.help_menu");
                     ui.separator();
                     if ui.button("Save project as…").help("project.save_as").clicked() {
                         self.save_project_as();
@@ -697,6 +717,7 @@ impl eframe::App for App {
             ctx.request_repaint_after(std::time::Duration::from_millis(15));
         }
         self.fx_window(&ctx);
+        about::window(&ctx, &mut self.about);
         self.layout.track_window(&ctx);
         self.layout.save_if_changed();
         help::end_frame(&ctx, self.tab.help_key());

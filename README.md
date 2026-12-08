@@ -404,7 +404,16 @@ to main releases nothing. Pushing a `v*` tag by hand still works too.
 ## License
 
 TaperTools is free software under the GNU General Public License, version 3
-or later (GPL-3.0-or-later). See [LICENSE](LICENSE).
+or later (GPL-3.0-or-later). See [LICENSE](LICENSE). Copyright © 2026 the
+TaperTools contributors.
+
+In the desktop app, **Help › About TaperTools** shows the version and build,
+links to this repository, and the license, third-party notices, privacy
+note and no-warranty note, which the guide also has
+([About, license and privacy](https://mblindsey.github.io/taperTools/licenses.html)).
+In short: TaperTools collects nothing about you and goes online only when
+you ask it to (a setlist lookup, an archive.org upload, a link). There's no
+separate user agreement; the GPL is its only license.
 
 It includes code from other open-source projects, all under licenses that
 allow this: libFLAC, libogg, libvorbis (aoTuV), libopus and WavPack (BSD),

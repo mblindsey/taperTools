@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Added: About TaperTools
+- **Help › About TaperTools** on every platform: the version and build
+  (commit and platform), with **Copy version info** for bug reports;
+  links to the source code, release notes, issue list and guide; the
+  copyright and GPL notices, with the license and third-party notices
+  readable in the window; and plain-language privacy and no-warranty
+  notes. The **Help** button is now a menu with these, the guide and the
+  keyboard shortcuts.
+- The macOS About panel showed "main" instead of the version. It now shows
+  the version, the build, the copyright and links.
+
 ### Added: burn a CD
 - **Burn a CD** (Tools › Burn a CD, `taper burn`): a show to an audio CD
   in one pass (disc-at-once), exactly as its cue sheet lays it out: gaps

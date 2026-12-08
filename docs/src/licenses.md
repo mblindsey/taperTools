@@ -1,8 +1,31 @@
-# License and credits {#licenses}
+# About, license and privacy {#licenses}
+
+## About TaperTools {#about}
+
+**Help › About TaperTools** shows which version you have and where it came
+from:
+
+- the **version** (such as 0.1.9) and the **build**: the commit it was built
+  from, for copies built by the project, and your platform. **Copy version
+  info** puts all of that on the clipboard, ready to paste into a bug report;
+- links to the **source code** on GitHub, this version's **release notes**,
+  the **issue list** for reporting a problem, and this guide;
+- the copyright and license notices, with buttons that show the **License**
+  and the **Third-party notices** right in the window, with no internet
+  needed;
+- the **Privacy** and **No warranty** notes below.
+
+On a Mac, the TaperTools menu's own **About TaperTools** shows the system's
+About panel instead, with the version, build, copyright and the same links.
+
+![The About window: version and build, links, copyright and license, and the Privacy and No warranty notes](images/about-window.png)
+
+## License {#license}
 
 TaperTools is free software: you can use, share and change it under the
 [GNU General Public License, version 3 or later](https://github.com/mblindsey/tapertools/blob/main/LICENSE).
 Its source code is at <https://github.com/mblindsey/tapertools>.
+Copyright © 2026 the TaperTools contributors.
 
 TaperTools is built on the work of other projects, whose licenses all allow
 this:
@@ -23,6 +46,44 @@ this:
 The full list, with every license text, is in
 [THIRD_PARTY_NOTICES.md](https://github.com/mblindsey/tapertools/blob/main/THIRD_PARTY_NOTICES.md)
 and comes with each release. On the command line, `taper licenses` prints it.
+
+## Privacy {#privacy}
+
+TaperTools collects nothing about you. It has no account, no analytics, no
+ads and no tracking, and it doesn't check for updates on its own.
+
+It goes online only when you ask it to:
+
+- to look up a setlist ([Show info](show-info.md)), from setlist.fm,
+  phish.net or another fan site;
+- to find a band on archive.org or upload a show there
+  ([Upload](upload.md));
+- to open a link (this guide, GitHub) in your web browser.
+
+Each request carries only what that lookup or upload needs, and that site's
+own privacy policy covers it. Your settings, [taper profiles](profiles.md)
+and [projects](projects.md) stay on your computer. archive.org keys are kept
+in the system's keychain (the macOS Keychain, the Windows Credential Manager,
+or GNOME Keyring or KWallet on Linux); setlist site API keys are kept with
+your taper profiles. Plugins you load are other people's programs, with
+their own rules.
+
+## No warranty, and sharing responsibly {#no-warranty}
+
+There's no separate user agreement to accept. The GNU GPL is TaperTools'
+only license, and you don't need to accept it to run the program, only to
+share or change it.
+
+TaperTools comes with no warranty, to the extent the law allows (see
+sections 15 and 16 of the license). Keep your masters, and back them up
+before you process them.
+
+What you share is up to you: follow the band's taping and trading policy,
+and the rules of the sites you upload to, such as archive.org's
+[terms of use](https://archive.org/about/terms.php) and the Live Music
+Archive's rules.
+
+## Credits {#credits}
 
 TaperTools is an independent project. It is not affiliated with xACT,
 Trader's Little Helper, CD Wave, shntool, setlist.fm, phish.net, the Internet
