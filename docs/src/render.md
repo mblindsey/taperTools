@@ -226,7 +226,9 @@ shown when the format is WAV; then they are Broadcast WAVs, and RF64 past
 
 When ticked, files already in the output folder with the same names are
 replaced (useful when rendering again after a fix). When off, Render stops
-rather than write over anything.
+rather than write over anything. A project opened from another folder than
+the one it was saved in comes with this off and no output folder chosen
+(see [Moved folders](projects.md#moved-folders)).
 
 ## Rendering {#rendering}
 

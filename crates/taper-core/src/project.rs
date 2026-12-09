@@ -8,7 +8,7 @@
 //! [`render`] turns a project into finished tracks: the same steps the
 //! app's Render tab and `taper render` take.
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -806,12 +806,29 @@ impl Default for Project {
 
 /// A path saved under `old` base, looked for under `new` when it isn't
 /// where it was (the folder was moved or copied to another computer).
+///
+/// TaperTools saves absolute paths. A relative one (only a hand-made or
+/// someone else's project has them) is taken inside `new`, the project
+/// file's folder, never the current folder, and a path is never followed
+/// out of that folder with `..`: a project from someone else mustn't be
+/// able to pull files from elsewhere on this computer into the tracks.
 pub fn relocate(p: &Path, old: Option<&Path>, new: Option<&Path>) -> PathBuf {
+    let inside = |rest: &Path| rest.components().all(|c| matches!(c, Component::Normal(_) | Component::CurDir));
+    // Relative: inside the project's folder. Rooted paths (`/x`, `C:\x`,
+    // `\\server\x`, and `\x` on Windows) are followed below.
+    if !p.has_root() {
+        let Some(new) = new else { return p.to_path_buf() };
+        return match (inside(p), p.file_name()) {
+            (true, _) => new.join(p),
+            (false, Some(name)) => new.join(name),
+            (false, None) => new.to_path_buf(),
+        };
+    }
     if p.exists() {
         return p.to_path_buf();
     }
-    if let (Some(old), Some(new)) = (old, new) {
-        if let Ok(rest) = p.strip_prefix(old) {
+    if let Some(new) = new {
+        if let Some(rest) = old.and_then(|old| p.strip_prefix(old).ok()).filter(|rest| inside(rest)) {
             let q = new.join(rest);
             if q.exists() {
                 return q;
@@ -826,6 +843,18 @@ pub fn relocate(p: &Path, old: Option<&Path>, new: Option<&Path>) -> PathBuf {
         }
     }
     p.to_path_buf()
+}
+
+/// Whether a project saved in folder `base` is being opened from that same
+/// folder `here` (rather than one that was moved, copied or sent).
+fn same_folder(base: Option<&Path>, here: Option<&Path>) -> bool {
+    let (Some(base), Some(here)) = (base, here) else { return false };
+    let here = if here.as_os_str().is_empty() { Path::new(".") } else { here };
+    let canon = |p: &Path| std::fs::canonicalize(p).ok();
+    match (canon(base), canon(here)) {
+        (Some(a), Some(b)) => a == b,
+        _ => false,
+    }
 }
 
 /// The folder Render makes next to the recording: "date artist venue flac".
@@ -987,7 +1016,21 @@ impl Project {
 
     /// Point every path at where the files are now, for a project file
     /// that was in `base` and is now in `here`.
-    pub fn relocate(&mut self, here: Option<&Path>) {
+    ///
+    /// A project opened from another folder than the one it was saved in
+    /// (moved, copied to another computer, or someone else's) doesn't keep
+    /// the Render output folder, the "make the show folder in" folder or
+    /// Replace files already there: those belong to the computer and
+    /// folder it was saved on, and a project from someone else mustn't be
+    /// able to send the render somewhere else or replace files there.
+    /// Returns true when it did that.
+    pub fn relocate(&mut self, here: Option<&Path>) -> bool {
+        let moved = !same_folder(self.base.as_deref(), here);
+        if moved {
+            self.render.out_dir = None;
+            self.render.save_in = None;
+            self.render.overwrite = false;
+        }
         let old = self.base.clone();
         let fix = |p: &mut PathBuf| *p = relocate(p, old.as_deref(), here);
         self.files.iter_mut().for_each(fix);
@@ -995,6 +1038,7 @@ impl Project {
         if let Some(c) = &mut self.show.cover {
             fix(c);
         }
+        moved
     }
 
     /// The splits, always starting with one at the very beginning.
@@ -1471,7 +1515,7 @@ pub fn render(
     if p.render.save_project {
         // Always brought up to date: it's how this render is done again.
         let mut saved = p.clone();
-        saved.base = Some(folder.clone());
+        saved.base = Some(std::path::absolute(&folder).unwrap_or_else(|_| folder.clone()));
         let path = folder.join(file_name(&p.show, p.recording.first().map(PathBuf::as_path)));
         match crate::util::write_file_replacing(&path, saved.to_text().as_bytes()) {
             Ok(()) => note(Note::Done(format!("saved the project {}", path.display()))),
@@ -1498,6 +1542,58 @@ mod tests {
         // Not found anywhere: left as it was.
         let got = relocate(Path::new("/old/show/b.wav"), Some(Path::new("/old/show")), Some(dir.path()));
         assert_eq!(got, Path::new("/old/show/b.wav"));
+    }
+
+    #[test]
+    fn relocated_paths_stay_in_the_project_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let show = dir.path().join("show");
+        std::fs::create_dir(&show).unwrap();
+        std::fs::write(dir.path().join("private.jpg"), b"x").unwrap();
+        std::fs::write(show.join("private.jpg"), b"y").unwrap();
+        // `..` after the old base isn't followed out of the folder; the
+        // name is looked for next to the project instead.
+        let got = relocate(Path::new("/old/show/../private.jpg"), Some(Path::new("/old/show")), Some(&show));
+        assert_eq!(got, show.join("private.jpg"));
+        // A relative path is inside the project's folder, not the current one.
+        assert_eq!(relocate(Path::new("a.wav"), None, Some(&show)), show.join("a.wav"));
+        assert_eq!(relocate(Path::new("../private.jpg"), None, Some(&show)), show.join("private.jpg"));
+    }
+
+    #[test]
+    fn a_project_from_another_folder_keeps_no_output_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let here = dir.path().join("show");
+        std::fs::create_dir(&here).unwrap();
+        let mut p = Project::default();
+        p.render.out_dir = Some(dir.path().join("elsewhere"));
+        p.render.save_in = Some(dir.path().join("somewhere"));
+        p.render.overwrite = true;
+        // Saved in this folder: everything is kept.
+        let mut same = p.clone();
+        same.base = Some(here.clone());
+        assert!(!same.relocate(Some(&here)));
+        assert!(same.render.out_dir.is_some() && same.render.save_in.is_some() && same.render.overwrite);
+        // Saved somewhere else, or with no folder at all: the output
+        // settings belong to that computer and aren't kept.
+        for base in [Some(dir.path().join("other")), None] {
+            let mut moved = p.clone();
+            moved.base = base;
+            assert!(moved.relocate(Some(&here)));
+            assert_eq!((moved.render.out_dir, moved.render.save_in, moved.render.overwrite), (None, None, false));
+        }
+        // Opened by a relative path from the same folder still counts as the same.
+        let cwd = std::env::current_dir().unwrap();
+        let mut rel = p.clone();
+        rel.base = Some(cwd.clone());
+        assert!(!rel.relocate(Some(Path::new(""))));
+        // Project::open does the same.
+        let mut saved = p.clone();
+        saved.base = Some(dir.path().join("other"));
+        let file = here.join("show.ttproj");
+        std::fs::write(&file, saved.to_text()).unwrap();
+        let opened = Project::open(&file).unwrap();
+        assert_eq!((opened.render.out_dir, opened.render.overwrite), (None, false));
     }
 
     #[test]

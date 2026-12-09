@@ -943,6 +943,34 @@ mod tests {
         }
     }
 
+    /// Noise doesn't compress, so every packet is an escape (raw) packet.
+    /// A last packet of 4095 frames also carries its 32-bit sample count,
+    /// which once ran past the packet buffer and panicked (mono, and the
+    /// 3-, 5- and 7-channel layouts, which have mono elements).
+    #[test]
+    fn incompressible_audio_with_a_long_last_packet_round_trips() {
+        let dir = tempfile::tempdir().unwrap();
+        for (channels, bits) in [(1u16, 16u16), (1, 24), (1, 32), (2, 16), (3, 16), (5, 24), (7, 16)] {
+            let format = PcmFormat::int(44100, channels, bits);
+            let bps = (bits / 8) as usize;
+            let frames = FRAMES_PER_PACKET as usize + 4095;
+            let mut x: u32 = 0x9E37_79B9;
+            let mut data = Vec::with_capacity(frames * channels as usize * bps);
+            for _ in 0..frames * channels as usize {
+                x ^= x << 13;
+                x ^= x >> 17;
+                x ^= x << 5;
+                data.extend_from_slice(&x.to_le_bytes()[..bps]);
+            }
+            let path = dir.path().join(format!("noise-{channels}-{bits}.m4a"));
+            write(&path, format, &data);
+            let mut r = AlacReader::open(&path).unwrap();
+            let mut buf = vec![0u8; data.len() + 8];
+            let n = crate::audio::read_full(&mut r, &mut buf).unwrap();
+            assert_eq!(&buf[..n], &data[..], "{channels} ch, {bits} bits");
+        }
+    }
+
     /// A small valid ALAC file with the `stsz` table's fixed size and
     /// packet count overwritten; padded to `pad_to` bytes.
     fn with_stsz(dir: &Path, fixed: u32, count: u32, pad_to: u64) -> PathBuf {
