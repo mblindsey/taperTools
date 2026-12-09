@@ -1211,20 +1211,33 @@ impl App {
                 let spec = OutputSpec { format: self.convert.format, dir: self.fix_dir.clone(), ..Default::default() };
                 let spec =
                     if spec.format.is_lossy() { OutputSpec { format: OutputFormat::Flac, ..spec } } else { spec };
-                self.start(ctx, "Fix SBEs", move |r| match ops::fix(&files, &opts, &spec) {
-                    Ok(done) => {
-                        for (p, out) in done {
-                            match out {
-                                Some(o) => r.line(format!("FIXED   {} -> {}", p.input.display(), o.display())),
-                                None => r.line(format!("OK      {} (unchanged)", p.input.display())),
-                            }
-                        }
-                        true
-                    }
-                    Err(e) => {
-                        r.line(format!("FAILED  {e}"));
+                // The originals are never replaced here (the guide promises
+                // it): an output folder that is the files' own folder, with
+                // the same format, would write over them.
+                let originals = files.iter().find(|f| ops::same_path(&spec.path_for(f, &opts.suffix), f)).cloned();
+                self.start(ctx, "Fix SBEs", move |r| match originals {
+                    Some(f) => {
+                        r.line(format!(
+                            "FAILED  this would replace {}: choose an output folder other than the files' own",
+                            f.display()
+                        ));
                         false
                     }
+                    None => match ops::fix(&files, &opts, &spec) {
+                        Ok(done) => {
+                            for (p, out) in done {
+                                match out {
+                                    Some(o) => r.line(format!("FIXED   {} -> {}", p.input.display(), o.display())),
+                                    None => r.line(format!("OK      {} (unchanged)", p.input.display())),
+                                }
+                            }
+                            true
+                        }
+                        Err(e) => {
+                            r.line(format!("FAILED  {e}"));
+                            false
+                        }
+                    },
                 });
             }
         });

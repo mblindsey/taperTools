@@ -281,14 +281,21 @@ fn open_cd(path: &Path) -> Result<Box<dyn crate::audio::PcmRead>> {
 
 /// The file a cue sheet names, or one beside it with the same name and
 /// another audio extension (a cue made for WAVs, with the show now in FLAC).
+///
+/// Only files in the cue sheet's folder (or below it) are used, as with
+/// checksum files: a cue sheet from someone else can't name `../..` or an
+/// absolute path and get audio from elsewhere on the computer burned.
 fn find_cue_file(dir: &Path, name: &str) -> Result<PathBuf> {
-    let p = dir.join(name);
+    let Some(p) = crate::util::find_listed(dir, name) else {
+        return Err(Error::msg(format!("the cue sheet names {name:?}, which isn't in the cue sheet's folder")));
+    };
     if p.is_file() {
         return Ok(p);
     }
-    let stem = Path::new(name).file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    let stem = p.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    let folder = p.parent().unwrap_or(dir);
     for ext in crate::audio::AUDIO_EXTENSIONS {
-        let q = dir.join(format!("{stem}.{ext}"));
+        let q = folder.join(format!("{stem}.{ext}"));
         if q.is_file() {
             return Ok(q);
         }
@@ -1104,16 +1111,9 @@ pub fn verify(
     let want_ranges: Vec<(i64, u64)> = ranges.iter().map(|r| clip(r.1, r.2)).collect();
     let read_ranges: Vec<(i64, u64)> = want_ranges.iter().map(|&(s, len)| (s + shift, len)).collect();
     let dir = tempfile_dir()?;
-    static RUN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    let run = RUN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let tmp_path = dir.join(format!(".tapertools-verify-{}-{run}.raw", std::process::id()));
-    let mut f = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .open(&tmp_path)
-        .map_err(|e| Error::msg(format!("{}: {e}", tmp_path.display())))?;
+    // Made exclusively under a name no one can guess: the temporary folder
+    // is shared with other users on macOS and Linux.
+    let (tmp_path, mut f) = crate::util::create_exclusive(&dir, ".tapertools-verify-", ".raw")?;
     struct Remove(PathBuf);
     impl Drop for Remove {
         fn drop(&mut self) {

@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Security: temporary files, cue sheets and Fix SBEs
+- Burn's read-back check, CD ripping, burning on Windows and the Windows
+  right-click menu installer make their temporary files exclusively,
+  under names no one can guess, readable only by you on macOS and Linux.
+  Before, the check's file in the shared temporary folder had a
+  predictable name and would follow a link another user left there.
+- Burning from a cue sheet uses only files in the cue sheet's folder (or
+  below it), like checksum files: a cue sheet from someone else can't
+  name a file elsewhere on the computer and have it burned.
+- On Windows, the right-click menus use Windows' own `reg.exe` by its full
+  path, never one in TaperTools' folder.
+- Tools › Fix SBEs refuses an output folder that would replace the
+  originals, as the guide promised. `taper fix` in place still needs
+  `--force`, and the fix now refuses to replace any existing file,
+  originals included, without it.
+
 ### Security: dependency advisories
 - serde_json updated to 1.0.157 (and serde to 1.0.230, replacing a yanked
   release). serde_json 1.0.154 could run out of stack on crafted JSON

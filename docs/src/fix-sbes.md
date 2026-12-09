@@ -44,7 +44,9 @@ without changing anything.
 ## Fixing {#fixing}
 
 Choose an **Output folder** first; it's required so your originals are never
-overwritten. Then press **Fix**. Files that needed fixing are written to the
+overwritten. Fix refuses to start if the output folder is the files' own
+folder and the fixed files would get the same names (same format): choose
+another folder. Then press **Fix**. Files that needed fixing are written to the
 output folder (as **FIXED** in the log); files that didn't are reported as
 unchanged. The fixed files use the [Convert](convert.md) section's format,
 or FLAC if that's set to a lossy format.
