@@ -365,6 +365,7 @@ fn every_tools_section_opens() {
         "Rip a CD",
         "Burn a CD",
         "Import from disc (CD-R, DVD, BD-R of files)",
+        "Download from archive.org",
     ] {
         click(&mut h, section);
         // Open: the next frame draws its contents; close it again so the

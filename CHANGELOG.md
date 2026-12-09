@@ -45,7 +45,8 @@ Ideas from archive.org's own `ia` tool and developer documentation:
 **Check on archive.org** compares an uploaded item with the show folder,
 file by file and MD5 by MD5, and shows archive.org's tasks on it (taking
 files in, making the MP3s, anything that failed), with a link to the
-item's progress page.
+item's progress page, and how often the show has been viewed or
+downloaded (archive.org's Views API).
 
 ### Upload: fix an item's details after uploading
 **Update details on archive.org** brings an uploaded item's title, date,
@@ -57,15 +58,23 @@ confirmations apply.
 
 ### Progress windows with time left
 Every long job now opens a progress window: the step it's on, a percent
-bar, how much is done and left (gigabytes for uploads, copies, imports
-and torrents; audio time for renders, rips and burns; files for
+bar, how much is done and left (gigabytes for uploads, downloads, copies,
+imports and torrents; audio time for renders, rips and burns; files for
 batches), the speed (MB/s, "42× real time", "8.0× speed"), the time so
 far and the time left, worked out from the last 20 seconds. **Hide**
 keeps it in the bar above the log while you work; **Stop** asks first
 while a burn is writing, since stopping then ruins the disc. The log gets
 a progress line about every tenth of the way and a summary at the end
-(how long, how much, average speed), and `taper render`, `rip`, `burn`
-and `import` show the same progress line on the terminal.
+(how long, how much, average speed), and `taper render`, `rip`, `burn`,
+`import` and `download` show the same progress line on the terminal.
+
+### Download a show from archive.org
+**Tools › Download from archive.org** (and `taper download`) brings an
+archive.org item down as a show folder: the uploader's files (or every
+file with `--all`), each checked against archive.org's MD5 and size before
+it gets its name, damaged files fetched again, and files already there
+kept, so a stopped download can be run again. Handy for old SHN shows
+that live on only at archive.org.
 
 ## 0.1.12
 

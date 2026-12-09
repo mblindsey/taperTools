@@ -67,16 +67,16 @@ with **Log** at the top left of the Editor (see [Panes](#panes)).
 
 ## Progress {#progress}
 
-When a job runs for more than a second or two (a render, an upload, a rip
-or burn, a copy from a data disc, a torrent, a batch of conversions or
-checks), a progress window opens in the middle of the app:
+When a job runs for more than a second or two (a render, an upload, a
+download from archive.org, a rip or burn, a copy from a data disc, a
+torrent, a batch of conversions or checks), a progress window opens in the middle of the app:
 
 ![The progress window during a render: the step, a percent bar, how much is done and left, the speed, the time so far and the time left](images/progress-window.png)
 
 - **The step** it's on, such as *Writing track 9 of 21*, *Reading (pass 1
   of 2)* or *Copying 1977-05-08*.
 - **Done**: how much is done, of how much, and what's left, in what the
-  job works through: gigabytes for uploads, copies, imports and torrents,
+  job works through: gigabytes for uploads, downloads, copies, imports and torrents,
   audio time for renders, rips and burns, and files for batches. A job
   that can't tell its total (Find plugins, Read disc) shows a moving bar
   and the time so far.
@@ -101,7 +101,8 @@ The log gets the same numbers: a progress line about every tenth of the
 way (at least once a minute), and when the job ends, how long it took, how
 much it did and its average speed, for example `Took 12:41, 2.90 GB, 3.8 MB/s
 on average.` Quick jobs, under five seconds, skip the progress lines. The
-command line (`taper render`, `taper rip`, `taper burn`, `taper import`)
+command line (`taper render`, `taper rip`, `taper burn`, `taper import`,
+`taper download`)
 shows the same progress line on the terminal, rewritten in place.
 
 ## Panes {#panes}

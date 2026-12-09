@@ -114,6 +114,7 @@ system warns you once:
 | Rip a CD | `taper rip [--offset N] [--find-offset FILE] [--test-drive] [--recovery LEVEL] [--speed X] [--no-slow-down] [--image] [--deemphasize] [--burst] [--check-log LOG] [-f FORMAT] [-d DIR]` | Secure, bit-exact ripping of live music from CD-R and CD-RW, to EAC's standard: every sector read twice and re-read where the reads differ (error recovery levels up to 8 identical reads of 82), cache defeat, C2 error pointers, slowing down where reads keep disagreeing, read offset correction (found from a reference rip), overread into the lead-out, a drive test (C2, accurate stream, cache, overread), slower reads for CD-RW; names and tags from the disc's CD-Text; gaps and hidden audio before track 1 kept (and in the cue sheet); pre-emphasis flagged or removed; a file per track or the whole disc as one image with a cue sheet; a log with test and copy CRCs, peak level and track quality and a checksum, a cue sheet and `.ffp`; problem spots repaired into a copy (`taper repair --log`). Linux, macOS and Windows. For archiving live recordings, not for copying commercial CDs |
 | Burn a CD | `taper burn CUE\|FILES [--drive D] [--speed X] [--write-offset N] [--blank\|--blank-full] [--simulate] [--no-verify] [--no-cd-text] [--dry-run] [--log FILE]` | Burns a show to an audio CD disc-at-once, exactly as its cue sheet lays it out: gaps (index 00) with their audio, hidden audio before track 1, `PREGAP`/`POSTGAP`, index points, pre-emphasis and copy flags, CD-Text; or files in order, gapless, with tracks off a sector boundary kept seamless. Write offset correction (found by the check), test write, CD-RW blanking. Then reads the disc back securely and compares the table of contents and every track's CRC with the show, in a log with a checksum. libburn on Linux, Disc Recording on macOS, IMAPI2 on Windows (no index 00 marks, CD-Text or test write there). See [the guide](https://mblindsey.github.io/taperTools/burn.html) |
 | Import from disc | `taper import [DISC] --to DIR [--list] [--show NAME] [--retries N]`, `taper import IMAGE.cue --to DIR [-f FORMAT]` | Copies the shows on a data disc (CD-R/RW, DVD±R/RW, BD-R of `.shn`, `.flac`, ... files) to DIR, re-reading spots that don't read and saving unreadable files only as `NAME.damaged`, then checks every copy against the show's `.md5`/`.ffp`/`.st5`/`.sfv` (case-insensitive names, shortened ISO 9660/Joliet names found by checksum and renamed back). Discs of a multi-disc set merge into one folder. Also writes out the tracks of an audio CD image (BIN/CUE) gaplessly. See [the guide](https://mblindsey.github.io/taperTools/import.html) |
+| Download from archive.org | `taper download ITEM --to DIR [--list] [--all]` | Downloads an archive.org item (identifier or link) into DIR/IDENTIFIER, the uploader's files only unless `--all`, checking each against archive.org's MD5 and size; files already there and matching are kept, so a stopped download can be run again. See [the guide](https://mblindsey.github.io/taperTools/import.html#download-archive) |
 | Info file | `taper infofile FOLDER [--venue ... --city ...] [--checksums] [--write-tags]` | Etree-style .txt from tags, file names, lengths, your profile and the setlist and show notes (`--setlist-url LINK` to pick the page) |
 
 **32-bit float audio** (common from field recorders such as the Zoom F-series
@@ -138,7 +139,7 @@ is done and left (gigabytes, audio time or files), the speed (MB/s, or
 the desktop app this is a progress window you can hide while you keep
 working, with **Stop** where stopping is safe; the log gets a progress line
 every tenth of the way and a summary at the end. `taper render`, `rip`,
-`burn` and `import` show the same line on the terminal. See
+`burn`, `import` and `download` show the same line on the terminal. See
 [the guide](https://mblindsey.github.io/taperTools/getting-started.html#progress).
 
 **Recorder metadata and timecode.** What a field recorder writes into its
@@ -370,6 +371,8 @@ taper torrent create flac16 -t https://tracker.example/announce --private
    **Check on archive.org** later compares the item with the folder, MD5
    by MD5, and shows whether archive.org has made the MP3s; **Update
    details on archive.org** fixes an uploaded item's details from Show info.
+   Tools › Download from archive.org (`taper download`) brings a show back
+   down, every file checked against archive.org's MD5.
 7. **CD extraction and desktop integration** (done): secure ripping of live
    recordings from CD-R and CD-RW (`taper rip`, Tools › Rip a CD): two
    reads and re-reads, C2 error pointers, read offset correction, slower

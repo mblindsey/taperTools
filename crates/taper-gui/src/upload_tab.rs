@@ -935,6 +935,17 @@ impl App {
                 r.line(format!("        task {}: {} ({state})", t.id, t.what()));
             }
             r.line(format!("        Progress and logs: https://archive.org/history/{id}"));
+            match lma::item_views(&id) {
+                Ok(Some(v)) => r.line(format!(
+                    "        Views and downloads: {} all time, {} in the last 30 days, {} in the last 7",
+                    v.all_time, v.last_30_days, v.last_7_days
+                )),
+                Ok(None) => {
+                    r.line("        Views and downloads: no figures yet (archive.org counts them daily)".to_string())
+                }
+                // The counts are a nicety: the check stands without them.
+                Err(e) => r.line(format!("        Views and downloads: couldn't read them ({e})")),
+            }
             let failed = check.failed();
             if !failed.is_empty() {
                 r.line(format!(
