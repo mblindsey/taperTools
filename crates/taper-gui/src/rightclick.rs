@@ -53,7 +53,7 @@ pub fn parse_args(args: Vec<std::ffi::OsString>) -> Launch {
         } else if !options_done && a == "--" {
             options_done = true;
         } else {
-            paths.push(PathBuf::from(a));
+            paths.push(menu_path(a, cfg!(windows)));
         }
     }
     let Some(action) = integrate::action(&id) else {
@@ -67,6 +67,17 @@ pub fn parse_args(args: Vec<std::ffi::OsString>) -> Launch {
         }
     }
     Launch::Menu(MenuLaunch { action, paths })
+}
+
+/// A path from a menu item's command line. Explorer gives a drive as `D:\`,
+/// and the command quotes it (`"%1"`), so Windows' own argument splitting
+/// reads the `\"` at the end as an escaped quote: the program gets `D:"`.
+/// No Windows name can hold `"`, so a trailing one is the lost backslash.
+fn menu_path(a: std::ffi::OsString, windows: bool) -> PathBuf {
+    match a.to_str() {
+        Some(s) if windows && s.ends_with('"') => PathBuf::from(format!("{}\\", &s[..s.len() - 1])),
+        _ => PathBuf::from(a),
+    }
 }
 
 /// Files and folders to the audio files in them.
@@ -285,5 +296,20 @@ mod tests {
         }
         // An unknown item opens the files.
         assert!(matches!(parse_args(os(&["--action", "later", "--", "a.wav"])), Launch::Paths(p) if p.len() == 1));
+    }
+
+    #[test]
+    fn a_drive_from_explorer_keeps_its_backslash() {
+        // `"D:\"` on the command line arrives as `D:"`.
+        assert_eq!(menu_path(OsString::from("D:\""), true), PathBuf::from("D:\\"));
+        assert_eq!(menu_path(OsString::from("C:\\Shows\\gd77"), true), PathBuf::from("C:\\Shows\\gd77"));
+        // Elsewhere a name may end in a quote.
+        assert_eq!(menu_path(OsString::from("odd\""), false), PathBuf::from("odd\""));
+        if cfg!(windows) {
+            match parse_args(os(&["--action", "import", "--", "E:\""])) {
+                Launch::Menu(m) => assert_eq!(m.paths, vec![PathBuf::from("E:\\")]),
+                _ => panic!("expected a menu launch"),
+            }
+        }
     }
 }

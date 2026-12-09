@@ -22,7 +22,9 @@ already have (from before TaperTools, say), in the usual etree style.
 ## Profile {#profile}
 
 A [taper profile](profiles.md) holds the details that are the same for every
-show you record. Choose one here, or "(none)" to leave them out.
+show you record. Choose one here, or "(none)" to leave them out. It's the
+same choice as on Show info, so a profile chosen here also brings its
+[info file style](profiles.md#info-style) and names.
 
 ## Set list {#set-list}
 

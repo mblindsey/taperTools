@@ -328,6 +328,11 @@ pub struct Show {
     /// The band's abbreviation for file and folder names (`goose`); empty
     /// looks it up in the built-in list, or uses the band's initials.
     pub abbr: String,
+    /// The app filled `abbr` in from the artist rather than it being
+    /// typed, so the app keeps it up to date when the artist changes.
+    /// Names use `abbr` either way.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub abbr_auto: bool,
     /// The Name extra: what goes after the date in file and folder names
     /// (`early`, `gefell`), empty for none.
     pub name_extra: String,

@@ -75,7 +75,9 @@ File and folder names start with the band's abbreviation, the etree way:
 `goose2026-11-04t01.flac` (see [File names](render.md#file-names)).
 TaperTools fills it in from the artist, looking in this order:
 
-1. your own list (one you type here is saved to it for that band);
+1. your own list (one you type here is saved to it for that band; empty
+   the box to type another, and leave it empty to have it filled in
+   again);
 2. TaperTools' built-in list of well-known trading bands;
 3. the etree wiki's
    [Band Abbreviations](https://wiki.etree.org/index.php?page=BandAbbreviations)

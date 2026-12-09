@@ -87,6 +87,7 @@ impl From<&ShowState> for SavedShow {
         SavedShow {
             artist: s.artist.clone(),
             abbr: s.abbr.clone(),
+            abbr_auto: s.abbr_auto,
             name_extra: s.name_extra.clone(),
             album: s.album.clone(),
             date: s.date.clone(),
@@ -121,7 +122,8 @@ impl From<SavedShow> for ShowState {
     fn from(v: SavedShow) -> Self {
         let mut s = ShowState::default();
         s.artist = v.artist;
-        s.abbr_auto = v.abbr.trim().is_empty();
+        // Projects from before 0.1.11 don't say: an empty one is filled in.
+        s.abbr_auto = v.abbr_auto || v.abbr.trim().is_empty();
         s.abbr = v.abbr;
         s.name_extra = v.name_extra;
         s.album = v.album;
@@ -347,6 +349,39 @@ mod tests {
     use crate::processing::NormKind;
     use taper_core::dsp::Dither;
     use taper_core::effects::EqBand;
+
+    #[test]
+    fn the_default_profile_brings_its_style_and_names_at_startup() {
+        let naming = taper_core::naming::Naming { two_digit_year: true, ..Default::default() };
+        let style = taper_core::infofile::InfoStyle { discs: true, ..Default::default() };
+        let profile = taper_core::profile::Profile {
+            name: "rig".into(),
+            naming: Some(naming.clone()),
+            info_style: Some(style.clone()),
+            ..Default::default()
+        };
+        let store =
+            taper_core::profile::Store { profiles: vec![profile], default: Some("rig".into()), ..Default::default() };
+        let app = App::with_store(store);
+        assert_eq!(app.selected_profile.as_deref(), Some("rig"));
+        assert_eq!(app.render.naming, naming);
+        assert_eq!(app.show.style, style);
+    }
+
+    #[test]
+    fn an_auto_filled_abbreviation_stays_auto_in_a_project() {
+        let mut app = App::new();
+        app.show.artist = "Tea Leaf Green".into();
+        app.show.abbr = "tlg".into();
+        app.show.abbr_auto = true;
+        let saved = SavedShow::from(&app.show);
+        assert!(saved.abbr_auto && saved.abbr == "tlg");
+        let back = ShowState::from(saved);
+        assert!(back.abbr_auto, "a filled-in abbreviation reopened as typed");
+        // A typed one stays typed.
+        app.show.abbr_auto = false;
+        assert!(!ShowState::from(SavedShow::from(&app.show)).abbr_auto);
+    }
 
     #[test]
     fn a_project_survives_saving_and_opening() {

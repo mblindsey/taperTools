@@ -486,6 +486,8 @@ and what it's called. It's a common way to share track splits.
 
 - **Import cue…** loads the splits and titles from a cue sheet. A cue sheet
   next to a one-file recording, with the same name, is loaded when it opens.
+  Tracks that start after the end of the recording are left out; if all of
+  them do, your splits stay as they were.
 - **Export cue…** saves your splits and titles as a cue sheet for the
   recording's own file, to use in other programs (such as CD burning
   software). It's for the recording as it is, so it ignores the

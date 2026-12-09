@@ -793,6 +793,9 @@ impl EditorState {
     /// (seconds), for a note about something heard there.
     pub(crate) fn cursor_in_track(&self) -> Option<(usize, f64)> {
         let f = self.file.as_ref()?;
+        if self.marks.is_empty() {
+            return None;
+        }
         let rate = f.format.sample_rate.max(1) as f64;
         let i = (0..self.marks.len()).rev().find(|&i| self.track_span(i).0 <= self.cursor).unwrap_or(0);
         let (a, _) = self.track_span(i);
@@ -839,6 +842,12 @@ impl EditorState {
             })
             .filter(|m| m.frame < frames)
             .collect();
+        // A sheet for a longer recording (or another file): leave the
+        // splits as they are rather than leave none.
+        if marks.is_empty() {
+            self.message = format!("{}: every track starts after the end of this recording", cue_path.display());
+            return;
+        }
         // Anything before the first track's INDEX 01 stays with it.
         if let Some(m) = marks.first_mut() {
             m.frame = 0;
@@ -2997,6 +3006,27 @@ mod tests {
         assert_eq!(ed.trim, Trim::default());
         ed.redo();
         assert_eq!(ed.trim, Trim { start: 3 * s, end: Some(55 * s) });
+    }
+
+    #[test]
+    fn a_cue_sheet_past_the_end_leaves_the_splits() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut ed = opened(dir.path());
+        ed.marks.push(Mark::at(10 * 44100));
+        let before = ed.marks.clone();
+        // The recording is a minute long; the sheet's tracks start later.
+        let cue = dir.path().join("show.cue");
+        std::fs::write(
+            &cue,
+            "FILE \"show.wav\" WAVE\n  TRACK 01 AUDIO\n    INDEX 01 02:00:00\n  TRACK 02 AUDIO\n    INDEX 01 03:00:00\n",
+        )
+        .unwrap();
+        ed.import_cue(&cue);
+        assert_eq!(ed.marks, before, "{}", ed.message);
+        assert!(ed.message.contains("after the end"), "{}", ed.message);
+        // With no splits at all, there is no track under the cursor.
+        ed.marks.clear();
+        assert_eq!(ed.cursor_in_track(), None);
     }
 
     #[test]
