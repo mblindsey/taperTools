@@ -16,6 +16,10 @@
   packet of hard-to-compress audio (noise, or very loud material) is 4095
   frames long in a mono file or a 3-, 5- or 7-channel one. The packet
   buffer now has room for everything an ALAC packet can hold.
+- Shorten: files made with LPC (`shorten -p`) now decode correctly. The
+  decoder read an LPC block's fields in the wrong order and left out
+  shorten's rounding offset, so such files played as noise or were called
+  damaged. Files made without `-p` (the default) were never affected.
 
 ## 0.1.10
 
