@@ -27,12 +27,23 @@ pub fn fetch_date(src: &Source, keys: &Keys, date: ShowDate) -> Result<Vec<Setli
                 src.name,
             )?
         }
-        _ => fetch::api(&format!("{}/api/v2/setlists/showdate/{d}.json", src.site), &[], src.name)?,
+        _ => return fetch_site(src.name, src.site, src.artists.first().copied().unwrap_or(""), date),
     };
     if text.trim().is_empty() {
         return Ok(Vec::new());
     }
     parse(&text, src)
+}
+
+/// Ask any Songfish site (`site` without a trailing `/`) for every show on a
+/// date: for sources the user adds. `artist` is credited when a row names
+/// none.
+pub fn fetch_site(name: &str, site: &str, artist: &str, date: ShowDate) -> Result<Vec<Setlist>> {
+    let text = fetch::api(&format!("{site}/api/v2/setlists/showdate/{}.json", date.long()), &[], name)?;
+    if text.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    parse_site(&text, name, site, artist)
 }
 
 /// A text field, trying each name in turn (the two APIs name some columns
@@ -72,14 +83,20 @@ fn set_name(set: &str, settype: Option<&str>) -> (u32, String) {
 
 /// Read a `setlists/showdate` answer.
 pub fn parse(json: &str, src: &Source) -> Result<Vec<Setlist>> {
-    let v: Value = serde_json::from_str(json).map_err(|e| Error::msg(format!("{} answer: {e}", src.name)))?;
+    parse_site(json, src.name, src.site, src.artists.first().copied().unwrap_or(""))
+}
+
+/// Read a `setlists/showdate` answer from the site `name` at `site`;
+/// `artist` is credited when a row names none.
+pub fn parse_site(json: &str, name: &str, site: &str, artist: &str) -> Result<Vec<Setlist>> {
+    let v: Value = serde_json::from_str(json).map_err(|e| Error::msg(format!("{name} answer: {e}")))?;
     if flag(v.as_object().unwrap_or(&Map::new()), &["error"]) == Some(true) {
         let msg = v["error_message"].as_str().unwrap_or("error");
         // "No results" is how some sites say nothing was found.
         if msg.to_lowercase().contains("no result") {
             return Ok(Vec::new());
         }
-        return Err(Error::msg(format!("{}: {msg}", src.name)));
+        return Err(Error::msg(format!("{name}: {msg}")));
     }
     let rows: Vec<&Map<String, Value>> = match &v["data"] {
         Value::Array(a) => a.iter().filter_map(Value::as_object).collect(),
@@ -140,25 +157,17 @@ pub fn parse(json: &str, src: &Source) -> Result<Vec<Setlist>> {
                 (None, None) => c,
             }
         });
-        let url =
-            text(first, &["permalink"])
-                .map(|p| {
-                    if p.starts_with("http") {
-                        p
-                    } else {
-                        format!("{}/setlists/{}", src.site, p.trim_start_matches('/'))
-                    }
-                })
-                .unwrap_or_else(|| src.site.to_string());
+        let url = text(first, &["permalink"])
+            .map(|p| if p.starts_with("http") { p } else { format!("{site}/setlists/{}", p.trim_start_matches('/')) })
+            .unwrap_or_else(|| site.to_string());
         let tour = text(first, &["tourname"]).filter(|t| {
             let t = t.to_lowercase();
             !t.contains("no tour") && !t.contains("not part of a tour")
         });
         let info = text(first, &["shownotes", "setlistnotes"]).map(|n| html_to_text(&n)).filter(|n| !n.is_empty());
         out.push(Setlist {
-            source: src.name.to_string(),
-            artist: text(first, &["artist", "artist_name"])
-                .unwrap_or_else(|| src.artists.first().copied().unwrap_or("").to_string()),
+            source: name.to_string(),
+            artist: text(first, &["artist", "artist_name"]).unwrap_or_else(|| artist.to_string()),
             date,
             venue: text(first, &["venuename", "venue"]).map(|v| html_to_text(&v)),
             city,

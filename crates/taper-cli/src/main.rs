@@ -282,10 +282,12 @@ enum Cmd {
     },
     /// Fetch a show's setlist from a band or fan site, or setlist.fm
     ///
-    /// Sites for the artist are tried first (phish.net, elgoose.net,
-    /// allthings.umphreys.com, ...), then setlist.fm. Setlists found are
-    /// saved on this computer and used again. `--url` reads a show page
-    /// instead, from any site.
+    /// Sites for the artist are tried first (your own Songfish sources,
+    /// then phish.net, elgoose.net, allthings.umphreys.com, ...), then
+    /// setlist.fm, then the track titles of the show's recording in the
+    /// Live Music Archive. Setlists found are saved on this computer and
+    /// used again. `--url` reads a show page instead, from any site. Your
+    /// own sources are kept in setlist-sources.txt (see --sources).
     Setlist {
         /// The band
         #[arg(required_unless_present_any = ["url", "sources"])]
@@ -302,9 +304,13 @@ enum Cmd {
         /// Ask the site again even if a copy is saved on this computer
         #[arg(long)]
         refresh: bool,
-        /// List the setlist sites TaperTools knows
+        /// List the setlist sites TaperTools knows, and your own
         #[arg(long)]
         sources: bool,
+        /// When the show isn't found, try the band's shows up to this many
+        /// days before and after it (a guide to what they were playing)
+        #[arg(long, value_name = "DAYS")]
+        nearby: Option<u32>,
         #[arg(short = 'p', long)]
         profile: Option<String>,
     },
@@ -1672,8 +1678,8 @@ fn run(cmd: Cmd) -> Result<bool> {
         }
         Cmd::Profile(c) => profile_cmd(c),
         Cmd::Abbr { band, online, set } => abbr_cmd(&band, online, set),
-        Cmd::Setlist { artist, date, url, source, refresh, sources, profile } => {
-            setlist_cmd(artist, date, url, source, refresh, sources, profile.as_deref())
+        Cmd::Setlist { artist, date, url, source, refresh, sources, nearby, profile } => {
+            setlist_cmd(artist, date, url, source, refresh, sources, nearby, profile.as_deref())
         }
         Cmd::Infofile(a) => infofile_cmd(a),
         Cmd::Name(a) => name_cmd(a),
@@ -3338,7 +3344,7 @@ fn setlist_options(
     only: Option<String>,
     refresh: bool,
 ) -> Result<SetlistOptions> {
-    Ok(SetlistOptions { keys: Keys::from_profile(store.pick(profile)?), only, refresh, no_cache: false })
+    Ok(SetlistOptions { keys: Keys::from_profile(store.pick(profile)?), only, refresh, no_cache: false, user: None })
 }
 
 fn print_setlist(s: &setlists::Setlist) {
@@ -3351,7 +3357,11 @@ fn print_setlist(s: &setlists::Setlist) {
         println!("{v}");
     }
     for set in &s.sets {
-        println!("\n{}:", set.name);
+        if set.name.trim().is_empty() {
+            println!();
+        } else {
+            println!("\n{}:", set.name);
+        }
         for so in &set.songs {
             let mut l = so.name.clone();
             if let Some(c) = &so.cover_of {
@@ -3376,6 +3386,7 @@ fn print_setlist(s: &setlists::Setlist) {
     println!("\nSource: {} ({})", s.source, s.url);
 }
 
+#[allow(clippy::too_many_arguments)] // one per command-line option
 fn setlist_cmd(
     artist: Option<String>,
     date: Option<String>,
@@ -3383,6 +3394,7 @@ fn setlist_cmd(
     source: Option<String>,
     refresh: bool,
     list: bool,
+    nearby: Option<u32>,
     profile: Option<&str>,
 ) -> Result<bool> {
     if list {
@@ -3390,6 +3402,28 @@ fn setlist_cmd(
             let covers = if s.artists.is_empty() { "any artist".to_string() } else { s.artists[0].to_string() };
             let key = s.key.map_or(String::new(), |k| format!("  (your free API key: {})", k.signup_url()));
             println!("{}", format!("{:<14}{:<22}{:<34}{key}", s.id, s.name, covers).trim_end());
+        }
+        let mine = setlists::user::load();
+        if !mine.sources.is_empty() {
+            println!(
+                "\nYour sources ({}):",
+                setlists::user::path().map(|p| p.display().to_string()).unwrap_or_default()
+            );
+            for s in &mine.sources {
+                let covers = s.artists.first().cloned().unwrap_or_else(|| "any artist".into());
+                let how = match s.kind {
+                    setlists::user::UserKind::Songfish => "looked up".to_string(),
+                    setlists::user::UserKind::Link => format!("open {}", s.site.trim()),
+                };
+                let off = if s.enabled { "" } else { "  (off)" };
+                println!("{}", format!("{:<26} {:<26} {:<24} {how}{off}", s.id(), s.name, covers).trim_end());
+            }
+        }
+        if !mine.turned_off.is_empty() {
+            println!("\nTurned off in your sources file: {}", mine.turned_off.join(", "));
+        }
+        for p in &mine.problems {
+            eprintln!("note: {p}");
         }
         println!("\nAny other site's show page can be read with --url (a best guess to check).");
         return Ok(true);
@@ -3417,6 +3451,22 @@ fn setlist_cmd(
         }
         None => {
             println!("No setlist found for {artist} on {date}.");
+            let Some(days) = nearby.filter(|d| *d > 0) else { return Ok(false) };
+            let (found, report) = setlists::lookup_nearby(&opts, &artist, date, days)?;
+            for l in report.lines {
+                eprintln!("{l}");
+            }
+            match found {
+                Some(s) => {
+                    println!(
+                        "\nThe nearest show found, on {} (not yours: many bands play much the same set night \
+                         after night, so listen for these songs in your recording):\n",
+                        s.date
+                    );
+                    print_setlist(&s);
+                }
+                None => println!("Nothing within {days} days either side either."),
+            }
             Ok(false)
         }
     }

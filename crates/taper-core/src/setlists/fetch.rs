@@ -180,7 +180,16 @@ fn check_robots(url: &str) -> Result<()> {
 /// `robots.txt` is honored; there's no Wayback fallback, because a missing
 /// page here usually means there's no such show.
 pub fn site_page(url: &str, site: &str) -> Result<Option<String>> {
-    check_robots(url)?;
+    site_page_robots(url, site, true)
+}
+
+/// [`site_page`], with `robots.txt` honored only when `robots` is set: the
+/// user can turn it off for a source of their own, and is then
+/// responsible for following the site's terms.
+pub fn site_page_robots(url: &str, site: &str, robots: bool) -> Result<Option<String>> {
+    if robots {
+        check_robots(url)?;
+    }
     let a = get(url, &[])?;
     match a.status {
         200..=299 => Ok(Some(a.text)),
@@ -194,8 +203,16 @@ pub fn site_page(url: &str, site: &str) -> Result<Option<String>> {
 /// Read a web page: check `robots.txt`, then fetch it; when the site is gone
 /// (no answer, or 404/410/5xx) use the Wayback Machine's latest copy.
 pub fn page(url: &str) -> Result<Page> {
+    page_robots(url, true)
+}
+
+/// [`page`], with `robots.txt` honored only when `robots` is set (see
+/// [`site_page_robots`]).
+pub fn page_robots(url: &str, robots: bool) -> Result<Page> {
     let h = host(url).ok_or_else(|| Error::msg("that doesn't look like a web link"))?;
-    check_robots(url)?;
+    if robots {
+        check_robots(url)?;
+    }
     let gone = match get(url, &[]) {
         Ok(a) if (200..300).contains(&a.status) => return Ok(Page { text: a.text, wayback: None }),
         Ok(a) if matches!(a.status, 404 | 410) || a.status >= 500 => format!("HTTP {}", a.status),

@@ -17,14 +17,20 @@
 //! goes to the generic reader. Every page reader first checks the site's
 //! `robots.txt`.
 //!
+//! Users add sites of their own in a Markdown file ([`user`]), and can turn
+//! built-in ones off there. Built-in sources stay in code: most need a
+//! reader that knows the site, and new ones reach everyone with updates.
+//!
 //! Nothing here runs unless the user asks for a lookup. Sites that need an
 //! API key (setlist.fm, phish.net) use the user's own free key.
 
+pub mod archive;
 pub mod cache;
 pub mod fetch;
 pub mod generic;
 pub mod pages;
 pub mod songfish;
+pub mod user;
 
 use crate::error::{Error, Result};
 use crate::naming::ShowDate;
@@ -90,6 +96,8 @@ pub enum Kind {
     PhishNet,
     /// A fan site with no API, read from its show pages ([`pages`]).
     Page,
+    /// The Live Music Archive's search and metadata APIs ([`archive`]).
+    Archive,
 }
 
 /// One setlist site.
@@ -111,8 +119,8 @@ pub struct Source {
     pub key: Option<KeyName>,
 }
 
-/// Every built-in source. Band and fan sites come before setlist.fm, which
-/// covers everyone and is tried last.
+/// Every built-in source. Band and fan sites come before setlist.fm and the
+/// Live Music Archive, which cover everyone and are tried last.
 pub fn sources() -> &'static [Source] {
     const fn songfish(
         id: &'static str,
@@ -164,6 +172,7 @@ pub fn sources() -> &'static [Source] {
             &["Neighbor"],
             &["neighbortunes.net", "www.neighbortunes.net"],
         ),
+        songfish("meltbase", "Melt Base", "https://meltbase.com", &["Melt"], &["meltbase.com", "www.meltbase.com"]),
         songfish(
             "stoopidheads",
             "Stoopidheads",
@@ -243,6 +252,16 @@ pub fn sources() -> &'static [Source] {
             kind: Kind::SetlistFm,
             key: Some(KeyName::SetlistFm),
         },
+        // Taper track titles, so after setlist.fm's setlists; needs no key.
+        Source {
+            id: "lma",
+            name: archive::NAME,
+            site: "https://archive.org/details/etree",
+            artists: &[],
+            hosts: &["archive.org", "www.archive.org"],
+            kind: Kind::Archive,
+            key: None,
+        },
     ];
     SOURCES
 }
@@ -256,7 +275,10 @@ pub fn source(id: &str) -> Option<&'static Source> {
 /// own or fan site, rather than setlist.fm, which covers every band: its
 /// show page then doubles as the info file's band site link.
 pub fn is_band_site(name: &str) -> bool {
-    source(name.trim()).is_some_and(|s| !s.artists.is_empty())
+    let name = name.trim();
+    source(name).is_some_and(|s| !s.artists.is_empty())
+        || (!name.is_empty()
+            && user::load().sources.iter().any(|s| s.name.trim().eq_ignore_ascii_case(name) && !s.artists.is_empty()))
 }
 
 /// Letters and digits only, lower case, `&` read as "and": for comparing band
@@ -268,13 +290,7 @@ pub(crate) fn norm(s: &str) -> String {
 impl Source {
     /// Whether this site covers `artist` (sites with no list cover everyone).
     pub fn covers(&self, artist: &str) -> bool {
-        let a = norm(artist);
-        let a = a.strip_prefix("the").filter(|r| !r.is_empty()).unwrap_or(&a);
-        self.artists.is_empty()
-            || self.artists.iter().any(|x| {
-                let x = norm(x);
-                x == a || x.strip_prefix("the") == Some(a)
-            })
+        user::covers(self.artists.iter().copied(), artist)
     }
 
     /// Whether `url` is one of this site's pages.
@@ -288,6 +304,7 @@ impl Source {
             Kind::SetlistFm => crate::online::fetch_setlist(self.need_key(keys)?, artist, date)?,
             Kind::Songfish | Kind::PhishNet => songfish::fetch_date(self, keys, date)?,
             Kind::Page => pages::find(self, date)?,
+            Kind::Archive => archive::find(artist, date)?,
         };
         // Sites list side projects and guests on the same date too: put the
         // artist asked for first.
@@ -304,6 +321,7 @@ impl Source {
                 crate::online::fetch_setlist_by_id(self.need_key(keys)?, &id)
             }
             Kind::Page => pages::read_url(self, url),
+            Kind::Archive => archive::read_url(url),
             Kind::Songfish | Kind::PhishNet => {
                 let date = date_in_text(url).ok_or_else(|| {
                     Error::msg(format!("can't see a show date in that {} link; look the show up by date", self.name))
@@ -365,6 +383,53 @@ pub struct Options {
     pub refresh: bool,
     /// Don't save or use saved copies (tests).
     pub no_cache: bool,
+    /// The user's own sources ([`user`]). `None` reads the user's sources
+    /// file, except with `no_cache` (tests), which then uses none.
+    pub user: Option<user::SourcesFile>,
+}
+
+impl Options {
+    /// The user's sources: as given, or read from their file.
+    fn user_sources(&self) -> std::borrow::Cow<'_, user::SourcesFile> {
+        match &self.user {
+            Some(f) => std::borrow::Cow::Borrowed(f),
+            None if self.no_cache => std::borrow::Cow::Owned(user::SourcesFile::default()),
+            None => std::borrow::Cow::Owned(user::load()),
+        }
+    }
+}
+
+/// A source to ask: built in, or one of the user's.
+enum Candidate<'a> {
+    Built(&'static Source),
+    User(&'a user::UserSource),
+}
+
+/// Which sources to ask for `artist`, in order: the user's Songfish sources
+/// for the artist, the built-in band and fan sites, the user's sources for any
+/// artist, then setlist.fm. Turned-off and disabled sources are left out.
+fn candidates<'a>(opts: &Options, mine: &'a user::SourcesFile, artist: &str) -> Result<Vec<Candidate<'a>>> {
+    if let Some(id) = &opts.only {
+        let id = id.trim();
+        if let Some(u) =
+            mine.sources.iter().find(|u| u.id().eq_ignore_ascii_case(id) || u.name.trim().eq_ignore_ascii_case(id))
+        {
+            return Ok(vec![Candidate::User(u)]);
+        }
+        return Ok(vec![Candidate::Built(
+            source(id).ok_or_else(|| Error::msg(format!("no setlist source called {id:?}")))?,
+        )]);
+    }
+    let off = |s: &Source| mine.is_turned_off(s.id);
+    // Link sources aren't read: the app offers to open them instead.
+    let usable = |u: &&user::UserSource| u.enabled && u.kind == user::UserKind::Songfish && u.covers(artist);
+    let mut out: Vec<Candidate> =
+        mine.sources.iter().filter(usable).filter(|u| !u.artists.is_empty()).map(Candidate::User).collect();
+    let built: Vec<&'static Source> = sources().iter().filter(|s| s.covers(artist) && !off(s)).collect();
+    out.extend(built.iter().filter(|s| !s.artists.is_empty()).map(|s| Candidate::Built(s)));
+    out.extend(mine.sources.iter().filter(usable).filter(|u| u.artists.is_empty()).map(Candidate::User));
+    out.extend(built.iter().filter(|s| s.artists.is_empty()).map(|s| Candidate::Built(s)));
+    Ok(out)
 }
 
 /// How long a source's saved answers are used: setlist.fm's terms allow
@@ -383,37 +448,94 @@ pub fn lookup(opts: &Options, artist: &str, date: ShowDate) -> Result<(Option<Se
 
 fn lookup_raw(opts: &Options, artist: &str, date: ShowDate) -> Result<(Option<Setlist>, Report)> {
     let mut report = Report::default();
-    let candidates: Vec<&Source> = match &opts.only {
-        Some(id) => vec![source(id).ok_or_else(|| Error::msg(format!("no setlist source called {id:?}")))?],
-        None => sources().iter().filter(|s| s.covers(artist)).collect(),
-    };
-    for s in candidates {
-        let key = cache::lookup_key(s.id, artist, date);
+    let mine = opts.user_sources();
+    for c in candidates(opts, &mine, artist)? {
+        let (id, name, age) = match c {
+            Candidate::Built(s) => (s.id.to_string(), s.name.to_string(), max_age(s)),
+            Candidate::User(u) => (u.id(), u.name.clone(), None),
+        };
+        let key = cache::lookup_key(&id, artist, date);
         if !opts.no_cache && !opts.refresh {
-            if let Some(v) = cache::load_fresh(&key, max_age(s)) {
+            if let Some(v) = cache::load_fresh(&key, age) {
                 if let Some(first) = v.into_iter().next() {
-                    report.lines.push(format!("{}: using the copy saved on this computer", s.name));
+                    report.lines.push(format!("{name}: using the copy saved on this computer"));
                     return Ok((Some(first), report));
                 }
             }
         }
-        if !s.usable(&opts.keys) {
-            let k = s.key.unwrap();
-            report.lines.push(format!("{}: skipped (no API key; get a free one at {})", s.name, k.signup_url()));
-            continue;
-        }
-        match s.find(&opts.keys, artist, date) {
+        let found = match c {
+            Candidate::Built(s) => {
+                if !s.usable(&opts.keys) {
+                    let k = s.key.unwrap();
+                    report.lines.push(format!(
+                        "{}: skipped (no API key; get a free one at {})",
+                        s.name,
+                        k.signup_url()
+                    ));
+                    continue;
+                }
+                s.find(&opts.keys, artist, date)
+            }
+            Candidate::User(u) => u.find(artist, date).map(|mut v| {
+                v.sort_by_key(|s| norm(&s.artist) != norm(artist));
+                v
+            }),
+        };
+        match found {
             Ok(v) if !v.is_empty() => {
                 if !opts.no_cache {
                     if let Err(e) = cache::save(&key, &v) {
                         report.lines.push(format!("note: couldn't save a copy: {e}"));
                     }
                 }
-                report.lines.push(format!("{}: found {}", s.name, v[0].url));
+                report.lines.push(format!("{name}: found {}", v[0].url));
                 return Ok((v.into_iter().next(), report));
             }
-            Ok(_) => report.lines.push(format!("{}: nothing for {artist} on {date}", s.name)),
-            Err(e) => report.lines.push(format!("{}: {e}", s.name)),
+            Ok(_) => report.lines.push(format!("{name}: nothing for {artist} on {date}")),
+            Err(e) => report.lines.push(format!("{name}: {e}")),
+        }
+    }
+    Ok((None, report))
+}
+
+/// The date `days` after (or before, when negative) `d`.
+pub fn shift_date(d: ShowDate, days: i64) -> Option<ShowDate> {
+    if d.month == 0 || d.day == 0 {
+        return None;
+    }
+    // Days since 1970-01-01, and back (Howard Hinnant's civil-date method).
+    let (y, m, dd) = (d.year as i64, d.month as i64, d.day as i64);
+    let y0 = if m <= 2 { y - 1 } else { y };
+    let era = y0.div_euclid(400);
+    let yoe = y0 - era * 400;
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + dd - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let z = era * 146_097 + doe + days;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    Some(ShowDate { year: u16::try_from(year).ok()?, month: month as u8, day: day as u8 })
+}
+
+/// When a show can't be found: the nearest show by the same artist up to
+/// `days` before or after it (the day before, the day after, two days
+/// before ...). Many bands play much the same set night after night, so a
+/// nearby show tells a taper what to listen for in their own recording. It
+/// is another show's setlist: don't credit it as this one's.
+pub fn lookup_nearby(opts: &Options, artist: &str, date: ShowDate, days: u32) -> Result<(Option<Setlist>, Report)> {
+    let mut report = Report::default();
+    for k in 1..=i64::from(days) {
+        for d in [shift_date(date, -k), shift_date(date, k)].into_iter().flatten() {
+            let (found, r) = lookup(opts, artist, d)?;
+            report.lines.extend(r.lines.into_iter().map(|l| format!("{d}: {l}")));
+            if found.is_some() {
+                return Ok((found, report));
+            }
         }
     }
     Ok((None, report))
@@ -435,22 +557,30 @@ fn from_url_raw(opts: &Options, url: &str) -> Result<(Setlist, Report)> {
     }
     let mut report = Report::default();
     let key = cache::url_key(url);
+    let mine = opts.user_sources();
+    // A site of the user's own wins over a built-in one with the same host.
+    let theirs = mine.sources.iter().find(|u| u.enabled && u.handles_url(url));
     let site = sources().iter().find(|s| s.handles_url(url));
     if !opts.no_cache && !opts.refresh {
-        if let Some(s) = cache::load_fresh(&key, site.and_then(max_age)).and_then(|v| v.into_iter().next()) {
+        let age = if theirs.is_some() { None } else { site.and_then(max_age) };
+        if let Some(s) = cache::load_fresh(&key, age).and_then(|v| v.into_iter().next()) {
             report.lines.push("using the copy saved on this computer".into());
             return Ok((s, report));
         }
     }
-    let found = match site {
-        Some(s) => {
+    let found = match (theirs, site) {
+        (Some(u), _) => {
+            report.lines.push(format!("reading it as {}'s page (one of your sources)", u.name));
+            u.read_url(url)?
+        }
+        (None, Some(s)) => {
             report.lines.push(match s.kind {
                 Kind::Page => format!("reading {}'s show page", s.name),
                 _ => format!("reading it through the {} API", s.name),
             });
             s.read_url(&opts.keys, url)?
         }
-        None => {
+        (None, None) => {
             let page = fetch::page(url)?;
             if let Some(w) = &page.wayback {
                 report.lines.push(format!("the site didn't answer; using the Wayback Machine copy {w}"));
@@ -586,6 +716,19 @@ mod tests {
     }
 
     #[test]
+    fn dates_shift_across_months_and_years() {
+        let d = |s| ShowDate::parse(s).unwrap();
+        let f = |s, n| shift_date(d(s), n).unwrap().long();
+        assert_eq!(f("1977-05-08", 1), "1977-05-09");
+        assert_eq!(f("1977-05-01", -1), "1977-04-30");
+        assert_eq!(f("1999-12-31", 1), "2000-01-01");
+        assert_eq!(f("2000-03-01", -1), "2000-02-29");
+        assert_eq!(f("1900-03-01", -1), "1900-02-28");
+        assert_eq!(f("2024-08-17", -3), "2024-08-14");
+        assert!(shift_date(ShowDate { year: 1977, month: 0, day: 0 }, 1).is_none());
+    }
+
+    #[test]
     fn sources_cover_their_bands() {
         let s = source("umphreys").unwrap();
         assert!(s.covers("Umphrey's McGee"));
@@ -602,18 +745,52 @@ mod tests {
         assert!(source("livefootsteps").unwrap().handles_url("https://livefootsteps.org/setlist/?show_id=1148"));
         // JerryBase is asked before setlists.net for the Dead.
         let dead: Vec<&str> = sources().iter().filter(|s| s.covers("Grateful Dead")).map(|s| s.id).collect();
-        assert_eq!(dead, ["jerrybase", "setlistsnet", "setlistfm"]);
-        // Fan sites are tried before setlist.fm.
-        assert_eq!(sources().last().unwrap().id, "setlistfm");
+        assert_eq!(dead, ["jerrybase", "setlistsnet", "setlistfm", "lma"]);
+        // Fan sites are tried before setlist.fm and the Live Music Archive.
+        assert_eq!(sources().last().unwrap().id, "lma");
+        assert!(source("lma").unwrap().handles_url("https://archive.org/details/gd77-05-08.sbd.x"));
+        assert!(source("meltbase").unwrap().covers("Melt"));
+    }
+
+    #[test]
+    fn users_sources_come_first_and_can_turn_built_ins_off() {
+        let mine = user::parse(
+            "[Mine]\nartists = Grateful Dead\nkind = songfish\nsite = https://a.org\n\
+             [Anyone]\nkind = songfish\nsite = https://b.org\n\
+             [Off]\nartists = Grateful Dead\nkind = songfish\nsite = https://c.org\nenabled = no\n\
+             [Just a link]\nartists = Grateful Dead\nsite = https://d.org\n\
+             [Built-in sources turned off]\nsetlistsnet\n",
+        );
+        let opts = Options { no_cache: true, ..Default::default() };
+        let names: Vec<String> = candidates(&opts, &mine, "Grateful Dead")
+            .unwrap()
+            .iter()
+            .map(|c| match c {
+                Candidate::Built(s) => s.id.to_string(),
+                Candidate::User(u) => u.name.clone(),
+            })
+            .collect();
+        assert_eq!(names, ["Mine", "jerrybase", "Anyone", "setlistfm", "lma"]);
+        // --source names one of yours by name or id.
+        let only = Options { only: Some("user-mine".into()), ..opts };
+        assert!(matches!(candidates(&only, &mine, "x").unwrap()[..], [Candidate::User(u)] if u.name == "Mine"));
+        // A link-only source says what to do instead of failing the lookup.
+        let opts = Options { no_cache: true, user: Some(mine), only: Some("Just a link".into()), ..Default::default() };
+        let (_, report) = lookup(&opts, "Grateful Dead", ShowDate::parse("1977-05-08").unwrap()).unwrap();
+        assert!(report.lines[0].starts_with("Just a link: Just a link is looked up by hand"), "{:?}", report.lines);
     }
 
     #[test]
     fn missing_key_is_skipped_not_fatal() {
-        let opts = Options { no_cache: true, only: None, ..Default::default() };
-        // Phish: phish.net and setlist.fm both need keys; nothing is asked.
-        let (found, report) = lookup(&opts, "Phish", ShowDate::parse("1997-11-22").unwrap()).unwrap();
-        assert!(found.is_none());
-        assert_eq!(report.lines.len(), 2, "{:?}", report.lines);
-        assert!(report.lines.iter().all(|l| l.contains("skipped")));
+        // phish.net and setlist.fm both need keys; without one nothing is
+        // asked (each alone, so the test doesn't go online).
+        for id in ["phishnet", "setlistfm"] {
+            let opts = Options { no_cache: true, only: Some(id.into()), ..Default::default() };
+            assert!(opts.user_sources().sources.is_empty());
+            let (found, report) = lookup(&opts, "Phish", ShowDate::parse("1997-11-22").unwrap()).unwrap();
+            assert!(found.is_none());
+            assert_eq!(report.lines.len(), 1, "{:?}", report.lines);
+            assert!(report.lines[0].contains("skipped"));
+        }
     }
 }
