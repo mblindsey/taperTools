@@ -961,6 +961,12 @@ tip = """Recordings of this show already on archive.org: in the band's LMA colle
 The LMA keeps every source of a show but removes copies of the same recording, so check yours isn't one of these."""
 doc = "upload.md#same-show"
 
+[upload.update_details]
+tip = """Fixes an uploaded item's details on archive.org (title, date, venue, source, lineage, taper, setlist, notes)
+to match Show info. Only what differs is changed; the identifier and collection stay as they are. The same checks
+and confirmations as an upload apply."""
+doc = "upload.md#update-details"
+
 [upload.check]
 tip = """Compares the item on archive.org with the folder, file by file and MD5 by MD5, and shows archive.org's
 work on it: taking files in, making the MP3s, and any task that failed."""

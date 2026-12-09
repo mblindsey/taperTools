@@ -1292,11 +1292,15 @@ fn recordings_already_there_are_listed_and_confirmed() {
     h.get_by_label_contains("taper: Lee Marsh");
     let statements = h.state().lma_item().confirmations();
     assert_eq!(statements.len(), base + 1);
+    let update_enabled =
+        |h: &Harness<'static, App>| !h.get_by_label("Update details on archive.org").accesskit_node().is_disabled();
     for c in &statements {
         assert!(!upload_enabled(&h));
+        assert!(!update_enabled(&h), "details can't change without the confirmations");
         click(&mut h, c);
     }
     assert!(upload_enabled(&h), "{:?}", h.state().lma_item().problems());
+    assert!(update_enabled(&h));
 }
 
 /// Only a collection named like the band is used; the closest one needs

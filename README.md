@@ -358,7 +358,8 @@ taper torrent create flac16 -t https://tracker.example/announce --private
    The band's notes are read fresh before each upload, and recordings of
    the same show already on archive.org are listed to avoid duplicates.
    **Check on archive.org** later compares the item with the folder, MD5
-   by MD5, and shows whether archive.org has made the MP3s.
+   by MD5, and shows whether archive.org has made the MP3s; **Update
+   details on archive.org** fixes an uploaded item's details from Show info.
 7. **CD extraction and desktop integration** (done): secure ripping of live
    recordings from CD-R and CD-RW (`taper rip`, Tools › Rip a CD): two
    reads and re-reads, C2 error pointers, read offset correction, slower
