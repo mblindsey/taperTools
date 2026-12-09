@@ -232,6 +232,37 @@ fn profile_name_and_infofile_workflow() {
     assert!(folder.join("gd1977-05-08d1t01.flac").exists(), "{out}");
     assert!(folder.join("gd1977-05-08d1t02.flac").exists());
 
+    // Renames that only change case work, folder included (on macOS and
+    // Windows the old and new names are the same file).
+    let upper = d.join("GD1977-05-08.AUD.SCHOEPS.FLAC16");
+    std::fs::rename(&folder, &upper).unwrap();
+    for t in ["01", "02"] {
+        std::fs::rename(upper.join(format!("gd1977-05-08d1t{t}.flac")), upper.join(format!("GD1977-05-08D1T{t}.flac")))
+            .unwrap();
+    }
+    let (ok, out) = taper_env(
+        &[
+            "name",
+            "GD1977-05-08.AUD.SCHOEPS.FLAC16",
+            "--artist",
+            "Grateful Dead",
+            "--date",
+            "1977/05/08",
+            "--rename-folder",
+        ],
+        d,
+        cfg.path(),
+    );
+    assert!(ok, "{out}");
+    let names = |p: &Path| -> Vec<String> {
+        let mut v: Vec<String> =
+            std::fs::read_dir(p).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        v.sort();
+        v
+    };
+    assert!(names(d).contains(&"gd1977-05-08.aud.schoeps.flac16".to_string()), "{out}");
+    assert_eq!(names(&folder), ["gd1977-05-08d1t01.flac", "gd1977-05-08d1t02.flac"], "{out}");
+
     let (ok, out) = taper_env(&["checksum", "create", "-t", "ffp", "gd1977-05-08.aud.schoeps.flac16"], d, cfg.path());
     assert!(ok, "{out}");
     let (ok, out) = taper_env(

@@ -1234,7 +1234,7 @@ pub fn rename_plan(files: &[PathBuf], pattern: &str) -> Result<Vec<(PathBuf, Pat
             return Err(Error::format(dest, "two files would get this name"));
         }
         // Moving onto a file outside the set would destroy it.
-        if dest != src && dest.exists() && !plan.iter().any(|(s, _)| same_path(s, dest)) {
+        if dest != src && dest.exists() && !plan.iter().any(|(s, _)| crate::util::same_file(s, dest)) {
             return Err(Error::format(dest, "already exists"));
         }
     }

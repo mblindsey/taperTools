@@ -28,8 +28,9 @@ pub struct ShowDate {
 }
 
 impl ShowDate {
-    /// Parses `1977-05-08`, `1977.05.08`, `77-05-08`, `5/8/77`, `05/08/1977`,
-    /// `19770508`, or a date at the start of a taper name (`gd77-05-08d1t01`).
+    /// Parses `1977-05-08`, `1977.05.08`, `1977/05/08`, `77-05-08`, `5/8/77`,
+    /// `05/08/1977`, `19770508`, or a date at the start of a taper name
+    /// (`gd77-05-08d1t01`).
     pub fn parse(s: &str) -> Option<ShowDate> {
         let s = s.trim();
         let digits: Vec<&str> = s.split(|c: char| !c.is_ascii_digit()).filter(|p| !p.is_empty()).collect();
@@ -47,7 +48,10 @@ impl ShowDate {
             (m <= 12 && d <= 31 && (1900..=2100).contains(&y)).then_some(ShowDate { year: y, month: m, day: d })
         };
         if s.contains('/') && digits.len() >= 3 {
-            // US style m/d/y.
+            // A four-digit year first is y/m/d; otherwise US style m/d/y.
+            if digits[0].len() == 4 {
+                return build(year_of(digits[0])?, digits[1], digits[2]);
+            }
             return build(year_of(digits[2])?, digits[0], digits[1]);
         }
         if digits.len() >= 3 && (digits[0].len() == 4 || digits[0].len() == 2) {
@@ -144,13 +148,18 @@ pub struct ShowName {
 }
 
 impl ShowName {
+    /// The abbreviation and date. An abbreviation with a digit gets a hyphen
+    /// before the date (`sts9-2026-11-04`), as in Render's names
+    /// ([`Naming`]) and etree's naming standards.
     fn prefix(&self, style: YearStyle) -> String {
         let date = match (self.date, style) {
             (Some(d), YearStyle::Four) => d.long(),
             (Some(d), YearStyle::Two) => d.short(),
             (None, _) => String::new(),
         };
-        format!("{}{}", sanitize(&self.abbr).to_lowercase(), date)
+        let abbr = sanitize(&self.abbr).to_lowercase();
+        let dash = if self.date.is_some() && abbr.chars().any(|c| c.is_ascii_digit()) { "-" } else { "" };
+        format!("{abbr}{dash}{date}")
     }
 
     /// `gd1977-05-08.sbd.miller.flac16` (always a four-digit year).
@@ -208,14 +217,25 @@ pub type TrackNo = (Option<u32>, u32);
 
 /// Pick apart an existing taper name such as `gd1977-05-08.sbd.miller.flac16`
 /// or `ph97-11-22d2t03`. Returns the name and, for track names, `(disc, track)`.
+/// An abbreviation with a digit is set off from the date by a hyphen
+/// (`sts9-2026-11-04`, `311-1999-07-04`).
 pub fn parse(name: &str) -> Option<(ShowName, Option<TrackNo>)> {
     let lower = name.to_lowercase();
-    let abbr_len = lower.find(|c: char| c.is_ascii_digit())?;
+    let first_digit = lower.find(|c: char| c.is_ascii_digit())?;
+    parse_at(&lower, first_digit, first_digit).or_else(|| {
+        let dash = first_digit + lower[first_digit..].find('-')?;
+        parse_at(&lower, dash, dash + 1)
+    })
+}
+
+/// [`parse`] with the abbreviation ending at `abbr_len` and the date
+/// starting at `date_at`.
+fn parse_at(lower: &str, abbr_len: usize, date_at: usize) -> Option<(ShowName, Option<TrackNo>)> {
     let abbr = lower[..abbr_len].trim_end_matches(['-', '_', '.', ' ']).to_string();
     if abbr.is_empty() || !abbr.chars().all(|c| c.is_ascii_alphanumeric()) {
         return None;
     }
-    let rest = &lower[abbr_len..];
+    let rest = &lower[date_at..];
     // The date: yyyy-mm-dd or yy-mm-dd (separators '-' or '.').
     let date_len = rest
         .char_indices()
@@ -602,7 +622,8 @@ mod tests {
     #[test]
     fn dates() {
         let d = ShowDate { year: 1977, month: 5, day: 8 };
-        for s in ["1977-05-08", "1977.05.08", "77-05-08", "5/8/77", "05/08/1977", "19770508"] {
+        for s in ["1977-05-08", "1977.05.08", "1977/05/08", "1977/5/8", "77-05-08", "5/8/77", "05/08/1977", "19770508"]
+        {
             assert_eq!(ShowDate::parse(s), Some(d), "{s}");
         }
         assert_eq!(ShowDate::parse("2023-12-31").unwrap().short(), "23-12-31");
@@ -621,6 +642,15 @@ mod tests {
         assert_eq!(n.folder(), "gd1977-05-08.sbd.miller.flac16");
         assert_eq!(n.track(Some(1), 3), "gd77-05-08d1t03");
         assert_eq!(n.track(None, 12), "gd77-05-08t12");
+        // A digit in the abbreviation gets a hyphen before the date, as in
+        // Render's names, and the names parse back.
+        let sts9 = ShowName { abbr: "STS9".into(), tags: vec![], ..n.clone() };
+        assert_eq!(sts9.folder(), "sts9-1977-05-08");
+        assert_eq!(sts9.track(Some(1), 3), "sts9-77-05-08d1t03");
+        for name in [sts9.folder(), sts9.track(Some(1), 3)] {
+            let (p, _) = parse(&name).unwrap();
+            assert_eq!((p.abbr.as_str(), p.date), ("sts9", n.date), "{name}");
+        }
         assert!(check_identifier(&n.folder()).is_empty());
         assert_eq!(check_identifier("Phish 1997/11/22").len(), 1);
         assert_eq!(sanitize("Café Wha? 2nd set"), "CafeWha2ndset");
@@ -638,6 +668,13 @@ mod tests {
         let (_, t) = parse("wsp2001-12-31t07").unwrap();
         assert_eq!(t, Some((None, 7)));
         assert!(parse("random file").is_none());
+        let (n, t) = parse("311-1999-07-04d1t02").unwrap();
+        assert_eq!((n.abbr.as_str(), n.date.unwrap().long(), t), ("311", "1999-07-04".into(), Some((Some(1), 2))));
+        let (n, _) = parse("u2-87-04-02.sbd").unwrap();
+        assert_eq!(
+            (n.abbr.as_str(), n.year_style, n.tags.as_slice()),
+            ("u2", YearStyle::Two, &["sbd".to_string()][..])
+        );
     }
 
     #[test]

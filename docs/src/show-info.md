@@ -322,6 +322,10 @@ Band Site: https://fieldstone.example/shows/2024-08-17
 An untitled track is listed as `?`, so someone can fill it in later. You
 can select text in the preview and copy it to another app.
 
+When the show is laid out on discs, each set heading also shows the set's
+time. Tracks with no set (tuning between sets, say) are listed under the
+set before them and count toward its time.
+
 ### Edit by hand {#edit-by-hand}
 
 Tick **Edit by hand** to make the text yours: type in it freely, and
