@@ -261,6 +261,15 @@ fn polywav_names_levels_split_and_process() {
     let dir = tempfile::tempdir().unwrap();
     let f = dir.path().join("SD_0001.wav");
     polywav_file(&f);
+    // A chunk that describes all eight channels (as ADM's axml does).
+    let mut bytes = std::fs::read(&f).unwrap();
+    let axml = b"<ebuCoreMain><audioTrackUID>8 tracks</audioTrackUID></ebuCoreMain>";
+    bytes.extend_from_slice(b"axml");
+    bytes.extend_from_slice(&(axml.len() as u32).to_le_bytes());
+    bytes.extend_from_slice(axml);
+    let riff = (bytes.len() - 8) as u32;
+    bytes[4..8].copy_from_slice(&riff.to_le_bytes());
+    std::fs::write(&f, bytes).unwrap();
     let names = polywav::track_names(&f).unwrap();
     assert_eq!(names.len(), 8);
     assert_eq!(names[6], (6, "AUD L".to_string()));
@@ -268,13 +277,27 @@ fn polywav_names_levels_split_and_process() {
     assert!((levels[0].peak_db - 20.0 * 0.1f64.log10()).abs() < 0.01);
     assert!((levels[7].peak_db - 20.0 * 0.8f64.log10()).abs() < 0.01);
 
-    let spec = OutputSpec { dir: Some(dir.path().join("iso")), overwrite: true, ..Default::default() };
+    let spec = OutputSpec {
+        dir: Some(dir.path().join("iso")),
+        overwrite: true,
+        keep_meta: taper_core::bwf::KeepMeta::All,
+        ..Default::default()
+    };
     let out = polywav::split(&f, &[vec![1], vec![6, 7]], &spec).unwrap();
     assert!(out[0].ends_with("SD_0001_2_Snare.wav"), "{}", out[0].display());
     assert!(out[1].ends_with("SD_0001_7-8_AUD_L+AUD_R.wav"), "{}", out[1].display());
     let (fmt, v) = read_float(&out[1]);
     assert_eq!(fmt, PcmFormat::float(48_000, 2, 32));
     assert_eq!(&v[..4], &[0.7, 0.8, -0.7, -0.8]);
+    // The split files name their own channels, and leave off what
+    // describes all eight.
+    for o in &out {
+        let m = taper_core::bwf::RecorderMeta::read(o).unwrap().unwrap();
+        assert!(m.ixml.as_deref().unwrap().contains("<TRACK_COUNT>"), "{}", o.display());
+        assert!(m.other.is_empty(), "{}: {:?}", o.display(), m.other.iter().map(|c| c.0).collect::<Vec<_>>());
+    }
+    let whole = taper_core::bwf::RecorderMeta::read(&f).unwrap().unwrap();
+    assert_eq!(whole.other.len(), 1);
 
     // Process the audience pair: mixdown to 24-bit with a fade.
     let opts = ProcessOptions {

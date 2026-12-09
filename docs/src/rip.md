@@ -235,7 +235,9 @@ with problems it repairs that rip; otherwise it asks for a rip log.
 
 The repaired tracks go into a **Repaired** folder beside the rip, with
 an `.ffp` for FLAC; the rip itself stays as the disc gave it. Only the
-listed sectors change. A run of problem sectors longer than 53 ms (4
+listed sectors change. The files a log names must be in the log's own
+folder: a log naming any other file (`../`, say) is refused, so a log
+from someone else can't make it read or write elsewhere. A run of problem sectors longer than 53 ms (4
 sectors) is too long to fill in well and is left as it is: the log says
 which. Listen to every repaired spot. When trading a repaired copy, say
 so in the info file.
