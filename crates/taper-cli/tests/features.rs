@@ -270,7 +270,17 @@ fn burn_a_cue_sheet_and_verify() {
     let (good, out) = taper_with(&["burn", "--list"], d, &env);
     assert!(good && out.contains("demo-burner:"), "{out}");
 
-    let (good, out) = taper_with(&["burn", "--drive", "demo-burner:", "show.cue", "--log", "burn.log"], d, &env);
+    // A write offset the burner doesn't have shows up as a shift, but with
+    // no read offset set for the reading drive it could be that, so no
+    // write offset is suggested.
+    let (good, out) = taper_with(&["burn", "--drive", "demo-burner:", "show.cue", "--write-offset", "12"], d, &env);
+    assert!(!good && out.contains("read offset isn't set") && !out.contains("--write-offset 0"), "{out}");
+
+    let (good, out) = taper_with(
+        &["burn", "--drive", "demo-burner:", "show.cue", "--write-offset", "0", "--log", "burn.log"],
+        d,
+        &env,
+    );
     assert!(good && out.contains("Burn finished without problems"), "{out}");
     assert!(out.contains("Test Band - Made-up Hall 2024"), "CD-Text is missing:\n{out}");
     assert!(fs::read_to_string(d.join("burn.log")).unwrap().contains("Log checksum"));
@@ -279,7 +289,7 @@ fn burn_a_cue_sheet_and_verify() {
 
     // What a ripper reads off the disc is the show: hidden audio, track 1
     // and the gap, then track 2.
-    let (good, out) = taper_with(&["rip", "--drive", "demo:", "-d", "wav", "-f", "wav"], d, &env);
+    let (good, out) = taper_with(&["rip", "--drive", "demo:", "--offset", "0", "-d", "wav", "-f", "wav"], d, &env);
     assert!(good, "{out}");
     let mut ripped = Vec::new();
     for f in files_with_ext(&only_subdir(&d.join("wav")), "wav") {
@@ -289,7 +299,15 @@ fn burn_a_cue_sheet_and_verify() {
     show.extend(&b);
     assert!(ripped == show, "the ripped disc differs from the show");
 
-    // A write offset the burner doesn't have shows up as a shift.
+    // With the read offset set, the shift is the burner's, and the check
+    // suggests the write offset that undoes it. A real burner reads back as
+    // the same drive the rip above saved the offset for; the demo burner
+    // reads back under its own name, so save its offset as a rip would.
+    let store = d.join(".taper-config").join("profiles.toml");
+    let text = fs::read_to_string(&store).unwrap();
+    assert!(text.contains("[drive_offsets]\n"), "{text}");
+    let text = text.replace("[drive_offsets]\n", "[drive_offsets]\n\"TaperTools demo burner\" = 0\n");
+    fs::write(&store, text).unwrap();
     let (good, out) = taper_with(&["burn", "--drive", "demo-burner:", "show.cue", "--write-offset", "12"], d, &env);
     assert!(!good && out.contains("--write-offset 0"), "{out}");
 }
