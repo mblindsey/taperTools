@@ -777,10 +777,15 @@ fn dedup_paths(v: &mut Vec<PathBuf>) {
 
 /// Find a plugin by name (case-insensitive, whole or unique prefix), ID, or
 /// bundle path.
+///
+/// Only a query ending in `.vst3` or `.clap` is taken as a bundle path. A
+/// plain name is never looked for as a folder in the current directory:
+/// `taper process --plugin "Some Plugin"` run inside a downloaded show
+/// folder mustn't load a library someone left there under that name.
 pub fn find(query: &str, extra: &[PathBuf]) -> Result<PluginInfo> {
     let as_path = PathBuf::from(query);
     allow_paths(extra);
-    if as_path.exists() {
+    if (has_ext(&as_path, "vst3") || has_ext(&as_path, "clap")) && as_path.exists() {
         // A bundle named outright: open just that one.
         allow_paths(std::slice::from_ref(&as_path));
         let list = list_bundle(&as_path)?;
@@ -833,29 +838,40 @@ pub fn allow_paths(paths: &[PathBuf]) {
 /// don't need this: [`load`] creates them by ID from macOS's own list of
 /// installed components, and never opens a path a project names.
 pub fn is_trusted_path(path: &Path, format: Format) -> bool {
-    let Ok(path) = std::fs::canonicalize(path) else { return false };
+    trusted_path(path, format).is_some()
+}
+
+/// The plugin at `path` with every link resolved, if [`is_trusted_path`].
+/// The plugin is then loaded from this resolved path, so a link swapped
+/// after the check can't send the load somewhere else.
+fn trusted_path(path: &Path, format: Format) -> Option<PathBuf> {
+    let path = std::fs::canonicalize(path).ok()?;
     let canon = |d: &PathBuf| std::fs::canonicalize(d).ok();
     let standard = default_dirs(format).iter().filter_map(canon).collect::<Vec<_>>();
     let allowed = ALLOWED.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    standard.iter().chain(allowed.iter()).any(|d| path.starts_with(d))
+    standard.iter().chain(allowed.iter()).any(|d| path.starts_with(d)).then_some(path)
 }
 
 /// Load a plugin instance. Only VST3 and CLAP plugins in the plugin folders
 /// (see [`is_trusted_path`]) and installed Audio Units are loaded.
 pub fn load(info: &PluginInfo) -> Result<Box<dyn Plugin>> {
+    let mut info = info.clone();
     // Audio Units are created by ID from macOS's list of installed
     // components, never from a path, so there is no path to check.
-    if info.format != Format::AudioUnit && !is_trusted_path(&info.path, info.format) {
-        return Err(Error::msg(format!(
-            "{} wasn't loaded: it's at {}, outside the plugin folders. TaperTools only loads plugins installed \
+    if info.format != Format::AudioUnit {
+        if let Some(path) = trusted_path(&info.path, info.format) {
+            info.path = path;
+        } else {
+            return Err(Error::msg(format!(
+                "{} wasn't loaded: it's at {}, outside the plugin folders. TaperTools only loads plugins installed \
              in the usual plugin folders, so a project from someone else can't run a program on this computer. \
              Install the plugin there (or add its folder to TAPERTOOLS_PLUGIN_PATH) and open the project again.",
-            info.name,
-            info.path.display()
-        )));
+                info.name,
+                info.path.display()
+            )));
+        }
     }
-    check(info)?;
-    let info = info.clone();
+    check(&info)?;
     on_main_thread(move || create(&info))
 }
 
@@ -971,11 +987,33 @@ pub struct PluginSlot {
     #[serde(default, with = "state_b64", skip_serializing_if = "Option::is_none")]
     pub state: Option<Vec<u8>>,
     /// Parameter values to set (normalized), applied after the state.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "distinct_params")]
     pub params: Vec<(u32, f64)>,
     /// Skip this plugin (it isn't even loaded).
     #[serde(default)]
     pub bypass: bool,
+}
+
+/// The most parameter values a saved plugin slot may hold. A project only
+/// saves the ones that were changed; even a big plugin has a few thousand.
+const MAX_SAVED_PARAMS: usize = 1 << 14;
+
+/// A slot's saved parameter values, each parameter once (its last value
+/// wins, as when they were applied one after another). A project from
+/// someone else could otherwise list millions, and applying them would
+/// keep the app busy for hours.
+fn distinct_params<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Vec<(u32, f64)>, D::Error> {
+    let all: Vec<(u32, f64)> = serde::Deserialize::deserialize(d)?;
+    let mut seen = std::collections::HashSet::new();
+    let mut params: Vec<(u32, f64)> = all.into_iter().rev().filter(|(id, _)| seen.insert(*id)).collect();
+    if params.len() > MAX_SAVED_PARAMS {
+        return Err(serde::de::Error::custom(format!(
+            "a plugin lists {} parameter values (at most {MAX_SAVED_PARAMS})",
+            params.len()
+        )));
+    }
+    params.reverse();
+    Ok(params)
 }
 
 // Plugin state is binary; settings files are text, so it is stored as
@@ -1421,6 +1459,34 @@ mod tests {
         // Named by the person (`-p`): trusted.
         allow_paths(&[dir.path().to_path_buf()]);
         assert!(is_trusted_path(&bundle, Format::Vst3));
+    }
+
+    #[test]
+    fn a_plain_name_is_never_opened_as_a_folder() {
+        // A folder named like a plugin, as if left in the folder the command
+        // runs in: a name without .vst3 or .clap is only looked up by name.
+        let dir = tempfile::tempdir().unwrap();
+        let planted = dir.path().join("Some Plugin");
+        std::fs::create_dir_all(planted.join("Contents")).unwrap();
+        let e = find(planted.to_str().unwrap(), &[]).expect_err("not opened").to_string();
+        assert!(e.contains("no plugin called"), "{e}");
+        assert!(!is_trusted_path(&planted, Format::Vst3), "and not trusted either");
+    }
+
+    #[test]
+    fn saved_parameters_are_applied_once_each() {
+        let info = r#"{"format":"Vst3","path":"/x.vst3","id":"0","name":"X","vendor":"","category":""}"#;
+        let slot = |params: &str| -> std::result::Result<PluginSlot, String> {
+            serde_json::from_str(&format!(r#"{{"plugin":{info},"params":{params}}}"#)).map_err(|e| e.to_string())
+        };
+        // The last value of each wins, in the order they were last set.
+        let s = slot("[[1,0.1],[2,0.2],[1,0.9]]").unwrap();
+        assert_eq!(s.params, vec![(2, 0.2), (1, 0.9)]);
+        // Thousands of duplicates are fine; too many different ones aren't.
+        let dupes = format!("[{}]", vec!["[7,0.5]"; 100_000].join(","));
+        assert_eq!(slot(&dupes).unwrap().params, vec![(7, 0.5)]);
+        let many = format!("[{}]", (0..=MAX_SAVED_PARAMS).map(|i| format!("[{i},0.5]")).collect::<Vec<_>>().join(","));
+        assert!(slot(&many).unwrap_err().contains("parameter values"));
     }
 
     /// A stand-in plugin: delays by `lat` frames and scales by its one
