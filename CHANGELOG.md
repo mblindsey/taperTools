@@ -1,6 +1,14 @@
 # Changes
 
-## Unreleased
+## 0.1.12
+
+Setlists and uploads. Show info can now open your own setlist sources:
+TaperTools ships a starter list of 32 sites (fan databases, trading
+trackers, Usenet and more) in a plain text file you can edit in the app
+or in any text editor. When a date isn't found, it offers nearby shows
+for bands that repeat their sets, and it fills the band's abbreviation
+from the Live Music Archive. The Upload tab now helps uploaders follow
+the Live Music Archive's, Taper's Section's and each band's rules.
 
 ### Upload: keep uploads within the bands' and the archive's rules
 archive.org doesn't screen Live Music Archive or Taper's Section uploads,
