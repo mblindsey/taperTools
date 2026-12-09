@@ -57,7 +57,9 @@ disc again in another drive: drives differ a lot in what they can read.
 Cleaning the disc (wipe from the centre outwards) helps too.
 
 Files are written under a temporary name and renamed only when complete,
-so stopping an import leaves no half-copied file behind.
+so stopping an import leaves no half-copied file behind. Stopping while
+the copies are being checked ends the check there, and the report says
+the import was stopped rather than listing a partial check.
 
 ## Checking the copies {#checking-the-copies}
 

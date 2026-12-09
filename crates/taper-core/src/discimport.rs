@@ -805,13 +805,21 @@ pub fn verify_show(folder: &Path, restore_names: bool, cancel: &dyn Fn() -> bool
             Err(e) => Err(e.to_string()),
             Ok(lines) => {
                 let mut v = Vec::new();
+                // What the list gives for each name, read once for all its
+                // missing lines.
+                let mut sums_listed: Option<HashMap<String, String>> = None;
                 for line in lines {
+                    // Each missing line can mean checksumming many files.
+                    if cancel() {
+                        return out;
+                    }
                     let check = match &line.status {
                         Status::Ok => Check::Ok,
                         Status::Mismatch { .. } => Check::Mismatch,
                         Status::Error(e) => Check::Error(e.clone()),
                         Status::Missing => {
-                            let expected = expected_of(&l, kind, &line.name);
+                            let expected =
+                                sums_listed.get_or_insert_with(|| expected_sums(&l, kind)).get(&line.name).cloned();
                             // Another list of the show may have found this
                             // file under a shortened name and renamed it back
                             // since this list was first read: check it now.
@@ -918,14 +926,20 @@ fn could_be_listed(kind: ChecksumKind, p: &Path) -> bool {
     File::open(p).and_then(|mut f| f.read_exact(&mut head)).is_ok() && &head == b"fLaC"
 }
 
-/// The checksum `list` gives for `name`.
-fn expected_of(list: &Path, kind: ChecksumKind, name: &str) -> Option<String> {
-    let bytes = fs::read(list).ok()?;
+/// The checksum `list` gives for each name it lists (the first, if a name
+/// is listed twice). Read with the same 16 MiB cap as [`checksum::verify`],
+/// since the list comes from the disc.
+fn expected_sums(list: &Path, kind: ChecksumKind) -> HashMap<String, String> {
+    let Ok(bytes) = crate::util::read_capped(list, 16 << 20) else { return HashMap::new() };
     let text: String = match String::from_utf8(bytes) {
         Ok(s) => s,
         Err(e) => e.into_bytes().iter().map(|&b| b as char).collect(),
     };
-    checksum::parse(kind, &text).into_iter().find(|e| e.name == name).map(|e| e.expected)
+    let mut out = HashMap::new();
+    for e in checksum::parse(kind, &text) {
+        out.entry(e.name).or_insert(e.expected);
+    }
+    out
 }
 
 // ---------------------------------------------------------------- import
@@ -1153,6 +1167,14 @@ pub fn import(
             progress(Progress::Note(format!("Checking {}...", s.name)));
             verify_show(&folder, opts.restore_names, cancel)
         });
+        // A check stopped part way has only some of its findings: the
+        // import was stopped, not passed.
+        let check = if check.is_some() && cancel() {
+            stopped = true;
+            None
+        } else {
+            check
+        };
         shows.push(ShowImport { name: s.name.clone(), folder, files, check });
     }
     Ok(ImportReport { scan, shows, stopped })
@@ -1491,6 +1513,45 @@ mod tests {
         assert!(r.stopped && !r.ok());
         assert!(!dest.join("s/a.shn").exists());
         assert!(!dest.join("s/a.shn.tapertools-part").exists());
+    }
+
+    /// Stopping while the check looks for missing files stops it there,
+    /// and the import counts as stopped, not passed.
+    #[test]
+    fn stopping_during_the_check_stops_it() {
+        let t = tempfile::tempdir().unwrap();
+        let disc = t.path().join("D");
+        let a = data(4000, 1);
+        // Three lines whose files aren't there, and a file to try for them.
+        show(&disc.join("show"), &[("x.shn", a)], "show.md5", &["a.shn"]);
+        let mut list = fs::read_to_string(disc.join("show/show.md5")).unwrap();
+        list.push_str(&format!("{} *b.shn\n{} *c.shn\n", md5_hex(b"b"), md5_hex(b"c")));
+        put(&disc.join("show/show.md5"), list.as_bytes());
+        let dest = t.path().join("out");
+        // Not stopped while copying, nor for the check's first pass (one
+        // call per list); stopped from its second pass on.
+        let checking = std::cell::Cell::new(false);
+        let calls = std::cell::Cell::new(0);
+        let cancel = || {
+            if checking.get() {
+                calls.set(calls.get() + 1);
+            }
+            calls.get() > 1
+        };
+        let mut progress = |p: Progress| {
+            if matches!(&p, Progress::Note(n) if n.starts_with("Checking")) {
+                checking.set(true);
+            }
+        };
+        let r = import(&RealDisc, &disc, &opts(&dest), &mut progress, &cancel).unwrap();
+        assert!(dest.join("show/x.shn").exists() && dest.join("show/show.md5").exists());
+        assert!(r.stopped && !r.ok());
+        assert!(r.shows[0].check.is_none());
+        // Without stopping, the same show finds a.shn as x.shn.
+        let again = t.path().join("again");
+        let text = run(&RealDisc, &disc, &opts(&again)).text();
+        assert!(text.contains("OK         a.shn (found as x.shn; renamed back)"), "{text}");
+        assert!(text.contains("MISSING    b.shn") && text.contains("MISSING    c.shn"), "{text}");
     }
 
     #[test]
