@@ -132,3 +132,55 @@ fn album_art_in_every_tagged_format() {
         assert_eq!(got.extra, vec![("VENUE".to_string(), "Hampton".to_string())], "{format}");
     }
 }
+
+#[test]
+fn repeated_fields_survive_copy_and_tag_writes() {
+    use lofty::file::TaggedFileExt;
+    use lofty::prelude::{AudioFile, ItemKey};
+    let dir = tempfile::tempdir().unwrap();
+    let src = make(dir.path(), "rep", OutputFormat::Flac);
+    // Two ARTIST lines (a band and a guest) and two SOURCE lines.
+    let two = vec![("SOURCE".to_string(), "Schoeps".to_string()), ("SOURCE".to_string(), "SBD".to_string())];
+    tags::write(&src, &TagSet { extra: two.clone(), ..Default::default() }, WriteMode::Replace).unwrap();
+    let mut flac =
+        lofty::flac::FlacFile::read_from(&mut std::fs::File::open(&src).unwrap(), lofty::config::ParseOptions::new())
+            .unwrap();
+    let vc = flac.vorbis_comments_mut().unwrap();
+    vc.push("ARTIST".into(), "Phish".into());
+    vc.push("ARTIST".into(), "Giant Country Horns".into());
+    flac.save_to_path(&src, lofty::config::WriteOptions::default()).unwrap();
+    assert_eq!(tags::read(&src).unwrap().extra, two);
+
+    // Writing another field keeps both values of each repeated field.
+    tags::write(&src, &TagSet { title: Some("Tweezer".into()), ..Default::default() }, WriteMode::Merge).unwrap();
+    let artists = |f: &Path| -> Vec<String> {
+        let file = lofty::read_from_path(f).unwrap();
+        file.primary_tag().unwrap().get_strings(ItemKey::TrackArtist).map(str::to_string).collect()
+    };
+    assert_eq!(artists(&src), ["Phish", "Giant Country Horns"]);
+    assert_eq!(tags::read(&src).unwrap().extra, two);
+
+    // Giving a repeated field in the new tags replaces all its old values.
+    let new = vec![("SOURCE".to_string(), "AUD".to_string()), ("SOURCE".to_string(), "MTX".to_string())];
+    tags::write(&src, &TagSet { extra: new.clone(), ..Default::default() }, WriteMode::Merge).unwrap();
+    assert_eq!(tags::read(&src).unwrap().extra, new);
+
+    // Copying (as Convert does) keeps them too.
+    let dst = make(dir.path(), "rep-dst", OutputFormat::Flac);
+    tags::copy(&src, &dst).unwrap();
+    assert_eq!(artists(&dst), ["Phish", "Giant Country Horns"]);
+    assert_eq!(tags::read(&dst).unwrap().extra, new);
+}
+
+#[test]
+fn track_only_replaygain_clears_old_album_gain() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = make(dir.path(), "rg", OutputFormat::Flac);
+    tags::write(&f, &tags::replaygain_tags(-3.0, 0.5, Some((-2.0, 0.75))), WriteMode::Merge).unwrap();
+    assert_eq!(tags::read(&f).unwrap().rg_album_gain.as_deref(), Some("-2.00 dB"));
+    // A later track-only run must not leave the old album gain behind.
+    tags::write(&f, &tags::replaygain_tags(-4.0, 0.6, None), WriteMode::Merge).unwrap();
+    let t = tags::read(&f).unwrap();
+    assert_eq!(t.rg_track_gain.as_deref(), Some("-4.00 dB"));
+    assert_eq!((t.rg_album_gain, t.rg_album_peak), (None, None));
+}

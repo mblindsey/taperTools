@@ -54,6 +54,11 @@ These are the fields traders use to describe a recording:
 Render also writes **TRANSFERRED_BY** (who transferred the show) from Show
 info, and reads it back when it makes an info file.
 
+A file can hold a field more than once, such as two **ARTIST** lines for a
+band and a guest, or two **SOURCE** lines for a matrix. Writing other
+fields and **Convert** keep every value. Writing a field replaces all of
+its values with the new one.
+
 ## Album art {#album-art}
 
 Album art is a picture stored inside each audio file, such as a ticket

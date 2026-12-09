@@ -244,7 +244,7 @@ enum Cmd {
         /// Only print the values; don't write tags
         #[arg(short = 'n', long)]
         dry_run: bool,
-        /// Track gain only
+        /// Track gain only (removes album gain left by an earlier run)
         #[arg(long)]
         no_album: bool,
     },
