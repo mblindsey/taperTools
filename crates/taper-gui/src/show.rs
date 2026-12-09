@@ -241,6 +241,20 @@ impl ShowState {
         });
     }
 
+    /// A setlist from a Live Music Archive recording names the band's
+    /// abbreviation in its link (`gd1977-05-08...`): use it for file and
+    /// folder names when the one we have is only the band's initials.
+    fn take_abbr_from(&mut self, s: &Setlist) {
+        let Some(a) = taper_core::setlists::archive::abbreviation_in(&s.url) else { return };
+        let initials = self.abbr_source == taper_core::bands::AbbrSource::Initials.label();
+        if (self.abbr_auto && initials) || self.abbr.trim().is_empty() {
+            self.abbr = a;
+            self.abbr_auto = true;
+            self.abbr_source = "Live Music Archive (the setlist's recording)".into();
+            self.abbr_for = self.artist.trim().to_string();
+        }
+    }
+
     /// Look for the artist's shows a few days either side of the date: many
     /// bands play much the same set night after night, so a nearby show's
     /// songs tell the taper what to listen for.
@@ -365,6 +379,7 @@ impl ShowState {
                     self.setlist_text = self.songs_text();
                     self.filled = self.setlist_text.clone();
                 }
+                self.take_abbr_from(&s);
                 self.setlist_site.clear();
                 self.setlist_page.clear();
                 self.setlist_note = format!(
@@ -398,6 +413,7 @@ impl ShowState {
                 fill_empty(&mut self.venue, s.venue.clone());
                 fill_empty(&mut self.city, s.city.clone());
                 fill_empty(&mut self.notes, Some(taper_core::infofile::setlist_notes(&s).join("\n")));
+                self.take_abbr_from(&s);
                 self.setlist_site = if s.source.is_empty() { "setlist.fm".into() } else { s.source.clone() };
                 self.setlist_page = s.url.clone();
                 // A band's own site doubles as the band site link.

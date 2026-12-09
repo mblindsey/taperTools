@@ -52,6 +52,16 @@ pub fn identifier_in(url: &str) -> Option<String> {
     ok_identifier(id).then(|| id.to_string())
 }
 
+/// The band abbreviation a Live Music Archive recording's link starts
+/// with (`gd` for `archive.org/details/gd1977-05-08.sbd...`), the etree
+/// way tapers name files and folders.
+pub fn abbreviation_in(url: &str) -> Option<String> {
+    let id = identifier_in(url)?;
+    let (show, _) = crate::naming::parse(&id)?;
+    let a = show.abbr.trim().to_lowercase();
+    (!a.is_empty() && a.len() <= 12 && a.chars().all(|c| c.is_ascii_alphanumeric())).then_some(a)
+}
+
 /// Identifiers go into links and queries: letters, digits, `.`, `_`, `-`.
 fn ok_identifier(id: &str) -> bool {
     !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
@@ -225,6 +235,12 @@ mod tests {
         assert_eq!(identifier_in("https://archive.org/search"), None);
         let ids = identifiers(r#"{"response":{"docs":[{"identifier":"ok.1"},{"identifier":"bad id"}]}}"#).unwrap();
         assert_eq!(ids, ["ok.1"]);
+        assert_eq!(
+            abbreviation_in("https://archive.org/details/gd1977-05-08.shure57.stevenson.29303.flac16").as_deref(),
+            Some("gd")
+        );
+        assert_eq!(abbreviation_in("https://archive.org/details/kglw2022-10-10.mk4").as_deref(), Some("kglw"));
+        assert_eq!(abbreviation_in("https://setlist.fm/x"), None);
         assert!(parse_item(r#"{"metadata":{"identifier":"x y","date":"1977-05-08"},"files":[]}"#, None)
             .unwrap()
             .is_none());

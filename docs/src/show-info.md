@@ -86,6 +86,10 @@ TaperTools fills it in from the artist, looking in this order:
    collection: the start most of its shows' names share;
 5. the band's initials (`tlg` for Tea Leaf Green), or a one-word name whole.
 
+When the setlist comes from a Live Music Archive recording, its link names
+the band's abbreviation (`gd1977-05-08...`), and that replaces initials
+filled in by step 5.
+
 The first two and the last need no internet. **Look up online** asks the
 etree wiki and the Live Music Archive, and the note beside the box says
 where the abbreviation came from. The etree page is fetched only when

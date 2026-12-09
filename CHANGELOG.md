@@ -42,6 +42,9 @@
   titles of the show's most-downloaded recording in the band's
   collection, with its venue and city. Useful when you taped a band whose
   songs you don't know. It needs no key.
+- A setlist from a Live Music Archive recording also fills in the band's
+  abbreviation for file and folder names (`gd` from `gd1977-05-08...`)
+  when all TaperTools had was the band's initials.
 - **Melt Base** (meltbase.com, Melt) joins the Songfish sites.
 - A setlist with no set names (the Live Music Archive's) is written to
   the info file as its songs alone, without an empty "`: `" label.
