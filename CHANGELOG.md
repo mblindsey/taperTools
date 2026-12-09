@@ -18,8 +18,6 @@
   `--force`, and the fix now refuses to replace any existing file,
   originals included, without it.
 
-## Unreleased
-
 ### Security: dependency advisories
 - serde_json updated to 1.0.157 (and serde to 1.0.230, replacing a yanked
   release). serde_json 1.0.154 could run out of stack on crafted JSON
