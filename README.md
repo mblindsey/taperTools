@@ -409,6 +409,12 @@ downloads under the run's **Artifacts**, so you can try them. To build
 everything for another branch, run
 `gh workflow run ci.yml --ref <branch>` (this never publishes a release).
 
+When GitHub has no macOS runner free, it cancels the waiting job after
+about 15 minutes. `.github/workflows/retry-no-runner.yml` then re-runs the
+failed jobs by itself (only when every failed job got no runner, never
+after a real failure, and at most 6 attempts in all), for pull requests,
+`main` and releases alike; see [TESTING.md](TESTING.md).
+
 Contributors (and Claude) should follow the project rules in
 [CLAUDE.md](CLAUDE.md). [SPEC.md](SPEC.md) says what TaperTools does, what's
 out of scope and what 1.0 means; [STATUS.md](STATUS.md) says where things

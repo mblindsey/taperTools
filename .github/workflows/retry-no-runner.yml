@@ -1,0 +1,87 @@
+name: Retry jobs with no runner
+
+# Re-runs the failed jobs of a CI or Release run when GitHub cancelled them
+# because no runner was free. macOS arm64 runners are scarce: a job that
+# waits about 15 minutes in the queue is cancelled with "The job was not
+# acquired by Runner of type hosted even after multiple attempts", and the
+# run fails though nothing is wrong with the code. ci/retry-no-runner.sh
+# decides, for one run, whether to re-run it:
+#
+# - only when every job that failed or was cancelled got no runner (a real
+#   failure, such as a failing test, is never re-run);
+# - at most 6 attempts in all (about an hour and a half of waiting);
+# - not when a newer run replaces it (a pull request with newer commits, or
+#   main after a newer merge); release runs are always retried up to the cap.
+#
+# It is started two ways. When a CI or Release run ends (workflow_run), it
+# looks at that run. Every 15 minutes, and by hand, it also looks at the
+# failed runs of the last 12 hours, in case a run's end was missed. A run
+# that is already being re-run is still in progress, so it is skipped.
+#
+# This workflow only reads runs and asks GitHub to re-run them; it never
+# checks out or runs a pull request's code. It isn't a required check.
+# workflow_run and schedule always use this file as it is on main.
+
+on:
+  workflow_run:
+    workflows: [CI, Release]
+    types: [completed]
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "A run to look at (empty: the failed runs of the last 12 hours)"
+        required: false
+        type: string
+
+permissions:
+  actions: write # to re-run jobs
+  checks: read # to read why a job ended
+  contents: read
+  pull-requests: read # to see whether a pull request has newer commits
+
+concurrency:
+  group: retry-no-runner-${{ github.event.workflow_run.id || inputs.run_id || 'scan' }}
+  cancel-in-progress: false
+
+jobs:
+  retry:
+    name: Re-run jobs that got no runner
+    # A run that ended any other way (success, skipped) needs nothing.
+    if: >-
+      github.event_name != 'workflow_run' ||
+      github.event.workflow_run.conclusion == 'failure' ||
+      github.event.workflow_run.conclusion == 'cancelled' ||
+      github.event.workflow_run.conclusion == 'timed_out' ||
+      github.event.workflow_run.conclusion == 'startup_failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # The script from main (the default branch), never from a pull request.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: ci/retry-no-runner.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Re-run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ONE_RUN: ${{ github.event.workflow_run.id || inputs.run_id }}
+        run: |
+          set -uo pipefail
+          if [ -n "$ONE_RUN" ]; then
+            RUN_ID=$ONE_RUN ci/retry-no-runner.sh
+            exit
+          fi
+          since=$(date -u -d '12 hours ago' +%Y-%m-%dT%H:%M:%SZ)
+          for wf in ci.yml release.yml; do
+            for c in failure cancelled; do
+              gh api "repos/$GH_REPO/actions/workflows/$wf/runs?status=$c&created=>=$since&per_page=100" --jq '.workflow_runs[].id'
+            done
+          done | sort -u | while read -r id; do
+            echo "::group::Run $id"
+            RUN_ID=$id ci/retry-no-runner.sh || echo "::warning::Couldn't check run $id"
+            echo "::endgroup::"
+          done
