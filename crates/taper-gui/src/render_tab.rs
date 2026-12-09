@@ -358,10 +358,10 @@ impl App {
                 ui.checkbox(&mut self.render.naming.two_digit_year, "Two-digit years").help("render.two_digit_year");
             });
             for e in &errors {
-                ui.colored_label(egui::Color32::LIGHT_RED, e);
+                ui.colored_label(ui.visuals().error_fg_color, e);
             }
             for w in &warnings {
-                ui.colored_label(egui::Color32::YELLOW, w);
+                ui.colored_label(ui.visuals().warn_fg_color, w);
             }
             let r = &mut self.render;
             ui.horizontal_wrapped(|ui| {

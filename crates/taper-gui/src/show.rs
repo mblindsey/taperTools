@@ -266,9 +266,11 @@ impl ShowState {
 
     /// Keep an abbreviation TaperTools filled in up to date with the
     /// artist, without going online: your list, the built-in list, or the
-    /// band's initials. A typed one is left alone.
-    pub fn sync_abbr(&mut self, store: &taper_core::profile::Store) {
-        if !(self.abbr_auto || self.abbr.trim().is_empty()) || self.abbr_rx.is_some() {
+    /// band's initials. A typed one is left alone, and so is the box while
+    /// you're typing in it (`editing`): emptying it to type another isn't
+    /// a reason to fill it in again.
+    pub fn sync_abbr(&mut self, store: &taper_core::profile::Store, editing: bool) {
+        if !(self.abbr_auto || self.abbr.trim().is_empty()) || self.abbr_rx.is_some() || editing {
             return;
         }
         let band = self.artist.trim();
@@ -367,6 +369,18 @@ impl App {
         self.selected_profile.as_deref().and_then(|n| self.store.get(n))
     }
 
+    /// Bring the chosen profile's info file style and file and folder
+    /// names, where it keeps them: when a profile is chosen (on Show info or
+    /// Tools), and for the default profile when the app starts.
+    pub(crate) fn apply_profile_layout(&mut self) {
+        if let Some(st) = self.current_profile().and_then(|p| p.info_style.clone()) {
+            self.show.style = st;
+        }
+        if let Some(n) = self.current_profile().and_then(|p| p.naming.clone()) {
+            self.render.naming = n;
+        }
+    }
+
     pub(crate) fn show_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         // Opens the recording (as the Editor does) to read what the recorder wrote.
         self.ensure_recording(ctx);
@@ -396,15 +410,9 @@ impl App {
                     .response
                     .help("show.profile");
                 ui.weak("fills Source, Lineage and the credits when they're empty, and adds its lines and notes");
-                // A profile's info file style comes with it.
+                // A profile's info file style and names come with it.
                 if self.selected_profile != before {
-                    if let Some(st) = self.current_profile().and_then(|p| p.info_style.clone()) {
-                        self.show.style = st;
-                    }
-                    // And so do its file and folder names.
-                    if let Some(n) = self.current_profile().and_then(|p| p.naming.clone()) {
-                        self.render.naming = n;
-                    }
+                    self.apply_profile_layout();
                 }
             });
             egui::CollapsingHeader::new("Edit profiles")
@@ -420,7 +428,9 @@ impl App {
             let saved_site = self.store.band_sites.get(self.show.artist.trim()).cloned();
             let cursor_note = self.cursor_note();
             self.show.poll_abbr();
-            self.show.sync_abbr(&self.store);
+            let abbr_box = ui.make_persistent_id("show-abbr");
+            let editing = ui.ctx().memory(|m| m.has_focus(abbr_box));
+            self.show.sync_abbr(&self.store, editing);
             let mut lookup_abbr = false;
             let mut save_abbr = None;
             let sample_track = {
@@ -439,7 +449,12 @@ impl App {
                 ui.label("Abbreviation").help("show.abbr");
                 ui.horizontal(|ui| {
                     let r = ui
-                        .add(egui::TextEdit::singleline(&mut s.abbr).hint_text("goose").desired_width(90.0))
+                        .add(
+                            egui::TextEdit::singleline(&mut s.abbr)
+                                .id(abbr_box)
+                                .hint_text("goose")
+                                .desired_width(90.0),
+                        )
                         .help("show.abbr");
                     if r.changed() {
                         s.abbr_auto = false;

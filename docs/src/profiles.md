@@ -42,6 +42,11 @@ case, two-digit years and the [Name extra](show-info.md#name-extra)'s
 separators. Set them on the Render tab and press **Save as the profile's
 names**; choosing the profile for a show brings them.
 
+The default profile's info file style and names are in use when
+TaperTools starts, as if you had chosen it. Choosing a profile in
+[Info file for a finished folder](info-file.md#profile) on the Tools tab
+brings them too. A [project](projects.md) you open keeps its own.
+
 ## Folder tags {#folder-tags}
 
 Short words added to show folder names when the command-line

@@ -359,7 +359,12 @@ struct App {
 
 impl App {
     fn new() -> App {
-        let store = Store::load().unwrap_or_default();
+        App::with_store(Store::load().unwrap_or_default())
+    }
+
+    /// A new window's state, with `store`'s default profile chosen and its
+    /// info file style and names in use, as when it is picked by hand.
+    fn with_store(store: Store) -> App {
         let selected_profile = store.default.clone().or_else(|| store.profiles.first().map(|p| p.name.clone()));
         let profile_edit = selected_profile.as_deref().and_then(|n| store.get(n)).cloned().unwrap_or_default();
         // Open on a given tab (handy for screenshots and docs).
@@ -371,7 +376,7 @@ impl App {
             "tools" => Tab::Tools,
             _ => Tab::Files,
         };
-        App {
+        let mut app = App {
             tab,
             files: Vec::new(),
             meta: meta::MetaReader::default(),
@@ -440,7 +445,9 @@ impl App {
             appearance: theme::Appearance::load(),
             background_pointer: Default::default(),
             about: Default::default(),
-        }
+        };
+        app.apply_profile_layout();
+        app
     }
 
     fn add_paths(&mut self, paths: Vec<PathBuf>) {
@@ -1355,6 +1362,7 @@ impl App {
         ui.horizontal(|ui| {
             ui.label("Profile:").help("info.profile");
             let current = self.selected_profile.clone().unwrap_or_else(|| "(none)".into());
+            let before = self.selected_profile.clone();
             egui::ComboBox::from_id_salt("infoprof")
                 .selected_text(current)
                 .show_ui(ui, |ui| {
@@ -1365,6 +1373,10 @@ impl App {
                 })
                 .response
                 .help("info.profile");
+            // The same choice as on Show info, so it brings the same things.
+            if self.selected_profile != before {
+                self.apply_profile_layout();
+            }
         });
         let i = &mut self.info;
         ui.horizontal(|ui| {
