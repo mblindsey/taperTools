@@ -116,7 +116,10 @@ impl Burner for LinuxBurner {
     fn media(&mut self) -> Result<Media> {
         let (mut kind, mut blank, mut cap) = (0, 0, -1);
         // SAFETY: the handle is grabbed; the out-pointers are valid.
-        unsafe { libburn_sys::tt_media(self.handle, &mut kind, &mut blank, &mut cap) };
+        let ready = unsafe { libburn_sys::tt_media(self.handle, &mut kind, &mut blank, &mut cap) };
+        if ready == 0 {
+            return Err(Error::msg(format!("{}: the drive didn't get ready in a minute", self.name)));
+        }
         Ok(Media {
             kind: match kind {
                 1 => MediaKind::CdR,

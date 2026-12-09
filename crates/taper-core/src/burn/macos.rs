@@ -412,7 +412,12 @@ impl Burner for MacBurner {
                 MediaKind::Other
             };
             let blank = equal(get(info, kDRDeviceMediaIsBlankKey), kCFBooleanTrue);
-            let free = get_i64(get(info, kDRDeviceMediaBlocksFreeKey)).filter(|&f| f > 0).map(|f| f as u32);
+            // Whether Disc Recording's free blocks count the 2-second gap
+            // before track 1 hasn't been checked on a real burner: leave
+            // room for it, as the check always did here.
+            let free = get_i64(get(info, kDRDeviceMediaBlocksFreeKey))
+                .filter(|&f| f > 0)
+                .map(|f| (f as u32).saturating_sub(super::LEAD_GAP));
             Ok(Media { kind, blank, capacity: if blank { free } else { None } })
         }
     }

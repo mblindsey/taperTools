@@ -60,6 +60,11 @@ int tt_scan(char *buf, int len)
 		buf[0] = 0;
 	if (!tt_init())
 		return -1;
+	/* burn_drive_scan_and_grab (tt_grab) leaves libburn's whitelist
+	 * holding only the drive it grabbed, and a scan skips every drive not
+	 * on a non-empty whitelist: clear it, or after one burn the list
+	 * would show only that drive. */
+	burn_drive_clear_whitelist();
 	/* The scan runs in a libburn thread that fills in infos and n: it
 	 * must be asked again until it says it is done, or that thread writes
 	 * into this function's stack after it has returned. */
@@ -113,18 +118,24 @@ void tt_release(void *h, int eject)
 }
 
 /* What is in the drive. kind: 0 none, 1 CD-R, 2 CD-RW, 3 other.
- * capacity: sectors, or -1 when the disc doesn't say. */
+ * capacity: the latest LBA the lead-out may start at (sectors of audio
+ * after the 2-second gap), or -1 when the disc doesn't say. Returns 0
+ * when the drive still isn't ready after a minute. */
 int tt_media(void *h, int *kind, int *blank, int *capacity)
 {
 	struct burn_drive *d = ((struct burn_drive_info *) h)[0].drive;
 	enum burn_disc_status st;
-	int pno = 0, start = 0, end = 0;
+	int pno = 0, start = 0, end = 0, waited = 0;
 	char pname[80];
-	while ((st = burn_disc_get_status(d)) == BURN_DISC_UNREADY)
-		usleep(100000);
 	*kind = 0;
-	*blank = st == BURN_DISC_BLANK;
+	*blank = 0;
 	*capacity = -1;
+	while ((st = burn_disc_get_status(d)) == BURN_DISC_UNREADY) {
+		if (++waited > 600)
+			return 0;
+		usleep(100000);
+	}
+	*blank = st == BURN_DISC_BLANK;
 	if (st == BURN_DISC_EMPTY)
 		return 1;
 	if (burn_disc_get_profile(d, &pno, pname) > 0) {

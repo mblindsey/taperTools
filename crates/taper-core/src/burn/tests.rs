@@ -236,6 +236,28 @@ impl Drive for MemReader {
     }
 }
 
+/// A one-file show is cut into a segment per track; the file is read
+/// through once, not reopened (and decoded from the start again) at each
+/// track, which stalled the stream the burner waits on.
+#[test]
+fn a_single_file_show_is_read_through_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let show = noise(1500 * S, 4);
+    wav(&dir.path().join("show.wav"), &show);
+    let cue = "FILE \"show.wav\" WAVE\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n  TRACK 02 AUDIO\n    \
+               INDEX 01 00:06:00\n  TRACK 03 AUDIO\n    PREGAP 00:01:00\n    INDEX 01 00:12:00\n  TRACK 04 AUDIO\n    \
+               INDEX 01 00:16:00\n";
+    std::fs::write(dir.path().join("show.cue"), cue).unwrap();
+    let plan = plan_cue(&dir.path().join("show.cue")).unwrap();
+    assert!(plan.segments.len() >= 4, "{:?}", plan.segments);
+    super::OPENS.with(|c| c.set(0));
+    let all = stream_all(&plan, 0);
+    assert_eq!(super::OPENS.with(|c| c.get()), 1);
+    assert_eq!(&all[..900 * S], &show[..900 * S]);
+    assert!(all[900 * S..975 * S].iter().all(|&b| b == 0));
+    assert_eq!(&all[975 * S..], &show[900 * S..]);
+}
+
 fn three_tracks(dir: &Path) -> Plan {
     for (i, n) in [500usize, 400, 450].iter().enumerate() {
         wav(&dir.join(format!("{:02}.wav", i + 1)), &noise(n * S, i as u32 + 20));
@@ -262,7 +284,7 @@ fn verify_finds_the_write_offset_and_burning_with_it_is_exact() {
     // A burner that writes 40 samples late; the drive reads 6 samples late
     // and its read offset (+6) is known.
     let mut b = mem(40, 6);
-    let opts = BurnOptions { read_offset: 6, ..Default::default() };
+    let opts = BurnOptions { read_offset: Some(6), ..Default::default() };
     let rep = burn(&mut b, &plan, &opts, &mut |_| {}, &|| false).unwrap();
     assert!(!rep.ok);
     let v = rep.verify.unwrap();
@@ -273,14 +295,32 @@ fn verify_finds_the_write_offset_and_burning_with_it_is_exact() {
     // Burned again with the correction, the disc is exact (the drive
     // can't read the lead-out, so its last 6 samples aren't compared).
     let mut b = mem(40, 6);
-    let opts = BurnOptions { read_offset: 6, write_offset: 40, ..Default::default() };
+    let opts = BurnOptions { read_offset: Some(6), write_offset: 40, ..Default::default() };
     let rep = burn(&mut b, &plan, &opts, &mut |_| {}, &|| false).unwrap();
     assert!(rep.ok, "{}", rep.log_text);
     assert_eq!(rep.verify.unwrap().edge_samples, 6 + 40);
     // A negative lateness too.
     let mut b = mem(-25, 0);
-    let rep = burn(&mut b, &plan, &BurnOptions::default(), &mut |_| {}, &|| false).unwrap();
+    let opts = BurnOptions { read_offset: Some(0), ..Default::default() };
+    let rep = burn(&mut b, &plan, &opts, &mut |_| {}, &|| false).unwrap();
     assert_eq!(rep.verify.unwrap().suggested_write_offset, Some(-25));
+}
+
+/// With the reading drive's read offset unknown, a shift found reading
+/// back may be that read offset, not the burner's: none is suggested (the
+/// desktop app offered "Use it" for the drive's read offset, which would
+/// have shifted every later burn).
+#[test]
+fn no_write_offset_is_suggested_when_the_read_offset_is_unknown() {
+    let dir = tempfile::tempdir().unwrap();
+    let plan = three_tracks(dir.path());
+    // The burner writes exactly; the drive reads 6 samples late.
+    let mut b = mem(0, 6);
+    let rep = burn(&mut b, &plan, &BurnOptions::default(), &mut |_| {}, &|| false).unwrap();
+    let v = rep.verify.unwrap();
+    assert_eq!(v.shift, Some(6), "{v:?}");
+    assert_eq!(v.suggested_write_offset, None);
+    assert!(rep.log_text.contains("read offset isn't set"), "{}", rep.log_text);
 }
 
 #[test]
