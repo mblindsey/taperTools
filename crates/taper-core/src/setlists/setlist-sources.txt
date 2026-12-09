@@ -181,6 +181,17 @@ site = https://taperssection.com/index.php?board=24.0
 kind = link
 notes = The tapers' forum: its board of shows has posts and setlists found nowhere else; needs a free account
 
+# ---- Shared folders. Many shows are shared on Google Drive "to anyone
+# with the link". Drive has no public list of those: a folder can only be
+# found where someone posted its link and a search engine picked it up.
+# This searches Google for such links; it finds some, not most.
+
+[Google Drive links (Google search)]
+site = https://www.google.com
+kind = link
+search page = https://www.google.com/search?q=site%3Adrive.google.com+%22{artist}%22+%22{date}%22
+notes = Tapers name folders by date (1997-11-22); try {yyyy}.{mm}.{dd} or the venue if nothing turns up
+
 # ---- Usenet. Tapers traded setlists on newsgroups long before fan sites.
 # Google Groups keeps the old posts: searching one group needs no account;
 # searching all of them asks you to sign in to Google.

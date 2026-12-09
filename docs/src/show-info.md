@@ -285,7 +285,7 @@ a `setlist-sources.txt` is used as it is; otherwise yours is saved there.
 **Use the settings folder** goes back.
 
 Until you save your own, TaperTools uses the **starter list** it comes
-with: 27 sites, all of them links whose **Open at** buttons show up for the
+with: 28 sites, all of them links whose **Open at** buttons show up for the
 bands they cover. Several sites often have the same show, or another
 taper's source of it; that's fine, so they're all kept.
 
@@ -299,6 +299,10 @@ taper's source of it; that's fine, so they're all kept.
   info files, and the tapers' forum Taper's Section, whose board of shows
   has posts found nowhere else. They need a free account: sign up and sign
   in in your browser once.
+- Google Drive: many shows are shared there "to anyone with the link",
+  but Drive has no public list of them. A folder can be found only where
+  someone posted its link and Google picked it up, so this Google search
+  finds some, not most.
 - Usenet, where tapers traded setlists before the web: searches of
   rec.music.gdead and rec.music.phish on Google Groups (no account needed),
   and of every newsgroup (Google asks you to sign in). A free Usenet server
