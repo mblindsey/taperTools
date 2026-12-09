@@ -6,13 +6,19 @@
 //!
 //! The archive.org keys live in the system keychain (see `secrets`), never
 //! in a project or settings file, and never in the log.
+//!
+//! archive.org doesn't screen uploads, so this tab keeps uploaders to the
+//! Live Music Archive's rules (`taper_core::upload::policy`): the rules
+//! must be read once (again when they change), the band's policy notes are
+//! shown and checked against the show, and each upload confirms what
+//! TaperTools can't check.
 
 use std::sync::mpsc::{channel, Receiver};
 
 use super::*;
 use taper_core::online::LmaBand;
 use taper_core::upload::lma::{Destination, LmaCheck};
-use taper_core::upload::{self, lma, CloudFolder};
+use taper_core::upload::{self, lma, policy, CloudFolder};
 
 type BandLookup = Result<Option<LmaBand>, String>;
 /// A look at a folder's files for a destination: the folder, the
@@ -24,26 +30,33 @@ pub(crate) struct UploadState {
     /// The folder to share; `None` uses the one Render writes to.
     pub folder: Option<PathBuf>,
     /// The archive.org S3 keys, as typed or loaded from the keychain.
-    keys: lma::Keys,
-    keys_loaded: bool,
+    pub(crate) keys: lma::Keys,
+    pub(crate) keys_loaded: bool,
     /// Save the keys in the system keychain when uploading.
     remember: bool,
     keys_note: String,
     /// Live Music Archive or Taper's Section.
-    destination: Destination,
+    pub(crate) destination: Destination,
     /// The item's identifier; follows the show's details until edited.
     identifier: String,
     identifier_edited: bool,
     /// The band's LMA collection and abbreviation.
-    collection: String,
-    abbr: String,
-    band_note: String,
-    band_rx: Option<Receiver<BandLookup>>,
+    pub(crate) collection: String,
+    pub(crate) abbr: String,
+    pub(crate) band_note: String,
+    pub(crate) band_rx: Option<Receiver<BandLookup>>,
     /// What the last look-up found, and for which artist: the Taper's
     /// Section is only for bands without an LMA collection.
-    lma_check: (String, LmaCheck),
-    /// The person's confirmation that the band allows it.
-    allowed: bool,
+    pub(crate) lma_check: (String, LmaCheck),
+    /// The band's policy notes (its LMA collection's rights), from the
+    /// look-up that found it.
+    pub(crate) rights: String,
+    /// The closest LMA collection when none is named exactly like the band.
+    pub(crate) closest: Option<LmaBand>,
+    /// Taper's Section: where the band's taping policy says it's allowed.
+    pub(crate) policy_url: String,
+    /// The statements ticked for this upload (see `lma::Item::confirmations`).
+    pub(crate) confirmed: std::collections::BTreeSet<String>,
     /// The last look at a folder's files (for a destination), and its
     /// running time and format.
     scan: Option<Scan>,
@@ -139,7 +152,7 @@ impl App {
     }
 
     /// The archive.org item these details make.
-    fn lma_item(&self) -> lma::Item {
+    pub(crate) fn lma_item(&self) -> lma::Item {
         let info = self.show.info(self.current_profile(), &[], None, None);
         let runtime = self.upload.scan.as_ref().map(|s| s.3.clone()).unwrap_or_default();
         // The LMA check holds only for the artist it was made for.
@@ -147,6 +160,7 @@ impl App {
             (band, check) if band == self.show.artist.trim() => check.clone(),
             _ => LmaCheck::NotChecked,
         };
+        let rights = if matches!(lma_check, LmaCheck::OnLma(_)) { self.upload.rights.clone() } else { String::new() };
         // The info file goes up as the Taper's Section's description: the
         // folder's own .txt when there is one, else what Render would write.
         let info_text = if self.upload.destination == Destination::TapersSection {
@@ -161,6 +175,8 @@ impl App {
             destination: self.upload.destination,
             lma_check,
             info_text,
+            rights,
+            policy_url: self.upload.policy_url.trim().to_string(),
             identifier: self.upload.identifier.trim().to_string(),
             collection: self.upload.collection.trim().to_string(),
             band: info.artist.unwrap_or_default(),
@@ -199,24 +215,28 @@ impl App {
         let Ok(res) = rx.try_recv() else { return };
         self.upload.band_rx = None;
         let band = self.show.artist.trim().to_string();
+        // A new look-up: confirm everything again.
+        self.upload.confirmed.clear();
+        self.upload.closest = None;
+        self.upload.collection.clear();
+        self.upload.rights.clear();
         match res {
+            Ok(Some(b)) if same_band(&b.title, &band) => {
+                self.upload.band_note =
+                    format!("Found on the Live Music Archive: {} (collection {}).", b.title, b.collection);
+                self.use_lma_band(band, b);
+            }
             Ok(Some(b)) => {
-                let same = same_band(&b.title, &band);
-                self.upload.band_note = if same {
-                    format!("Found on the Live Music Archive: {} (collection {}).", b.title, b.collection)
-                } else {
-                    format!(
-                        "No collection named {band} on the Live Music Archive; the closest is {} (collection {}).",
-                        b.title, b.collection
-                    )
-                };
-                // Only an exact match keeps a band out of the Taper's Section.
-                let check = if same { LmaCheck::OnLma(b.collection.clone()) } else { LmaCheck::NotOnLma };
-                self.upload.lma_check = (band, check);
-                self.upload.collection = b.collection;
-                if let Some(a) = b.abbreviation {
-                    self.upload.abbr = a;
-                }
+                self.upload.band_note = format!(
+                    "No collection named {band} on the Live Music Archive; the closest is {} (collection {}). If \
+                     that is this band under another name, click Use it; otherwise the band has no LMA collection.",
+                    b.title, b.collection
+                );
+                // Only a match keeps a band out of the Taper's Section, and
+                // only a match (or the person's word) gives the LMA
+                // collection.
+                self.upload.lma_check = (band, LmaCheck::NotOnLma);
+                self.upload.closest = Some(b);
             }
             Ok(None) => {
                 self.upload.band_note = "This band has no Live Music Archive collection, so its shows can't go to the \
@@ -229,7 +249,85 @@ impl App {
         }
     }
 
+    /// Take a found LMA collection as the band's.
+    fn use_lma_band(&mut self, band: String, b: LmaBand) {
+        self.upload.lma_check = (band, LmaCheck::OnLma(b.collection.clone()));
+        self.upload.collection = b.collection;
+        self.upload.rights = b.rights;
+        self.upload.closest = None;
+        self.upload.confirmed.clear();
+        if let Some(a) = b.abbreviation {
+            self.upload.abbr = a;
+        }
+    }
+
+    /// archive.org's rules: open, with a box to tick, until the current
+    /// version has been read; folded away afterwards.
+    fn archive_rules(&mut self, ui: &mut egui::Ui) {
+        let read = self.store.upload_rules_read >= policy::RULES_VERSION;
+        let show = |ui: &mut egui::Ui| {
+            ui.label(
+                "archive.org doesn't check uploads before they go up: it trusts uploaders to follow these rules, and \
+                 its volunteers take down what breaks them. A band can withdraw its permission for everyone, or \
+                 send takedown notices, when its wishes are ignored.",
+            );
+            for r in policy::RULES {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(egui::RichText::new(format!("{}.", r.title)).strong());
+                    ui.label(r.text);
+                });
+            }
+            ui.horizontal_wrapped(|ui| {
+                for (name, url) in policy::RULES_LINKS {
+                    ui.hyperlink_to(*name, *url);
+                }
+            });
+        };
+        if read {
+            egui::CollapsingHeader::new("archive.org's rules (read)")
+                .id_salt("lma-rules")
+                .show(ui, show)
+                .header_response
+                .help("upload.rules");
+            return;
+        }
+        egui::Frame::group(ui.style()).show(ui, |ui| {
+            help::section(ui, "Read archive.org's rules first", "upload.rules");
+            show(ui);
+            let mut tick = false;
+            if ui.checkbox(&mut tick, "I've read these rules and will follow them").help("upload.rules").changed() {
+                self.store.upload_rules_read = policy::RULES_VERSION;
+                let _ = self.store.save();
+            }
+        });
+    }
+
+    /// The band's policy notes from its LMA collection, with its flags
+    /// spelled out.
+    fn policy_notes(&self, ui: &mut egui::Ui, item: &lma::Item) {
+        let LmaCheck::OnLma(c) = &item.lma_check else { return };
+        ui.horizontal_wrapped(|ui| {
+            ui.label(egui::RichText::new(format!("{}'s policy notes", item.band)).strong()).help("upload.policy");
+            ui.hyperlink_to("open the collection's page", format!("https://archive.org/details/{c}"));
+        });
+        let flags = policy::flags(&item.rights);
+        for f in &flags {
+            ui.colored_label(crate::theme::warn(ui), format!("{f}: {}", policy::flag_meaning(f)));
+        }
+        if item.rights.trim().is_empty() {
+            ui.weak("The collection has no policy notes: check its page before uploading.");
+        } else {
+            egui::Frame::group(ui.style()).show(ui, |ui| {
+                egui::ScrollArea::vertical().id_salt("lma-rights").max_height(140.0).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(item.rights.trim());
+                });
+            });
+        }
+    }
+
     fn lma_section(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        self.archive_rules(ui);
         self.poll_band();
         if !self.upload.keys_loaded {
             self.upload.keys_loaded = true;
@@ -315,8 +413,11 @@ impl App {
             }
             if !ts {
                 ui.label("Collection").help("upload.collection");
-                ui.add(egui::TextEdit::singleline(&mut self.upload.collection).desired_width(160.0))
-                    .help("upload.collection");
+                if self.upload.collection.is_empty() {
+                    ui.weak("(find the band)").help("upload.collection");
+                } else {
+                    ui.monospace(&self.upload.collection).help("upload.collection");
+                }
             }
             ui.label("Abbreviation").help("upload.abbr");
             ui.add(egui::TextEdit::singleline(&mut self.upload.abbr).desired_width(60.0)).help("upload.abbr");
@@ -325,6 +426,26 @@ impl App {
             ui.weak("Fill in the artist on Show info first.");
         } else if !self.upload.band_note.is_empty() {
             ui.weak(&self.upload.band_note);
+        }
+        if let Some(b) = self.upload.closest.clone() {
+            if ui.button(format!("Use {}: it's the same band", b.title)).help("upload.collection").clicked() {
+                self.upload.band_note = format!("Using {} (collection {}).", b.title, b.collection);
+                self.use_lma_band(self.show.artist.trim().to_string(), b);
+            }
+        }
+        if ts {
+            ui.horizontal(|ui| {
+                ui.label("Band's taping policy").help("upload.policy_url");
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.upload.policy_url)
+                        .hint_text("link to where the band allows taping and sharing")
+                        .desired_width(360.0),
+                )
+                .help("upload.policy_url");
+            });
+        } else {
+            let item = self.lma_item();
+            self.policy_notes(ui, &item);
         }
 
         ui.separator();
@@ -383,21 +504,29 @@ impl App {
         if folder.is_none() {
             problems.push("Choose the show folder.".into());
         }
+        let rules_read = self.store.upload_rules_read >= policy::RULES_VERSION;
+        if !rules_read {
+            problems.push("Read archive.org's rules at the top of this section first.".into());
+        }
         ui.separator();
-        ui.checkbox(
-            &mut self.upload.allowed,
-            if ts {
-                "The band allows taping and sharing its shows, and these files are lossless and mine to share"
-            } else {
-                "The band allows its shows on the Live Music Archive, and these files are lossless and mine to share"
-            },
-        )
-        .help("upload.allowed");
+        help::section(ui, "Before uploading, confirm", "upload.allowed");
+        let confirmations = item.confirmations();
+        for c in &confirmations {
+            let mut on = self.upload.confirmed.contains(c);
+            if ui.checkbox(&mut on, c.as_str()).help("upload.allowed").changed() {
+                if on {
+                    self.upload.confirmed.insert(c.clone());
+                } else {
+                    self.upload.confirmed.remove(c);
+                }
+            }
+        }
+        let all_confirmed = confirmations.iter().all(|c| self.upload.confirmed.contains(c));
         for p in &problems {
             ui.colored_label(crate::theme::error(ui), p);
         }
         ui.horizontal(|ui| {
-            let ready = problems.is_empty() && self.upload.allowed && !self.busy();
+            let ready = problems.is_empty() && all_confirmed && !self.busy();
             if ui.add_enabled(ready, egui::Button::new("Upload to archive.org")).help("upload.lma_run").clicked() {
                 self.start_lma_upload(ctx);
             }
@@ -420,6 +549,8 @@ impl App {
             };
         }
         let item = self.lma_item();
+        // Each upload is confirmed on its own.
+        self.upload.confirmed.clear();
         self.start(ctx, "Upload to archive.org", move |r| {
             r.line(format!("Checking that {} is free on archive.org…", item.identifier));
             match lma::identifier_taken(&item.identifier) {

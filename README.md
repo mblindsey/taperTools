@@ -349,7 +349,10 @@ taper torrent create flac16 -t https://tracker.example/announce --private
    with pre-upload checks (identifier free, no lossy files, the band's LMA
    collection or its absence, FLAC/WAV/AIFF and an info file for the
    Taper's Section), plus copying to a NAS or cloud-synced folder and
-   torrents.
+   torrents. Uploaders read the LMA's rules before their first upload; the
+   band's policy notes are shown and their flags enforced (no soundboards,
+   limited dates, approval first), banned sources such as nugs or stream
+   rips are refused, and each upload confirms what can't be checked.
 7. **CD extraction and desktop integration** (done): secure ripping of live
    recordings from CD-R and CD-RW (`taper rip`, Tools › Rip a CD): two
    reads and re-reads, C2 error pointers, read offset correction, slower

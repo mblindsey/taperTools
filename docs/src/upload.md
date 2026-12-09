@@ -32,15 +32,44 @@ the show, holding your files and its details (band, date, venue, city,
 source, lineage, taper, setlist and notes). archive.org then makes MP3 and
 Ogg copies for streaming by itself.
 
-The LMA's rules, in short:
+### The rules {#rules}
+
+archive.org doesn't check uploads before they go up. It trusts uploaders
+to follow the rules, and its volunteer curators take down what breaks
+them once someone reports it. A band whose wishes are ignored can withdraw
+its permission for everyone, or send takedown notices, so TaperTools makes
+you read the rules before your first upload: the archive.org section opens
+with them, and nothing can be uploaded until you tick **I've read these
+rules and will follow them**. After that they fold away under
+**archive.org's rules (read)**, and they open again by themselves if a
+new version of TaperTools changes them. In short:
 
 - **The band must allow it.** Only bands that have given the archive
-  permission have an LMA collection, and some limit what may go up (no
-  soundboards, say). Check the band's notes on its LMA page first.
+  permission have an LMA collection. Permission to tape is not permission
+  to share on archive.org. Bands without a collection can go only to the
+  [Taper's Section](#tapers-section), and only if their written taping
+  policy allows taping and sharing.
+- **Follow the band's policy notes.** Many bands limit what may go up: no
+  soundboards or matrixes, audience tapes only, no FM, some dates off
+  limits, uploads by the band only, approval first. See
+  [the band's policy notes](#policy-notes).
+- **Nothing commercial.** No commercial releases or copies of them (CDs,
+  nugs.net, livedownloads, CD Instant Live, Bandcamp). A show the band
+  releases later may have to come down.
+- **No stream or broadcast rips.** No webstream rips (YouTube, Facebook
+  Live, nugs streams) and nothing from XM / Sirius satellite radio.
 - **Lossless only.** FLAC, WAV, AIFF or SHN, made from lossless masters.
   Don't put MP3s in the folder: TaperTools refuses to upload a folder that
   has them, or Apple Lossless (`.m4a`) files, which the LMA doesn't take.
-  No stream rips or commercial releases.
+- **Live shows only.** No studio sessions or unreleased demos (never in
+  the Taper's Section; on the LMA only where the band allows them).
+
+The archive's own pages have the full rules:
+[the Live Music Archive's help page](https://help.archive.org/help/live-music-archive-etree-org/),
+[the Taper's Section](https://archive.org/details/taperssection) and
+[the upload guides](https://archive.org/details/lmaupload).
+
+TaperTools also checks, for both:
 - **FLAC keeps your track titles.** archive.org's MP3 and Ogg copies take
   their track titles and other tags from your FLAC files, but not from WAV
   files, so a WAV upload's copies come out untagged. A folder with
@@ -48,12 +77,16 @@ The LMA's rules, in short:
   [Convert](convert.md) first; it doesn't stop the upload.
 - **Venue, source and the setlist are required.** Write "unknown" for a
   venue or source you don't know.
+- **No banned sources.** If the source or lineage on Show info mentions
+  nugs, livedownloads, Bandcamp, YouTube, Facebook Live, a webcast or
+  livestream, SiriusXM, Spotify, or MP3, AAC, Ogg or Opus, the upload
+  stops: those are commercial, stream rips, or lossy.
 
 **Upload to** picks where the show goes: **Live Music Archive** (the
 band's own collection) or **Taper's Section** (below). Everything else on
 this section works the same for both.
 
-![The Upload tab's archive.org section set to the Live Music Archive: keys, the band's collection, the identifier and the details sent with the files](images/upload-lma.png)
+![The Upload tab's archive.org section before the first upload: archive.org's rules to read and tick, then the keys and the band found on the Live Music Archive with its policy notes](images/upload-lma.png)
 
 ### The Taper's Section {#tapers-section}
 
@@ -74,6 +107,16 @@ Its rules, and what TaperTools checks before uploading:
 - **The band must not have an LMA collection.** Click **Find the band**:
   if the band has one, upload to the Live Music Archive instead. A band the
   archive hasn't heard of is fine, as long as it allows taping and sharing.
+- **The band must be taper-friendly.** Fill in **Band's taping policy**
+  with a link to where the band allows taping and sharing (its website, or
+  a post from the band). The upload waits until you do, and the link goes
+  in the item's notes, so the LMA's admins can see it when they move the
+  show into the Taper's Section.
+- **No studio material, commercial downloads or stream rips.** Studio
+  sessions and unreleased demos aren't allowed, nor are commercial
+  downloads (unless the band's written policy allows them) or webstream
+  rips, even free ones. Anything a band restricts on its LMA page isn't
+  allowed either.
 - **FLAC (preferred), WAV or AIFF only.** Lossy files are refused, and so
   are SHN, APE, WavPack, TTA and Apple Lossless: convert them to FLAC first in
   [Convert](convert.md).
@@ -88,7 +131,7 @@ The identifier (the end of the item's address) is checked and suggested as
 for the LMA. As there, it can't be changed after uploading, but the title
 can be, from your item's page on archive.org.
 
-![The Upload tab set to the Taper's Section: the identifier and the details sent with the files, going to Community Audio with the subject taperssection](images/upload-tapers-section.png)
+![The Upload tab set to the Taper's Section: the band checked as not on the Live Music Archive, the link to its taping policy, the identifier, and the four statements to confirm](images/upload-tapers-section.png)
 
 ### Your archive.org keys {#archive-keys}
 
@@ -112,12 +155,45 @@ new keys on the same archive.org page; the old ones stop working.
 
 Click **Find the band** to look the artist from Show info up on the LMA.
 It fills in the band's **Collection** (its identifier on archive.org, such
-as `GratefulDead`) and the **Abbreviation** its shows use (`gd`). If the
-band has no collection, its shows can't be uploaded to the LMA itself; if
-it is taper-friendly, upload to the [Taper's Section](#tapers-section).
-For a Taper's Section upload, the same button checks that the band has
-**no** collection (the Collection box is hidden then), and only a
-collection named exactly like the band counts.
+as `GratefulDead`), the **Abbreviation** its shows use (`gd`) and the
+band's [policy notes](#policy-notes). If the band has no collection, its
+shows can't be uploaded to the LMA itself; if it is taper-friendly, upload
+to the [Taper's Section](#tapers-section).
+
+Only a collection named like the band (case, spaces and punctuation
+aside) is filled in. When the closest collection has another name, the
+note says which, and a **Use *name*: it's the same band** button takes it
+if that really is the band under another name. The collection can't be
+typed in: it always comes with the band's notes. For a Taper's Section
+upload, the same button checks that the band has **no** collection (the
+Collection box is hidden then).
+
+### The band's policy notes {#policy-notes}
+
+Each band's LMA collection quotes the band's permission and its wishes in
+the **Rights** section of its page. Once **Find the band** has found the
+collection, TaperTools shows these notes under it, with a link to the
+page. Read them before every upload: bands add limits over time.
+
+Many notes start with a **Limited Flag** line in the LMA's shorthand.
+TaperTools spells each flag out above the notes, and acts on them:
+
+| Flag | Meaning | What TaperTools does |
+|---|---|---|
+| `NoSBD`, `NoMatrix`, `NoAUD`, `NoFM`, `NoFOB` | no soundboards, matrixes, audience tapes, FM broadcasts or front-of-board tapes | stops the upload when the source on Show info is that kind (a matrix counts as a soundboard); when the source doesn't say, asks you to confirm it isn't |
+| `LimSBD`, `LimMatrix`, `LimFM` | that kind of source only in some cases | asks you to confirm the notes allow this one |
+| `LimShows`, `LimDates`, `LimRange`, `LimSongs`, `LimSpecial`, `PhishPol` | some shows, dates or songs are off limits | asks you to confirm this show is allowed and not commercially released |
+| `LimUp` | only some people may upload | asks you to confirm you are one of them |
+| `ApproReq`, `BandCurate`, `LimProject` | the band or a project team approves uploads | asks you to confirm you have their approval |
+| `NotifyReq`, `CopyReq` | tell the band about each upload, or send it a copy | asks you to confirm you will |
+| `NoStudio`, `NoSides` | no studio recordings, no side projects | asks you to confirm this is neither |
+
+When the notes mention the show's date (in any of the usual forms, such
+as `1998-11-19`, `11/19/98` or `11/19/1998`), the passage is quoted and
+you must confirm the show may go up: bands list their off-limits and
+commercially released dates there.
+
+![The band's policy notes on the Upload tab: the NoSBD and LimShows flags spelled out above the notes, and the confirmations they add](images/upload-policy-notes.png)
 
 ### The identifier {#identifier}
 
@@ -142,11 +218,21 @@ To change something, change it on Show info.
 
 ### Before uploading {#before-uploading}
 
-Red lines under the details say what's missing, and yellow ones give
-advice that doesn't stop the upload. When there are no red lines, tick the
-box to confirm the band allows it (for the Taper's Section: allows taping
-and sharing) and the files are lossless and yours to share. Uploading
-publishes the show for everyone.
+Red lines under the details say what's missing or not allowed, and yellow
+ones give advice that doesn't stop the upload. **Before uploading,
+confirm** lists what TaperTools can't check for you, to tick one by one:
+
+- it's a live recording, not a commercial release or a copy of one;
+- it isn't a webstream or satellite radio rip, or made from lossy files;
+- for the LMA: you've read the band's policy notes and the show follows
+  them, plus whatever the notes' flags add (above);
+- for the Taper's Section: it isn't studio material, and the band's
+  written taping policy allows taping and non-commercial sharing.
+
+**Upload to archive.org** works only when there are no red lines and every
+box is ticked. The boxes clear after each upload and whenever you look the
+band up again, so every show is confirmed on its own. Uploading publishes
+the show for everyone.
 
 ### Uploading {#uploading}
 

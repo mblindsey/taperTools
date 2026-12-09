@@ -69,9 +69,12 @@ every picture before committing it:
 cargo test -p taper-gui docs_show_info_pictures -- --ignored
 cargo test -p taper-gui docs_editor_pictures -- --ignored
 cargo test -p taper-gui docs_theme_pictures -- --ignored
+cargo test -p taper-gui docs_upload_pictures -- --ignored
 ```
 
 The first makes the Show info and Render pictures; the second the Editor
 pictures that show the split list, the lanes and mixer, suggested splits,
 recorder marks and an FX chain (it builds the test plugin first); the
-third the picture of the retro themes.
+third the picture of the retro themes; the fourth the Upload tab's
+archive.org pictures (the rules, a band's policy notes and the Taper's
+Section).

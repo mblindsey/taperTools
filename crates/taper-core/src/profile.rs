@@ -96,6 +96,11 @@ pub struct Store {
     /// CD burners' write offset corrections (samples), by drive name,
     /// saved when set or found by verifying a burn.
     pub write_offsets: std::collections::BTreeMap<String, i32>,
+    /// The version of archive.org's upload rules
+    /// ([`crate::upload::policy::RULES_VERSION`]) last read and confirmed on
+    /// the Upload tab; 0 when never. Uploads wait until the current rules
+    /// have been read.
+    pub upload_rules_read: u32,
 }
 
 /// The folder TaperTools keeps its settings in.

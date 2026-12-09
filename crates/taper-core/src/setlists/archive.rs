@@ -81,11 +81,11 @@ fn collection(artist: &str) -> Result<Option<String>> {
     let a = a.strip_prefix("the").filter(|r| !r.is_empty()).unwrap_or(&a).to_string();
     Ok(found
         .into_iter()
-        .find(|(id, t)| {
+        .find(|(id, t, _)| {
             let t = super::norm(t);
             ok_identifier(id) && (t == a || t.strip_prefix("the") == Some(a.as_str()))
         })
-        .map(|(id, _)| id))
+        .map(|(id, _, _)| id))
 }
 
 /// The identifiers in a search answer, in its order.

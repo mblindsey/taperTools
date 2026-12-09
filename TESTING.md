@@ -148,6 +148,10 @@ renders its frames with wgpu. It checks that:
   burner and the check passes;
 - the Editor opens a recording without a sound device;
 - the split list's trash can deletes a split, and Undo brings it back.
+- the Upload tab won't upload until archive.org's rules are read and every
+  statement is ticked, stops a soundboard for a `NoSBD` band and a nugs
+  source, and takes only the band's own LMA collection (or the closest
+  one, when you say it's the same band).
 
 The tests run on all three platforms. Screenshots are compared on Linux
 only (Mesa's software Vulkan driver, `mesa-vulkan-drivers`, draws the same
@@ -166,9 +170,10 @@ picture of the difference as an artifact named `gui-snapshots-Linux`.
 Most of the guide's own pictures (`docs/src/images/`) are made by hand
 (see the guide's [contributing page](docs/src/contributing.md#screenshots)):
 these tests show when the app changed, which is the reminder to update
-them. The Show info, Render, Editor and retro theme pictures come from
-ignored tests, `docs_show_info_pictures`, `docs_editor_pictures` and
-`docs_theme_pictures`, run by hand.
+them. The Show info, Render, Editor, retro theme and Upload (archive.org)
+pictures come from ignored tests, `docs_show_info_pictures`,
+`docs_editor_pictures`, `docs_theme_pictures` and `docs_upload_pictures`,
+run by hand.
 
 ### Disc image {#disc-image}
 
