@@ -19,6 +19,13 @@ too: a table that doesn't match makes players jump to the wrong place, and
 "Decoded cleanly (no stored MD5)" means the file played through but has no
 fingerprint to compare against, which is normal for some older encoders.
 
+A *hybrid* WavPack file is a lossy `.wv` plus a `.wvc` correction file
+that makes it lossless again. With the `.wvc` beside it (same name), the
+pair is tested like any lossless file. Without it, the file is reported as
+**lossy** (`LOSSY` from `taper test`) rather than damaged: only the lossy
+part is there, and the stored MD5 is of the lossless audio, so it can't be
+checked.
+
 ## Check for lossy source {#check-for-lossy-source}
 
 MP3 and other lossy encoders throw away the highest frequencies, which
