@@ -89,6 +89,23 @@
   to a pipe leave it) are measured by decoding them once. They were taken
   as 0 seconds long, so Render refused them and converting one wrote a WAV
   whose header said it was empty.
+- Burning a show that is one file with a cue sheet no longer decodes the
+  file from the start again at every track. The burner waits on that
+  stream, so long shows could stall at track changes and risk a buffer
+  underrun; the file is now read through once.
+- Checking a burn when the reading drive's read offset isn't set no
+  longer suggests a write offset (the desktop app's **Use it**): the shift
+  it found could be the read offset, and using it would have shifted
+  every later burn. The log says the audio is shifted and asks for the
+  read offset instead.
+- Burning on Linux and Windows: a show that fits the disc by its own
+  count (up to 79:57.74 on an 80-minute CD-R, as Show info plans discs)
+  is no longer refused for being 2 seconds too long.
+- Burning on Linux: after a burn, **Look again** listed only the burner
+  just used (libburn kept it as the only drive to scan); every drive is
+  listed again. **Look again** is off while a burn runs, when it emptied
+  the list. A drive that never gets ready stops the burn after a minute
+  with a message instead of waiting for ever.
 
 ### Security: keys and setlist lookups
 - `taper profile set` no longer takes `--archive-access-key` and
