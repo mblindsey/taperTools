@@ -200,6 +200,21 @@ fn profile_name_and_infofile_workflow() {
     assert!(out.contains("rig (default)") && out.contains("Betty") && out.contains("(set)"), "{out}");
     assert!(!out.contains("secret"), "API keys must not be printed: {out}");
 
+    // archive.org keys saved in the file by older versions are removed from
+    // it (uploads keep them in the system keychain), and the option is gone.
+    let file = cfg.path().join("profiles.toml");
+    let text = std::fs::read_to_string(&file).unwrap();
+    let old =
+        text.replace("setlistfm_key =", "archive_access_key = \"AK\"\narchive_secret_key = \"SK\"\nsetlistfm_key =");
+    assert!(old.contains("archive_secret_key"), "{old}");
+    std::fs::write(&file, old).unwrap();
+    let (ok, out) = taper_env(&["profile", "list"], d, cfg.path());
+    assert!(ok && out.contains("rig"), "{out}");
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(!text.contains("archive_") && text.contains("Betty") && text.contains("secret"), "{text}");
+    let (ok, out) = taper_env(&["profile", "set", "rig", "--archive-secret-key", "x"], d, cfg.path());
+    assert!(!ok, "{out}");
+
     let (ok, out) = taper_env(&["abbr", "Grateful Dead"], d, cfg.path());
     assert!(ok && out.contains("gd (built-in list)"), "{out}");
     let (ok, out) = taper_env(&["abbr", "Tea Leaf Green", "--set", "tlg"], d, cfg.path());

@@ -41,6 +41,19 @@
   shorten's rounding offset, so such files played as noise or were called
   damaged. Files made without `-p` (the default) were never affected.
 
+### Security: keys and setlist lookups
+- `taper profile set` no longer takes `--archive-access-key` and
+  `--archive-secret-key`. They saved the archive.org S3 keys in plain text
+  in `profiles.toml`, though nothing used them there: uploads keep the
+  keys in the system keychain. Keys saved that way are removed from the
+  file the next time it is read. If you used these options, consider
+  making new keys at archive.org/account/s3.php.
+- The setlist.fm and phish.net API keys are only ever sent to those
+  sites: a redirect elsewhere is reported as an error instead of being
+  followed with the key.
+- Setlists read from the web have control characters removed, so a page
+  can't send terminal escape sequences through `taper setlist`.
+
 ## 0.1.10
 
 ### Added: light and dark themes
