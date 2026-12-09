@@ -45,6 +45,7 @@ cargo test --all
 | **Desktop app** | `crates/taper-gui/src/gui_tests.rs` | The app, clicked through headlessly, with screenshots compared (below) |
 | **Disc image** | `ci/disc-image-test.py` | Import from disc with an ISO image mounted as a real read-only disc (below) |
 | Guide | `.github/workflows/docs.yml` | The user guide builds; `cargo test -p taper-gui` checks every tooltip's link |
+| Advisories | `.github/workflows/advisories.yml` | No crate in `Cargo.lock` has a RustSec security advisory or is yanked (weekly, and on dependency changes) |
 
 ### Feature tests {#features}
 
