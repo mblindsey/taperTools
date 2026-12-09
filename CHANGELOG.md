@@ -45,7 +45,8 @@ Ideas from archive.org's own `ia` tool and developer documentation:
 **Check on archive.org** compares an uploaded item with the show folder,
 file by file and MD5 by MD5, and shows archive.org's tasks on it (taking
 files in, making the MP3s, anything that failed), with a link to the
-item's progress page.
+item's progress page, and how often the show has been viewed or
+downloaded (archive.org's Views API).
 
 ### Upload: fix an item's details after uploading
 **Update details on archive.org** brings an uploaded item's title, date,

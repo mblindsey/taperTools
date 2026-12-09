@@ -322,7 +322,10 @@ is doing with it: taking files in, making the MP3s and other copies, or a
 task that failed. Use it a while after an upload (or any time later, for
 any show you uploaded) to make sure archive.org has every file exactly as
 it is on your disk. With your S3 keys entered it also shows archive.org's
-tasks on the item, and the log links to the item's progress page.
+tasks on the item, and the log links to the item's progress page. It also
+says how often the show has been viewed or downloaded: all time, in the
+last 30 days and in the last 7 (archive.org counts these once a day, so a
+new item shows none at first).
 
 - **Every file is there, matching the folder**: nothing more to do.
 - **Missing or different files**: tick [Finish my earlier

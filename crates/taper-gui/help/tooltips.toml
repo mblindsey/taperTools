@@ -969,7 +969,8 @@ doc = "upload.md#update-details"
 
 [upload.check]
 tip = """Compares the item on archive.org with the folder, file by file and MD5 by MD5, and shows archive.org's
-work on it: taking files in, making the MP3s, and any task that failed."""
+work on it: taking files in, making the MP3s, and any task that failed. Also shows how often the show has been
+viewed or downloaded."""
 doc = "upload.md#check-item"
 
 [upload.resume]
