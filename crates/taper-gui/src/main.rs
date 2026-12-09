@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
+use std::time::Instant;
 
 use eframe::egui;
 use taper_core::audio::{self, AUDIO_EXTENSIONS};
@@ -15,6 +16,7 @@ use taper_core::lossy::Mp3Mode;
 use taper_core::naming::ShowDate;
 use taper_core::ops::{self, BreakShift, FixOptions, OutputSpec};
 use taper_core::profile::{Profile, Store};
+use taper_core::progress::{Tracker, Unit};
 use taper_core::tags::{self, TagSet, WriteMode};
 use taper_core::util::{expand_inputs, natural_sort_paths};
 use taper_core::{infofile, OutputFormat};
@@ -34,6 +36,7 @@ mod meta;
 mod mixer;
 mod panes;
 mod processing;
+mod progress;
 mod project;
 mod render_tab;
 mod rightclick;
@@ -119,7 +122,13 @@ fn main() -> eframe::Result {
 
 enum Msg {
     Line(String),
-    Progress(usize, usize),
+    /// Done and total, in a unit.
+    Progress(u64, u64, Unit),
+    /// What the job is doing now, such as a second pass.
+    Stage(String),
+    /// What Stop would cost from now on (a burn ruins a CD-R), or `None`
+    /// when stopping is safe again.
+    StopWarning(Option<String>),
     Done {
         ok: bool,
     },
@@ -147,8 +156,25 @@ struct Job {
     name: String,
     rx: Receiver<Msg>,
     cancel: Arc<AtomicBool>,
-    done: usize,
-    total: usize,
+    /// Percent, amounts, rate and time left, for the progress window and
+    /// the log.
+    progress: Tracker,
+    /// The progress window is hidden (its job then shows only in the bar
+    /// above the log).
+    hidden: bool,
+    /// Set while Stop would do harm; Stop then asks first.
+    stop_warning: Option<String>,
+    /// Stop was pressed and is waiting for the user to confirm the warning.
+    confirm_stop: bool,
+}
+
+impl Job {
+    fn stop(&self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
+    fn stopping(&self) -> bool {
+        self.cancel.load(Ordering::Relaxed)
+    }
 }
 
 /// Draws one section of the Tools tab.
@@ -167,9 +193,40 @@ impl Reporter {
         let _ = self.tx.send(Msg::Line(s.into()));
         self.ctx.request_repaint();
     }
+    /// Progress in steps with no unit of their own: the window shows the
+    /// percent and the time left.
     fn progress(&self, done: usize, total: usize) {
-        let _ = self.tx.send(Msg::Progress(done, total));
-        self.ctx.request_repaint();
+        self.send(Msg::Progress(done as u64, total as u64, Unit::Steps));
+    }
+    /// Progress in files.
+    fn files(&self, done: usize, total: usize) {
+        self.send(Msg::Progress(done as u64, total as u64, Unit::FILES));
+    }
+    /// Progress in tracks.
+    fn tracks(&self, done: usize, total: usize) {
+        self.send(Msg::Progress(done as u64, total as u64, Unit::TRACKS));
+    }
+    /// Progress in bytes.
+    fn bytes(&self, done: u64, total: u64) {
+        self.send(Msg::Progress(done, total, Unit::Bytes));
+    }
+    /// Progress in CD audio sectors.
+    fn sectors(&self, done: u64, total: u64) {
+        self.send(Msg::Progress(done, total, Unit::Sectors));
+    }
+    /// Progress in audio frames at `rate`.
+    fn frames(&self, done: u64, total: u64, rate: u32) {
+        self.send(Msg::Progress(done, total, Unit::Frames(rate)));
+    }
+    /// What the job is doing now ("Writing track 3 of 12"), shown above
+    /// the window's progress bar.
+    fn stage(&self, name: impl Into<String>) {
+        self.send(Msg::Stage(name.into()));
+    }
+    /// From now on, Stop asks first and shows `why` (or, with `None`,
+    /// stopping is safe again).
+    fn stop_warning(&self, why: Option<&str>) {
+        self.send(Msg::StopWarning(why.map(str::to_string)));
     }
     fn cancelled(&self) -> bool {
         self.cancel.load(Ordering::Relaxed)
@@ -195,7 +252,7 @@ fn each(r: &Reporter, files: &[PathBuf], mut f: impl FnMut(&Path) -> Result<Stri
                 r.line(format!("FAILED  {}: {e}", p.display()));
             }
         }
-        r.progress(i + 1, files.len());
+        r.files(i + 1, files.len());
     }
     ok
 }
@@ -552,7 +609,15 @@ impl App {
             };
             r.send(Msg::Done { ok });
         });
-        self.job = Some(Job { name: name.into(), rx, cancel, done: 0, total: 0 });
+        self.job = Some(Job {
+            name: name.into(),
+            rx,
+            cancel,
+            progress: Tracker::new(Instant::now()),
+            hidden: false,
+            stop_warning: None,
+            confirm_stop: false,
+        });
     }
 
     fn poll_job(&mut self) {
@@ -562,7 +627,15 @@ impl App {
         while let Ok(m) = job.rx.try_recv() {
             match m {
                 Msg::Line(l) => self.log.push(l),
-                Msg::Progress(d, t) => (job.done, job.total) = (d, t),
+                Msg::Progress(d, t, unit) => {
+                    let now = Instant::now();
+                    job.progress.update(now, unit, d, t);
+                    if let Some(l) = job.progress.log_line(now) {
+                        self.log.push(format!("        {l}"));
+                    }
+                }
+                Msg::Stage(name) => job.progress.stage(name),
+                Msg::StopWarning(w) => job.stop_warning = w,
                 Msg::InfoText(t) => self.info.preview = t,
                 Msg::Plugins(list) => {
                     self.process.available = list;
@@ -592,6 +665,10 @@ impl App {
             }
         }
         if let Some(ok) = finished {
+            let took = job.progress.elapsed(Instant::now());
+            if took >= std::time::Duration::from_secs(2) {
+                self.log.push(format!("        {}", job.progress.summary(Instant::now())));
+            }
             self.status = format!("{}: {}", job.name, if ok { "done" } else { "finished with problems" });
             self.job = None;
             // Lengths and problems may have changed: files whose size or
@@ -694,17 +771,8 @@ impl eframe::App for App {
         let mut layout = std::mem::take(&mut self.layout);
         layout.show(ui, &panes::LOG, |ui| {
             ui.horizontal(|ui| {
-                if let Some(job) = &self.job {
-                    ui.spinner();
-                    let frac = if job.total > 0 { job.done as f32 / job.total as f32 } else { 0.0 };
-                    ui.add(
-                        egui::ProgressBar::new(frac)
-                            .desired_width(240.0)
-                            .text(format!("{} {}/{}", job.name, job.done, job.total)),
-                    );
-                    if ui.button("Stop").help("app.stop").clicked() {
-                        job.cancel.store(true, Ordering::Relaxed);
-                    }
+                if let Some(job) = &mut self.job {
+                    progress::bar(ui, job);
                 } else {
                     ui.label(&self.status);
                 }
@@ -743,6 +811,9 @@ impl eframe::App for App {
             ctx.request_repaint_after(std::time::Duration::from_millis(15));
         }
         self.fx_window(&ctx);
+        if let Some(job) = &mut self.job {
+            progress::window(&ctx, job);
+        }
         about::window(&ctx, &mut self.about);
         self.layout.track_window(&ctx);
         self.layout.save_if_changed();
@@ -1145,7 +1216,7 @@ impl App {
                             }
                             Err(e) => r.line(format!("FAILED  {}: {e}", f.display())),
                         }
-                        r.progress(i + 1, files.len());
+                        r.files(i + 1, files.len());
                     }
                     ok
                 });
@@ -1350,7 +1421,7 @@ impl App {
                             r.line(format!("FAILED  {}: {e}", f.display()));
                         }
                     }
-                    r.progress(i + 1, files.len());
+                    r.files(i + 1, files.len());
                 }
                 ok
             });
@@ -1765,7 +1836,7 @@ impl App {
         };
         self.start(ctx, "Torrent", move |r| {
             let out = dir.with_extension("torrent");
-            match taper_core::torrent::create(&dir, &opts, |d, t| r.progress(d as usize, t as usize))
+            match taper_core::torrent::create(&dir, &opts, |d, t| r.bytes(d, t))
                 .and_then(|b| taper_core::util::write_file_replacing(&out, &b))
             {
                 Ok(()) => {
@@ -1881,7 +1952,7 @@ fn replaygain(r: &Reporter, files: &[PathBuf]) -> bool {
             .map(|f| {
                 let l = ops::loudness(f).ok();
                 done += 1;
-                r.progress(done, total);
+                r.files(done, total);
                 (f.clone(), l)
             })
             .collect();

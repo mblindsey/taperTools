@@ -483,6 +483,15 @@ impl App {
         let project = self.project(None);
         let profile = self.current_profile().cloned();
         self.start(ctx, "Render", move |r| {
+            // Progress counts frames at the output rate: the window shows
+            // them as audio time and the speed as "× real time".
+            let rate = project
+                .render_options()
+                .ok()
+                .and_then(|o| taper_core::render::output_format(&project.recording.layout, &o).ok())
+                .map_or(0, |f| f.sample_rate);
+            let tracks = project.marks().len();
+            let mut last = None;
             let res = shared::render(
                 &project,
                 profile.as_ref(),
@@ -491,12 +500,23 @@ impl App {
                     Note::Done(m) => r.line(format!("OK      {m}")),
                     Note::Failed(m) => r.line(format!("FAILED  {m}")),
                 },
-                |_: Phase, done, total| {
+                |phase: Phase, done, total| {
                     if r.cancelled() {
                         return Err(taper_core::Error::msg("stopped"));
                     }
-                    // Measuring, when it happens, is the first pass of two.
-                    r.progress((done / 1024) as usize, (total / 1024).max(1) as usize);
+                    if last != Some(phase) {
+                        last = Some(phase);
+                        // Measuring, when it happens, is the first pass of two.
+                        r.stage(match phase {
+                            Phase::Measuring => "Measuring levels (pass 1 of 2)".to_string(),
+                            Phase::Writing(i) => format!("Writing track {} of {tracks}", i + 1),
+                        });
+                    }
+                    if rate > 0 {
+                        r.frames(done, total, rate);
+                    } else {
+                        r.progress(done as usize, total as usize);
+                    }
                     Ok(())
                 },
             );

@@ -73,6 +73,18 @@ doc = "licenses.md#license"
 tip = "Stop the job that is running. Files already finished are kept; the one in progress may be left incomplete."
 doc = "getting-started.md#the-log"
 
+[app.progress]
+tip = "How far the job has got. Below: how much is done and left, the speed, and the time left at that speed. The time left is measured over the last 20 seconds, so it follows a connection or drive that speeds up or slows down."
+doc = "getting-started.md#progress"
+
+[app.progress_hide]
+tip = "Hide this window and keep working; the job carries on. Its progress stays in the bar above the log: click the bar or Show progress to bring the window back."
+doc = "getting-started.md#progress"
+
+[app.progress_show]
+tip = "Show the progress window again: percent done, sizes, speed and time left."
+doc = "getting-started.md#progress"
+
 [app.show_log]
 tip = "Show or hide the log at the bottom of the window: what each job did, and anything that went wrong. Drag its top edge to resize it, or right-click for Reset layout."
 doc = "getting-started.md#the-log"

@@ -58,10 +58,51 @@ mistake and render again.
 
 The panel at the bottom shows what each job did, one line per file.
 Lines starting with **OK** worked; lines starting with **FAILED** (in red)
-didn't, and say why. While a job runs you'll see a progress bar and a
-**Stop** button. **Clear log** empties the panel; it doesn't touch any files.
+didn't, and say why. While a job runs, the top of the log shows a short
+progress bar with the percent and the time left, and a **Stop** button
+(see [Progress](#progress)). **Clear log** empties the panel; it doesn't
+touch any files.
 You can drag the top edge of the log to make it bigger, and hide or show it
 with **Log** at the top left of the Editor (see [Panes](#panes)).
+
+## Progress {#progress}
+
+When a job runs for more than a second or two (a render, an upload, a rip
+or burn, a copy from a data disc, a torrent, a batch of conversions or
+checks), a progress window opens in the middle of the app:
+
+![The progress window during a render: the step, a percent bar, how much is done and left, the speed, the time so far and the time left](images/progress-window.png)
+
+- **The step** it's on, such as *Writing track 9 of 21*, *Reading (pass 1
+  of 2)* or *Copying 1977-05-08*.
+- **Done**: how much is done, of how much, and what's left, in what the
+  job works through: gigabytes for uploads, copies, imports and torrents,
+  audio time for renders, rips and burns, and files for batches. A job
+  that can't tell its total (Find plugins, Read disc) shows a moving bar
+  and the time so far.
+- **Speed**: MB/s, or for audio how many times faster than real time
+  (*42× real time*; for a CD drive, *8.0× speed*).
+- **Elapsed** and **Time left**. The time left is worked out from the speed
+  over the last 20 seconds, so it follows a connection or drive that speeds
+  up or slows down; it says *estimating…* for the first few seconds, and
+  starts over when a job begins a second pass (a render that measures the
+  show first, a secure rip's checking pass).
+
+**Hide** puts the window away so you can keep working; the job carries on,
+and its percent and time left stay in the bar at the top of the log. Click
+that bar, or **Show progress**, to bring the window back.
+
+**Stop** stops the job where that's safe; what was finished stays. While a
+burn is writing or blanking a disc, Stop asks first, because stopping then
+leaves the disc unusable (a CD-R can't be written again; a CD-RW has to be
+blanked).
+
+The log gets the same numbers: a progress line about every tenth of the
+way (at least once a minute), and when the job ends, how long it took, how
+much it did and its average speed, for example `Took 12:41, 2.90 GB, 3.8 MB/s
+on average.` Quick jobs, under five seconds, skip the progress lines. The
+command line (`taper render`, `taper rip`, `taper burn`, `taper import`)
+shows the same progress line on the terminal, rewritten in place.
 
 ## Panes {#panes}
 

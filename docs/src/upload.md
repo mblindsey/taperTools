@@ -236,8 +236,10 @@ the show for everyone.
 
 ### Uploading {#uploading}
 
-Click **Upload to archive.org**. The log shows each file as it goes; a
-show of a few gigabytes can take an hour or more on a home connection. If
+Click **Upload to archive.org**. The log shows each file as it goes, and
+the [progress window](getting-started.md#progress) shows how far the whole
+show has got and the time left; a show of a few gigabytes can take an
+hour or more on a home connection. If
 archive.org is busy it asks TaperTools to wait, and the upload carries on
 by itself after a pause.
 

@@ -55,10 +55,21 @@ impl Default for BurnState {
     }
 }
 
+/// What Stop costs while a disc is being written or blanked.
+const STOP_WARNING: &str = "Stopping now leaves the disc unusable: a CD-R can't be written again, and a CD-RW must \
+                            be blanked first.";
+
+/// A burn's progress, for the log and the progress window. While the
+/// laser is on (writing for real, or blanking), Stop asks first.
 fn report(r: &Reporter, p: Progress) {
     match p {
-        Progress::Stage(s) => r.line(format!("{s}...")),
-        Progress::Sectors(d, t) => r.progress(d as usize, t as usize),
+        Progress::Stage(s) => {
+            r.line(format!("{s}..."));
+            let harmful = s == "Writing" || s.starts_with("Blanking");
+            r.stop_warning(harmful.then_some(STOP_WARNING));
+            r.stage(s);
+        }
+        Progress::Sectors(d, t) => r.sectors(d, t),
         Progress::Note(n) => r.line(format!("  {n}")),
     }
 }

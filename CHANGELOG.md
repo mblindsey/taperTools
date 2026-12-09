@@ -1,5 +1,19 @@
 # Changes
 
+## Unreleased
+
+### Progress windows with time left
+Every long job now opens a progress window: the step it's on, a percent
+bar, how much is done and left (gigabytes for uploads, copies, imports
+and torrents; audio time for renders, rips and burns; files for
+batches), the speed (MB/s, "42× real time", "8.0× speed"), the time so
+far and the time left, worked out from the last 20 seconds. **Hide**
+keeps it in the bar above the log while you work; **Stop** asks first
+while a burn is writing, since stopping then ruins the disc. The log gets
+a progress line about every tenth of the way and a summary at the end
+(how long, how much, average speed), and `taper render`, `rip`, `burn`
+and `import` show the same progress line on the terminal.
+
 ## 0.1.12
 
 Setlists and uploads. Show info can now open your own setlist sources:

@@ -85,11 +85,14 @@ impl Default for CdState {
     }
 }
 
-/// A rip's progress, for the log and the progress bar.
+/// A rip's progress, for the log and the progress window.
 fn report(r: &Reporter, p: Progress) {
     match p {
-        Progress::Stage(s) => r.line(format!("{s}...")),
-        Progress::Sectors(d, t) => r.progress(d as usize, t as usize),
+        Progress::Stage(s) => {
+            r.line(format!("{s}..."));
+            r.stage(s);
+        }
+        Progress::Sectors(d, t) => r.sectors(d, t),
         Progress::Note(n) => r.line(format!("  {n}")),
     }
 }
