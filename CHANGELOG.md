@@ -67,6 +67,10 @@
   shorter than its own header, or that puts track 1 before 00:02:00, is
   refused with a message instead of crashing (or reading wrapped-around
   positions).
+- CD images (BIN/CUE) with one `.bin` per track: the pregap at the start
+  of each file (before its track's INDEX 01) was dropped, losing that audio
+  and the gapless join. It now goes on the end of the track before, as it
+  already did for single-file images.
 
 ### Security: keys and setlist lookups
 - `taper profile set` no longer takes `--archive-access-key` and

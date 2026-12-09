@@ -120,7 +120,9 @@ Now and then people trade a CD-R as an image instead of as files:
   `.cue` is the same thing): click **CD image (.cue)…**, choose the cue
   sheet, and **Write the tracks**. Each track is cut exactly at the cue
   sheet's track mark, with any pregap left at the end of the track before
-  (as a CD player plays it), so the tracks play gaplessly. Data tracks are
+  (as a CD player plays it), so the tracks play gaplessly. That includes
+  images with one `.bin` per track, where each file starts with its own
+  pregap. Data tracks are
   skipped, and audio hidden before track 1 is kept as track 00. Some
   burning programs saved the audio with its bytes the wrong way round,
   which plays as loud static: TaperTools notices and corrects it, and says
