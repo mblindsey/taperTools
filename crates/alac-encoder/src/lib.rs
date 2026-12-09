@@ -106,10 +106,23 @@ const CHANNEL_MAPS: [[Option<ElementType>; MAX_CHANNELS]; MAX_CHANNELS] = [
     ],
 ];
 
+/// Bytes an encoded packet may take: the caller's output buffer must be at
+/// least this big.
+///
+/// TaperTools change: upstream counted only an escape (uncompressed)
+/// packet's element headers and samples. That left out the 32-bit sample
+/// count each element of a partial (last) packet carries, so an escape
+/// packet of 4095 mono frames ran 10 bits past the buffer; and a compressed
+/// attempt is written into the buffer before it is compared with the escape
+/// size, so it can overshoot too. Apple's encoder sizes its buffer at 5 bytes
+/// a sample (`kMaxSampleSize` + 10 bits of slack), as the work buffer here
+/// already is: the larger of that and the exact escape size is used.
 #[must_use]
 const fn max_packet_size(bit_depth: usize, channels_per_frame: usize, frames_per_packet: usize) -> usize {
-    let sce = 3 + 4 + 12 + 4 + (bit_depth * frames_per_packet);
-    let cpe = 3 + 4 + 12 + 4 + (bit_depth * 2 * frames_per_packet);
+    // Element tag, instance, 12 unused bits, flags; a partial frame's
+    // 32-bit sample count; then the samples.
+    let sce = 3 + 4 + 12 + 4 + 32 + (bit_depth * frames_per_packet);
+    let cpe = 3 + 4 + 12 + 4 + 32 + (bit_depth * 2 * frames_per_packet);
 
     let channel_bits = match channels_per_frame {
         1 => sce,
@@ -123,7 +136,13 @@ const fn max_packet_size(bit_depth: usize, channels_per_frame: usize, frames_per
         _ => unreachable!(),
     };
 
-    (channel_bits + 3 + 7) / 8
+    let escape = (channel_bits + 3 + 7) / 8;
+    let apple = frames_per_packet * channels_per_frame * ((10 + MAX_SAMPLE_SIZE) / 8) + 1;
+    if apple > escape {
+        apple
+    } else {
+        escape
+    }
 }
 
 pub trait PcmFormat {
