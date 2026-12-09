@@ -150,6 +150,20 @@
   no longer carry the recording's other chunks (`axml`, `chna`, `_PMX`,
   `LIST` and so on), which describe all its channels. As the guide says,
   those stay only on a whole, unchanged copy.
+- The default profile's info file style and file and folder names are now
+  used when the app starts, and choosing a profile in Tools › Info file
+  for a finished folder brings them too, as choosing it on Show info does.
+- Show info: the Abbreviation box can be emptied and retyped; it used to
+  fill itself in again the moment it was empty. An abbreviation the app
+  filled in stays "filled in" when a project is saved and opened, so it
+  still follows the artist.
+- Editor: importing a cue sheet whose tracks all start after the end of
+  the recording left no splits, and Show info then crashed. The splits
+  now stay as they were, with a message.
+- Render: file name problems are shown in the theme's error and warning
+  colours, readable in light themes too.
+- Windows: Import from disc from a drive's right-click menu got the drive
+  as `D:"` and found nothing; it gets `D:\` again.
 
 ### Security: keys and setlist lookups
 - `taper profile set` no longer takes `--archive-access-key` and
