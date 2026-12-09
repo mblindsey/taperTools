@@ -112,6 +112,14 @@
   kept only the last value of a repeated custom field.
 - ReplayGain: `taper replaygain --no-album` now removes album gain left by
   an earlier run instead of keeping it next to the new track gain.
+- WavPack: testing a hybrid file without its `.wvc` correction file
+  reported it as damaged (its MD5 didn't match). It's now reported as
+  lossy: it decoded cleanly, but only the lossy part is there.
+- Import from disc: stopping while the copies were being checked could
+  leave a partial check that the report counted as passed; the import is
+  now reported as stopped. Looking for missing files by checksum reads
+  each checksum file once (with the usual 16 MiB cap) instead of once per
+  missing line, and stops as soon as you press Stop.
 
 ### Security: keys and setlist lookups
 - `taper profile set` no longer takes `--archive-access-key` and
