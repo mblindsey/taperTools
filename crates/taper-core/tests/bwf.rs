@@ -410,3 +410,59 @@ fn the_flac_program_restores_the_broadcast_wav() {
         assert_eq!(RecorderMeta::read(&back).unwrap().unwrap(), a);
     }
 }
+
+/// A WAV with 100,000 cue points and 200,000 labels (only the first few
+/// matching) is read in moments: each point used to search every label.
+#[test]
+fn many_markers_and_labels_read_quickly() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = fmt24();
+    let mut body = b"WAVE".to_vec();
+    let mut fmt = Vec::new();
+    fmt.extend_from_slice(&1u16.to_le_bytes());
+    fmt.extend_from_slice(&f.channels.to_le_bytes());
+    fmt.extend_from_slice(&f.sample_rate.to_le_bytes());
+    fmt.extend_from_slice(&(f.bytes_per_sec() as u32).to_le_bytes());
+    fmt.extend_from_slice(&(f.block_align() as u16).to_le_bytes());
+    fmt.extend_from_slice(&24u16.to_le_bytes());
+    chunk(&mut body, b"fmt ", &fmt);
+    chunk(&mut body, b"data", &[0; 6 * 100]);
+    let points = 100_000u32;
+    let mut cue = points.to_le_bytes().to_vec();
+    for id in 0..points {
+        cue.extend_from_slice(&id.to_le_bytes());
+        cue.extend_from_slice(&id.to_le_bytes());
+        cue.extend_from_slice(b"data");
+        cue.extend_from_slice(&[0; 8]);
+        cue.extend_from_slice(&id.to_le_bytes());
+    }
+    chunk(&mut body, b"cue ", &cue);
+    let mut adtl = b"adtl".to_vec();
+    // Point 0 is labelled twice (the first wins); a region's own text names
+    // point 1; the rest of the labels match no point.
+    for (id, label) in [(0u32, "first"), (0, "second")] {
+        chunk(&mut adtl, b"labl", &[&id.to_le_bytes()[..], label.as_bytes(), b"\0"].concat());
+    }
+    let mut ltxt = 1u32.to_le_bytes().to_vec();
+    ltxt.extend_from_slice(&48_000u32.to_le_bytes());
+    ltxt.extend_from_slice(&[0; 12]);
+    ltxt.extend_from_slice(b"region\0");
+    chunk(&mut adtl, b"ltxt", &ltxt);
+    for id in 0..200_000u32 {
+        chunk(&mut adtl, b"labl", &[&(points + id).to_le_bytes()[..], b"x\0"].concat());
+    }
+    chunk(&mut body, b"LIST", &adtl);
+    let mut v = b"RIFF".to_vec();
+    v.extend_from_slice(&(body.len() as u32).to_le_bytes());
+    v.extend_from_slice(&body);
+    let p = dir.path().join("markers.wav");
+    std::fs::write(&p, v).unwrap();
+
+    let t = std::time::Instant::now();
+    let m = RecorderMeta::read(&p).unwrap().unwrap();
+    assert!(t.elapsed() < std::time::Duration::from_secs(5), "{:?}", t.elapsed());
+    assert_eq!(m.markers.len(), points as usize);
+    assert_eq!((m.markers[0].label.as_str(), m.markers[1].label.as_str()), ("first", "region"));
+    assert_eq!(m.markers[1].length, 48_000);
+    assert_eq!(m.markers[2].label, "");
+}

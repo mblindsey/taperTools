@@ -286,15 +286,27 @@ fn index_from_track(path: &Path, entry: &[u8], stbl: &[u8], file_len: u64) -> Re
     // Packets per chunk: runs of (first chunk, packets per chunk).
     let stsc = child(stbl, b"stsc").ok_or_else(|| bad("no sample-to-chunk table"))?;
     let runs = be32(stsc, 4).ok_or_else(|| bad("sample-to-chunk table is cut short"))? as usize;
-    let mut stsc_runs = Vec::new();
+    let mut stsc_runs: Vec<(usize, usize)> = Vec::new();
     for i in 0..runs.min(chunks.len().max(1)) {
         let first = be32(stsc, 8 + i * 12).ok_or_else(|| bad("sample-to-chunk table is cut short"))?;
         let per = be32(stsc, 12 + i * 12).ok_or_else(|| bad("sample-to-chunk table is cut short"))?;
-        stsc_runs.push((first.max(1) as usize - 1, per as usize));
+        let first = first.max(1) as usize - 1;
+        // Runs start at increasing chunks (the format requires it), which
+        // lets the chunks below be matched to runs in one pass: looking
+        // each chunk's run up from scratch made a crafted table take hours.
+        if stsc_runs.last().is_some_and(|&(prev, _)| first < prev) {
+            return Err(bad("the sample-to-chunk table is out of order"));
+        }
+        stsc_runs.push((first, per as usize));
     }
     let mut packets = Vec::with_capacity(count);
+    // The last run starting at or before the chunk, as the table means it.
+    let mut run = 0;
     'chunks: for (ci, &off) in chunks.iter().enumerate() {
-        let per = stsc_runs.iter().rev().find(|(first, _)| *first <= ci).map(|r| r.1).unwrap_or(0);
+        while stsc_runs.get(run + 1).is_some_and(|&(first, _)| first <= ci) {
+            run += 1;
+        }
+        let per = stsc_runs.get(run).filter(|(first, _)| *first <= ci).map_or(0, |r| r.1);
         let mut at = off;
         for _ in 0..per {
             let Some(&size) = sizes.get(packets.len()) else { break 'chunks };
@@ -777,6 +789,45 @@ mod tests {
         assert_eq!(&v[0].0, b"abcd");
         assert_eq!(v[0].1, b"xyz");
         assert_eq!(&v[1].0, b"efgh");
+    }
+
+    /// The sample tables of a track, with `chunks` chunk offsets and the
+    /// sample-to-chunk `runs` given, and no packets.
+    fn tables(chunks: usize, runs: &[(u32, u32)]) -> (Vec<u8>, Vec<u8>) {
+        let mut cookie = vec![0u8; 24];
+        cookie[0..4].copy_from_slice(&4096u32.to_be_bytes());
+        cookie[5] = 16;
+        cookie[9] = 2;
+        cookie[20..24].copy_from_slice(&44100u32.to_be_bytes());
+        let mut entry = vec![0u8; 28];
+        entry.extend_from_slice(&full_atom(b"alac", 0, 0, &cookie));
+        let stsz = full_atom(b"stsz", 0, 0, &[1u32.to_be_bytes(), 0u32.to_be_bytes()].concat());
+        let mut stco = (chunks as u32).to_be_bytes().to_vec();
+        stco.resize(4 + chunks * 4, 0);
+        let mut stsc = (runs.len() as u32).to_be_bytes().to_vec();
+        for (first, per) in runs {
+            stsc.extend_from_slice(&[first.to_be_bytes(), per.to_be_bytes(), 1u32.to_be_bytes()].concat());
+        }
+        let stts = full_atom(b"stts", 0, 0, &0u32.to_be_bytes());
+        let stbl = [stsz, full_atom(b"stco", 0, 0, &stco), full_atom(b"stsc", 0, 0, &stsc), stts].concat();
+        (entry, stbl)
+    }
+
+    #[test]
+    fn crafted_sample_to_chunk_tables_are_read_in_one_pass() {
+        let path = Path::new("crafted.m4a");
+        // 200,000 chunks and as many runs: matching each chunk to its run
+        // from scratch took hours.
+        let mut runs = vec![(1, 0)];
+        runs.resize(200_000, (u32::MAX, 0));
+        let (entry, stbl) = tables(200_000, &runs);
+        let t = std::time::Instant::now();
+        let _ = index_from_track(path, &entry, &stbl, 1 << 20);
+        assert!(t.elapsed() < std::time::Duration::from_secs(5), "{:?}", t.elapsed());
+        // Runs must start at increasing chunks, as the format says.
+        let (entry, stbl) = tables(10, &[(5, 1), (2, 1)]);
+        let e = index_from_track(path, &entry, &stbl, 1 << 20).err().unwrap().to_string();
+        assert!(e.contains("out of order"), "{e}");
     }
 
     #[test]

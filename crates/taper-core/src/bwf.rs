@@ -22,6 +22,7 @@
 //! processed), and [`RecorderMeta::wav_chunks`] and
 //! [`RecorderMeta::flac_blocks`] write it.
 
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -392,26 +393,38 @@ pub fn ixml_value(xml: &str, tag: &str) -> Option<String> {
 }
 
 /// Replace the text of every `<tag>…</tag>` (leaving a missing one missing).
+///
+/// Built in one pass: replacing in place moved the rest of the text each
+/// time, which a file with many such elements made take minutes.
 fn ixml_set(xml: &mut String, tag: &str, value: &str) {
     let open = format!("<{tag}>");
     let close = format!("</{tag}>");
-    let mut from = 0;
-    while let Some(i) = xml[from..].find(&open).map(|i| i + from + open.len()) {
-        let Some(j) = xml[i..].find(&close).map(|j| j + i) else { break };
-        xml.replace_range(i..j, value);
-        from = i + value.len() + close.len();
+    let mut out = String::with_capacity(xml.len());
+    let mut rest = xml.as_str();
+    while let Some(i) = rest.find(&open).map(|i| i + open.len()) {
+        let Some(j) = rest[i..].find(&close).map(|j| j + i) else { break };
+        out.push_str(&rest[..i]);
+        out.push_str(value);
+        rest = &rest[j..];
     }
+    out.push_str(rest);
+    *xml = out;
 }
 
-/// Remove every `<tag>…</tag>` element.
+/// Remove every `<tag>…</tag>` element (in one pass, as [`ixml_set`]).
 fn ixml_remove(xml: &mut String, tag: &str) {
     let open = format!("<{tag}>");
     let close = format!("</{tag}>");
-    while let Some(i) = xml.find(&open) {
-        let Some(j) = xml[i..].find(&close).map(|j| j + i + close.len()) else { break };
-        let j = if xml[j..].starts_with('\n') { j + 1 } else { j };
-        xml.replace_range(i..j, "");
+    let mut out = String::with_capacity(xml.len());
+    let mut rest = xml.as_str();
+    while let Some(i) = rest.find(&open) {
+        let Some(j) = rest[i..].find(&close).map(|j| j + i + close.len()) else { break };
+        let j = if rest[j..].starts_with('\n') { j + 1 } else { j };
+        out.push_str(&rest[..i]);
+        rest = &rest[j..];
     }
+    out.push_str(rest);
+    *xml = out;
 }
 
 fn xml_escape(s: &str) -> String {
@@ -462,9 +475,11 @@ fn parse_cue(b: &[u8]) -> Vec<(u32, u64)> {
 }
 
 /// Labels, notes and region lengths from a `LIST`/`adtl` chunk, by cue id.
+/// `labeled` holds the cue ids in `labels` so far.
 fn parse_adtl(
     b: &[u8],
     labels: &mut Vec<(u32, String)>,
+    labeled: &mut HashSet<u32>,
     notes: &mut Vec<(u32, String)>,
     lengths: &mut Vec<(u32, u64)>,
 ) {
@@ -476,14 +491,17 @@ fn parse_adtl(
         if body.len() >= 4 {
             let cue = u32le(body);
             match id {
-                b"labl" => labels.push((cue, text(&body[4..]))),
+                b"labl" => {
+                    labeled.insert(cue);
+                    labels.push((cue, text(&body[4..])));
+                }
                 b"note" => notes.push((cue, text(&body[4..]))),
                 b"ltxt" if body.len() >= 8 => {
                     lengths.push((cue, u32le(&body[4..8]) as u64));
                     // A region's own text, when it has no label.
                     if body.len() > 20 {
                         let t = text(&body[20..]);
-                        if !t.is_empty() && !labels.iter().any(|(c, _)| *c == cue) {
+                        if !t.is_empty() && labeled.insert(cue) {
                             labels.push((cue, t));
                         }
                     }
@@ -631,6 +649,7 @@ impl RecorderMeta {
         };
         let mut m = RecorderMeta { sample_rate: raw.rate, ..Default::default() };
         let (mut cues, mut labels, mut notes, mut lengths) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        let mut labeled = HashSet::new();
         for (id, body) in raw.chunks {
             match &id {
                 b"bext" => m.bext = Bext::parse(&body),
@@ -639,19 +658,30 @@ impl RecorderMeta {
                     m.ixml = (!x.is_empty()).then_some(x);
                 }
                 b"cue " => cues = parse_cue(&body),
-                b"LIST" if body.starts_with(b"adtl") => parse_adtl(&body, &mut labels, &mut notes, &mut lengths),
+                b"LIST" if body.starts_with(b"adtl") => {
+                    parse_adtl(&body, &mut labels, &mut labeled, &mut notes, &mut lengths)
+                }
                 _ if layout_chunk(&id) => {}
                 _ => m.other.push((id, body)),
             }
         }
-        let find = |v: &[(u32, String)], id: u32| v.iter().find(|(c, _)| *c == id).map(|(_, s)| s.clone());
+        // Each id's first label, note and length, looked up by id: searching
+        // the lists for every cue point made a crafted file take minutes.
+        fn first_by_id<T>(v: Vec<(u32, T)>) -> HashMap<u32, T> {
+            let mut m = HashMap::with_capacity(v.len());
+            for (id, x) in v {
+                m.entry(id).or_insert(x);
+            }
+            m
+        }
+        let (labels, notes, lengths) = (first_by_id(labels), first_by_id(notes), first_by_id(lengths));
         m.markers = cues
             .into_iter()
             .map(|(id, frame)| Marker {
                 frame,
-                length: lengths.iter().find(|(c, _)| *c == id).map_or(0, |(_, l)| *l),
-                label: find(&labels, id).unwrap_or_default(),
-                note: find(&notes, id).unwrap_or_default(),
+                length: lengths.get(&id).copied().unwrap_or(0),
+                label: labels.get(&id).cloned().unwrap_or_default(),
+                note: notes.get(&id).cloned().unwrap_or_default(),
             })
             .collect();
         m.markers.sort_by_key(|k| k.frame);
@@ -1074,4 +1104,24 @@ pub fn coding_history_line(f: PcmFormat) -> String {
 /// audio is what matters; the caller is about to read the file anyway).
 pub fn read_lenient(path: &Path) -> Option<RecorderMeta> {
     RecorderMeta::read(path).ok().flatten()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ixml_elements_are_set_and_removed() {
+        let mut x = "<A><B>1</B><C>x</C><B>2</B></A>".to_string();
+        ixml_set(&mut x, "B", "<B>9</B>");
+        assert_eq!(x, "<A><B><B>9</B></B><C>x</C><B><B>9</B></B></A>", "a value is never searched again");
+        let mut x = "<A><T>1</T>\n<C/><T>2</T></A><T>open".to_string();
+        ixml_remove(&mut x, "T");
+        assert_eq!(x, "<A><C/></A><T>open", "an element left open is kept");
+        let mut x = "<D></D>".repeat(200_000);
+        let t = std::time::Instant::now();
+        ixml_set(&mut x, "D", "24");
+        ixml_remove(&mut x, "D");
+        assert!(x.is_empty() && t.elapsed() < std::time::Duration::from_secs(5), "{:?}", t.elapsed());
+    }
 }

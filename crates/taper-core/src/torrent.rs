@@ -318,6 +318,9 @@ pub fn parse(data: &[u8]) -> std::result::Result<Torrent, String> {
         None => None,
     };
     let mut files = Vec::new();
+    // Paths seen so far, to find one listed twice without comparing every
+    // pair (a crafted torrent with millions of files took hours).
+    let mut seen = std::collections::HashSet::new();
     let mut total = single_file_length.unwrap_or(0);
     if let Some(files_value) = info.get("files") {
         let list = files_value.as_list().ok_or("files is not a list")?;
@@ -337,7 +340,7 @@ pub fn parse(data: &[u8]) -> std::result::Result<Torrent, String> {
             if let Some(bad) = path.iter().find(|c| !safe_component(c)) {
                 return Err(format!("unsafe file name {bad:?} in {}", path.join("/")));
             }
-            if files.iter().any(|f: &TorrentFile| f.path == path) {
+            if !seen.insert(path.clone()) {
                 return Err(format!("{} is listed twice", path.join("/")));
             }
             files.push(TorrentFile { path, length });
@@ -678,6 +681,35 @@ mod tests {
         let bytes = v.to_bytes();
         assert_eq!(bytes, b"d1:ai-3e1:bl1:xi0eee");
         assert_eq!(decode(&bytes).unwrap().0, v);
+    }
+
+    #[test]
+    fn many_files_are_checked_for_repeats_quickly() {
+        let torrent = |names: &[String]| {
+            let files = names
+                .iter()
+                .map(|n| {
+                    let mut f = BTreeMap::new();
+                    f.insert(b"length".to_vec(), Value::Int(0));
+                    f.insert(b"path".to_vec(), Value::List(vec![Value::str(n)]));
+                    Value::Dict(f)
+                })
+                .collect();
+            let mut info = BTreeMap::new();
+            info.insert(b"files".to_vec(), Value::List(files));
+            info.insert(b"name".to_vec(), Value::str("show"));
+            info.insert(b"piece length".to_vec(), Value::Int(1 << 18));
+            info.insert(b"pieces".to_vec(), Value::Bytes(Vec::new()));
+            let mut root = BTreeMap::new();
+            root.insert(b"info".to_vec(), Value::Dict(info));
+            Value::Dict(root).to_bytes()
+        };
+        let mut names: Vec<String> = (0..100_000).map(|i| format!("t{i:06}.flac")).collect();
+        let t = std::time::Instant::now();
+        assert_eq!(parse(&torrent(&names)).unwrap().files.len(), 100_000);
+        assert!(t.elapsed() < std::time::Duration::from_secs(10), "{:?}", t.elapsed());
+        names.push("t000007.flac".into());
+        assert!(parse(&torrent(&names)).unwrap_err().contains("listed twice"));
     }
 
     #[test]
