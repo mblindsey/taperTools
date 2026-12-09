@@ -7,7 +7,10 @@
 //! is (`AUDIO`, or a data track such as `MODE1/2352` or `MODE1/2048`,
 //! which is skipped). Tracks are cut exactly at their `INDEX 01`, with a
 //! pregap kept at the end of the track before it (as `shntool split` and
-//! a CD player do), so the tracks play back gaplessly. Audio before the
+//! a CD player do), so the tracks play back gaplessly. That holds across
+//! files too: in an image with one `FILE` per track, a file's pregap
+//! (before its track's `INDEX 01`) goes on the end of the track in the
+//! file before ([`ImageTrack::pregap_after`]). Audio before the
 //! first track's `INDEX 01` (hidden track one audio) is kept as track 00
 //! unless it is silence (the whole pregap is checked, however long). Each
 //! track must start after the one before it and before the end of its
@@ -47,6 +50,10 @@ pub struct ImageTrack {
     pub audio: bool,
     /// The cue sheet says big-endian (`MOTOROLA`).
     pub big_endian: bool,
+    /// More audio played after `start..end`, from another file: the next
+    /// `FILE`'s pregap (its bytes before its first track's `INDEX 01`), as
+    /// file and byte range.
+    pub pregap_after: Option<(PathBuf, u64, u64)>,
 }
 
 /// One `FILE` / `TRACK` line's details the cue parser doesn't keep.
@@ -110,7 +117,7 @@ pub fn tracks(cue: &Path) -> Result<Vec<ImageTrack>> {
         r.file = file.clone();
     }
     let base = cue.parent().map(Path::to_path_buf).unwrap_or_default();
-    let mut out = Vec::new();
+    let mut out: Vec<ImageTrack> = Vec::new();
     let mut i = 0;
     while i < raws.len() {
         // The tracks of one FILE.
@@ -120,6 +127,14 @@ pub fn tracks(cue: &Path) -> Result<Vec<ImageTrack>> {
             .ok_or_else(|| Error::format(cue, format!("the image file {} isn't there", raws[i].file)))?;
         let len = std::fs::metadata(&path).at(&path)?.len();
         let starts = track_starts(cue, &raws[i..j], len)?;
+        if i > 0 && starts[0] > 0 && raws[i].audio {
+            // This file's pregap is played at the end of the track before
+            // (unless that is a data track: then it isn't audio anyone
+            // plays).
+            if let Some(prev) = out.last_mut().filter(|t| t.audio) {
+                prev.pregap_after = Some((path.clone(), 0, starts[0]));
+            }
+        }
         if i == 0 && starts[0] > 0 && raws[0].audio {
             // Hidden audio before track 1.
             out.push(ImageTrack {
@@ -130,6 +145,7 @@ pub fn tracks(cue: &Path) -> Result<Vec<ImageTrack>> {
                 end: starts[0],
                 audio: true,
                 big_endian: raws[0].file_be,
+                pregap_after: None,
             });
         }
         for k in i..j {
@@ -142,6 +158,7 @@ pub fn tracks(cue: &Path) -> Result<Vec<ImageTrack>> {
                 end,
                 audio: raws[k].audio,
                 big_endian: raws[k].file_be,
+                pregap_after: None,
             });
         }
         i = j;
@@ -265,7 +282,9 @@ pub fn extract(
     let audio: Vec<&ImageTrack> = all.iter().filter(|t| t.audio).collect();
     let mut written = Vec::new();
     for (i, t) in audio.iter().enumerate() {
-        let len = (t.end - t.start) & !3;
+        let main = (t.end - t.start) & !3;
+        let after = t.pregap_after.as_ref().map_or(0, |(_, a, b)| (b - a) & !3);
+        let len = main + after;
         let mut f = File::open(&t.file).at(&t.file)?;
         f.seek(SeekFrom::Start(t.start)).at(&t.file)?;
         if t.number == 0 {
@@ -293,18 +312,26 @@ pub fn extract(
         };
         let dest = dir.join(name);
         ops::write_audio(&dest, spec, PcmFormat::CD, Some(len), |w| {
-            let mut left = len;
             let mut buf = vec![0u8; 1 << 16];
-            while left > 0 {
-                let n = left.min(buf.len() as u64) as usize;
-                f.read_exact(&mut buf[..n]).at(&t.file)?;
-                if swap {
-                    for s in buf[..n].chunks_exact_mut(2) {
-                        s.swap(0, 1);
+            let mut copy = |f: &mut File, path: &Path, mut left: u64| -> Result<()> {
+                while left > 0 {
+                    let n = left.min(buf.len() as u64) as usize;
+                    f.read_exact(&mut buf[..n]).at(path)?;
+                    if swap {
+                        for s in buf[..n].chunks_exact_mut(2) {
+                            s.swap(0, 1);
+                        }
                     }
+                    w.write(&buf[..n])?;
+                    left -= n as u64;
                 }
-                w.write(&buf[..n])?;
-                left -= n as u64;
+                Ok(())
+            };
+            copy(&mut f, &t.file, main)?;
+            if let Some((file, start, _)) = &t.pregap_after {
+                let mut g = File::open(file).at(file)?;
+                g.seek(SeekFrom::Start(*start)).at(file)?;
+                copy(&mut g, file, after)?;
             }
             Ok(())
         })?;
@@ -379,6 +406,33 @@ mod tests {
             assert_eq!(read_pcm(&files[1]), two);
             assert_eq!(notes.iter().any(|n| n.contains("big-endian")), be != label, "{notes:?}");
         }
+    }
+
+    /// One FILE per track, each holding its own pregap (INDEX 00 at the
+    /// file's start), as many imaging programs write them: the pregap goes
+    /// on the end of the track before, so nothing is lost and the tracks
+    /// stay gapless. It used to be dropped.
+    #[test]
+    fn a_later_files_pregap_ends_the_track_before() {
+        let t = tempfile::tempdir().unwrap();
+        let a = music(100, 0.0);
+        let b = music(90, 1.0);
+        let c = music(75, 2.0);
+        std::fs::write(t.path().join("01.bin"), &a).unwrap();
+        std::fs::write(t.path().join("02.bin"), &b).unwrap();
+        std::fs::write(t.path().join("03.bin"), &c).unwrap();
+        let cue = "FILE \"01.bin\" BINARY\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n\
+                   FILE \"02.bin\" BINARY\n  TRACK 02 AUDIO\n    INDEX 00 00:00:00\n    INDEX 01 00:00:10\n\
+                   FILE \"03.bin\" BINARY\n  TRACK 03 AUDIO\n    INDEX 01 00:00:00\n";
+        std::fs::write(t.path().join("x.cue"), cue).unwrap();
+        let spec =
+            OutputSpec { format: crate::OutputFormat::Wav, dir: Some(t.path().join("out")), ..Default::default() };
+        let (files, _) = extract(&t.path().join("x.cue"), &spec, &mut |_, _| {}).unwrap();
+        assert_eq!(files.len(), 3);
+        let gap = 10 * 2352;
+        assert_eq!(read_pcm(&files[0]), [&a[..], &b[..gap]].concat());
+        assert_eq!(read_pcm(&files[1]), b[gap..]);
+        assert_eq!(read_pcm(&files[2]), c);
     }
 
     /// Writes `bin` and a cue sheet with `tracks` (INDEX 01 times) into a
