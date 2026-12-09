@@ -295,6 +295,25 @@ done. The rules and the confirmations apply to every upload, finished or
 not, and archive.org only lets you add to items you uploaded yourself.
 The box clears when you change the identifier.
 
+### Fixing the details after uploading {#update-details}
+
+Found a typo in the setlist, or a missing link in the lineage, after the
+show went up? Fix it on Show info, open the Upload tab with the same
+identifier and click **Update details on archive.org**. TaperTools reads
+the item's details from archive.org, lists each one that differs (old →
+new) in the log, and changes only those: the title, creator, date, venue,
+city, source, lineage, taper, transferer, description (the setlist, or the
+info file for the Taper's Section) and notes. A detail left empty on Show
+info stays as it is on archive.org.
+
+The identifier, the collection and the media type never change from
+here: moving an item between collections is for the LMA's curators. The
+same checks and confirmations as an upload apply, since the details are
+what the band's rules are about. If someone changed a detail on
+archive.org in the meantime, archive.org refuses the update rather than
+lose their change: click it again to see the new state. archive.org only
+lets you change items you uploaded.
+
 ### Checking an item on archive.org {#check-item}
 
 **Check on archive.org** compares the item named by the identifier with

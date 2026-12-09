@@ -47,6 +47,14 @@ file by file and MD5 by MD5, and shows archive.org's tasks on it (taking
 files in, making the MP3s, anything that failed), with a link to the
 item's progress page.
 
+### Upload: fix an item's details after uploading
+**Update details on archive.org** brings an uploaded item's title, date,
+venue, source, lineage, taper, setlist and notes up to date with Show
+info, changing only what differs (archive.org's Metadata Write API, with
+each old value checked first so nobody else's change is lost). The
+identifier and collection never change, and the upload's checks and
+confirmations apply.
+
 ## 0.1.12
 
 Setlists and uploads. Show info can now open your own setlist sources:

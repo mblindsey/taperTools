@@ -655,6 +655,15 @@ impl App {
             if ui.add_enabled(ready, egui::Button::new("Upload to archive.org")).help("upload.lma_run").clicked() {
                 self.start_lma_upload(ctx);
             }
+            // Changing an uploaded item's details goes through the same
+            // checks and confirmations as uploading it.
+            if ui
+                .add_enabled(ready, egui::Button::new("Update details on archive.org"))
+                .help("upload.update_details")
+                .clicked()
+            {
+                self.start_details_update(ctx);
+            }
             let can_check = !self.upload.identifier.trim().is_empty() && folder.is_some() && !self.busy();
             if ui.add_enabled(can_check, egui::Button::new("Check on archive.org")).help("upload.check").clicked() {
                 self.start_item_check(ctx);
@@ -806,6 +815,64 @@ impl App {
                                 .to_string(),
                         );
                     }
+                    true
+                }
+                Err(e) => {
+                    r.line(format!("FAILED  {e}"));
+                    false
+                }
+            }
+        });
+    }
+
+    /// Bring an uploaded item's details (Show info) up to date on archive.org.
+    fn start_details_update(&mut self, ctx: &egui::Context) {
+        let keys = self.upload.keys.clone();
+        let item = self.lma_item();
+        self.upload.confirmed.clear();
+        self.start(ctx, "Update details on archive.org", move |r| {
+            let id = item.identifier.clone();
+            r.line(format!("Reading {id}'s details on archive.org…"));
+            let current = match lma::item_metadata(&id) {
+                Ok(Some(m)) => m,
+                Ok(None) => {
+                    r.line(format!("FAILED  archive.org has no item {id}: upload it first."));
+                    return false;
+                }
+                Err(e) => {
+                    r.line(format!("FAILED  {e}"));
+                    return false;
+                }
+            };
+            let changes = lma::changes(&current, &item);
+            if changes.is_empty() {
+                r.line("OK      archive.org already has these details: nothing to change.".to_string());
+                return true;
+            }
+            let short = |s: &str| {
+                let one = s.replace('\n', " / ");
+                if one.chars().count() > 80 {
+                    format!("{}…", one.chars().take(80).collect::<String>())
+                } else {
+                    one
+                }
+            };
+            for (field, old, new) in &changes {
+                let old = match old {
+                    Some(serde_json::Value::String(s)) => short(s),
+                    Some(v) => short(&v.to_string()),
+                    None => "(none)".into(),
+                };
+                r.line(format!("        {field}: {old}  →  {}", short(new)));
+            }
+            match lma::update_metadata(&keys, &id, &changes) {
+                Ok(task) => {
+                    r.line(format!(
+                        "OK      {} detail{} updated{}. https://archive.org/details/{id}",
+                        changes.len(),
+                        if changes.len() == 1 { "" } else { "s" },
+                        task.map(|t| format!(" (archive.org task {t})")).unwrap_or_default()
+                    ));
                     true
                 }
                 Err(e) => {

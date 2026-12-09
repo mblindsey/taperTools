@@ -789,6 +789,129 @@ pub fn check_item(
     }))
 }
 
+/// The details TaperTools may change on an uploaded item: the show's
+/// description, never where it lives (`mediatype`, `collection`) or its
+/// identifier, and not `runtime`, which archive.org measures itself.
+pub const EDITABLE: &[&str] = &[
+    "title",
+    "creator",
+    "date",
+    "venue",
+    "coverage",
+    "source",
+    "lineage",
+    "taper",
+    "transferer",
+    "description",
+    "notes",
+];
+
+/// One detail that differs: field, archive.org's value (`None` when the
+/// item has none) and the show's.
+pub type Change = (String, Option<serde_json::Value>, String);
+
+/// An item's details (`metadata`) as archive.org has them now; `None`
+/// when there is no such item.
+pub fn item_metadata(identifier: &str) -> Result<Option<serde_json::Map<String, serde_json::Value>>> {
+    if !is_identifier(identifier) {
+        return Err(Error::msg(format!("{identifier:?} isn't a valid archive.org identifier")));
+    }
+    let url = format!("https://archive.org/metadata/{identifier}");
+    let body = crate::online::archive_get(&url, |a, url| a.get(url).call())?;
+    if !taken_from_metadata(&body) {
+        return Ok(None);
+    }
+    let v: serde_json::Value = serde_json::from_str(&body).map_err(|e| net_err("archive.org answer", e))?;
+    Ok(v.get("metadata").and_then(|m| m.as_object()).cloned().or_else(|| Some(Default::default())))
+}
+
+/// The [`EDITABLE`] details where the item and the show differ. A detail
+/// the show leaves empty is left as it is on archive.org.
+pub fn changes(current: &serde_json::Map<String, serde_json::Value>, item: &Item) -> Vec<Change> {
+    let wanted = item.metadata();
+    let text = |v: &serde_json::Value| match v {
+        serde_json::Value::String(s) => s.clone(),
+        serde_json::Value::Array(a) => a.iter().filter_map(|v| v.as_str()).collect::<Vec<_>>().join("\n"),
+        other => other.to_string(),
+    };
+    let norm = |s: &str| s.replace("\r\n", "\n").trim().to_string();
+    EDITABLE
+        .iter()
+        .filter_map(|f| {
+            let new = wanted.iter().filter(|(k, _)| k == f).map(|(_, v)| v.as_str()).collect::<Vec<_>>().join("\n");
+            if new.trim().is_empty() {
+                return None;
+            }
+            let old = current.get(*f);
+            (old.map(|o| norm(&text(o))) != Some(norm(&new))).then(|| (f.to_string(), old.cloned(), new))
+        })
+        .collect()
+}
+
+/// The JSON Patch for `changes`: each replaced value is tested first, so
+/// a detail someone changed meanwhile makes archive.org refuse the patch
+/// instead of losing their change.
+pub fn patch(changes: &[Change]) -> serde_json::Value {
+    let mut ops = Vec::new();
+    for (field, old, new) in changes {
+        let path = format!("/{field}");
+        match old {
+            Some(old) => {
+                ops.push(serde_json::json!({"op": "test", "path": path, "value": old}));
+                ops.push(serde_json::json!({"op": "replace", "path": path, "value": new}));
+            }
+            None => ops.push(serde_json::json!({"op": "add", "path": path, "value": new})),
+        }
+    }
+    serde_json::Value::Array(ops)
+}
+
+/// Change an item's details with archive.org's Metadata Write API. Returns
+/// archive.org's task number (the change shows at once, and is written
+/// shortly after).
+pub fn update_metadata(keys: &Keys, identifier: &str, changes: &[Change]) -> Result<Option<u64>> {
+    update_metadata_at("https://archive.org", keys, identifier, changes)
+}
+
+fn update_metadata_at(base: &str, keys: &Keys, identifier: &str, changes: &[Change]) -> Result<Option<u64>> {
+    if !keys.complete() {
+        return Err(Error::msg("Enter your archive.org S3 keys first."));
+    }
+    if !is_identifier(identifier) {
+        return Err(Error::msg(format!("{identifier:?} isn't a valid archive.org identifier")));
+    }
+    if changes.iter().any(|(f, ..)| !EDITABLE.contains(&f.as_str())) {
+        return Err(Error::msg("only the show's details can be changed"));
+    }
+    if changes.is_empty() {
+        return Ok(None);
+    }
+    let body = patch(changes).to_string();
+    let url = format!("{base}/metadata/{identifier}");
+    let mut resp = agent(Some(Duration::from_secs(60)))
+        .post(&url)
+        .header("authorization", keys.header())
+        .send_form([("-target", "metadata"), ("-patch", body.as_str())])
+        .map_err(|e| net_err("archive.org", e))?;
+    let status = resp.status().as_u16();
+    let text = resp.body_mut().read_to_string().unwrap_or_default();
+    let v: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+    if v["success"].as_bool() == Some(true) {
+        return Ok(v["task_id"].as_u64());
+    }
+    let error = v["error"].as_str().unwrap_or_default();
+    if error.starts_with("no changes") {
+        return Ok(None);
+    }
+    Err(Error::msg(match (status, error) {
+        (401 | 403, _) => "archive.org refused: these keys can't change that item (is it yours?)".to_string(),
+        (429, _) => "archive.org is busy: try again in a few minutes".to_string(),
+        (_, e) if e.contains("test") => "someone changed the item's details meanwhile: check again, then update".into(),
+        (_, "") => format!("archive.org answered {status}"),
+        (_, e) => format!("archive.org: {}", e.chars().take(300).collect::<String>()),
+    }))
+}
+
 /// Whether archive.org's upload queue is too busy for this account now.
 fn over_limit(keys: &Keys, identifier: &str) -> bool {
     let url = format!("{S3}/?check_limit=1&accesskey={}&bucket={identifier}", percent_encode(keys.access.trim()));
@@ -1403,6 +1526,51 @@ mod tests {
             ..Default::default()
         };
         assert!(done.derived() && !done.busy());
+    }
+
+    #[test]
+    fn details_changes_are_tested_patches_of_the_shows_fields() {
+        let current = serde_json::json!({
+            "identifier": "gd1977-05-08.sbd.miller.flac16",
+            "collection": ["GratefulDead", "etree"],
+            "title": item().title(),
+            "source": "SBD > Reel",
+            "notes": ["old note"],
+            "runtime": "2:30:00",
+        });
+        let current = current.as_object().unwrap();
+        let c = changes(current, &item());
+        let fields: Vec<&str> = c.iter().map(|(f, ..)| f.as_str()).collect();
+        assert!(!fields.contains(&"title"), "unchanged: {fields:?}");
+        assert!(fields.contains(&"source") && fields.contains(&"date") && fields.contains(&"creator"), "{fields:?}");
+        assert!(!fields.iter().any(|f| ["collection", "mediatype", "identifier", "runtime"].contains(f)));
+        let p = patch(&c);
+        let ops = p.as_array().unwrap();
+        let source = ops.iter().position(|o| o["path"] == "/source").unwrap();
+        assert_eq!(ops[source]["op"], "test");
+        assert_eq!(ops[source]["value"], "SBD > Reel");
+        assert_eq!(ops[source + 1]["op"], "replace");
+        assert!(ops.iter().any(|o| o["path"] == "/date" && o["op"] == "add"));
+    }
+
+    #[test]
+    fn sends_details_changes_with_the_keys() {
+        let answer = r#"{"success":true,"task_id":42,"log":"x"}"#;
+        let ok: &'static str = Box::leak(
+            format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{answer}", answer.len())
+                .into_boxed_str(),
+        );
+        let (base, server) = fake_archive(vec![ok]);
+        let keys = Keys { access: "AK".into(), secret: "SK".into() };
+        let c = vec![("notes".to_string(), None, "New note".to_string())];
+        assert_eq!(update_metadata_at(&base, &keys, "gd77-05-08.flac16", &c).unwrap(), Some(42));
+        let seen = server.join().unwrap();
+        let req = seen[0].to_ascii_lowercase();
+        assert!(req.starts_with("post /metadata/gd77-05-08.flac16 "), "{req}");
+        assert!(req.contains("authorization: low ak:sk"));
+        assert!(req.contains("-target=metadata"), "{req}");
+        let bad = vec![("collection".to_string(), None, "other".to_string())];
+        assert!(update_metadata_at(&base, &keys, "gd77-05-08.flac16", &bad).is_err());
     }
 
     #[test]
