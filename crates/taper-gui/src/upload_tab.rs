@@ -655,6 +655,10 @@ impl App {
             if ui.add_enabled(ready, egui::Button::new("Upload to archive.org")).help("upload.lma_run").clicked() {
                 self.start_lma_upload(ctx);
             }
+            let can_check = !self.upload.identifier.trim().is_empty() && folder.is_some() && !self.busy();
+            if ui.add_enabled(can_check, egui::Button::new("Check on archive.org")).help("upload.check").clicked() {
+                self.start_item_check(ctx);
+            }
             if ui.button("Check folder again").help("upload.rescan").clicked() {
                 if let Some(f) = &folder {
                     self.scan_upload_folder(f, true);
@@ -792,7 +796,7 @@ impl App {
                 Ok(page) => {
                     r.line(format!(
                         "OK      uploaded {} files. The item appears at {page} once archive.org has processed it \
-                         (minutes to hours).",
+                         (minutes to hours): Check on archive.org then compares it with the folder.",
                         files.len()
                     ));
                     if item.destination == Destination::TapersSection {
@@ -808,6 +812,80 @@ impl App {
                     r.line(format!("FAILED  {e}"));
                     false
                 }
+            }
+        });
+    }
+
+    /// Compare the item on archive.org with the folder, and say where
+    /// archive.org's work on it stands.
+    fn start_item_check(&mut self, ctx: &egui::Context) {
+        let (Some(folder), Some((_, _, Ok(files), ..))) = (self.upload_folder(), &self.upload.scan) else { return };
+        let files = files.upload.clone();
+        let keys = self.upload.keys.clone();
+        let id = self.upload.identifier.trim().to_string();
+        self.start(ctx, "Check on archive.org", move |r| {
+            r.line(format!("Reading {id} on archive.org and the folder's MD5s…"));
+            let check = match lma::check_item(&keys, &id, &folder, &files, || !r.cancelled()) {
+                Ok(Some(c)) => c,
+                Ok(None) => {
+                    r.line(format!(
+                        "FAILED  archive.org has no item {id} (yet): a new upload takes a few minutes to appear."
+                    ));
+                    return false;
+                }
+                Err(e) => {
+                    r.line(format!("FAILED  {e}"));
+                    return false;
+                }
+            };
+            r.line(format!("        {} of {} files on archive.org with the same MD5", check.same.len(), files.len()));
+            for f in &check.missing {
+                r.line(format!("        missing: {}", f.display()));
+            }
+            for f in &check.different {
+                r.line(format!("        different on archive.org (MD5): {}", f.display()));
+            }
+            if !check.only_archived.is_empty() {
+                r.line(format!("        on archive.org only: {}", check.only_archived.join(", ")));
+            }
+            if !keys.complete() {
+                r.line("        Enter your S3 keys to see archive.org's tasks on the item too.".to_string());
+            }
+            for t in check.tasks.iter().filter(|t| t.state != lma::TaskState::Done) {
+                let state = match t.state {
+                    lma::TaskState::Queued => "waiting",
+                    lma::TaskState::Running => "running",
+                    lma::TaskState::Paused => "paused by archive.org",
+                    lma::TaskState::Failed => "FAILED",
+                    lma::TaskState::Done => "done",
+                };
+                r.line(format!("        task {}: {} ({state})", t.id, t.what()));
+            }
+            r.line(format!("        Progress and logs: https://archive.org/history/{id}"));
+            let failed = check.failed();
+            if !failed.is_empty() {
+                r.line(format!(
+                    "FAILED  {} of archive.org's tasks on the item failed; its staff usually fix these. If it stays \
+                     red for days, write to info@archive.org with the item's address.",
+                    failed.len()
+                ));
+                false
+            } else if !check.complete() {
+                r.line(
+                    "FAILED  archive.org doesn't have every file as it is in the folder: tick Finish my earlier \
+                     upload and upload again (wait first if archive.org is still taking files in)."
+                        .to_string(),
+                );
+                false
+            } else if check.busy() {
+                r.line("OK      every file is there; archive.org is still working on the item.".to_string());
+                true
+            } else {
+                r.line(format!(
+                    "OK      every file is there, matching the folder{}. https://archive.org/details/{id}",
+                    if check.derived() { ", and the MP3s are made" } else { "" }
+                ));
+                true
             }
         });
     }

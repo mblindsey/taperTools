@@ -31,6 +31,12 @@ Ideas from archive.org's own `ia` tool and developer documentation:
   `Retry-After`), lookups wait as long as it asks (up to two minutes) and
   try again, as archive.org's guidelines for automated tools ask.
 
+### Upload: check an item on archive.org
+**Check on archive.org** compares an uploaded item with the show folder,
+file by file and MD5 by MD5, and shows archive.org's tasks on it (taking
+files in, making the MP3s, anything that failed), with a link to the
+item's progress page.
+
 ## 0.1.12
 
 Setlists and uploads. Show info can now open your own setlist sources:
