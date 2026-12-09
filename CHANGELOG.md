@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Security: dependency advisories
+- serde_json updated to 1.0.157 (and serde to 1.0.230, replacing a yanked
+  release). serde_json 1.0.154 could run out of stack on crafted JSON
+  (RUSTSEC-2026-0650), which a web page read by `taper setlist --url`
+  could trigger.
+- A new workflow (`.github/workflows/advisories.yml`) checks `Cargo.lock`
+  against the RustSec advisory database whenever dependencies change and
+  every Monday.
+
 ### Fixed
 - Apple Lossless: encoding no longer stops with a crash when the last
   packet of hard-to-compress audio (noise, or very loud material) is 4095

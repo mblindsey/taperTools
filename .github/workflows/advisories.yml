@@ -1,0 +1,36 @@
+name: Advisories
+
+# Checks Cargo.lock against the RustSec advisory database (security
+# vulnerabilities and yanked crates) with `cargo deny check advisories`.
+#
+# It runs for pull requests and pushes to main that change dependencies,
+# and every Monday, because a new advisory can name a crate that is already
+# in Cargo.lock. It is not a required check: an advisory published today
+# shouldn't block unrelated work. A red run means a dependency needs
+# updating (usually `cargo update -p <crate>`).
+#
+# Paths filters are fine here (as in docs.yml) because nothing in this
+# workflow is a required check; ci.yml never uses them.
+
+on:
+  push:
+    branches: [main]
+    paths: ["Cargo.lock", "**/Cargo.toml", "deny.toml", ".github/workflows/advisories.yml"]
+  pull_request:
+    paths: ["Cargo.lock", "**/Cargo.toml", "deny.toml", ".github/workflows/advisories.yml"]
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  advisories:
+    name: Dependency advisories
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          command: check advisories

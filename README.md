@@ -406,6 +406,10 @@ Dependabot (`.github/dependabot.yml`) opens weekly PRs that update the
 GitHub Actions the workflows use and the Rust crates in `Cargo.lock`. CI
 runs on each one, license check included. Every action is pinned to a full
 commit SHA, with its version in a comment beside it.
+`.github/workflows/advisories.yml` checks `Cargo.lock` against the RustSec
+advisory database (`cargo deny check advisories`) on every change to the
+dependencies and every Monday, so a crate with a published security
+advisory is noticed even between Dependabot updates.
 
 ## Making a release
 
