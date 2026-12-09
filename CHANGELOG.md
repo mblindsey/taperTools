@@ -1,5 +1,23 @@
 # Changes
 
+## Unreleased
+
+### Upload: verified files, and finishing an upload that stopped
+Ideas from archive.org's own `ia` tool and developer documentation:
+
+- Every file goes up with its MD5, and archive.org refuses a file that
+  arrives different from the one on disk.
+- **Finish my earlier upload with this identifier** picks up an upload
+  that stopped or failed: TaperTools compares the folder with the item's
+  files and MD5s on archive.org and sends only what is missing or
+  different (keeping the old copy of a replaced file in the item's
+  history). Before, the "identifier already taken" check refused it.
+- Uploads use archive.org's express queue, ask before sending a file
+  (`Expect: 100-continue`) so a redirect doesn't send a large file twice,
+  and stop instead of retrying when archive.org's spam filter refuses.
+- The deprecated `year` field is no longer sent: archive.org reads the
+  year from `date`.
+
 ## 0.1.12
 
 Setlists and uploads. Show info can now open your own setlist sources:

@@ -40,6 +40,9 @@ pub(crate) struct UploadState {
     /// The item's identifier; follows the show's details until edited.
     identifier: String,
     identifier_edited: bool,
+    /// Finish an earlier upload to this identifier: send only what the
+    /// item is missing (or holds a different copy of).
+    resume: bool,
     /// The band's LMA collection and abbreviation.
     pub(crate) collection: String,
     pub(crate) abbr: String,
@@ -462,11 +465,13 @@ impl App {
                 .changed()
             {
                 self.upload.identifier_edited = self.upload.identifier != suggested;
+                self.upload.resume = false;
             }
             if self.upload.identifier_edited && ui.button("Suggest").help("upload.identifier").clicked() {
                 self.upload.identifier_edited = false;
             }
         });
+        ui.checkbox(&mut self.upload.resume, "Finish my earlier upload with this identifier").help("upload.resume");
         let item = self.lma_item();
         egui::CollapsingHeader::new("Details sent with the files").id_salt("lma-meta").show(ui, |ui| {
             egui::Grid::new("lma-meta-grid").num_columns(2).striped(true).show(ui, |ui| {
@@ -549,23 +554,87 @@ impl App {
             };
         }
         let item = self.lma_item();
+        let resume = self.upload.resume;
         // Each upload is confirmed on its own.
         self.upload.confirmed.clear();
         self.start(ctx, "Upload to archive.org", move |r| {
-            r.line(format!("Checking that {} is free on archive.org…", item.identifier));
-            match lma::identifier_taken(&item.identifier) {
-                Ok(false) => {}
-                Ok(true) => {
-                    r.line(format!(
-                        "FAILED  archive.org already has an item named {}: change the identifier (add the taper \
-                         or source, for example).",
-                        item.identifier
-                    ));
-                    return false;
+            let mut files = files;
+            if resume {
+                r.line(format!("Reading what archive.org already has of {}…", item.identifier));
+                match lma::item_files(&item.identifier) {
+                    Ok(None) => r.line("        No such item yet: uploading everything.".to_string()),
+                    Ok(Some(archived)) => {
+                        match lma::files_in_progress(&keys, &item.identifier) {
+                            Ok(0) => {}
+                            Ok(n) => {
+                                r.line(format!(
+                                    "FAILED  archive.org is still taking in {n} file{} of this item, so its file \
+                                     list isn't complete yet. Try again once it's done: \
+                                     https://archive.org/history/{}",
+                                    if n == 1 { "" } else { "s" },
+                                    item.identifier
+                                ));
+                                return false;
+                            }
+                            Err(e) => {
+                                r.line(format!("FAILED  {e}"));
+                                return false;
+                            }
+                        }
+                        r.line("Comparing the folder's MD5s with archive.org's…".to_string());
+                        let plan = match lma::plan_resume(&folder, &files, &archived, || !r.cancelled()) {
+                            Ok(p) => p,
+                            Err(e) => {
+                                r.line(format!("FAILED  {e}"));
+                                return false;
+                            }
+                        };
+                        r.line(format!("        {} already there with the same MD5", plan.already.len()));
+                        for f in &plan.replace {
+                            r.line(format!(
+                                "        {} differs on archive.org: sending it again (the old copy stays in the \
+                                 item's history)",
+                                f.display()
+                            ));
+                        }
+                        if !plan.only_archived.is_empty() {
+                            r.line(format!(
+                                "        On archive.org but not in the folder (left alone): {}",
+                                plan.only_archived.join(", ")
+                            ));
+                        }
+                        if plan.send.is_empty() {
+                            r.line(format!(
+                                "OK      nothing to send: archive.org has every file. \
+                                 https://archive.org/details/{}",
+                                item.identifier
+                            ));
+                            return true;
+                        }
+                        files = plan.send;
+                    }
+                    Err(e) => {
+                        r.line(format!("FAILED  {e}"));
+                        return false;
+                    }
                 }
-                Err(e) => {
-                    r.line(format!("FAILED  {e}"));
-                    return false;
+            } else {
+                r.line(format!("Checking that {} is free on archive.org…", item.identifier));
+                match lma::identifier_taken(&item.identifier) {
+                    Ok(false) => {}
+                    Ok(true) => {
+                        r.line(format!(
+                            "FAILED  archive.org already has an item named {}: change the identifier (add the \
+                             taper or source, for example). If it's your own upload that didn't finish, tick \
+                             Finish my earlier upload and upload again.",
+                            item.identifier
+                        ));
+                        return false;
+                    }
+                    Err(e) => {
+                        r.line(format!("FAILED  {e}"));
+                        return false;
+                    }
                 }
             }
             let res = lma::upload(
@@ -574,6 +643,7 @@ impl App {
                 &folder,
                 &files,
                 |e| match e {
+                    lma::Event::Checking(f) => r.line(format!("Reading {} for its MD5", f.display())),
                     lma::Event::File(f) => r.line(format!("Uploading {}", f.display())),
                     lma::Event::Waiting(s) => r.line(format!("archive.org is busy: trying again in {s} seconds")),
                 },

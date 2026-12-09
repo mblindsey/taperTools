@@ -182,8 +182,9 @@ impl Item {
         put("title", &self.title());
         put("creator", &self.band);
         if let Some(d) = self.date {
+            // `year` is deprecated in archive.org's metadata schema: the
+            // archive reads the year from `date`.
             put("date", &d.long());
-            put("year", &d.year.to_string());
         }
         put("venue", &self.venue);
         put("coverage", &self.city);
@@ -536,6 +537,133 @@ fn taken_from_metadata(json: &str) -> bool {
         .is_some_and(|v| v.get("metadata").is_some() || v.get("created").is_some())
 }
 
+/// A file already in an archive.org item: its name (`/` between folders)
+/// and MD5.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ArchivedFile {
+    pub name: String,
+    pub md5: String,
+}
+
+/// The files uploaded to an item (its originals, not the MP3s and other
+/// copies archive.org makes), from its live metadata; `None` when there is
+/// no such item.
+pub fn item_files(identifier: &str) -> Result<Option<Vec<ArchivedFile>>> {
+    if !is_identifier(identifier) {
+        return Err(Error::msg(format!("{identifier:?} isn't a valid archive.org identifier")));
+    }
+    let url = format!("https://archive.org/metadata/{identifier}");
+    let mut resp = agent(Some(Duration::from_secs(30))).get(&url).call().map_err(|e| net_err("archive.org", e))?;
+    if resp.status() != 200 {
+        return Err(Error::msg(format!("archive.org answered {}", resp.status())));
+    }
+    let body = resp.body_mut().read_to_string().map_err(|e| net_err("archive.org", e))?;
+    Ok(originals_from_metadata(&body))
+}
+
+fn originals_from_metadata(json: &str) -> Option<Vec<ArchivedFile>> {
+    if !taken_from_metadata(json) {
+        return None;
+    }
+    let v: serde_json::Value = serde_json::from_str(json).ok()?;
+    let files = v["files"].as_array().map(Vec::as_slice).unwrap_or_default();
+    Some(
+        files
+            .iter()
+            .filter(|f| f["source"].as_str() == Some("original"))
+            .filter_map(|f| {
+                Some(ArchivedFile {
+                    name: f["name"].as_str()?.to_string(),
+                    md5: f["md5"].as_str().unwrap_or_default().to_ascii_lowercase(),
+                })
+            })
+            .collect(),
+    )
+}
+
+/// How many files archive.org is still taking into the item (its
+/// `archive.php` tasks, queued or running), from the Tasks API: until
+/// they're in, they're missing from the item's file list.
+pub fn files_in_progress(keys: &Keys, identifier: &str) -> Result<usize> {
+    if !is_identifier(identifier) {
+        return Err(Error::msg(format!("{identifier:?} isn't a valid archive.org identifier")));
+    }
+    let url = format!("https://archive.org/services/tasks.php?identifier={identifier}&catalog=1&summary=0");
+    let mut resp = agent(Some(Duration::from_secs(30)))
+        .get(&url)
+        .header("authorization", keys.header())
+        .call()
+        .map_err(|e| net_err("archive.org", e))?;
+    if resp.status() != 200 {
+        return Err(Error::msg(format!("archive.org's task list answered {}", resp.status())));
+    }
+    let body = resp.body_mut().read_to_string().map_err(|e| net_err("archive.org", e))?;
+    Ok(ingest_tasks(&body))
+}
+
+fn ingest_tasks(json: &str) -> usize {
+    let v: serde_json::Value = serde_json::from_str(json).unwrap_or_default();
+    v["value"]["catalog"]
+        .as_array()
+        .map(|a| a.iter().filter(|t| t["cmd"].as_str() == Some("archive.php")).count())
+        .unwrap_or(0)
+}
+
+/// What finishing an earlier upload does with the folder's files.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Resume {
+    /// Not on archive.org yet, or different there: these are sent.
+    pub send: Vec<PathBuf>,
+    /// Already on archive.org with the same MD5: skipped.
+    pub already: Vec<PathBuf>,
+    /// On archive.org with another MD5: sent again, and the old copy kept
+    /// in the item's history.
+    pub replace: Vec<PathBuf>,
+    /// In the item but not in the folder (left alone).
+    pub only_archived: Vec<String>,
+}
+
+/// Compare the folder's `files` with what the item already holds, by
+/// name and MD5, as archive.org's `ia upload --checksum` does.
+pub fn plan_resume(
+    folder: &Path,
+    files: &[PathBuf],
+    archived: &[ArchivedFile],
+    keep_going: impl Fn() -> bool,
+) -> Result<Resume> {
+    let mut plan = Resume::default();
+    let mut seen = std::collections::BTreeSet::new();
+    for f in files {
+        if !keep_going() {
+            return Err(Error::msg("stopped"));
+        }
+        let name = archive_name(f);
+        seen.insert(name.clone());
+        match archived.iter().find(|a| a.name == name) {
+            None => plan.send.push(f.clone()),
+            Some(a) => {
+                let path = folder.join(f);
+                let md5 = crate::checksum::compute(crate::checksum::ChecksumKind::Md5, &path)?;
+                if md5.eq_ignore_ascii_case(&a.md5) {
+                    plan.already.push(f.clone());
+                } else {
+                    plan.replace.push(f.clone());
+                    plan.send.push(f.clone());
+                }
+            }
+        }
+    }
+    let meta = |n: &str| n.ends_with("_meta.xml") || n.ends_with("_files.xml") || n.ends_with("_meta.sqlite");
+    plan.only_archived =
+        archived.iter().filter(|a| !seen.contains(&a.name) && !meta(&a.name)).map(|a| a.name.clone()).collect();
+    Ok(plan)
+}
+
+/// A folder file's name in the item: its relative path with `/`.
+fn archive_name(f: &Path) -> String {
+    f.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/")
+}
+
 /// Whether archive.org's upload queue is too busy for this account now.
 fn over_limit(keys: &Keys, identifier: &str) -> bool {
     let url = format!("{S3}/?check_limit=1&accesskey={}&bucket={identifier}", percent_encode(keys.access.trim()));
@@ -552,6 +680,8 @@ pub fn file_url(identifier: &str, file: &Path) -> String {
 
 /// What happens during an upload, for the log.
 pub enum Event<'a> {
+    /// Reading this file for its MD5, which archive.org checks on arrival.
+    Checking(&'a Path),
     /// Starting this file.
     File(&'a Path),
     /// The archive is busy; waiting this many seconds before trying again.
@@ -561,7 +691,9 @@ pub enum Event<'a> {
 /// Upload `files` (relative to `folder`) as a new archive.org item, in the
 /// LMA or for the Taper's Section as `item.destination` says. The first file
 /// creates the item with `item`'s metadata; the archive then derives the
-/// MP3s once the last one is in. `progress(done, total)` is in bytes;
+/// MP3s once the last one is in. Each file goes with its MD5, which
+/// archive.org checks on arrival. To finish an earlier upload, pass only
+/// [`plan_resume`]'s `send`. `progress(done, total)` is in bytes;
 /// returning `false` from `keep_going` stops the upload between blocks
 /// (files already sent stay on archive.org). Returns the item's page.
 pub fn upload(
@@ -605,12 +737,30 @@ fn put_files(
         let path = folder.join(f);
         let len = std::fs::metadata(&path).at(&path)?.len();
         let last = i + 1 == files.len();
+        // archive.org compares the file it receives with this MD5 and
+        // refuses it (BadDigest) if a single byte differs. Hex, as
+        // archive.org's own `ia` tool sends it.
+        note(Event::Checking(f));
+        let md5 = crate::checksum::compute(crate::checksum::ChecksumKind::Md5, &path)?;
+        if !keep_going() {
+            return Err(Error::msg("stopped"));
+        }
         let mut headers: Vec<(String, String)> = vec![
             ("authorization".into(), keys.header()),
             ("x-archive-auto-make-bucket".into(), "1".into()),
             ("x-archive-size-hint".into(), total.to_string()),
             // Make the MP3s once, after the last file.
             ("x-archive-queue-derive".into(), if last { "1" } else { "0" }.into()),
+            // Someone is waiting on this upload: archive.org's express queue,
+            // used for every file of the item (mixing queues can reorder them).
+            ("x-archive-interactive-priority".into(), "1".into()),
+            // When finishing an earlier upload replaces a file, keep the old
+            // copy in the item's history instead of losing it.
+            ("x-archive-keep-old-version".into(), "1".into()),
+            ("content-md5".into(), md5),
+            // archive.org often redirects an upload to another server: ask
+            // first, so a large file isn't sent twice.
+            ("expect".into(), "100-continue".into()),
             ("content-length".into(), len.to_string()),
         ];
         headers.extend(meta.iter().cloned());
@@ -661,6 +811,14 @@ fn put_files(
                     attempt += 1;
                     url = to;
                 }
+                503 if is_spam(&mut resp) => {
+                    // Retrying won't help: archive.org's spam filter stopped it.
+                    return Err(Error::msg(format!(
+                        "{}: archive.org's spam filter refused the upload. Write to info@archive.org (or \
+                         LMA@archive.org) and ask them to look at your account.",
+                        f.display()
+                    )));
+                }
                 503 | 500 | 502 | 504 if attempt < 6 => {
                     attempt += 1;
                     // SlowDown: the archive's queue is busy. Wait longer each time.
@@ -696,10 +854,18 @@ fn explain(status: u16, body: &str, file: &Path) -> String {
              identifier someone else's, or the band's collection closed to uploads?)"
             .to_string(),
         (403, _) => "archive.org refused the upload (permission denied)".to_string(),
+        (400, "BadDigest") | (400, "InvalidDigest") => "the file archive.org received doesn't match the one on \
+             disk (its MD5 differs): did it change during the upload? Upload again to send it once more"
+            .to_string(),
         _ => format!("archive.org answered {status}"),
     };
     let detail = if message.is_empty() { String::new() } else { format!(" ({message})") };
     format!("{}: {why}{detail}", file.display())
+}
+
+/// Whether a 503 is archive.org's spam filter rather than a busy queue.
+fn is_spam(resp: &mut ureq::http::Response<ureq::Body>) -> bool {
+    resp.body_mut().read_to_string().unwrap_or_default().contains("appears to be spam")
 }
 
 fn between(s: &str, a: &str, b: &str) -> Option<String> {
@@ -913,7 +1079,7 @@ mod tests {
         assert_eq!(get("mediatype"), ["etree"]);
         assert_eq!(get("collection"), ["GratefulDead", "etree"]);
         assert_eq!(get("title"), ["Grateful Dead Live at Barton Hall, Cornell University on 1977-05-08"]);
-        assert_eq!(get("year"), ["1977"]);
+        assert!(get("year").is_empty(), "year is deprecated: date carries it");
         assert_eq!(get("coverage"), ["Ithaca, NY"]);
         assert!(get("transferer").is_empty(), "empty fields are left out");
         assert_eq!(get("description"), ["New Minglewood Blues\nScarlet Begonias >\nFire on the Mountain"]);
@@ -1039,6 +1205,10 @@ mod tests {
         assert!(first.contains("authorization: low ak:sk"));
         assert!(first.contains("x-archive-meta01-collection: gratefuldead"));
         assert!(first.contains("x-archive-queue-derive: 0"));
+        // MD5 of "first", checked by archive.org on arrival.
+        assert!(first.contains("content-md5: 8b04d5e3775d298e78455efc5ca404d5"), "{first}");
+        assert!(first.contains("x-archive-interactive-priority: 1"));
+        assert!(first.contains("x-archive-keep-old-version: 1"));
         assert!(first.ends_with("first"));
         assert!(seen[1].contains("x-archive-queue-derive: 1"));
     }
@@ -1068,6 +1238,64 @@ mod tests {
             .to_string();
         assert!(e.contains("S3 keys") && !e.contains("SK"), "{e}");
         server.join().unwrap();
+    }
+
+    #[test]
+    fn stops_at_the_spam_filter() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("t01.flac"), b"x").unwrap();
+        let spam = "HTTP/1.1 503 Service Unavailable\r\ncontent-length: 41\r\nconnection: close\r\n\r\nYour upload appears to be spam. Sorry.   ";
+        let (base, server) = fake_archive(vec![spam]);
+        let keys = Keys { access: "AK".into(), secret: "SK".into() };
+        let e = put_files(&base, &keys, &item(), tmp.path(), &[PathBuf::from("t01.flac")], |_| {}, |_, _| {}, || true)
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("spam filter"), "{e}");
+        assert_eq!(server.join().unwrap().len(), 1, "no retries");
+    }
+
+    #[test]
+    fn reads_an_items_files_and_tasks() {
+        assert_eq!(originals_from_metadata("{}"), None);
+        let json = r#"{"created":1,"metadata":{},"files":[
+            {"name":"gd77t01.flac","source":"original","md5":"ABC"},
+            {"name":"gd77t01.mp3","source":"derivative","md5":"def"},
+            {"name":"art/cover.jpg","source":"original","md5":"123"}]}"#;
+        let files = originals_from_metadata(json).unwrap();
+        assert_eq!(
+            files,
+            [
+                ArchivedFile { name: "gd77t01.flac".into(), md5: "abc".into() },
+                ArchivedFile { name: "art/cover.jpg".into(), md5: "123".into() },
+            ]
+        );
+        let tasks = r#"{"success":true,"value":{"catalog":[{"cmd":"archive.php"},{"cmd":"derive.php"},{"cmd":"archive.php"}]}}"#;
+        assert_eq!(ingest_tasks(tasks), 2);
+        assert_eq!(ingest_tasks("not json"), 0);
+    }
+
+    #[test]
+    fn finishing_an_upload_sends_only_whats_missing_or_changed() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir(tmp.path().join("art")).unwrap();
+        std::fs::write(tmp.path().join("t01.flac"), b"first").unwrap();
+        std::fs::write(tmp.path().join("t02.flac"), b"changed").unwrap();
+        std::fs::write(tmp.path().join("t03.flac"), b"new").unwrap();
+        std::fs::write(tmp.path().join("art").join("cover.jpg"), b"first").unwrap();
+        let archived = [
+            ArchivedFile { name: "t01.flac".into(), md5: "8b04d5e3775d298e78455efc5ca404d5".into() },
+            ArchivedFile { name: "t02.flac".into(), md5: "00000000000000000000000000000000".into() },
+            ArchivedFile { name: "art/cover.jpg".into(), md5: "8B04D5E3775D298E78455EFC5CA404D5".into() },
+            ArchivedFile { name: "old.txt".into(), md5: "1".into() },
+            ArchivedFile { name: "id_meta.xml".into(), md5: "2".into() },
+        ];
+        let files: Vec<PathBuf> =
+            ["t01.flac", "t02.flac", "t03.flac", "art/cover.jpg"].iter().map(PathBuf::from).collect();
+        let plan = plan_resume(tmp.path(), &files, &archived, || true).unwrap();
+        assert_eq!(plan.already, [PathBuf::from("t01.flac"), PathBuf::from("art/cover.jpg")]);
+        assert_eq!(plan.send, [PathBuf::from("t02.flac"), PathBuf::from("t03.flac")]);
+        assert_eq!(plan.replace, [PathBuf::from("t02.flac")]);
+        assert_eq!(plan.only_archived, ["old.txt"]);
     }
 
     #[test]
