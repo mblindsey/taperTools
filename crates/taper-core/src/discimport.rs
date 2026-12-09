@@ -892,6 +892,10 @@ pub fn verify_show(folder: &Path, restore_names: bool, cancel: &dyn Fn() -> bool
             Ok(crate::flac::VerifyOutcome::Ok) => Ok("decoded cleanly, stored MD5 matches".to_string()),
             Ok(crate::flac::VerifyOutcome::NoMd5) => Ok("decoded cleanly (no stored MD5 to check)".to_string()),
             Ok(crate::flac::VerifyOutcome::Md5Mismatch) => Err("the audio doesn't match its stored MD5".to_string()),
+            // Not damage, but worth knowing: only the lossy part is here.
+            Ok(crate::flac::VerifyOutcome::Lossy) => {
+                Ok("decoded cleanly, but lossy: a hybrid WavPack without its .wvc correction file".to_string())
+            }
             Err(e) => Err(e.to_string()),
         };
         out.unlisted.push((p, r));

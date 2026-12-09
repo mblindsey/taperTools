@@ -84,6 +84,7 @@ pub(crate) fn test_files(r: &Reporter, files: &[PathBuf]) -> bool {
         VerifyOutcome::Ok => Ok("passed".into()),
         VerifyOutcome::NoMd5 => Ok("decoded cleanly (no stored MD5)".into()),
         VerifyOutcome::Md5Mismatch => Err("audio MD5 does not match".into()),
+        VerifyOutcome::Lossy => Ok("decoded cleanly, but lossy: a hybrid WavPack without its .wvc".into()),
     })
 }
 

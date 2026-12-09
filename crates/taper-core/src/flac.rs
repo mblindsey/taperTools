@@ -489,6 +489,10 @@ pub enum VerifyOutcome {
     /// Decoded, but the audio doesn't match the stored MD5: the file is damaged
     /// (or was edited without updating the MD5).
     Md5Mismatch,
+    /// Decoded cleanly, but only the lossy part was there: a hybrid WavPack
+    /// file without its `.wvc` correction file. Its stored MD5 is of the
+    /// lossless audio, so it can't be checked.
+    Lossy,
 }
 
 // ---------------------------------------------------------------- encoding

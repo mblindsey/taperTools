@@ -1411,6 +1411,7 @@ fn run(cmd: Cmd) -> Result<bool> {
             );
             println!("{}", if ok { "All files passed." } else { "Some files FAILED." });
             println!("(OK* = decoded without errors; the file stores no checksum to compare against.)");
+            println!("(LOSSY = a hybrid WavPack without its .wvc correction file: only the lossy part is there.)");
             Ok(ok)
         }
         Cmd::Checksum(c) => checksum_cmd(c),
@@ -1910,6 +1911,8 @@ fn test_one(f: &Path) -> Result<&'static str> {
             _ => "OK*",
         },
         VerifyOutcome::Md5Mismatch => bail!("the audio does not match the MD5 stored in the file"),
+        // A hybrid WavPack without its .wvc: fine, but not lossless.
+        VerifyOutcome::Lossy => "LOSSY",
     })
 }
 

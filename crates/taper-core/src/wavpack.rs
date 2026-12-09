@@ -96,6 +96,7 @@ extern "C" {
 // Flags and modes from wavpack.h.
 const OPEN_WVC: c_int = 0x1;
 const OPEN_FILE_UTF8: c_int = 0x80;
+const MODE_LOSSLESS: c_int = 0x2;
 const MODE_FLOAT: c_int = 0x8;
 const QMODE_DSD_AUDIO: c_int = 0x30;
 
@@ -104,6 +105,15 @@ const CONFIG_HIGH_FLAG: c_int = 0x800;
 const CONFIG_VERY_HIGH_FLAG: c_int = 0x1000;
 const CONFIG_EXTRA_MODE: c_int = 0x2000000;
 const CONFIG_MD5_CHECKSUM: c_int = 0x8000000;
+#[cfg(test)]
+const CONFIG_HYBRID_FLAG: c_int = 0x8;
+
+#[cfg(test)]
+thread_local! {
+    /// Tests set this to write a hybrid (lossy) file at this many bits per
+    /// sample, with no `.wvc`; TaperTools itself only writes lossless files.
+    static HYBRID_BITS: std::cell::Cell<Option<f32>> = const { std::cell::Cell::new(None) };
+}
 
 /// The path as the C library opens it.
 ///
@@ -219,9 +229,11 @@ impl WavpackReader {
         unsafe { WavpackGetBitsPerSample(self.wpc) as u32 }
     }
 
-    /// False for hybrid (lossy) files decoded without their `.wvc` correction file.
+    /// False for hybrid (lossy) files opened without their `.wvc` correction
+    /// file. Known from the header, before decoding; lossy blocks met while
+    /// decoding also clear it.
     pub fn is_lossless(&self) -> bool {
-        unsafe { WavpackLossyBlocks(self.wpc) == 0 }
+        unsafe { WavpackGetMode(self.wpc) & MODE_LOSSLESS != 0 && WavpackLossyBlocks(self.wpc) == 0 }
     }
 
     /// The MD5 of the audio stored at encode time, if any.
@@ -290,6 +302,9 @@ impl Drop for WavpackReader {
 }
 
 /// Decode a WavPack file completely, checking block CRCs and the stored MD5.
+/// A hybrid file whose `.wvc` isn't beside it decodes to its lossy part only,
+/// which can't match the MD5 of the lossless audio: that's
+/// [`VerifyOutcome::Lossy`](crate::flac::VerifyOutcome::Lossy), not damage.
 pub fn test_file(path: &Path) -> Result<crate::flac::VerifyOutcome> {
     use crate::audio::PcmRead;
     use crate::flac::VerifyOutcome;
@@ -301,6 +316,9 @@ pub fn test_file(path: &Path) -> Result<crate::flac::VerifyOutcome> {
     let errors = unsafe { WavpackGetNumErrors(r.wpc) };
     if errors > 0 {
         return Err(Error::format(path, format!("{errors} damaged WavPack block(s)")));
+    }
+    if !r.is_lossless() {
+        return Ok(VerifyOutcome::Lossy);
     }
     let actual: [u8; 16] = r.md5.take().unwrap().finalize().into();
     Ok(match stored {
@@ -425,6 +443,11 @@ impl WavpackWriter {
             cfg.flags |= CONFIG_EXTRA_MODE;
             cfg.xmode = opts.extra.min(6) as c_int;
         }
+        #[cfg(test)]
+        if let Some(bits) = HYBRID_BITS.with(|h| h.get()) {
+            cfg.flags |= CONFIG_HYBRID_FLAG;
+            cfg.bitrate = bits;
+        }
         let mut w = WavpackWriter {
             wpc,
             state,
@@ -519,5 +542,62 @@ impl Drop for WavpackWriter {
                 WavpackCloseFile(self.wpc);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::audio::{PcmRead, PcmWrite};
+    use crate::flac::VerifyOutcome;
+
+    /// A second of 16-bit stereo noise, which a 3-bit hybrid file can't hold
+    /// exactly.
+    fn noise() -> Vec<u8> {
+        let mut x = 0x1234_5678u32;
+        (0..44100 * 4)
+            .map(|_| {
+                x ^= x << 13;
+                x ^= x >> 17;
+                x ^= x << 5;
+                x as u8
+            })
+            .collect()
+    }
+
+    fn write(path: &Path, hybrid: Option<f32>) {
+        HYBRID_BITS.with(|h| h.set(hybrid));
+        let mut w = WavpackWriter::create(path, PcmFormat::CD, &WavpackOptions::default()).unwrap();
+        HYBRID_BITS.with(|h| h.set(None));
+        w.write(&noise()).unwrap();
+        Box::new(w).finish().unwrap();
+    }
+
+    #[test]
+    fn a_hybrid_file_without_its_wvc_is_lossy_not_damaged() {
+        let dir = tempfile::tempdir().unwrap();
+        let lossy = dir.path().join("lossy.wv");
+        write(&lossy, Some(3.0));
+        let mut r = WavpackReader::open(&lossy).unwrap();
+        assert!(!r.is_lossless());
+        assert!(r.stored_md5().is_some());
+        // It really is lossy: the decode differs from the source.
+        let mut got = Vec::new();
+        let mut buf = vec![0u8; 1 << 16];
+        loop {
+            let n = r.read(&mut buf).unwrap();
+            if n == 0 {
+                break;
+            }
+            got.extend_from_slice(&buf[..n]);
+        }
+        assert_eq!(got.len(), noise().len());
+        assert_ne!(got, noise());
+        assert_eq!(test_file(&lossy).unwrap(), VerifyOutcome::Lossy);
+
+        // A lossless file still has its MD5 checked.
+        let lossless = dir.path().join("lossless.wv");
+        write(&lossless, None);
+        assert_eq!(test_file(&lossless).unwrap(), VerifyOutcome::Ok);
     }
 }
