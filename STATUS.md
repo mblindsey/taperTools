@@ -1,6 +1,6 @@
 # TaperTools status
 
-Updated for the 0.1.10 release (December 2026). The next coordinator reads
+Updated for the 0.1.11 release (December 2026). The next coordinator reads
 this with SPEC.md and CLAUDE.md. Details of each release are in CHANGELOG.md.
 
 ## Done
@@ -8,14 +8,9 @@ this with SPEC.md and CLAUDE.md. Details of each release are in CHANGELOG.md.
   tabs; shntool functions; plugin hosting (VST3, CLAP, Audio Unit);
   projects and `taper render`; secure ripping of live CD-Rs; data disc
   import; review fixes. Details in CHANGELOG.md.
-- **0.1.8** (tagged, never published): plain tab names, Editor pane buttons
-  at top left, clearer bit depths, automatic releases on a version bump.
-- **0.1.9** (pre-release, published 2026-12-08): everything in 0.1.8;
-  feature, golden-output and reference-parity tests on every platform
-  (#46); headless GUI tests with screenshots (#50); `taper len` matches
-  shntool exactly; ALAC and BIN/CUE hardening (#49); disc import and batch
-  check fixes (#51); actions on Node 24, pinned to commits, Dependabot
-  (#47); Mac packaging on Intel runners (#52).
+- **0.1.8-0.1.9**: plain tab names, automatic releases on a version bump,
+  feature/golden/reference-parity tests on every platform, headless GUI
+  screenshot tests, pinned actions and Dependabot (#46-#52).
 - **0.1.10** (pre-release): CD ripping to EAC's standard and burning
   disc-at-once with read-back check (#61); five EAC FAQ features: peak
   level, track quality, slow-down, disc image, click repair and DC offset
@@ -25,9 +20,22 @@ this with SPEC.md and CLAUDE.md. Details of each release are in CHANGELOG.md.
   icon (#70); dark mode (#71) and five retro themes (#73); CI fast lane
   for PRs (#60), with main runs left to finish so caches save (#74);
   Dependabot bumps of ureq, sha1, sha2 and md-5 (#63-#66).
+- **0.1.11** (pre-release): fixes from a full code review and security
+  review (triage in the project files, `reviews/triage.md`). Security:
+  #76, #78, #81, #83, #85 (crafted-file hangs and crashes, temp files,
+  cue sheet paths, projects from other folders, archive.org keys no
+  longer in profiles, RustSec advisory workflow). Bugs: #77, #79, #80,
+  #82, #84, #86-#92 (Shorten LPC, ALAC, ripping re-reads, burning,
+  naming, Show info, CLI, polywav, GUI).
 
 ## In flight
 - None. Merged branches remain on the remote; delete them.
+
+## Follow-ups from 0.1.11
+- Hand-test on real hardware: macOS burn capacity units (BR-37, kept
+  conservative), drive short-read checks (BR-34), case-only renames on
+  Mac volumes (BR-19 fixed; BR-38 GUI `same_path` deferred).
+- Deferred review items: unsigned-16 SHN (BR-33, no reference files).
 
 ## Follow-ups from 0.1.10
 - Hand-test burning on each OS, and click repair on worn CD-Rs (Michael's

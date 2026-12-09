@@ -1,6 +1,23 @@
 # Changes
 
-## Unreleased
+## 0.1.11
+
+Fixes from a full code review and security review of 0.1.10. Most are
+for crafted or damaged files; normal recordings process exactly as before.
+Three changes you may notice:
+
+- `taper profile set` no longer saves archive.org keys, and keys saved
+  in `profiles.toml` by earlier versions are removed (see "Security: keys
+  and setlist lookups"). Uploads keep using the system keychain.
+- A project opened from a different folder than the one it was saved in
+  no longer keeps Render's output folder or **Replace files already
+  there**; choose the folder again.
+- MP3 from a float source holds samples to +24 dBFS and turns NaN or
+  infinite samples into silence.
+
+Still to test by hand on real hardware: the burn capacity check on macOS
+(left conservative), drives that report short reads, and case-only
+renames (`taper name`, Render) on Mac volumes.
 
 ### Security: crafted files that crash or hang
 - MP3 output from a float file holding NaN, infinite or absurdly loud
