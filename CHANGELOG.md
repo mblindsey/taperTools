@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### CI: jobs that got no runner are re-run by themselves
+- When GitHub cancels a job because no runner took it (this keeps
+  happening to the macOS Apple Silicon runners, and 0.1.12 took five
+  tries to publish), the new `retry-no-runner.yml` workflow re-runs the
+  failed jobs, on pull requests, `main` and releases. It re-runs only
+  when every failed job got no runner, never after a real failure, and
+  stops after 6 attempts.
+- The Mac command-line program and desktop app now build in one job, so a
+  full build needs one fewer Mac runner.
+
 ### Upload: verified files, and finishing an upload that stopped
 Ideas from archive.org's own `ia` tool and developer documentation:
 
