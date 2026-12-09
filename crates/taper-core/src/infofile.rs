@@ -610,7 +610,10 @@ impl ShowInfo {
                     .iter()
                     .map(|so| if so.segue { format!("{} >", so.name) } else { so.name.clone() })
                     .collect();
-                out.push(format!("{}: {}", set.name, songs.join(", ").replace(">,", ">")));
+                let songs = songs.join(", ").replace(">,", ">");
+                // A set with no name (the Live Music Archive's track list)
+                // is the songs alone.
+                out.push(if set.name.trim().is_empty() { songs } else { format!("{}: {songs}", set.name) });
             }
             out.push(String::new());
         }

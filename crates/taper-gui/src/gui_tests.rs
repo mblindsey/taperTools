@@ -669,6 +669,83 @@ fn docs_show_info_pictures() {
     image::imageops::crop_imm(&img, 0, 0, 1280, log).to_image().save(images.join("render-tab.png")).unwrap();
 }
 
+/// A sources file with a made-up fan site for the made-up show's band.
+fn made_up_sources() {
+    let text = "# Made-up sites for the made-up band.
+
+[Fieldstone Archive]
+artists = The Fieldstone Ramblers
+site = https://fieldstone.example.org
+kind = link
+show page = https://fieldstone.example.org/shows/{yyyy}-{mm}-{dd}
+notes = run by the band's fan club
+
+[Grange Hall Tapes]
+site = https://grangetapes.example.org
+kind = link
+search page = https://grangetapes.example.org/search?q={artist}+{date}
+";
+    taper_core::setlists::user::save_text(text).unwrap();
+}
+
+/// Your own setlist sources: the show's page opens from Show info, and the
+/// sources file is edited as a list.
+#[test]
+fn my_setlist_sources() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = app();
+    made_up_sources();
+    made_up_show(&mut h, dir.path());
+    let links =
+        h.state().show.sources.links_for("The Fieldstone Ramblers", taper_core::naming::ShowDate::parse("2024-08-17"));
+    assert_eq!(
+        links,
+        [
+            ("Fieldstone Archive".to_string(), "https://fieldstone.example.org/shows/2024-08-17".to_string()),
+            (
+                "Grange Hall Tapes".to_string(),
+                "https://grangetapes.example.org/search?q=The%20Fieldstone%20Ramblers+2024-08-17".to_string()
+            ),
+        ]
+    );
+    // Its button is on the tab, beside the lookup.
+    assert!(h.query_by_label("Open at Fieldstone Archive").is_some());
+    click(&mut h, "My setlist sources");
+    click(&mut h, "Add a source");
+    assert_eq!(h.state().show.sources.file.sources.len(), 3);
+}
+
+/// Makes the guide's picture of your own setlist sources, into
+/// `docs/src/images/`. Run by hand on Linux, then look at it:
+/// `cargo test -p taper-gui docs_my_sources_picture -- --ignored`.
+#[test]
+#[ignore]
+fn docs_my_sources_picture() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = app();
+    // A folder like a taper's own, where the machine allows it.
+    let home = Path::new("/home/sam/Documents/TaperTools");
+    let folder = if std::fs::create_dir_all(home).is_ok() { home.to_path_buf() } else { dir.path().join("TaperTools") };
+    taper_core::setlists::user::set_folder(Some(&folder)).unwrap();
+    made_up_sources();
+    made_up_show(&mut h, dir.path());
+    h.state_mut().show.setlist_text = "Set 1:\nLantern Road\nCopper Kettle >\nNight Ferry".into();
+    click(&mut h, "My setlist sources");
+    click(&mut h, "Fieldstone Archive");
+    h.hover_at(egui::pos2(1270.0, 3190.0));
+    h.run();
+    let top = |h: &Harness<'static, App>, label: &str| h.get_by_label(label).rect().top() as u32;
+    let start = top(&h, "Look up the setlist") - 40;
+    let end = top(&h, "Grange Hall Tapes") + 20;
+    let img = h.render().unwrap();
+    let images = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/src/images");
+    image::imageops::crop_imm(&img, 0, start, 1000, end - start)
+        .to_image()
+        .save(images.join("show-info-my-sources.png"))
+        .unwrap();
+    taper_core::setlists::user::set_folder(None).unwrap();
+}
+
 /// The split list deletes a split with the trash can at the end of its
 /// row, and shows each track's set.
 #[test]

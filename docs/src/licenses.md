@@ -55,12 +55,14 @@ ads and no tracking, and it doesn't check for updates on its own.
 It goes online only when you ask it to:
 
 - to look up a setlist ([Show info](show-info.md)), from setlist.fm,
-  phish.net or another fan site;
+  phish.net, another fan site, a Songfish site you added, or archive.org's
+  Live Music Archive;
 - to look up a band's abbreviation (**Look up online** in Show info), on
   the etree wiki and archive.org;
 - to find a band on archive.org or upload a show there
   ([Upload](upload.md));
-- to open a link (this guide, GitHub) in your web browser.
+- to open a link (this guide, GitHub, a show's page at one of your own
+  setlist sources) in your web browser.
 
 Each request carries only what that lookup or upload needs, and that site's
 own privacy policy covers it. Your settings, [taper profiles](profiles.md)

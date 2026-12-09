@@ -1,5 +1,41 @@
 # Changes
 
+## Unreleased
+
+### Your own setlist sources
+- **Show info › Setlist › My setlist sources** keeps setlist sites of
+  your own in `setlist-sources.txt`, a plain text file (`[Site name]`
+  then `key = value` lines, `#` for comments) in a folder you choose.
+  Edit it as a list or as text in the app, or in any text editor; the
+  app reads it again when it changes, and keeps your comments.
+- It starts with 26 sites: fan archives (Everyday Companion, Deadlists,
+  Brucebase, DMB Almanac, Brownbase, U2gigs ...), the official live
+  stores (LivePhish, nugs.net), Relisten, the trading sites The Traders'
+  Den and Dimeadozen (sign in in your browser), and Usenet's old
+  rec.music.gdead and rec.music.phish posts on Google Groups. Lines that would have
+  TaperTools read a site whose robots.txt asks programs not to are
+  commented out, with a note on what turning them on means.
+- A source is usually a **link**: an **Open at** button beside **Look up
+  the setlist** opens the show's page (its link with the date filled in,
+  such as `{yyyy}-{mm}-{dd}`) or a search page in your browser, and you
+  copy the songs in or paste the link. TaperTools has no per-site reader
+  for these, so nothing breaks when a site changes. A site with the
+  Songfish API is looked up for you, like El Goose.
+- Built-in sites can be turned off in the same file.
+- A source can ignore the site's robots.txt for pasted links; following
+  the site's terms is then up to you.
+- `taper setlist --sources` lists your sources too, and `--source` takes
+  their names.
+
+### More setlists
+- The **Live Music Archive** is asked last, after setlist.fm: the track
+  titles of the show's most-downloaded recording in the band's
+  collection, with its venue and city. Useful when you taped a band whose
+  songs you don't know. It needs no key.
+- **Melt Base** (meltbase.com, Melt) joins the Songfish sites.
+- A setlist with no set names (the Live Music Archive's) is written to
+  the info file as its songs alone, without an empty "`: `" label.
+
 ## 0.1.11
 
 Fixes from a full code review and security review of 0.1.10. Most are

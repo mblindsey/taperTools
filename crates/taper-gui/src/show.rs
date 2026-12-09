@@ -76,6 +76,8 @@ pub(crate) struct ShowState {
     pub extra_lines: String,
     /// The band's site, or its page for this show.
     pub band_site: String,
+    /// The user's own setlist sources (Setlist › My setlist sources).
+    pub sources: crate::setlist_sources::SourcesState,
     /// How the info file is laid out.
     pub style: InfoStyle,
     /// The info file as edited by hand, and the one TaperTools made when
@@ -200,6 +202,8 @@ impl ShowState {
             self.setlist_note = "Fill in the artist and the date (or paste the show's setlist link) first.".into();
             return;
         }
+        // Whether the user has sites of their own to open for this artist.
+        let links = !self.sources.links_for(&artist, date).is_empty();
         let (tx, rx) = channel();
         self.rx = Some(rx);
         self.setlist_note = "Looking up the setlist…".into();
@@ -210,8 +214,9 @@ impl ShowState {
                 match taper_core::setlists::lookup(&opts, &artist, date.unwrap()) {
                     Ok((Some(s), _)) => Ok(s),
                     Ok((None, report)) => Err(format!(
-                        "No setlist found online{}. Type the songs below, one per line.",
-                        if report.lines.is_empty() { String::new() } else { format!(" ({})", report.lines.join("; ")) }
+                        "No setlist found online{}. {}Type the songs below, one per line.",
+                        if report.lines.is_empty() { String::new() } else { format!(" ({})", report.lines.join("; ")) },
+                        if links { "Try an Open at button, or t" } else { "T" }
                     )),
                     Err(e) => Err(format!("Setlist lookup failed: {e}. Type the songs below, one per line.")),
                 }
@@ -651,6 +656,28 @@ impl App {
             if !s.setlist_note.is_empty() {
                 ui.add(egui::Label::new(egui::RichText::new(&s.setlist_note).weak()).wrap());
             }
+            // Sites of the user's own that TaperTools doesn't read: open the
+            // show's page there and copy the setlist in.
+            s.sources.refresh();
+            let links = s.sources.links_for(s.artist.trim(), ShowDate::parse(s.date.trim()));
+            if !links.is_empty() {
+                ui.horizontal_wrapped(|ui| {
+                    for (name, url) in links {
+                        let b = ui.button(format!("Open at {name}")).on_hover_text(&url).help("show.open_at");
+                        if b.clicked() {
+                            ctx.open_url(egui::OpenUrl::new_tab(&url));
+                            s.setlist_note = format!(
+                                "Opened {name}. Copy the songs into the box below, or paste the show's link above and look it up."
+                            );
+                        }
+                    }
+                });
+            }
+            egui::CollapsingHeader::new("My setlist sources")
+                .id_salt("my-setlist-sources")
+                .show(ui, |ui| s.sources.ui(ui))
+                .header_response
+                .help("show.sources");
             ui.add(
                 egui::TextEdit::multiline(&mut s.setlist_text)
                     .hint_text(

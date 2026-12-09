@@ -1,0 +1,209 @@
+# TaperTools: my setlist sources
+#
+# Setlist sites of your own, for Show info > Setlist. Edit this file in
+# TaperTools (Show info > Setlist > My setlist sources) or in any text
+# editor; TaperTools reads it again when you save it. Lines starting with #
+# are comments and are ignored. Remove the # from a line to use it.
+#
+# Each site starts with its name in [brackets], followed by these lines
+# (only the name and one link are needed):
+#
+#   artists     = bands it covers, separated by commas (leave it out for
+#                 a site that covers everyone)
+#   site        = the site's address
+#   kind        = link      TaperTools doesn't read the site. An "Open at"
+#                           button opens the show's page in your browser;
+#                           copy the songs in, or paste the page's link
+#                           beside "Look up the setlist".
+#                 songfish  a site built on Songfish (like El Goose), whose
+#                           API TaperTools reads for you
+#   show page   = the show's page, with blanks filled in from the show:
+#                 {yyyy} {yy} {mm} {dd} {m} {d} {date} {artist} {artist-slug}
+#                 (1997, 97, 03, 11, 3, 11, 1997-03-11, Widespread%20Panic,
+#                 widespread-panic)
+#   search page = a page to open when there's no page per show
+#   robots.txt  = respect (the usual) or ignore. A site's robots.txt can ask
+#                 programs not to read its pages. TaperTools respects that
+#                 when it reads a link you paste. "ignore" reads it anyway:
+#                 that's your choice, and following the site's terms of use
+#                 is then up to you. Opening a page in your browser is just
+#                 you visiting the site, and needs nothing here.
+#   enabled     = yes or no
+#   notes       = anything you like
+#
+# Sites are checked as of December 2026. Sites change: if a link stops
+# working, open one show on the site, look at its address, and fix the
+# show page line.
+
+[Everyday Companion]
+artists = Widespread Panic
+site = https://www.everydaycompanion.com
+kind = link
+show page = https://www.everydaycompanion.com/setlists/{yyyy}{mm}{dd}a.asp
+notes = "a" is the day's first show; a second show that day ends in "b"
+
+[LivePhish]
+artists = Phish, Trey Anastasio, Trey Anastasio Band, Mike Gordon, Page McConnell
+site = https://www.livephish.com
+kind = link
+search page = https://www.livephish.com/on/demandware.store/Sites-LivePhish-Site/default/Search-Show?q={m}/{d}/{yyyy}
+notes = The band's official releases; the store's search finds a show by date
+
+[nugs.net]
+site = https://www.nugs.net
+kind = link
+search page = https://www.nugs.net/search/?q={artist}+{m}/{d}/{yyyy}
+notes = Official live releases from many bands; the store's search finds a show by band and date
+
+[Relisten]
+site = https://relisten.net
+kind = link
+show page = https://relisten.net/{artist-slug}/{yyyy}/{mm}/{dd}
+notes = Track lists of the Live Music Archive's recordings, for about 230 bands. Some bands' names are shortened in its links (King Gizzard is kgatlw): fix the show page for those.
+
+[Phish.in]
+artists = Phish
+site = https://phish.in
+kind = link
+show page = https://phish.in/{date}
+notes = Phish audience and soundboard recordings, track by track
+
+[Brucebase]
+artists = Bruce Springsteen
+site = https://brucebase.wikidot.com
+kind = link
+search page = https://brucebase.wikidot.com/{yyyy}
+notes = Opens the year's list of shows
+
+[Deadlists]
+artists = Grateful Dead
+site = https://www.deadlists.com
+kind = link
+search page = https://www.deadlists.com/browse.php?year={yyyy}
+notes = Opens the year's list of shows
+
+[GDSets]
+artists = Grateful Dead, Jerry Garcia Band
+site = https://gdsets.com
+kind = link
+
+[DMB Almanac]
+artists = Dave Matthews Band, Dave Matthews & Tim Reynolds
+site = https://www.dmbalmanac.com
+kind = link
+
+[Brownbase]
+artists = Ween
+site = https://brownbase.org
+kind = link
+
+[Biscuits Internet Project]
+artists = The Disco Biscuits
+site = https://discobiscuits.net
+kind = link
+
+[Phantasy Tour]
+artists = The Disco Biscuits, Lotus
+site = https://phantasytour.com
+kind = link
+
+[BMFSDB]
+artists = Billy Strings
+site = https://bmfsdb.com
+kind = link
+
+[Daniel Base]
+artists = Daniel Donato, Daniel Donato's Cosmic Country
+site = https://danielbase.com
+kind = link
+
+[Setlist Oracle]
+artists = Bob Dylan
+site = https://setlistoracle.com
+kind = link
+
+[Still On The Road]
+artists = Bob Dylan
+site = https://www.bjorner.com
+kind = link
+
+[U2gigs]
+artists = U2
+site = https://www.u2gigs.com
+kind = link
+# Its robots.txt asks programs not to read its setlist pages, so a link
+# from it that you paste isn't read; copy the songs in instead. Removing
+# the # below makes TaperTools read the page anyway: you're then the one
+# responsible for following the site's terms.
+# robots.txt = ignore
+
+[Five Horizons]
+artists = Pearl Jam, Eddie Vedder
+site = https://www.fivehorizons.com
+kind = link
+# Its robots.txt asks programs not to read its .html pages, so a link from
+# it that you paste isn't read; copy the songs in instead. Removing the #
+# below makes TaperTools read the page anyway: you're then the one
+# responsible for following the site's terms.
+# robots.txt = ignore
+
+[Concert Archives]
+site = https://www.concertarchives.org
+kind = link
+notes = Fans' lists of shows they went to, many with setlists
+
+[Go Set]
+artists = Dogs in a Pile
+site = https://go-set.net
+kind = link
+# Go Set is a Songfish site, so TaperTools could look its shows up for you,
+# but its robots.txt asks programs not to use its API (/api/). Left as a
+# link, it opens the show for you to copy. Removing the # below has
+# TaperTools ask its API anyway: you're then the one responsible for
+# following the site's terms.
+# kind = songfish
+
+# ---- Trading sites. These need a free account: sign up and sign in in
+# your browser once, and the button opens the site signed in.
+
+[The Traders' Den]
+site = https://www.thetradersden.org
+kind = link
+notes = Trading site whose show listings often carry the setlist in the info file; needs a free account
+
+[Dimeadozen]
+site = https://www.dimeadozen.org
+kind = link
+notes = Trading site whose torrents carry each show's info file with its setlist; needs a free account
+
+# ---- Usenet. Tapers traded setlists on newsgroups long before fan sites.
+# Google Groups keeps the old posts: searching one group needs no account;
+# searching all of them asks you to sign in to Google.
+
+[Usenet: rec.music.gdead]
+artists = Grateful Dead, Jerry Garcia Band
+site = https://groups.google.com/g/rec.music.gdead
+kind = link
+search page = https://groups.google.com/g/rec.music.gdead/search?q={m}/{d}/{yy}
+
+[Usenet: rec.music.phish]
+artists = Phish
+site = https://groups.google.com/g/rec.music.phish
+kind = link
+search page = https://groups.google.com/g/rec.music.phish/search?q={m}/{d}/{yy}
+
+[Usenet: all groups]
+site = https://groups.google.com
+kind = link
+search page = https://groups.google.com/search?q=%22{artist}%22+{m}/{d}/{yy}
+notes = Searches every newsgroup Google Groups keeps; asks you to sign in to Google
+
+[Usenet newsreader]
+site = https://www.eternal-september.org
+kind = link
+enabled = no
+notes = A free text-only Usenet server: read rec.music.* groups in a newsreader such as Thunderbird. Needs a free account; nothing for TaperTools to open per show, so it's off.
+
+# Built-in sites can be turned off: list their names (from
+# "taper setlist --sources") under this heading, one per line.
+[Built-in sources turned off]
