@@ -922,12 +922,15 @@ impl RecorderMeta {
 
     /// Describe a file that keeps only `channels` (0-based, in this order)
     /// of the recording: the iXML track list names those, renumbered, and
-    /// the UMID and loudness (which describe all the channels) go.
+    /// the UMID and loudness (which describe all the channels) go. So do
+    /// the other chunks (`axml`, `chna`, `_PMX`, ...): this isn't a copy of
+    /// the whole file, and some of them describe every channel.
     pub fn pick_channels(&mut self, channels: &[usize]) {
         if let Some(b) = &mut self.bext {
             b.umid = vec![0; 64];
             b.loudness = BextLoudness::default();
         }
+        self.other.clear();
         let Some(x) = &mut self.ixml else { return };
         let names = ixml_track_names(x);
         if names.is_empty() {
