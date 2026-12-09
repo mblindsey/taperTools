@@ -3627,7 +3627,7 @@ struct NameArgs {
     /// Abbreviation to use (default: looked up from the band name)
     #[arg(long)]
     abbr: Option<String>,
-    /// Show date (default: from tags or file names)
+    /// Show date: 1977-05-08, 1977/05/08 or 5/8/77 (default: from tags or file names)
     #[arg(long)]
     date: Option<String>,
     /// Folder name parts after the date, comma separated (default: from the profile)
@@ -3692,7 +3692,9 @@ fn name_cmd(a: NameArgs) -> Result<bool> {
         if !seen.insert(d.clone()) {
             bail!("two files would be named {} (check the disc and track numbers)", d.display());
         }
-        if d.exists() && !plan.iter().any(|(s, _)| s == d) {
+        // A name that only changes case is the same file on macOS and
+        // Windows, not a collision.
+        if d.exists() && !plan.iter().any(|(s, _)| s == d || taper_core::util::same_file(s, d)) {
             bail!("{} already exists", d.display());
         }
     }
@@ -3715,7 +3717,7 @@ fn name_cmd(a: NameArgs) -> Result<bool> {
     }
     ops::rename_apply(&plan)?;
     if a.rename_folder && new_folder != a.folder.canonicalize()? {
-        if new_folder.exists() {
+        if new_folder.exists() && !taper_core::util::same_file(&new_folder, &a.folder) {
             bail!("{} already exists", new_folder.display());
         }
         std::fs::rename(&a.folder, &new_folder).with_context(|| format!("renaming {}", a.folder.display()))?;

@@ -94,6 +94,25 @@ fn collect_dir(dir: &Path, exts: &[&str], recursive: bool, out: &mut Vec<PathBuf
     Ok(())
 }
 
+/// Whether `a` and `b` name the same existing file or folder. On the
+/// case-insensitive volumes macOS and Windows use by default,
+/// `GD77-05-08D1T01.flac` and `gd77-05-08d1t01.flac` are one file, so a
+/// rename that only changes case isn't a collision.
+pub fn same_file(a: &Path, b: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if let (Ok(x), Ok(y)) = (std::fs::metadata(a), std::fs::metadata(b)) {
+            return x.dev() == y.dev() && x.ino() == y.ino();
+        }
+    }
+    // Windows: canonicalize gives the name as stored, whatever case was asked.
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(x), Ok(y)) => x == y,
+        _ => a == b,
+    }
+}
+
 /// True when `p`'s extension is one of `exts` (case-insensitive, without dots).
 pub fn has_ext(p: &Path, exts: &[&str]) -> bool {
     p.extension().and_then(|e| e.to_str()).map(|e| exts.iter().any(|x| x.eq_ignore_ascii_case(e))).unwrap_or(false)
