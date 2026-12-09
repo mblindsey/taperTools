@@ -1,6 +1,16 @@
 # Changes
 
-## Unreleased
+## 0.1.13
+
+archive.org, the way its own tools work with it. Uploads now go up with
+each file's MD5, so archive.org refuses a damaged copy, and an upload that
+stopped can be finished, sending only what's missing. The band's policy
+notes are read fresh before every upload, and recordings of the same show
+already on archive.org are listed. **Check on archive.org** compares an
+item with the folder and shows its MP3s and views, **Update details**
+fixes an item after uploading, and **Tools › Download from archive.org**
+brings a show down with every file checked. Long jobs now open a progress
+window with percent, sizes, speed and time left.
 
 ### CI: jobs that got no runner are re-run by themselves
 - When GitHub cancels a job because no runner took it (this keeps
