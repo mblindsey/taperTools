@@ -21,7 +21,7 @@ use std::sync::Once;
 use std::time::{Duration, Instant};
 
 use eframe::egui;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::Harness;
 
 use super::{App, Tab};
@@ -1086,4 +1086,212 @@ fn docs_rip_picture() {
     let img = h.render().unwrap();
     let images = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/src/images");
     img.save(images.join("tools-rip-cd.png")).unwrap();
+}
+
+/// A rendered show folder for the Upload tab: two short FLAC tracks and an
+/// info file, with Show info filled in for The Hollow Pines.
+fn upload_show(h: &mut Harness<'static, App>, dir: &Path, folder: &str) -> PathBuf {
+    let folder = dir.join(folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    for (i, name) in ["hp2024-09-20t01.flac", "hp2024-09-20t02.flac"].iter().enumerate() {
+        let data = vec![(i as u8).wrapping_mul(37); 44100 * 4 * 2];
+        let spec = OutputSpec { format: OutputFormat::Flac, ..Default::default() };
+        ops::write_audio(&folder.join(name), &spec, taper_core::PcmFormat::CD, None, |w| w.write(&data)).unwrap();
+    }
+    std::fs::write(folder.join("hp2024-09-20.txt"), "The Hollow Pines\n2024-09-20\nGranary Hall\n").unwrap();
+    let s = h.state_mut();
+    s.tab = Tab::Upload;
+    s.upload.folder = Some(folder.clone());
+    s.upload.keys = taper_core::upload::lma::Keys { access: "test-access".into(), secret: "test-secret".into() };
+    // Leave the system keychain alone.
+    s.upload.keys_loaded = true;
+    let show = &mut s.show;
+    show.artist = "The Hollow Pines".into();
+    show.date = "2024-09-20".into();
+    show.venue = "Granary Hall".into();
+    show.city = "Brattleboro, VT".into();
+    show.source = "Schoeps MK4 > Sound Devices MixPre-6".into();
+    show.lineage = "MixPre-6 > WAV > TaperTools > FLAC".into();
+    show.taper = "Jo Rivers".into();
+    show.setlist_text = "Set 1:\nCold Creek\nGranary Stomp".into();
+    h.run();
+    folder
+}
+
+/// As if Find the band had found the band's LMA collection with these
+/// policy notes.
+fn found_on_lma(h: &mut Harness<'static, App>, rights: &str) {
+    let s = h.state_mut();
+    s.upload.lma_check = ("The Hollow Pines".into(), LmaCheck::OnLma("HollowPines".into()));
+    s.upload.collection = "HollowPines".into();
+    s.upload.abbr = "hp".into();
+    s.upload.rights = rights.into();
+    s.upload.band_note = "Found on the Live Music Archive: The Hollow Pines (collection HollowPines).".into();
+    h.run();
+}
+
+fn upload_enabled(h: &Harness<'static, App>) -> bool {
+    !h.get_by_label("Upload to archive.org").accesskit_node().is_disabled()
+}
+
+use taper_core::upload::lma::{Destination, LmaCheck};
+
+/// The Upload tab keeps uploads within the rules: the rules are read
+/// first, a band's NoSBD stops a soundboard, flags and listed dates must
+/// be confirmed, and every statement is ticked before Upload works.
+#[test]
+fn uploads_follow_the_archives_and_the_bands_rules() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = app();
+    h.state_mut().store.upload_rules_read = 0;
+    upload_show(&mut h, dir.path(), "hp2024-09-20.aud.rivers.flac16");
+    found_on_lma(&mut h, "Limited Flag: NoSBD + LimShows. Off limits: 2024-09-20 (live album).");
+    h.get_by_label_contains("Read archive.org's rules at the top");
+    assert!(!upload_enabled(&h));
+    click(&mut h, "I've read these rules and will follow them");
+    assert_eq!(h.state().store.upload_rules_read, taper_core::upload::policy::RULES_VERSION);
+    h.run();
+    assert!(h.query_by_label_contains("Read archive.org's rules at the top").is_none());
+
+    // The flags are spelled out, and a listed date must be checked.
+    h.get_by_label("NoSBD: no soundboard recordings");
+    h.get_by_label("LimShows: some shows may not go up");
+    h.get_by_label_contains("policy notes mention 2024-09-20");
+
+    // A soundboard can't go up at all.
+    h.state_mut().show.source = "SBD > Zoom F3".into();
+    h.run();
+    h.get_by_label_contains("policy notes say NoSBD");
+    h.state_mut().show.source = "AUD: Schoeps MK4 > Sound Devices MixPre-6".into();
+    h.run();
+    assert!(h.query_by_label_contains("policy notes say NoSBD").is_none());
+
+    // Nor a stream rip.
+    h.state_mut().show.lineage = "nugs.net stream > Audacity > FLAC".into();
+    h.run();
+    h.get_by_label_contains("mentions \"nugs\"");
+    h.state_mut().show.lineage = "MixPre-6 > WAV > TaperTools > FLAC".into();
+    h.run();
+
+    // Each statement must be ticked.
+    let item = h.state().lma_item();
+    let statements = item.confirmations();
+    assert_eq!(statements.len(), 5, "{statements:?}");
+    for (i, c) in statements.iter().enumerate() {
+        assert!(!upload_enabled(&h), "upload allowed with {i} of {} ticked", statements.len());
+        click(&mut h, c);
+    }
+    assert!(upload_enabled(&h), "{:?}", h.state().lma_item().problems());
+}
+
+/// Only a collection named like the band is used; the closest one needs
+/// the person's word, and the Taper's Section needs the band's policy.
+#[test]
+fn find_the_band_uses_only_the_bands_own_collection() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = app();
+    h.state_mut().store.upload_rules_read = taper_core::upload::policy::RULES_VERSION;
+    upload_show(&mut h, dir.path(), "hp2024-09-20.aud.rivers.flac16");
+    let (tx, rx) = std::sync::mpsc::channel();
+    tx.send(Ok(Some(taper_core::online::LmaBand {
+        collection: "HollowPinesTrio".into(),
+        title: "Hollow Pines Trio".into(),
+        abbreviation: Some("hpt".into()),
+        rights: "Limited Flag: LimUp".into(),
+    })))
+    .unwrap();
+    h.state_mut().upload.band_rx = Some(rx);
+    h.run();
+    assert_eq!(h.state().upload.collection, "", "the closest collection isn't the band's");
+    h.get_by_label_contains("Click Find the band");
+    click(&mut h, "Use Hollow Pines Trio: it's the same band");
+    assert_eq!(h.state().upload.collection, "HollowPinesTrio");
+    h.get_by_label("LimUp: only some people may upload");
+
+    // The Taper's Section: not on the LMA, and the policy link is needed.
+    let s = h.state_mut();
+    s.upload.destination = Destination::TapersSection;
+    s.upload.lma_check = ("The Hollow Pines".into(), LmaCheck::NotOnLma);
+    h.run();
+    h.get_by_label_contains("Say where the band's taping and sharing policy");
+    h.state_mut().upload.policy_url = "https://hollowpines.example/taping".into();
+    h.run();
+    assert!(h.query_by_label_contains("Say where the band's taping").is_none());
+    let notes = h.state().lma_item().metadata();
+    assert!(notes.iter().any(|(k, v)| k == "notes" && v.contains("hollowpines.example/taping")));
+}
+
+/// Makes the guide's Upload pictures (`upload-lma.png`,
+/// `upload-policy-notes.png`, `upload-tapers-section.png`) from a made-up
+/// show. Run by hand on Linux, then look at them:
+/// `cargo test -p taper-gui docs_upload_pictures -- --ignored`.
+#[test]
+#[ignore]
+fn docs_upload_pictures() {
+    // A short folder name for the picture.
+    let dir = std::env::temp_dir().join("shot");
+    let _ = std::fs::remove_dir_all(&dir);
+    let images = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/src/images");
+    let mut h = app();
+    h.set_size(egui::vec2(1280.0, 1300.0));
+    h.state_mut().store.upload_rules_read = 0;
+    upload_show(&mut h, &dir, "hp2024-09-20.aud.rivers.flac16");
+    found_on_lma(
+        &mut h,
+        "Limited Flag: NoSBD / LimShows On May 4, 2006, the band gave permission for shows to be hosted at the \
+         Archive: \"Audience tapes are fine, no soundboards please. Please don't post 2023-12-31: it's coming \
+         out as a live album.\" Policy: audience taping is welcome from the taper section at all shows.",
+    );
+    h.hover_at(egui::pos2(1270.0, 1290.0));
+    h.run();
+    let top = |h: &Harness<'static, App>, label: &str| h.get_by_label(label).rect().top() as u32;
+    // The tab's top, down past the rules to the band.
+    let img = h.render().unwrap();
+    let end = top(&h, "The item") - 8;
+    image::imageops::crop_imm(&img, 0, 0, 1280, end).to_image().save(images.join("upload-lma.png")).unwrap();
+
+    // The rules read: the policy notes and the confirmations.
+    h.state_mut().store.upload_rules_read = taper_core::upload::policy::RULES_VERSION;
+    h.state_mut().show.source = "SBD > Zoom F3".into();
+    h.run();
+    let c = h.state().lma_item().confirmations();
+    click(&mut h, &c[0]);
+    h.hover_at(egui::pos2(1270.0, 1290.0));
+    h.run();
+    let from = top(&h, "The band on the Live Music Archive") - 8;
+    let item = top(&h, "The item") - 8;
+    let confirm = top(&h, "Before uploading, confirm") - 8;
+    let end = h.get_by_label("Upload to archive.org").rect().bottom() as u32 + 8;
+    let img = h.render().unwrap();
+    // The band and its notes, then the confirmations, without the item's
+    // details between them.
+    let band = image::imageops::crop_imm(&img, 0, from, 1280, item - from).to_image();
+    let tail = image::imageops::crop_imm(&img, 0, confirm, 1280, end - confirm).to_image();
+    let mut out = image::RgbaImage::new(1280, band.height() + tail.height());
+    image::imageops::replace(&mut out, &band, 0, 0);
+    image::imageops::replace(&mut out, &tail, 0, band.height() as i64);
+    out.save(images.join("upload-policy-notes.png")).unwrap();
+
+    // The Taper's Section, with the band's taping policy.
+    let s = h.state_mut();
+    s.show.source = "Schoeps MK4 > Sound Devices MixPre-6".into();
+    s.upload.destination = Destination::TapersSection;
+    s.upload.lma_check = ("The Hollow Pines".into(), LmaCheck::NotOnLma);
+    s.upload.band_note = "This band has no Live Music Archive collection, so its shows can't go to the LMA itself \
+                          (the band has to give the archive permission first). If the band is taper-friendly, \
+                          upload to the Taper's Section."
+        .into();
+    s.upload.policy_url = "https://hollowpines.example/taping-policy".into();
+    s.upload.confirmed.clear();
+    h.run();
+    h.hover_at(egui::pos2(1270.0, 1290.0));
+    h.run();
+    let from = top(&h, "Check the band isn't on the Live Music Archive") - 8;
+    let end = h.get_by_label("Upload to archive.org").rect().bottom() as u32 + 8;
+    let img = h.render().unwrap();
+    image::imageops::crop_imm(&img, 0, from, 1280, end - from)
+        .to_image()
+        .save(images.join("upload-tapers-section.png"))
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
 }

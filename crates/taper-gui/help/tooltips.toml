@@ -935,11 +935,11 @@ tip = "Remove the saved archive.org keys from the system keychain and clear them
 doc = "upload.md#archive-keys"
 
 [upload.band]
-tip = "Look the band up on the Live Music Archive. LMA uploads need the band's LMA collection (the band gave the archive permission); Taper's Section uploads need the band to have none. Also finds the band's usual abbreviation."
+tip = "Look the band up on the Live Music Archive. LMA uploads need the band's LMA collection (the band gave the archive permission) and show its policy notes; Taper's Section uploads need the band to have none. Also finds the band's usual abbreviation."
 doc = "upload.md#band-collection"
 
 [upload.collection]
-tip = "The band's collection identifier on archive.org, such as GratefulDead. Filled in by \"Find the band\"; leave it as found."
+tip = "The band's collection identifier on archive.org, such as GratefulDead. Only \"Find the band\" fills it in: from a collection named like the band, or the closest one when you click Use it."
 doc = "upload.md#band-collection"
 
 [upload.abbr]
@@ -957,8 +957,20 @@ and \"_\" only."""
 doc = "upload.md#identifier"
 
 [upload.allowed]
-tip = "Confirm the band allows it (for the LMA, check the band's policy notes there; for the Taper's Section, that the band allows taping and sharing) and that the files are lossless and yours to share. Uploading publishes them."
+tip = "What TaperTools can't check for you: tick each one, for every upload. The band's policy notes can add more (approval first, limited dates or sources). Uploading publishes the show for everyone."
 doc = "upload.md#before-uploading"
+
+[upload.rules]
+tip = "The Live Music Archive's and the Taper's Section's rules, in short. archive.org doesn't screen uploads, so read them once before your first upload (and again when they change)."
+doc = "upload.md#rules"
+
+[upload.policy]
+tip = "The band's permission and limits, from the Rights section of its LMA collection page. Flags such as NoSBD or LimShows are spelled out; a source the band doesn't allow stops the upload, and dates the notes mention must be checked."
+doc = "upload.md#policy-notes"
+
+[upload.policy_url]
+tip = "A link to the band's taping and sharing policy (its site, or a post saying so). The Taper's Section only takes taper-friendly bands; the link goes in the item's notes for the LMA's admins."
+doc = "upload.md#tapers-section"
 
 [upload.lma_run]
 tip = "Check the identifier is free, then upload each file. The item appears on archive.org once it has been processed, which can take minutes to hours. Stop halts it; files already sent stay."

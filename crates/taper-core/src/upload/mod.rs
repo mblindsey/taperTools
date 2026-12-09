@@ -10,6 +10,7 @@
 //! error messages.
 
 pub mod lma;
+pub mod policy;
 
 use std::fs::File;
 use std::io::{Read, Write};

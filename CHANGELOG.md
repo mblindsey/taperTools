@@ -1,5 +1,33 @@
 # Changes
 
+## Unreleased
+
+### Upload: keep uploads within the bands' and the archive's rules
+archive.org doesn't screen Live Music Archive or Taper's Section uploads,
+so the Upload tab now helps uploaders follow the rules:
+
+- The archive.org section opens with the LMA's and the Taper's Section's
+  rules; nothing can be uploaded until you've ticked that you've read
+  them (again whenever they change).
+- **Find the band** brings the band's policy notes from its LMA
+  collection and shows them, with their "Limited Flag" shorthand spelled
+  out. A soundboard for a `NoSBD` band (likewise `NoMatrix`, `NoAUD`,
+  `NoFM`, `NoFOB`) stops the upload; flags such as `LimShows`, `LimUp` or
+  `ApproReq`, and notes that mention the show's date, must be confirmed.
+- A source or lineage that mentions nugs, livedownloads, Bandcamp,
+  YouTube, a webcast, SiriusXM or MP3 stops the upload.
+- The single "the band allows it" box is now a list to tick for every
+  upload: not commercial, not a stream rip, the policy notes read (or,
+  for the Taper's Section, not studio material and the band
+  taper-friendly).
+- Taper's Section uploads need a link to the band's taping policy, which
+  goes in the item's notes for the LMA's admins.
+- Fixed: when no LMA collection was named exactly like the band, **Find
+  the band** still filled in the closest one, so a show could go to
+  another band's collection. Now only a match fills it in, or the closest
+  when you click **Use it: it's the same band**; the collection can no
+  longer be typed in.
+
 ## 0.1.11
 
 Fixes from a full code review and security review of 0.1.10. Most are

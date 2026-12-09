@@ -132,6 +132,13 @@ pub struct Item {
     pub notes: String,
     /// The info file's text: the Taper's Section's description.
     pub info_text: String,
+    /// The band's permission and policy notes from its LMA collection (LMA
+    /// only): see [`super::policy`].
+    pub rights: String,
+    /// Where the band's taping and sharing policy is written (a link, or
+    /// where else it says so; Taper's Section only). It goes in the notes,
+    /// for the LMA's admins.
+    pub policy_url: String,
 }
 
 impl Item {
@@ -194,7 +201,14 @@ impl Item {
         } else {
             put("description", &self.info_text);
         }
-        put("notes", &self.notes);
+        let policy = self.policy_url.trim();
+        if !lma && !policy.is_empty() {
+            let notes = self.notes.trim();
+            let sep = if notes.is_empty() { "" } else { "\n" };
+            put("notes", &format!("{notes}{sep}Band's taping and sharing policy: {policy}"));
+        } else {
+            put("notes", &self.notes);
+        }
         m
     }
 
@@ -209,10 +223,19 @@ impl Item {
         }
         match self.destination {
             Destination::Lma => {
-                if self.collection.trim().is_empty() {
-                    p.push("Find the band's LMA collection first (the band must be on the Live Music Archive).".into());
+                // The collection only comes from a look-up that found the
+                // band, which also brings its policy notes.
+                let found = matches!(&self.lma_check, LmaCheck::OnLma(c) if *c == self.collection);
+                if self.collection.trim().is_empty() || !found {
+                    p.push(
+                        "Click Find the band: only bands with a Live Music Archive collection can go there, and \
+                         its policy notes must be read first."
+                            .into(),
+                    );
                 } else if !is_identifier(&self.collection) {
                     p.push("The collection name has characters archive.org identifiers don't use.".into());
+                } else {
+                    p.extend(self.assessment().problems);
                 }
             }
             Destination::TapersSection => match &self.lma_check {
@@ -221,7 +244,15 @@ impl Item {
                      collection."
                         .into(),
                 ),
-                LmaCheck::NotOnLma => {}
+                LmaCheck::NotOnLma => {
+                    if self.policy_url.trim().is_empty() {
+                        p.push(
+                            "Say where the band's taping and sharing policy allows this (a link to it): the Taper's \
+                             Section only takes taper-friendly bands."
+                                .into(),
+                        );
+                    }
+                }
                 LmaCheck::OnLma(c) => p.push(format!(
                     "This band has its own Live Music Archive collection ({c}): upload to the Live Music Archive \
                      instead. The Taper's Section is for bands without one."
@@ -244,7 +275,45 @@ impl Item {
         if self.setlist.is_empty() {
             p.push(format!("Add the setlist on Show info: the {} requires one.", self.destination.name()));
         }
+        p.extend(super::policy::banned_sources(&self.source, &self.lineage));
         p
+    }
+
+    /// What the band's policy notes say about this show (LMA only).
+    pub fn assessment(&self) -> super::policy::Assessment {
+        if self.destination != Destination::Lma {
+            return Default::default();
+        }
+        super::policy::assess(self.band.trim(), &self.rights, &self.source, self.date)
+    }
+
+    /// What the uploader must confirm before this upload, every time: the
+    /// rules that TaperTools can't check, then what the band's policy notes
+    /// ask (see [`super::policy::assess`]).
+    pub fn confirmations(&self) -> Vec<String> {
+        let mut c = vec![
+            "This is a live recording: not a commercial release (CD, nugs.net, livedownloads, Bandcamp…) or a copy \
+             of one."
+                .to_string(),
+            "It isn't a webstream or satellite radio rip, and wasn't made from MP3s or other lossy files.".into(),
+        ];
+        match self.destination {
+            Destination::Lma => {
+                c.push(format!(
+                    "I've read {}'s policy notes (above), and this show and its source follow them.",
+                    self.band.trim()
+                ));
+                c.extend(self.assessment().confirm);
+            }
+            Destination::TapersSection => {
+                c.push("It isn't studio material: no studio sessions or unreleased demos.".into());
+                c.push(format!(
+                    "{}'s written taping policy allows taping and non-commercial sharing of its shows.",
+                    self.band.trim()
+                ));
+            }
+        }
+        c
     }
 }
 
@@ -697,6 +766,8 @@ mod tests {
             destination: Destination::Lma,
             identifier: "gd1977-05-08.sbd.miller.flac16".into(),
             collection: "GratefulDead".into(),
+            lma_check: LmaCheck::OnLma("GratefulDead".into()),
+            rights: "The band gave permission.".into(),
             band: "Grateful Dead".into(),
             date: ShowDate::parse("1977-05-08"),
             venue: "Barton Hall, Cornell University".into(),
@@ -723,6 +794,8 @@ mod tests {
             venue: "The Vault".into(),
             city: "New Bedford, MA".into(),
             info_text: "King's X\n2024-09-20\nThe Vault\n".into(),
+            rights: String::new(),
+            policy_url: "https://kingsx.example/taping".into(),
             ..item()
         }
     }
@@ -754,6 +827,41 @@ mod tests {
         assert!(on.problems().join("\n").contains("(KingsX)"));
         // The LMA collection field isn't needed there.
         assert!(!ts_item().problems().join("\n").contains("collection first"));
+    }
+
+    #[test]
+    fn tapers_section_needs_the_bands_taping_policy() {
+        let none = Item { policy_url: " ".into(), ..ts_item() };
+        assert!(none.problems().join("\n").contains("taping and sharing policy"));
+        let m = ts_item().metadata();
+        let notes: Vec<_> = m.iter().filter(|(k, _)| k == "notes").map(|(_, v)| v.as_str()).collect();
+        assert_eq!(
+            notes,
+            ["Café recording\nsecond line\nBand's taping and sharing policy: https://kingsx.example/taping"]
+        );
+        let c = ts_item().confirmations().join("\n");
+        assert!(c.contains("studio") && c.contains("King's X's written taping policy"), "{c}");
+    }
+
+    #[test]
+    fn lma_uploads_follow_the_bands_policy_notes() {
+        // The collection must come from a look-up, which brings the notes.
+        let typed = Item { lma_check: LmaCheck::NotChecked, ..item() };
+        assert!(typed.problems().join("\n").contains("Find the band"));
+        let other = Item { lma_check: LmaCheck::OnLma("Phish".into()), ..item() };
+        assert!(other.problems().join("\n").contains("Find the band"));
+        // A soundboard for a band that allows none stops the upload.
+        let nosbd = Item { rights: "Limited Flag: NoSBD".into(), ..item() };
+        assert!(nosbd.problems().join("\n").contains("NoSBD"), "{:?}", nosbd.problems());
+        let aud = Item { source: "AUD: Schoeps MK4 > MixPre-6".into(), ..nosbd.clone() };
+        assert!(aud.problems().is_empty(), "{:?}", aud.problems());
+        // Every upload confirms the general rules and the notes; flags add more.
+        assert_eq!(item().confirmations().len(), 3);
+        let limited = Item { rights: "Limited Flag: LimUp + ApproReq".into(), ..item() };
+        assert_eq!(limited.confirmations().len(), 5);
+        // Sources neither collection takes.
+        let nugs = Item { lineage: "nugs.net FLAC download".into(), ..item() };
+        assert!(nugs.problems().join("\n").contains("nugs"));
     }
 
     #[test]

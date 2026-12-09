@@ -396,6 +396,7 @@ struct IaResponse {
 struct IaDoc {
     identifier: String,
     title: Option<serde_json::Value>,
+    rights: Option<serde_json::Value>,
 }
 
 fn ia_search(query: &str, fields: &str, rows: u32) -> Result<String> {
@@ -408,20 +409,27 @@ fn ia_search(query: &str, fields: &str, rows: u32) -> Result<String> {
     resp.body_mut().read_to_string().map_err(|e| net_err("archive.org", e))
 }
 
-/// A band's Live Music Archive collection: its identifier and title.
-pub fn parse_collections(json: &str) -> Result<Vec<(String, String)>> {
+/// Live Music Archive collections: each one's identifier, title and
+/// rights (the band's permission and policy notes, control characters
+/// removed; empty when it has none).
+pub fn parse_collections(json: &str) -> Result<Vec<(String, String, String)>> {
     let r: IaSearch = serde_json::from_str(json).map_err(|e| net_err("archive.org answer", e))?;
+    let text = |v: Option<serde_json::Value>, all: bool| match v {
+        Some(serde_json::Value::String(s)) => s,
+        Some(serde_json::Value::Array(a)) => {
+            let parts = a.iter().filter_map(|v| v.as_str());
+            if all {
+                parts.collect::<Vec<_>>().join("\n")
+            } else {
+                parts.take(1).collect()
+            }
+        }
+        _ => String::new(),
+    };
     Ok(r.response
         .docs
         .into_iter()
-        .map(|d| {
-            let title = match d.title {
-                Some(serde_json::Value::String(s)) => s,
-                Some(serde_json::Value::Array(a)) => a.first().and_then(|v| v.as_str()).unwrap_or_default().to_string(),
-                _ => String::new(),
-            };
-            (d.identifier, title)
-        })
+        .map(|d| (d.identifier, text(d.title, false), without_controls(&text(d.rights, true))))
         .collect())
 }
 
@@ -447,6 +455,10 @@ pub struct LmaBand {
     pub title: String,
     /// The abbreviation most of its items start with.
     pub abbreviation: Option<String>,
+    /// The band's permission and policy notes, from the collection's
+    /// `rights` (the "Rights" section of its page): see
+    /// [`crate::upload::policy`].
+    pub rights: String,
 }
 
 /// Find a band in the Live Music Archive. `None` means the band has no LMA
@@ -457,9 +469,11 @@ pub fn lookup_lma_band(band: &str) -> Result<Option<LmaBand>> {
     // phrase early and change the query.
     let phrase: String = band.chars().filter(|c| !matches!(c, '"' | '\\')).collect();
     let q = format!("mediatype:collection AND collection:etree AND title:(\"{phrase}\")");
-    let found = parse_collections(&ia_search(&q, "identifier,title", 10)?)?;
+    let found = parse_collections(&ia_search(&q, "identifier,title,rights", 10)?)?;
     let norm = |s: &str| s.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect::<String>();
-    let Some((collection, title)) = found.iter().find(|(_, t)| norm(t) == norm(band)).or(found.first()).cloned() else {
+    let Some((collection, title, rights)) =
+        found.iter().find(|(_, t, _)| norm(t) == norm(band)).or(found.first()).cloned()
+    else {
         return Ok(None);
     };
     // The identifier comes from archive.org's answer and goes unquoted into
@@ -468,7 +482,7 @@ pub fn lookup_lma_band(band: &str) -> Result<Option<LmaBand>> {
         return Err(Error::msg(format!("archive.org returned an odd collection identifier {collection:?}")));
     }
     let items = ia_search(&format!("collection:{collection} AND mediatype:etree"), "identifier", 50)?;
-    Ok(Some(LmaBand { collection, title, abbreviation: abbreviation_from_identifiers(&items)? }))
+    Ok(Some(LmaBand { collection, title, abbreviation: abbreviation_from_identifiers(&items)?, rights }))
 }
 
 #[cfg(test)]
@@ -523,10 +537,16 @@ mod tests {
             {"identifier":"gd1972-08-27.sbd.miller.flac24"}]}}"#;
         assert_eq!(abbreviation_from_identifiers(json).unwrap().as_deref(), Some("gd"));
         let cols = parse_collections(
-            r#"{"response":{"docs":[{"identifier":"GratefulDead","title":"Grateful Dead"},{"identifier":"x","title":["A","B"]}]}}"#,
+            r#"{"response":{"docs":[{"identifier":"GratefulDead","title":"Grateful Dead","rights":"NoSBD\u001b[2J ok"},{"identifier":"x","title":["A","B"],"rights":["one","two"]}]}}"#,
         )
         .unwrap();
-        assert_eq!(cols, [("GratefulDead".into(), "Grateful Dead".into()), ("x".into(), "A".into())]);
+        assert_eq!(
+            cols,
+            [
+                ("GratefulDead".into(), "Grateful Dead".into(), "NoSBD[2J ok".into()),
+                ("x".into(), "A".into(), "one\ntwo".into())
+            ]
+        );
     }
 
     #[test]
