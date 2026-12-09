@@ -16,8 +16,6 @@
 - TTA output refuses a source whose sample rate is above what TTA can
   store (8,388,607 Hz), instead of holding all of the audio in memory.
 
-## Unreleased
-
 ### Security: dependency advisories
 - serde_json updated to 1.0.157 (and serde to 1.0.230, replacing a yanked
   release). serde_json 1.0.154 could run out of stack on crafted JSON
