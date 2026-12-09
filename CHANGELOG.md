@@ -8,10 +8,11 @@
   then `key = value` lines, `#` for comments) in a folder you choose.
   Edit it as a list or as text in the app, or in any text editor; the
   app reads it again when it changes, and keeps your comments.
-- It starts with 28 sites: fan archives (Everyday Companion, Deadlists,
+- It starts with 31 sites: fan archives (Everyday Companion, Deadlists,
   Brucebase, DMB Almanac, Brownbase, U2gigs ...), the official live
   stores (LivePhish, nugs.net), Relisten, the trading sites The Traders'
-  Den and Dimeadozen and the Taper's Section forum (sign in in your
+  Den, Dimeadozen, bt.etree.org and SHNFLAC, the etree database, the
+  Taper's Section forum (sign in in your
   browser), a Google search for shared Google Drive show folders, and
   Usenet's old
   rec.music.gdead and rec.music.phish posts on Google Groups. Lines that would have

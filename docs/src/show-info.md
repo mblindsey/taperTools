@@ -285,7 +285,7 @@ a `setlist-sources.txt` is used as it is; otherwise yours is saved there.
 **Use the settings folder** goes back.
 
 Until you save your own, TaperTools uses the **starter list** it comes
-with: 28 sites, all of them links whose **Open at** buttons show up for the
+with: 31 sites, all of them links whose **Open at** buttons show up for the
 bands they cover. Several sites often have the same show, or another
 taper's source of it; that's fine, so they're all kept.
 
@@ -295,8 +295,9 @@ taper's source of it; that's fine, so they're all kept.
   Go Set and Concert Archives.
 - Recordings: Relisten and Phish.in, and the official live stores
   LivePhish and nugs.net.
-- Trading sites: The Traders' Den and Dimeadozen, whose shows carry their
-  info files, and the tapers' forum Taper's Section, whose board of shows
+- Trading sites: The Traders' Den, Dimeadozen, the etree BitTorrent
+  tracker and SHNFLAC, whose shows carry their info files, the etree
+  database of shows and sources, and the tapers' forum Taper's Section, whose board of shows
   has posts found nowhere else. They need a free account: sign up and sign
   in in your browser once.
 - Google Drive: many shows are shared there "to anyone with the link",

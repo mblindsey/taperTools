@@ -181,6 +181,21 @@ site = https://taperssection.com/index.php?board=24.0
 kind = link
 notes = The tapers' forum: its board of shows has posts and setlists found nowhere else; needs a free account
 
+[etree BitTorrent tracker]
+site = http://bt.etree.org
+kind = link
+notes = The etree tracker: each show's torrent carries its info file and setlist; downloading needs a free account
+
+[SHNFLAC]
+site = https://www.shnflac.net
+kind = link
+notes = Trading tracker and forum; shows carry their info files; needs a free account
+
+[etree database]
+site = https://etreedb.org
+kind = link
+notes = The etree database of shows and their sources (lineage, taper, checksums), often with setlists
+
 # ---- Shared folders. Many shows are shared on Google Drive "to anyone
 # with the link". Drive has no public list of those: a folder can only be
 # found where someone posted its link and a search engine picked it up.
