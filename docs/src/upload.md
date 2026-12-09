@@ -209,9 +209,12 @@ gd1977-05-08.sbd.miller.flac16
 └ band abbreviation
 ```
 
-You can change it; **Suggest** puts the suggestion back. Use letters,
-digits, `.`, `-` and `_` only. **It can't be changed after uploading**, and
-it must not be taken already: TaperTools checks that before it starts.
+You can change it; **Suggest** puts the suggestion back. Use 5 to 100
+letters, digits, `.`, `-` and `_`, starting with a letter or digit
+(archive.org suggests keeping it under 80). **It can't be changed after
+uploading**, and it must not be taken already: TaperTools checks that
+before it starts, unless you are [finishing an earlier
+upload](#finish-upload).
 
 **Details sent with the files** shows exactly what the item's page will say.
 To change something, change it on Show info.
@@ -237,18 +240,47 @@ the show for everyone.
 ### Uploading {#uploading}
 
 Click **Upload to archive.org**. The log shows each file as it goes, and
-the [progress window](getting-started.md#progress) shows how far the whole
-show has got and the time left; a show of a few gigabytes can take an
-hour or more on a home connection. If
-archive.org is busy it asks TaperTools to wait, and the upload carries on
-by itself after a pause.
+the [progress window](getting-started.md#progress) shows the file it's
+on, how much of the show is sent and left, the speed and the time left; a
+show of a few gigabytes can take an hour or more on a home connection.
+TaperTools reads each file for its MD5 just before sending it, and
+archive.org compares the file it receives with that MD5: if a single byte
+differs (a file that changed during the upload, say), it refuses the file
+instead of keeping a damaged copy. If archive.org is busy it asks
+TaperTools to wait, and the upload carries on by itself after a pause.
+Uploads use archive.org's express queue, since you are waiting on them.
 
 When it's done, the log gives the item's address. The page appears once
 archive.org has processed the files, which takes from minutes to a few
 hours. A Taper's Section upload appears in Community Audio first, and in
-the Taper's Section once the LMA's admins have moved it. **Stop** halts the upload; files already sent stay on archive.org.
-To finish later, upload again with the same identifier from your own
-archive.org account page, or ask the LMA (`LMA@archive.org`) for help.
+the Taper's Section once the LMA's admins have moved it. **Stop** halts
+the upload; files already sent stay on archive.org, and you can
+[finish it later](#finish-upload).
+
+If archive.org's spam filter refuses an upload, TaperTools stops rather
+than trying again: write to `info@archive.org` (or `LMA@archive.org`) and
+ask them to look at your account.
+
+### Finishing an earlier upload {#finish-upload}
+
+When an upload stopped or failed partway, open the same show folder, keep
+the same identifier, tick **Finish my earlier upload with this
+identifier** and click **Upload to archive.org** again. TaperTools reads
+the item's files and their MD5s from archive.org and compares them with
+the folder, as archive.org's own `ia upload --checksum` does:
+
+- files already there with the same MD5 are skipped;
+- missing files are sent, so this also adds a file you forgot, such as
+  the FLAC fingerprints (`.ffp`);
+- a file that differs on archive.org is sent again, and archive.org keeps
+  the old copy in the item's history;
+- files on archive.org that aren't in the folder are listed and left alone.
+
+If archive.org is still taking in files from the first try, TaperTools
+says so and links to the item's progress page: try again once that's
+done. The rules and the confirmations apply to every upload, finished or
+not, and archive.org only lets you add to items you uploaded yourself.
+The box clears when you change the identifier.
 
 ## Copy to a folder, drive or cloud folder {#copy}
 

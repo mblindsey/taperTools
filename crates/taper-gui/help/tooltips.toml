@@ -968,6 +968,12 @@ band abbreviation, date, source, taper, format. It can't be changed after upload
 and \"_\" only."""
 doc = "upload.md#identifier"
 
+[upload.resume]
+tip = """For an upload that stopped or failed: TaperTools reads the item's files and MD5s from archive.org and sends
+only those that are missing or different. archive.org refuses items that aren't yours. The rules and confirmations
+still apply."""
+doc = "upload.md#finish-upload"
+
 [upload.allowed]
 tip = "What TaperTools can't check for you: tick each one, for every upload. The band's policy notes can add more (approval first, limited dates or sources). Uploading publishes the show for everyone."
 doc = "upload.md#before-uploading"
