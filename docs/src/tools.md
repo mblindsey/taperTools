@@ -43,6 +43,9 @@ Use album gain in your player for live shows, so the quiet songs stay quieter
 than the loud ones, as they were on the night. TaperTools uses ReplayGain 2.0
 (based on the EBU R128 [loudness](glossary.md#lufs) standard).
 
+`taper replaygain --no-album` writes track gain only, and removes any album
+gain an earlier run left in the files, since it would no longer match.
+
 ## De-emphasis {#de-emphasis}
 
 Some early CDs and DAT recorders added *pre-emphasis*, a treble boost meant

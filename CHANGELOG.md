@@ -106,6 +106,12 @@
   listed again. **Look again** is off while a burn runs, when it emptied
   the list. A drive that never gets ready stops the burn after a minute
   with a message instead of waiting for ever.
+- Tags: a field that appears more than once, such as two ARTIST lines for
+  a band and a guest, or two SOURCE lines, now keeps every value. Convert
+  kept only the last ARTIST (or other standard field), and writing any tag
+  kept only the last value of a repeated custom field.
+- ReplayGain: `taper replaygain --no-album` now removes album gain left by
+  an earlier run instead of keeping it next to the new track gain.
 
 ### Security: keys and setlist lookups
 - `taper profile set` no longer takes `--archive-access-key` and

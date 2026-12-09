@@ -300,11 +300,13 @@ fn write_tags(path: &Path, t: &TagSet, mode: WriteMode, drop_cover: bool) -> Res
     let prior = Native::read(path)?;
     let mut t = t.clone();
     if mode == WriteMode::Merge {
+        // A field given in the new tags replaces all of the file's values
+        // for it; the file's other fields are kept, repeated ones included.
+        let new: Vec<(String, String)> =
+            std::mem::take(&mut t.extra).into_iter().map(|(k, v)| (k.to_ascii_uppercase(), v)).collect();
         let mut extra = prior.extras();
-        for (k, v) in std::mem::take(&mut t.extra) {
-            extra.retain(|(ek, _)| !ek.eq_ignore_ascii_case(&k));
-            extra.push((k.to_ascii_uppercase(), v));
-        }
+        extra.retain(|(ek, _)| !new.iter().any(|(k, _)| k == ek));
+        extra.extend(new);
         t.extra = extra;
         if t.cover.is_none() && !drop_cover {
             t.cover = prior.ape_cover();
@@ -346,9 +348,16 @@ fn write_native(path: &Path, t: &TagSet, mode: WriteMode) -> Result<()> {
             native.set(&k, None);
         }
     }
+    // Clear each field once, then add every value, so a field that appears
+    // more than once (two SOURCE lines, say) keeps all of them. An empty
+    // value just removes the field.
+    for (k, _) in &t.extra {
+        native.set(&k.to_ascii_uppercase(), None);
+    }
     for (k, v) in &t.extra {
-        let k = k.to_ascii_uppercase();
-        native.set(&k, if v.is_empty() { None } else { Some(v) });
+        if !v.is_empty() {
+            native.add(&k.to_ascii_uppercase(), v);
+        }
     }
     if is_ape && (t.cover.is_some() || mode == WriteMode::Replace) {
         native.set_ape_cover(t.cover.as_ref());
@@ -501,6 +510,27 @@ impl Native {
         }
     }
 
+    /// Add a value to a field, after any it already has. Vorbis comments
+    /// repeat the field; APEv2 keeps a list in one item. ID3v2 user text and
+    /// MP4 free-form atoms hold one value a field here, so the last wins.
+    fn add(&mut self, key: &str, value: &str) {
+        match self {
+            Native::Flac(f) => {
+                if f.vorbis_comments().is_none() {
+                    f.set_vorbis_comments(VorbisComments::default());
+                }
+                f.vorbis_comments_mut().expect("set above").push(key.to_string(), value.to_string());
+            }
+            Native::Vorbis(t) => t.push(key.to_string(), value.to_string()),
+            Native::Ape(t) => {
+                if let Ok(item) = ApeItem::new(key.to_string(), ItemValue::Text(value.into())) {
+                    t.push(item);
+                }
+            }
+            Native::Id3(_) | Native::Mp4(_) => self.set(key, Some(value)),
+        }
+    }
+
     fn ape_cover(&self) -> Option<Cover> {
         let Native::Ape(t) = self else { return None };
         let ItemValue::Binary(b) = t.get(APE_COVER_KEY)?.value() else { return None };
@@ -553,8 +583,10 @@ pub fn copy(src: &Path, dst: &Path) -> Result<()> {
         let mut tag = Tag::new(to.primary_tag_type());
         for item in src_tag.items() {
             // The new file was not made by the source's encoder.
+            // Push, not insert: insert would keep only the last of a
+            // repeated field (two ARTIST lines, say).
             if !matches!(item.key(), ItemKey::EncoderSoftware | ItemKey::EncoderSettings) {
-                tag.insert(item.clone());
+                tag.push(item.clone());
             }
         }
         for p in src_tag.pictures() {
@@ -649,13 +681,16 @@ pub fn remove(path: &Path) -> Result<()> {
     Ok(())
 }
 
-/// ReplayGain values in the conventional text form.
+/// ReplayGain values in the conventional text form. Without `album` the
+/// album fields are empty, so writing the set (even with
+/// [`WriteMode::Merge`]) removes album gain left from an earlier run, which
+/// would no longer match the new track gain.
 pub fn replaygain_tags(track_gain_db: f64, track_peak: f32, album: Option<(f64, f32)>) -> TagSet {
     TagSet {
         rg_track_gain: Some(format!("{track_gain_db:+.2} dB")),
         rg_track_peak: Some(format!("{track_peak:.6}")),
-        rg_album_gain: album.map(|(g, _)| format!("{g:+.2} dB")),
-        rg_album_peak: album.map(|(_, p)| format!("{p:.6}")),
+        rg_album_gain: Some(album.map(|(g, _)| format!("{g:+.2} dB")).unwrap_or_default()),
+        rg_album_peak: Some(album.map(|(_, p)| format!("{p:.6}")).unwrap_or_default()),
         ..Default::default()
     }
 }
