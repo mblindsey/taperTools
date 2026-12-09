@@ -30,13 +30,25 @@ pub struct Answer {
 }
 
 /// GET a link with extra headers; any status comes back as an [`Answer`].
+///
+/// With headers (an API key), redirects aren't followed: the answer is the
+/// redirect itself. ureq carries extra headers to wherever a redirect
+/// points, even another site or plain `http://`, and the key must only
+/// ever go to the site it is for.
 pub fn get(url: &str, headers: &[(&str, &str)]) -> Result<Answer> {
     let site = host(url).unwrap_or_default();
     let mut req = agent().get(url);
     for (k, v) in headers {
         req = req.header(*k, *v);
     }
-    let mut resp = req.config().http_status_as_error(false).build().call().map_err(|e| net_err(&site, e))?;
+    let redirects = if headers.is_empty() { 10 } else { 0 };
+    let mut resp = req
+        .config()
+        .http_status_as_error(false)
+        .max_redirects(redirects)
+        .build()
+        .call()
+        .map_err(|e| net_err(&site, e))?;
     let status = resp.status().as_u16();
     let bytes = resp.body_mut().with_config().limit(8 << 20).read_to_vec().map_err(|e| net_err(&site, e))?;
     let text = match String::from_utf8(bytes) {
@@ -247,6 +259,29 @@ mod tests {
         assert_eq!(host("ftp://x"), None);
         assert_eq!(path_of("http://www.deadandcodb.com/ViewSetlist?show=1#top"), "/ViewSetlist?show=1");
         assert_eq!(path_of("https://gdsets.com"), "/");
+    }
+
+    #[test]
+    fn api_keys_never_follow_a_redirect() {
+        use std::io::{Read, Write};
+        // Where the redirect points: it must never be asked anything.
+        let away = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        away.set_nonblocking(true).unwrap();
+        let away_url = format!("http://{}/steal", away.local_addr().unwrap());
+        let api = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/v5/setlists.json", api.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut c, _) = api.accept().unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = c.read(&mut buf);
+            let r =
+                format!("HTTP/1.1 302 Found\r\nlocation: {away_url}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
+            c.write_all(r.as_bytes()).unwrap();
+        });
+        let a = get(&url, &[("X-API-KEY", "SECRET")]).unwrap();
+        server.join().unwrap();
+        assert_eq!(a.status, 302);
+        assert!(away.accept().is_err(), "the API key was sent to the redirect's host");
     }
 
     #[test]

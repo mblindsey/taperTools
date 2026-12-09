@@ -113,7 +113,10 @@ pub fn parse_cd_text(buf: &[u8]) -> Option<CdText> {
         return None;
     }
     let len = (u16::from_be_bytes([buf[0], buf[1]]) as usize + 2).min(buf.len());
-    let packs: Vec<&[u8]> = buf[4..len]
+    // A length field under 2 leaves no packs (not a backwards range).
+    let packs: Vec<&[u8]> = buf
+        .get(4..len)
+        .unwrap_or_default()
         .chunks_exact(18)
         .filter(|p| {
             let stored = u16::from_be_bytes([p[16], p[17]]);
@@ -502,6 +505,9 @@ mod tests {
         assert_eq!(t.title(1), Some("Café"));
         assert!(t.performers.is_empty());
         assert!(parse_cd_text(&[0, 2, 0, 0]).is_none());
+        // A length field under the header's own size.
+        assert!(parse_cd_text(&[0, 0, 0, 0]).is_none());
+        assert!(parse_cd_text(&[0, 1, 0, 0, 0x80]).is_none());
     }
 
     #[test]

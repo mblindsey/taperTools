@@ -113,7 +113,42 @@ pub struct Song {
     pub info: Option<String>,
 }
 
+/// `s` without control characters other than line breaks and tabs. Text
+/// from web pages and APIs can carry terminal escape sequences (ESC, BEL,
+/// C1 codes), which `taper setlist` would otherwise print as they are.
+pub(crate) fn without_controls(s: &str) -> String {
+    s.chars().filter(|&c| !c.is_control() || c == '\n' || c == '\t').collect()
+}
+
 impl Setlist {
+    /// The setlist with every control character removed from its text (see
+    /// [`without_controls`]); setlists from the network go through this.
+    pub fn without_controls(mut self) -> Setlist {
+        let clean = |s: &mut String| *s = without_controls(s);
+        let clean_opt = |s: &mut Option<String>| {
+            if let Some(s) = s {
+                *s = without_controls(s);
+            }
+        };
+        clean(&mut self.source);
+        clean(&mut self.artist);
+        clean_opt(&mut self.venue);
+        clean_opt(&mut self.city);
+        clean_opt(&mut self.tour);
+        clean_opt(&mut self.info);
+        clean(&mut self.url);
+        for set in &mut self.sets {
+            clean(&mut set.name);
+            for song in &mut set.songs {
+                clean(&mut song.name);
+                clean_opt(&mut song.cover_of);
+                clean_opt(&mut song.guest);
+                clean_opt(&mut song.info);
+            }
+        }
+        self
+    }
+
     /// Songs in all sets.
     pub fn song_count(&self) -> usize {
         self.sets.iter().map(|s| s.songs.len()).sum()
@@ -284,6 +319,9 @@ pub fn fetch_setlist(api_key: &str, artist: &str, date: ShowDate) -> Result<Vec<
         .header("Accept", "application/json")
         .config()
         .http_status_as_error(false)
+        // The key goes to setlist.fm only: a redirect elsewhere is an error
+        // (ureq would carry the header along).
+        .max_redirects(0)
         .build()
         .call()
         .map_err(|e| net_err("setlist.fm", e))?;
@@ -323,6 +361,9 @@ pub fn fetch_setlist_by_id(api_key: &str, id: &str) -> Result<Vec<Setlist>> {
         .header("Accept", "application/json")
         .config()
         .http_status_as_error(false)
+        // The key goes to setlist.fm only: a redirect elsewhere is an error
+        // (ureq would carry the header along).
+        .max_redirects(0)
         .build()
         .call()
         .map_err(|e| net_err("setlist.fm", e))?;
@@ -458,6 +499,19 @@ mod tests {
         assert!(s.sets[0].songs[1].segue);
         assert_eq!(s.sets[1].songs[1].cover_of.as_deref(), Some("Buddy Holly"));
         assert!(parse_setlists(r#"{"code":404,"status":"Not Found"}"#).unwrap().is_empty());
+    }
+
+    #[test]
+    fn setlists_lose_terminal_escapes() {
+        let json = FM
+            .replace("Fire on the Mountain", "Fire\\u001b]52;c;ZXZpbA==\\u0007 on the\\u009b Mountain")
+            .replace("Spring 1977", "Spring\\u001b[2J 1977");
+        let s = parse_setlists(&json).unwrap().remove(0);
+        assert!(s.sets[0].songs[2].name.contains('\u{1b}'), "the test has escapes to remove");
+        let s = s.without_controls();
+        assert_eq!(s.sets[0].songs[2].name, "Fire]52;c;ZXZpbA== on the Mountain");
+        assert_eq!(s.tour.as_deref(), Some("Spring[2J 1977"));
+        assert_eq!(without_controls("line one\nline\ttwo\r"), "line one\nline\ttwo");
     }
 
     #[test]
