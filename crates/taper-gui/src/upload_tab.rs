@@ -16,11 +16,15 @@
 use std::sync::mpsc::{channel, Receiver};
 
 use super::*;
-use taper_core::online::LmaBand;
+use taper_core::online::{LmaBand, Recording};
 use taper_core::upload::lma::{Destination, LmaCheck};
 use taper_core::upload::{self, lma, policy, CloudFolder};
 
 type BandLookup = Result<Option<LmaBand>, String>;
+/// What a look for other recordings of the show was for: destination,
+/// collection, band and date.
+type SameShowKey = (Destination, String, String, String);
+type SameShow = (SameShowKey, Result<Vec<Recording>, String>);
 /// A look at a folder's files for a destination: the folder, the
 /// destination, the files sorted, the running time and the format tag.
 type Scan = (PathBuf, Destination, Result<lma::Files, String>, String, String);
@@ -43,6 +47,9 @@ pub(crate) struct UploadState {
     /// Finish an earlier upload to this identifier: send only what the
     /// item is missing (or holds a different copy of).
     resume: bool,
+    /// Recordings of the show already on archive.org, and for what.
+    pub(crate) same_show: Option<SameShow>,
+    same_show_rx: Option<Receiver<SameShow>>,
     /// The band's LMA collection and abbreviation.
     pub(crate) collection: String,
     pub(crate) abbr: String,
@@ -180,6 +187,10 @@ impl App {
             info_text,
             rights,
             policy_url: self.upload.policy_url.trim().to_string(),
+            same_show: match self.same_show_now() {
+                Some(Ok(list)) => list.clone(),
+                _ => Vec::new(),
+            },
             identifier: self.upload.identifier.trim().to_string(),
             collection: self.upload.collection.trim().to_string(),
             band: info.artist.unwrap_or_default(),
@@ -329,9 +340,114 @@ impl App {
         }
     }
 
+    /// What to look for other recordings of: once the band is looked up and
+    /// the show has a date.
+    pub(crate) fn same_show_key(&self) -> Option<SameShowKey> {
+        let band = self.show.artist.trim().to_string();
+        let (checked_for, check) = &self.upload.lma_check;
+        if *checked_for != band {
+            return None;
+        }
+        let date = self.show.info(self.current_profile(), &[], None, None).date?;
+        let collection = match (self.upload.destination, check) {
+            (Destination::Lma, LmaCheck::OnLma(c)) if *c == self.upload.collection => c.clone(),
+            (Destination::TapersSection, LmaCheck::NotOnLma) => String::new(),
+            _ => return None,
+        };
+        Some((self.upload.destination, collection, band, date.long()))
+    }
+
+    /// Look for other recordings of the show when what to look for changes.
+    fn check_same_show(&mut self, ctx: &egui::Context) {
+        if let Some(rx) = &self.upload.same_show_rx {
+            if let Ok(found) = rx.try_recv() {
+                self.upload.same_show = Some(found);
+                self.upload.same_show_rx = None;
+            }
+        }
+        let Some(key) = self.same_show_key() else { return };
+        let looked = self.upload.same_show.as_ref().is_some_and(|(k, _)| *k == key);
+        if looked || self.upload.same_show_rx.is_some() {
+            return;
+        }
+        // Tests never go online: nothing found, unless a test set a list.
+        #[cfg(test)]
+        {
+            let _ = ctx;
+            self.upload.same_show = Some((key, Ok(Vec::new())));
+            return;
+        }
+        #[allow(unreachable_code)]
+        let (tx, rx) = channel();
+        self.upload.same_show_rx = Some(rx);
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let (_, collection, band, date) = &key;
+            let found = taper_core::naming::ShowDate::parse(date).ok_or_else(|| "bad date".to_string()).and_then(|d| {
+                let c = Some(collection.as_str()).filter(|c| !c.is_empty());
+                taper_core::online::recordings_of(c, band, d).map_err(|e| e.to_string())
+            });
+            let _ = tx.send((key, found));
+            ctx.request_repaint();
+        });
+    }
+
+    /// The recordings already there, for the current show (empty while
+    /// looking or when the look failed).
+    fn same_show_now(&self) -> Option<&Result<Vec<Recording>, String>> {
+        let key = self.same_show_key()?;
+        self.upload.same_show.as_ref().filter(|(k, _)| *k == key).map(|(_, r)| r)
+    }
+
+    /// Other recordings of the show already on archive.org, with links.
+    fn same_show_list(&self, ui: &mut egui::Ui) {
+        let Some(found) = self.same_show_now() else {
+            if self.same_show_key().is_some() {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.weak("Looking for other recordings of this show on archive.org…");
+                });
+            }
+            return;
+        };
+        let id = self.upload.identifier.trim();
+        match found {
+            Err(e) => {
+                ui.colored_label(
+                    crate::theme::warn(ui),
+                    format!("Couldn't look for other recordings of this show ({e}): check the band's page."),
+                );
+            }
+            Ok(list) => {
+                let others: Vec<&Recording> = list.iter().filter(|r| r.identifier != id).collect();
+                if others.is_empty() {
+                    ui.weak("No other recordings of this show on archive.org yet.").help("upload.same_show");
+                    return;
+                }
+                ui.label(
+                    egui::RichText::new(format!("Already on archive.org from this show ({})", others.len())).strong(),
+                )
+                .help("upload.same_show");
+                for r in others {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.hyperlink_to(&r.identifier, format!("https://archive.org/details/{}", r.identifier));
+                        let mut what = r.source.clone();
+                        if !r.taper.is_empty() {
+                            what = format!("{what} (taper: {})", r.taper);
+                        }
+                        if !what.trim().is_empty() {
+                            ui.weak(what);
+                        }
+                    });
+                }
+            }
+        }
+    }
+
     fn lma_section(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         self.archive_rules(ui);
         self.poll_band();
+        self.check_same_show(ctx);
         if !self.upload.keys_loaded {
             self.upload.keys_loaded = true;
             match secrets::load_archive_keys() {
@@ -450,6 +566,7 @@ impl App {
             let item = self.lma_item();
             self.policy_notes(ui, &item);
         }
+        self.same_show_list(ui);
 
         ui.separator();
         help::section(ui, "The item", "upload.item");
@@ -509,6 +626,9 @@ impl App {
         if folder.is_none() {
             problems.push("Choose the show folder.".into());
         }
+        if self.same_show_key().is_some() && self.same_show_now().is_none() {
+            problems.push("Wait a moment: TaperTools is looking for other recordings of this show.".into());
+        }
         let rules_read = self.store.upload_rules_read >= policy::RULES_VERSION;
         if !rules_read {
             problems.push("Read archive.org's rules at the top of this section first.".into());
@@ -535,6 +655,19 @@ impl App {
             if ui.add_enabled(ready, egui::Button::new("Upload to archive.org")).help("upload.lma_run").clicked() {
                 self.start_lma_upload(ctx);
             }
+            // Changing an uploaded item's details goes through the same
+            // checks and confirmations as uploading it.
+            if ui
+                .add_enabled(ready, egui::Button::new("Update details on archive.org"))
+                .help("upload.update_details")
+                .clicked()
+            {
+                self.start_details_update(ctx);
+            }
+            let can_check = !self.upload.identifier.trim().is_empty() && folder.is_some() && !self.busy();
+            if ui.add_enabled(can_check, egui::Button::new("Check on archive.org")).help("upload.check").clicked() {
+                self.start_item_check(ctx);
+            }
             if ui.button("Check folder again").help("upload.rescan").clicked() {
                 if let Some(f) = &folder {
                     self.scan_upload_folder(f, true);
@@ -558,6 +691,24 @@ impl App {
         // Each upload is confirmed on its own.
         self.upload.confirmed.clear();
         self.start(ctx, "Upload to archive.org", move |r| {
+            if item.destination == Destination::Lma {
+                r.line(format!("Reading {}'s policy notes on archive.org again…", item.band));
+                match taper_core::online::collection_rights(&item.collection) {
+                    Ok(now) if taper_core::online::same_rights(&now, &item.rights) => {}
+                    Ok(_) => {
+                        r.line(format!(
+                            "FAILED  {}'s policy notes on archive.org have changed since you looked them up. Click \
+                             Find the band again and read them before uploading.",
+                            item.band
+                        ));
+                        return false;
+                    }
+                    Err(e) => {
+                        r.line(format!("FAILED  couldn't read the band's policy notes: {e}"));
+                        return false;
+                    }
+                }
+            }
             let mut files = files;
             if resume {
                 r.line(format!("Reading what archive.org already has of {}…", item.identifier));
@@ -660,7 +811,7 @@ impl App {
                 Ok(page) => {
                     r.line(format!(
                         "OK      uploaded {} files. The item appears at {page} once archive.org has processed it \
-                         (minutes to hours).",
+                         (minutes to hours): Check on archive.org then compares it with the folder.",
                         files.len()
                     ));
                     if item.destination == Destination::TapersSection {
@@ -676,6 +827,138 @@ impl App {
                     r.line(format!("FAILED  {e}"));
                     false
                 }
+            }
+        });
+    }
+
+    /// Bring an uploaded item's details (Show info) up to date on archive.org.
+    fn start_details_update(&mut self, ctx: &egui::Context) {
+        let keys = self.upload.keys.clone();
+        let item = self.lma_item();
+        self.upload.confirmed.clear();
+        self.start(ctx, "Update details on archive.org", move |r| {
+            let id = item.identifier.clone();
+            r.line(format!("Reading {id}'s details on archive.org…"));
+            let current = match lma::item_metadata(&id) {
+                Ok(Some(m)) => m,
+                Ok(None) => {
+                    r.line(format!("FAILED  archive.org has no item {id}: upload it first."));
+                    return false;
+                }
+                Err(e) => {
+                    r.line(format!("FAILED  {e}"));
+                    return false;
+                }
+            };
+            let changes = lma::changes(&current, &item);
+            if changes.is_empty() {
+                r.line("OK      archive.org already has these details: nothing to change.".to_string());
+                return true;
+            }
+            let short = |s: &str| {
+                let one = s.replace('\n', " / ");
+                if one.chars().count() > 80 {
+                    format!("{}…", one.chars().take(80).collect::<String>())
+                } else {
+                    one
+                }
+            };
+            for (field, old, new) in &changes {
+                let old = match old {
+                    Some(serde_json::Value::String(s)) => short(s),
+                    Some(v) => short(&v.to_string()),
+                    None => "(none)".into(),
+                };
+                r.line(format!("        {field}: {old}  →  {}", short(new)));
+            }
+            match lma::update_metadata(&keys, &id, &changes) {
+                Ok(task) => {
+                    r.line(format!(
+                        "OK      {} detail{} updated{}. https://archive.org/details/{id}",
+                        changes.len(),
+                        if changes.len() == 1 { "" } else { "s" },
+                        task.map(|t| format!(" (archive.org task {t})")).unwrap_or_default()
+                    ));
+                    true
+                }
+                Err(e) => {
+                    r.line(format!("FAILED  {e}"));
+                    false
+                }
+            }
+        });
+    }
+
+    /// Compare the item on archive.org with the folder, and say where
+    /// archive.org's work on it stands.
+    fn start_item_check(&mut self, ctx: &egui::Context) {
+        let (Some(folder), Some((_, _, Ok(files), ..))) = (self.upload_folder(), &self.upload.scan) else { return };
+        let files = files.upload.clone();
+        let keys = self.upload.keys.clone();
+        let id = self.upload.identifier.trim().to_string();
+        self.start(ctx, "Check on archive.org", move |r| {
+            r.line(format!("Reading {id} on archive.org and the folder's MD5s…"));
+            let check = match lma::check_item(&keys, &id, &folder, &files, || !r.cancelled()) {
+                Ok(Some(c)) => c,
+                Ok(None) => {
+                    r.line(format!(
+                        "FAILED  archive.org has no item {id} (yet): a new upload takes a few minutes to appear."
+                    ));
+                    return false;
+                }
+                Err(e) => {
+                    r.line(format!("FAILED  {e}"));
+                    return false;
+                }
+            };
+            r.line(format!("        {} of {} files on archive.org with the same MD5", check.same.len(), files.len()));
+            for f in &check.missing {
+                r.line(format!("        missing: {}", f.display()));
+            }
+            for f in &check.different {
+                r.line(format!("        different on archive.org (MD5): {}", f.display()));
+            }
+            if !check.only_archived.is_empty() {
+                r.line(format!("        on archive.org only: {}", check.only_archived.join(", ")));
+            }
+            if !keys.complete() {
+                r.line("        Enter your S3 keys to see archive.org's tasks on the item too.".to_string());
+            }
+            for t in check.tasks.iter().filter(|t| t.state != lma::TaskState::Done) {
+                let state = match t.state {
+                    lma::TaskState::Queued => "waiting",
+                    lma::TaskState::Running => "running",
+                    lma::TaskState::Paused => "paused by archive.org",
+                    lma::TaskState::Failed => "FAILED",
+                    lma::TaskState::Done => "done",
+                };
+                r.line(format!("        task {}: {} ({state})", t.id, t.what()));
+            }
+            r.line(format!("        Progress and logs: https://archive.org/history/{id}"));
+            let failed = check.failed();
+            if !failed.is_empty() {
+                r.line(format!(
+                    "FAILED  {} of archive.org's tasks on the item failed; its staff usually fix these. If it stays \
+                     red for days, write to info@archive.org with the item's address.",
+                    failed.len()
+                ));
+                false
+            } else if !check.complete() {
+                r.line(
+                    "FAILED  archive.org doesn't have every file as it is in the folder: tick Finish my earlier \
+                     upload and upload again (wait first if archive.org is still taking files in)."
+                        .to_string(),
+                );
+                false
+            } else if check.busy() {
+                r.line("OK      every file is there; archive.org is still working on the item.".to_string());
+                true
+            } else {
+                r.line(format!(
+                    "OK      every file is there, matching the folder{}. https://archive.org/details/{id}",
+                    if check.derived() { ", and the MP3s are made" } else { "" }
+                ));
+                true
             }
         });
     }

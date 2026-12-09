@@ -277,10 +277,15 @@ jobs:
           - { os: windows-latest, target: x86_64-pc-windows-msvc, ext: .exe }
     steps: *build-steps
 
-  # Both Mac architectures are built on one Apple Silicon runner (the Intel
-  # one cross-compiled), then joined with lipo. Full runs only.
+  # Every Mac download is built in this one job, on one Apple Silicon runner:
+  # the command-line program and the desktop app, each for both
+  # architectures (the Intel ones cross-compiled), joined with lipo. One job
+  # rather than two because macOS arm64 runners are scarce: GitHub cancels a
+  # job that waits about 15 minutes without a runner, and every extra Mac
+  # job is another chance of that (retry-no-runner.yml re-runs such jobs).
+  # Full runs only.
   macos-universal:
-    name: macOS universal binary
+    name: macOS universal builds
     needs: [changes, test-linux, test-macos, test-windows]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.full == 'true'
     runs-on: macos-latest
@@ -292,9 +297,9 @@ jobs:
           targets: aarch64-apple-darwin, x86_64-apple-darwin
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: apple-darwin-v2
+          key: apple-darwin-v3
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Build
+      - name: Build the command-line program
         env:
           MACOSX_DEPLOYMENT_TARGET: "11.0"
         run: |
@@ -333,64 +338,7 @@ jobs:
           name: taper-macos-universal
           path: universal/taper
 
-  # The desktop app for Linux and Windows. The Mac app is built by
-  # macos-universal-gui. Full runs only.
-  build-gui:
-    name: Build desktop app ${{ matrix.target }}
-    needs: [changes, test-linux, test-macos, test-windows]
-    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.full == 'true'
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # The desktop app links the system's graphics libraries at run time,
-          # so on Linux it is a glibc build (any distribution from Ubuntu 22.04 on).
-          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
-          - { os: windows-latest, target: x86_64-pc-windows-msvc, ext: .exe }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-        with:
-          toolchain: stable
-          targets: ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: gui-${{ matrix.target }}-v1
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Install ALSA headers (audio playback)
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
-      - name: Build
-        shell: bash
-        env:
-          RUSTFLAGS: ${{ runner.os == 'Windows' && '-C target-feature=+crt-static' || '' }}
-          MACOSX_DEPLOYMENT_TARGET: "11.0"
-          CMAKE_TOOLCHAIN_FILE_x86_64_pc_windows_msvc: ${{ github.workspace }}/ci/msvc-static-crt.cmake
-        run: cargo build --release --locked --target ${{ matrix.target }} -p taper-gui
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: tapertools-${{ matrix.target }}
-          path: target/${{ matrix.target }}/release/tapertools${{ matrix.ext }}
-
-  # Both Mac architectures of the desktop app on one Apple Silicon runner,
-  # joined with lipo into a universal app bundle. Full runs only.
-  macos-universal-gui:
-    name: macOS universal desktop app
-    needs: [changes, test-linux, test-macos, test-windows]
-    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.full == 'true'
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-        with:
-          toolchain: stable
-          targets: aarch64-apple-darwin, x86_64-apple-darwin
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: gui-apple-darwin-v1
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Build
+      - name: Build the desktop app
         env:
           MACOSX_DEPLOYMENT_TARGET: "11.0"
         run: |
@@ -452,12 +400,52 @@ jobs:
             universal/tapertools
             universal/TaperTools-macos-universal.zip
 
+  # The desktop app for Linux and Windows. The Mac app is built by
+  # macos-universal. Full runs only.
+  build-gui:
+    name: Build desktop app ${{ matrix.target }}
+    needs: [changes, test-linux, test-macos, test-windows]
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.full == 'true'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The desktop app links the system's graphics libraries at run time,
+          # so on Linux it is a glibc build (any distribution from Ubuntu 22.04 on).
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, ext: .exe }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: gui-${{ matrix.target }}-v1
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Install ALSA headers (audio playback)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+      - name: Build
+        shell: bash
+        env:
+          RUSTFLAGS: ${{ runner.os == 'Windows' && '-C target-feature=+crt-static' || '' }}
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
+          CMAKE_TOOLCHAIN_FILE_x86_64_pc_windows_msvc: ${{ github.workspace }}/ci/msvc-static-crt.cmake
+        run: cargo build --release --locked --target ${{ matrix.target }} -p taper-gui
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tapertools-${{ matrix.target }}
+          path: target/${{ matrix.target }}/release/tapertools${{ matrix.ext }}
+
   release:
     name: Publish release
     # A pushed v* tag, or a tag release.yml just made and passed in. Never
     # a manual run, even one started on a tag.
     if: (startsWith(github.ref, 'refs/tags/v') || inputs.tag) && github.event_name != 'workflow_dispatch'
-    needs: [build, build-full, macos-universal, build-gui, macos-universal-gui]
+    needs: [build, build-full, macos-universal, build-gui]
     runs-on: ubuntu-latest
     permissions:
       contents: write

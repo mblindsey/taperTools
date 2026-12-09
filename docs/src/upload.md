@@ -174,6 +174,11 @@ Each band's LMA collection quotes the band's permission and its wishes in
 the **Rights** section of its page. Once **Find the band** has found the
 collection, TaperTools shows these notes under it, with a link to the
 page. Read them before every upload: bands add limits over time.
+TaperTools reads the notes from the collection's live record on
+archive.org (its search, which finds the collection, can be hours or days
+behind), and reads them again just before uploading: if they changed in
+the meantime, the upload stops and asks you to click **Find the band**
+and read them again.
 
 Many notes start with a **Limited Flag** line in the LMA's shorthand.
 TaperTools spells each flag out above the notes, and acts on them:
@@ -194,6 +199,16 @@ you must confirm the show may go up: bands list their off-limits and
 commercially released dates there.
 
 ![The band's policy notes on the Upload tab: the NoSBD and LimShows flags spelled out above the notes, and the confirmations they add](images/upload-policy-notes.png)
+
+### Recordings already on archive.org {#same-show}
+
+Once the band is found and the show has a date, TaperTools looks for
+recordings of the same show already on archive.org: in the band's LMA
+collection, or for the Taper's Section, in the Taper's Section and among
+uploads on their way there. Each is listed with a link, its source and
+its taper. The LMA keeps every source of a show, but its curators remove
+copies of a recording that's already there, so when there are any you
+confirm that yours isn't one of them before uploading.
 
 ### The identifier {#identifier}
 
@@ -281,6 +296,42 @@ says so and links to the item's progress page: try again once that's
 done. The rules and the confirmations apply to every upload, finished or
 not, and archive.org only lets you add to items you uploaded yourself.
 The box clears when you change the identifier.
+
+### Fixing the details after uploading {#update-details}
+
+Found a typo in the setlist, or a missing link in the lineage, after the
+show went up? Fix it on Show info, open the Upload tab with the same
+identifier and click **Update details on archive.org**. TaperTools reads
+the item's details from archive.org, lists each one that differs (old →
+new) in the log, and changes only those: the title, creator, date, venue,
+city, source, lineage, taper, transferer, description (the setlist, or the
+info file for the Taper's Section) and notes. A detail left empty on Show
+info stays as it is on archive.org.
+
+The identifier, the collection and the media type never change from
+here: moving an item between collections is for the LMA's curators. The
+same checks and confirmations as an upload apply, since the details are
+what the band's rules are about. If someone changed a detail on
+archive.org in the meantime, archive.org refuses the update rather than
+lose their change: click it again to see the new state. archive.org only
+lets you change items you uploaded.
+
+### Checking an item on archive.org {#check-item}
+
+**Check on archive.org** compares the item named by the identifier with
+the show folder, file by file and MD5 by MD5, and lists what archive.org
+is doing with it: taking files in, making the MP3s and other copies, or a
+task that failed. Use it a while after an upload (or any time later, for
+any show you uploaded) to make sure archive.org has every file exactly as
+it is on your disk. With your S3 keys entered it also shows archive.org's
+tasks on the item, and the log links to the item's progress page.
+
+- **Every file is there, matching the folder**: nothing more to do.
+- **Missing or different files**: tick [Finish my earlier
+  upload](#finish-upload) and upload again.
+- **A task failed**: archive.org's staff usually fix these by themselves;
+  if it stays failed for days, write to `info@archive.org` with the
+  item's address.
 
 ## Copy to a folder, drive or cloud folder {#copy}
 

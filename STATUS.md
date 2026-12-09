@@ -82,14 +82,16 @@ There are no GitHub issues yet; the IDs below are from the review triage.
   is nothing else to install.
 - **Releases on a version bump** to main; `v0.x` are pre-releases; never
   retag.
-- **Mac builds on one Apple Silicon job each** (CLI and desktop app):
-  `macos-latest` builds both `aarch64` and `x86_64` (cross-compiled),
-  then lipo, bundle, codesign and zip in the same job. No Intel runners,
+- **Mac builds in one Apple Silicon job** (CLI and desktop app together,
+  to need fewer of the scarce runners): `macos-latest` builds both
+  `aarch64` and `x86_64` (cross-compiled), then lipo, bundle, codesign
+  and zip in the same job. No Intel runners,
   which GitHub is phasing out. PRs run a fast lane; the full matrix runs
   on main, tags, releases, `workflow_dispatch` and PRs touching build or
   CI files (see CLAUDE.md, "CI rules"). Trade-off: a release again
-  waits on the Apple Silicon queue that delayed 0.1.8; if that recurs,
-  re-run the release's CI run rather than moving back to Intel.
+  waits on the Apple Silicon queue that delayed 0.1.8 and 0.1.12;
+  `retry-no-runner.yml` re-runs jobs that got no runner (up to 6
+  attempts), rather than moving back to Intel.
 - **D4 left as is** (#51): every source file is written once, so the
   disc import free-space check is right.
 - **CI skips by job-level `if:`, not paths filters**: a `changes` job

@@ -365,6 +365,11 @@ taper torrent create flac16 -t https://tracker.example/announce --private
    rips are refused, and each upload confirms what can't be checked.
    archive.org checks every file's MD5 as it arrives, and an upload that
    stopped partway can be finished, sending only what is missing.
+   The band's notes are read fresh before each upload, and recordings of
+   the same show already on archive.org are listed to avoid duplicates.
+   **Check on archive.org** later compares the item with the folder, MD5
+   by MD5, and shows whether archive.org has made the MP3s; **Update
+   details on archive.org** fixes an uploaded item's details from Show info.
 7. **CD extraction and desktop integration** (done): secure ripping of live
    recordings from CD-R and CD-RW (`taper rip`, Tools › Rip a CD): two
    reads and re-reads, C2 error pointers, read offset correction, slower
@@ -414,6 +419,12 @@ downloads carry; its builds are kept as
 downloads under the run's **Artifacts**, so you can try them. To build
 everything for another branch, run
 `gh workflow run ci.yml --ref <branch>` (this never publishes a release).
+
+When GitHub has no macOS runner free, it cancels the waiting job after
+about 15 minutes. `.github/workflows/retry-no-runner.yml` then re-runs the
+failed jobs by itself (only when every failed job got no runner, never
+after a real failure, and at most 6 attempts in all), for pull requests,
+`main` and releases alike; see [TESTING.md](TESTING.md).
 
 Contributors (and Claude) should follow the project rules in
 [CLAUDE.md](CLAUDE.md). [SPEC.md](SPEC.md) says what TaperTools does, what's

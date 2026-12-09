@@ -1220,6 +1220,8 @@ use taper_core::upload::lma::{Destination, LmaCheck};
 fn uploads_follow_the_archives_and_the_bands_rules() {
     let dir = tempfile::tempdir().unwrap();
     let mut h = app();
+    // Tall enough for the whole archive.org section.
+    h.set_size(egui::vec2(1360.0, 1300.0));
     h.state_mut().store.upload_rules_read = 0;
     upload_show(&mut h, dir.path(), "hp2024-09-20.aud.rivers.flac16");
     found_on_lma(&mut h, "Limited Flag: NoSBD + LimShows. Off limits: 2024-09-20 (live album).");
@@ -1259,6 +1261,46 @@ fn uploads_follow_the_archives_and_the_bands_rules() {
         click(&mut h, c);
     }
     assert!(upload_enabled(&h), "{:?}", h.state().lma_item().problems());
+}
+
+/// Recordings of the show already on archive.org are listed, and the
+/// uploader must confirm theirs isn't a copy of one.
+#[test]
+fn recordings_already_there_are_listed_and_confirmed() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = app();
+    // Tall enough for the whole archive.org section.
+    h.set_size(egui::vec2(1360.0, 1300.0));
+    h.state_mut().store.upload_rules_read = taper_core::upload::policy::RULES_VERSION;
+    upload_show(&mut h, dir.path(), "hp2024-09-20.aud.rivers.flac16");
+    found_on_lma(&mut h, "Audience tapes welcome.");
+    h.get_by_label("No other recordings of this show on archive.org yet.");
+    let base = h.state().lma_item().confirmations().len();
+    let key = h.state().same_show_key().unwrap();
+    h.state_mut().upload.same_show = Some((
+        key,
+        Ok(vec![taper_core::online::Recording {
+            identifier: "hp2024-09-20.sbd.flac16".into(),
+            source: "SBD > DAT".into(),
+            taper: "Lee Marsh".into(),
+        }]),
+    ));
+    h.run();
+    h.get_by_label("Already on archive.org from this show (1)");
+    assert!(!h.get_by_label("Check on archive.org").accesskit_node().is_disabled());
+    h.get_by_label("hp2024-09-20.sbd.flac16");
+    h.get_by_label_contains("taper: Lee Marsh");
+    let statements = h.state().lma_item().confirmations();
+    assert_eq!(statements.len(), base + 1);
+    let update_enabled =
+        |h: &Harness<'static, App>| !h.get_by_label("Update details on archive.org").accesskit_node().is_disabled();
+    for c in &statements {
+        assert!(!upload_enabled(&h));
+        assert!(!update_enabled(&h), "details can't change without the confirmations");
+        click(&mut h, c);
+    }
+    assert!(upload_enabled(&h), "{:?}", h.state().lma_item().problems());
+    assert!(update_enabled(&h));
 }
 
 /// Only a collection named like the band is used; the closest one needs
@@ -1319,6 +1361,17 @@ fn docs_upload_pictures() {
          Archive: \"Audience tapes are fine, no soundboards please. Please don't post 2023-12-31: it's coming \
          out as a live album.\" Policy: audience taping is welcome from the taper section at all shows.",
     );
+    // Another taper's recording of the show is already there.
+    let key = h.state().same_show_key().unwrap();
+    h.state_mut().upload.same_show = Some((
+        key,
+        Ok(vec![taper_core::online::Recording {
+            identifier: "hp2024-09-20.aud.marsh.flac24".into(),
+            source: "Neumann KM184 > Zoom F6".into(),
+            taper: "Lee Marsh".into(),
+        }]),
+    ));
+    h.run();
     h.hover_at(egui::pos2(1270.0, 1290.0));
     h.run();
     let top = |h: &Harness<'static, App>, label: &str| h.get_by_label(label).rect().top() as u32;

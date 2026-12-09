@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### CI: jobs that got no runner are re-run by themselves
+- When GitHub cancels a job because no runner took it (this keeps
+  happening to the macOS Apple Silicon runners, and 0.1.12 took five
+  tries to publish), the new `retry-no-runner.yml` workflow re-runs the
+  failed jobs, on pull requests, `main` and releases. It re-runs only
+  when every failed job got no runner, never after a real failure, and
+  stops after 6 attempts.
+- The Mac command-line program and desktop app now build in one job, so a
+  full build needs one fewer Mac runner.
+
 ### Upload: verified files, and finishing an upload that stopped
 Ideas from archive.org's own `ia` tool and developer documentation:
 
@@ -17,6 +27,33 @@ Ideas from archive.org's own `ia` tool and developer documentation:
   and stop instead of retrying when archive.org's spam filter refuses.
 - The deprecated `year` field is no longer sent: archive.org reads the
   year from `date`.
+
+### Upload: the band's latest policy notes, and recordings already there
+- **Find the band** reads the band's policy notes from its collection's
+  live record (archive.org's search can be days behind), and the upload
+  reads them again first: if they changed, it stops and asks you to read
+  them again.
+- The Upload tab lists recordings of the same show already on
+  archive.org (in the band's LMA collection, or in the Taper's Section),
+  and asks you to confirm yours isn't a copy of one: the LMA removes
+  duplicates.
+- When archive.org asks TaperTools to slow down (429 or 503 with
+  `Retry-After`), lookups wait as long as it asks (up to two minutes) and
+  try again, as archive.org's guidelines for automated tools ask.
+
+### Upload: check an item on archive.org
+**Check on archive.org** compares an uploaded item with the show folder,
+file by file and MD5 by MD5, and shows archive.org's tasks on it (taking
+files in, making the MP3s, anything that failed), with a link to the
+item's progress page.
+
+### Upload: fix an item's details after uploading
+**Update details on archive.org** brings an uploaded item's title, date,
+venue, source, lineage, taper, setlist and notes up to date with Show
+info, changing only what differs (archive.org's Metadata Write API, with
+each old value checked first so nobody else's change is lost). The
+identifier and collection never change, and the upload's checks and
+confirmations apply.
 
 ### Progress windows with time left
 Every long job now opens a progress window: the step it's on, a percent

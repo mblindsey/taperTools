@@ -22,6 +22,25 @@ gh workflow run ci.yml --ref <branch>
 
 A run started this way never publishes a release.
 
+GitHub's macOS (Apple silicon) runners are often busy, and a job that
+waits about 15 minutes without one is cancelled ("The job was not
+acquired by Runner"), which fails the run though nothing is wrong.
+`.github/workflows/retry-no-runner.yml` re-runs such a run's failed jobs
+by itself, when a CI or Release run ends and again every 15 minutes,
+using `ci/retry-no-runner.sh`. It re-runs only when every job that failed
+or was cancelled got no runner, so a failing test is never re-run; it
+stops after 6 attempts in all; and it leaves a run that a newer one
+replaces (a pull request with newer commits, or `main` after a later
+merge). Release runs are retried up to the cap. To see what it would do
+with a past run, without re-running anything:
+
+```sh
+GH_REPO=mblindsey/tapertools RUN_ID=<run id> DRY_RUN=1 ci/retry-no-runner.sh
+```
+
+All the Mac downloads are built in one job (`macos-universal`), so a full
+run needs two Mac runners (tests and builds) rather than three.
+
 The repository is public, so the runs cost nothing. No test needs a real
 recording, a disc drive or a disc: the audio is generated as the tests run,
 and stand-ins take the place of drives and discs.

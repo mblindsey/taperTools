@@ -139,6 +139,9 @@ pub struct Item {
     /// where else it says so; Taper's Section only). It goes in the notes,
     /// for the LMA's admins.
     pub policy_url: String,
+    /// Other recordings of this show already on archive.org (see
+    /// [`crate::online::recordings_of`]); this item itself left out.
+    pub same_show: Vec<crate::online::Recording>,
 }
 
 impl Item {
@@ -313,6 +316,15 @@ impl Item {
                     self.band.trim()
                 ));
             }
+        }
+        let others = self.same_show.iter().filter(|r| r.identifier != self.identifier).count();
+        if others > 0 {
+            c.push(format!(
+                "archive.org already has {others} recording{} of this show (listed above): this one isn't a copy of \
+                 {}.",
+                if others == 1 { "" } else { "s" },
+                if others == 1 { "it" } else { "any of them" }
+            ));
         }
         c
     }
@@ -521,11 +533,7 @@ pub fn identifier_taken(identifier: &str) -> Result<bool> {
         return Err(Error::msg(format!("{identifier:?} isn't a valid archive.org identifier")));
     }
     let url = format!("https://archive.org/metadata/{identifier}");
-    let mut resp = agent(Some(Duration::from_secs(20))).get(&url).call().map_err(|e| net_err("archive.org", e))?;
-    if resp.status() != 200 {
-        return Err(Error::msg(format!("archive.org answered {}", resp.status())));
-    }
-    let body = resp.body_mut().read_to_string().map_err(|e| net_err("archive.org", e))?;
+    let body = crate::online::archive_get(&url, |a, url| a.get(url).call())?;
     Ok(taken_from_metadata(&body))
 }
 
@@ -553,11 +561,7 @@ pub fn item_files(identifier: &str) -> Result<Option<Vec<ArchivedFile>>> {
         return Err(Error::msg(format!("{identifier:?} isn't a valid archive.org identifier")));
     }
     let url = format!("https://archive.org/metadata/{identifier}");
-    let mut resp = agent(Some(Duration::from_secs(30))).get(&url).call().map_err(|e| net_err("archive.org", e))?;
-    if resp.status() != 200 {
-        return Err(Error::msg(format!("archive.org answered {}", resp.status())));
-    }
-    let body = resp.body_mut().read_to_string().map_err(|e| net_err("archive.org", e))?;
+    let body = crate::online::archive_get(&url, |a, url| a.get(url).call())?;
     Ok(originals_from_metadata(&body))
 }
 
@@ -589,24 +593,12 @@ pub fn files_in_progress(keys: &Keys, identifier: &str) -> Result<usize> {
         return Err(Error::msg(format!("{identifier:?} isn't a valid archive.org identifier")));
     }
     let url = format!("https://archive.org/services/tasks.php?identifier={identifier}&catalog=1&summary=0");
-    let mut resp = agent(Some(Duration::from_secs(30)))
-        .get(&url)
-        .header("authorization", keys.header())
-        .call()
-        .map_err(|e| net_err("archive.org", e))?;
-    if resp.status() != 200 {
-        return Err(Error::msg(format!("archive.org's task list answered {}", resp.status())));
-    }
-    let body = resp.body_mut().read_to_string().map_err(|e| net_err("archive.org", e))?;
+    let body = crate::online::archive_get(&url, |a, url| a.get(url).header("authorization", keys.header()).call())?;
     Ok(ingest_tasks(&body))
 }
 
 fn ingest_tasks(json: &str) -> usize {
-    let v: serde_json::Value = serde_json::from_str(json).unwrap_or_default();
-    v["value"]["catalog"]
-        .as_array()
-        .map(|a| a.iter().filter(|t| t["cmd"].as_str() == Some("archive.php")).count())
-        .unwrap_or(0)
+    parse_tasks(json).iter().filter(|t| t.cmd == "archive.php" && t.state != TaskState::Done).count()
 }
 
 /// What finishing an earlier upload does with the folder's files.
@@ -662,6 +654,262 @@ pub fn plan_resume(
 /// A folder file's name in the item: its relative path with `/`.
 fn archive_name(f: &Path) -> String {
     f.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/")
+}
+
+/// Where a task archive.org runs on an item stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TaskState {
+    Queued,
+    Running,
+    /// Paused by archive.org's staff.
+    Paused,
+    /// Failed ("red"): archive.org's staff look at these.
+    Failed,
+    Done,
+}
+
+/// A task archive.org runs on an item: taking files in (`archive.php`),
+/// making the MP3s and other copies (`derive.php`), and so on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Task {
+    pub id: u64,
+    pub cmd: String,
+    pub state: TaskState,
+}
+
+impl Task {
+    /// The task in plain words.
+    pub fn what(&self) -> &str {
+        match self.cmd.as_str() {
+            "archive.php" => "taking in files",
+            "derive.php" => "making the MP3s and other copies",
+            "modify_xml.php" => "updating the details",
+            "delete.php" => "deleting",
+            "bup.php" => "backing up",
+            "fixer.php" => "repairs",
+            other => other,
+        }
+    }
+}
+
+/// The item's tasks (waiting, running or failed, then the most recent
+/// finished ones), from the Tasks API.
+pub fn item_tasks(keys: &Keys, identifier: &str) -> Result<Vec<Task>> {
+    if !is_identifier(identifier) {
+        return Err(Error::msg(format!("{identifier:?} isn't a valid archive.org identifier")));
+    }
+    let url = format!(
+        "https://archive.org/services/tasks.php?identifier={identifier}&catalog=1&history=1&summary=0&limit=50"
+    );
+    let body = crate::online::archive_get(&url, |a, url| a.get(url).header("authorization", keys.header()).call())?;
+    Ok(parse_tasks(&body))
+}
+
+fn parse_tasks(json: &str) -> Vec<Task> {
+    let v: serde_json::Value = serde_json::from_str(json).unwrap_or_default();
+    let row = |t: &serde_json::Value, history: bool| {
+        let id = t["task_id"].as_u64().or_else(|| t["task_id"].as_str()?.parse().ok()).unwrap_or(0);
+        let state = if t["color"].as_str() == Some("red") || t["status"].as_str() == Some("error") {
+            TaskState::Failed
+        } else if history {
+            TaskState::Done
+        } else {
+            match t["status"].as_str() {
+                Some("running") => TaskState::Running,
+                Some("paused") => TaskState::Paused,
+                _ => TaskState::Queued,
+            }
+        };
+        Some(Task { id, cmd: t["cmd"].as_str()?.to_string(), state })
+    };
+    let list = |k: &str, history: bool| -> Vec<Task> {
+        v["value"][k].as_array().map(|a| a.iter().filter_map(|t| row(t, history)).collect()).unwrap_or_default()
+    };
+    let mut tasks = list("catalog", false);
+    tasks.extend(list("history", true));
+    tasks
+}
+
+/// How an item on archive.org compares with the show folder.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ItemCheck {
+    /// On archive.org with the same MD5.
+    pub same: Vec<PathBuf>,
+    /// Not on archive.org (yet).
+    pub missing: Vec<PathBuf>,
+    /// On archive.org with another MD5.
+    pub different: Vec<PathBuf>,
+    /// In the item but not in the folder.
+    pub only_archived: Vec<String>,
+    /// The item's tasks: see [`item_tasks`].
+    pub tasks: Vec<Task>,
+}
+
+impl ItemCheck {
+    /// Whether archive.org has every file, unchanged.
+    pub fn complete(&self) -> bool {
+        self.missing.is_empty() && self.different.is_empty()
+    }
+
+    /// Whether archive.org is still working on the item.
+    pub fn busy(&self) -> bool {
+        self.tasks.iter().any(|t| matches!(t.state, TaskState::Queued | TaskState::Running | TaskState::Paused))
+    }
+
+    /// The tasks that failed.
+    pub fn failed(&self) -> Vec<&Task> {
+        self.tasks.iter().filter(|t| t.state == TaskState::Failed).collect()
+    }
+
+    /// Whether archive.org has made the MP3s and other copies.
+    pub fn derived(&self) -> bool {
+        self.tasks.iter().any(|t| t.cmd == "derive.php" && t.state == TaskState::Done)
+    }
+}
+
+/// Compare an uploaded item with the show folder, file by file and MD5 by
+/// MD5, and read where archive.org's work on it stands. `None` when there
+/// is no such item.
+pub fn check_item(
+    keys: &Keys,
+    identifier: &str,
+    folder: &Path,
+    files: &[PathBuf],
+    keep_going: impl Fn() -> bool,
+) -> Result<Option<ItemCheck>> {
+    let Some(archived) = item_files(identifier)? else { return Ok(None) };
+    let plan = plan_resume(folder, files, &archived, keep_going)?;
+    let tasks = if keys.complete() { item_tasks(keys, identifier)? } else { Vec::new() };
+    Ok(Some(ItemCheck {
+        same: plan.already,
+        missing: plan.send.into_iter().filter(|f| !plan.replace.contains(f)).collect(),
+        different: plan.replace,
+        only_archived: plan.only_archived,
+        tasks,
+    }))
+}
+
+/// The details TaperTools may change on an uploaded item: the show's
+/// description, never where it lives (`mediatype`, `collection`) or its
+/// identifier, and not `runtime`, which archive.org measures itself.
+pub const EDITABLE: &[&str] = &[
+    "title",
+    "creator",
+    "date",
+    "venue",
+    "coverage",
+    "source",
+    "lineage",
+    "taper",
+    "transferer",
+    "description",
+    "notes",
+];
+
+/// One detail that differs: field, archive.org's value (`None` when the
+/// item has none) and the show's.
+pub type Change = (String, Option<serde_json::Value>, String);
+
+/// An item's details (`metadata`) as archive.org has them now; `None`
+/// when there is no such item.
+pub fn item_metadata(identifier: &str) -> Result<Option<serde_json::Map<String, serde_json::Value>>> {
+    if !is_identifier(identifier) {
+        return Err(Error::msg(format!("{identifier:?} isn't a valid archive.org identifier")));
+    }
+    let url = format!("https://archive.org/metadata/{identifier}");
+    let body = crate::online::archive_get(&url, |a, url| a.get(url).call())?;
+    if !taken_from_metadata(&body) {
+        return Ok(None);
+    }
+    let v: serde_json::Value = serde_json::from_str(&body).map_err(|e| net_err("archive.org answer", e))?;
+    Ok(v.get("metadata").and_then(|m| m.as_object()).cloned().or_else(|| Some(Default::default())))
+}
+
+/// The [`EDITABLE`] details where the item and the show differ. A detail
+/// the show leaves empty is left as it is on archive.org.
+pub fn changes(current: &serde_json::Map<String, serde_json::Value>, item: &Item) -> Vec<Change> {
+    let wanted = item.metadata();
+    let text = |v: &serde_json::Value| match v {
+        serde_json::Value::String(s) => s.clone(),
+        serde_json::Value::Array(a) => a.iter().filter_map(|v| v.as_str()).collect::<Vec<_>>().join("\n"),
+        other => other.to_string(),
+    };
+    let norm = |s: &str| s.replace("\r\n", "\n").trim().to_string();
+    EDITABLE
+        .iter()
+        .filter_map(|f| {
+            let new = wanted.iter().filter(|(k, _)| k == f).map(|(_, v)| v.as_str()).collect::<Vec<_>>().join("\n");
+            if new.trim().is_empty() {
+                return None;
+            }
+            let old = current.get(*f);
+            (old.map(|o| norm(&text(o))) != Some(norm(&new))).then(|| (f.to_string(), old.cloned(), new))
+        })
+        .collect()
+}
+
+/// The JSON Patch for `changes`: each replaced value is tested first, so
+/// a detail someone changed meanwhile makes archive.org refuse the patch
+/// instead of losing their change.
+pub fn patch(changes: &[Change]) -> serde_json::Value {
+    let mut ops = Vec::new();
+    for (field, old, new) in changes {
+        let path = format!("/{field}");
+        match old {
+            Some(old) => {
+                ops.push(serde_json::json!({"op": "test", "path": path, "value": old}));
+                ops.push(serde_json::json!({"op": "replace", "path": path, "value": new}));
+            }
+            None => ops.push(serde_json::json!({"op": "add", "path": path, "value": new})),
+        }
+    }
+    serde_json::Value::Array(ops)
+}
+
+/// Change an item's details with archive.org's Metadata Write API. Returns
+/// archive.org's task number (the change shows at once, and is written
+/// shortly after).
+pub fn update_metadata(keys: &Keys, identifier: &str, changes: &[Change]) -> Result<Option<u64>> {
+    update_metadata_at("https://archive.org", keys, identifier, changes)
+}
+
+fn update_metadata_at(base: &str, keys: &Keys, identifier: &str, changes: &[Change]) -> Result<Option<u64>> {
+    if !keys.complete() {
+        return Err(Error::msg("Enter your archive.org S3 keys first."));
+    }
+    if !is_identifier(identifier) {
+        return Err(Error::msg(format!("{identifier:?} isn't a valid archive.org identifier")));
+    }
+    if changes.iter().any(|(f, ..)| !EDITABLE.contains(&f.as_str())) {
+        return Err(Error::msg("only the show's details can be changed"));
+    }
+    if changes.is_empty() {
+        return Ok(None);
+    }
+    let body = patch(changes).to_string();
+    let url = format!("{base}/metadata/{identifier}");
+    let mut resp = agent(Some(Duration::from_secs(60)))
+        .post(&url)
+        .header("authorization", keys.header())
+        .send_form([("-target", "metadata"), ("-patch", body.as_str())])
+        .map_err(|e| net_err("archive.org", e))?;
+    let status = resp.status().as_u16();
+    let text = resp.body_mut().read_to_string().unwrap_or_default();
+    let v: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+    if v["success"].as_bool() == Some(true) {
+        return Ok(v["task_id"].as_u64());
+    }
+    let error = v["error"].as_str().unwrap_or_default();
+    if error.starts_with("no changes") {
+        return Ok(None);
+    }
+    Err(Error::msg(match (status, error) {
+        (401 | 403, _) => "archive.org refused: these keys can't change that item (is it yours?)".to_string(),
+        (429, _) => "archive.org is busy: try again in a few minutes".to_string(),
+        (_, e) if e.contains("test") => "someone changed the item's details meanwhile: check again, then update".into(),
+        (_, "") => format!("archive.org answered {status}"),
+        (_, e) => format!("archive.org: {}", e.chars().take(300).collect::<String>()),
+    }))
 }
 
 /// Whether archive.org's upload queue is too busy for this account now.
@@ -1238,6 +1486,91 @@ mod tests {
             .to_string();
         assert!(e.contains("S3 keys") && !e.contains("SK"), "{e}");
         server.join().unwrap();
+    }
+
+    #[test]
+    fn recordings_already_there_must_be_confirmed() {
+        let rec =
+            |id: &str| crate::online::Recording { identifier: id.into(), source: String::new(), taper: String::new() };
+        let base = item().confirmations().len();
+        // The item itself (finishing an upload) doesn't count.
+        let own = Item { same_show: vec![rec("gd1977-05-08.sbd.miller.flac16")], ..item() };
+        assert_eq!(own.confirmations().len(), base);
+        let two =
+            Item { same_show: vec![rec("gd1977-05-08.sbd.hicks.flac16"), rec("gd77-05-08.aud.x.shnf")], ..item() };
+        let c = two.confirmations();
+        assert_eq!(c.len(), base + 1);
+        assert!(c.last().unwrap().contains("2 recordings"), "{c:?}");
+    }
+
+    #[test]
+    fn reads_an_items_tasks() {
+        let json = r#"{"success":true,"value":{
+            "catalog":[{"task_id":11,"cmd":"archive.php","status":"running"},
+                       {"task_id":"12","cmd":"derive.php","status":"queued"},
+                       {"task_id":13,"cmd":"derive.php","status":"error","color":"red"}],
+            "history":[{"task_id":9,"cmd":"archive.php","status":null}]}}"#;
+        let tasks = parse_tasks(json);
+        let states: Vec<_> = tasks.iter().map(|t| (t.id, t.state)).collect();
+        assert_eq!(
+            states,
+            [(11, TaskState::Running), (12, TaskState::Queued), (13, TaskState::Failed), (9, TaskState::Done)]
+        );
+        assert_eq!(tasks[1].what(), "making the MP3s and other copies");
+        let check = ItemCheck { tasks, ..Default::default() };
+        assert!(check.busy() && !check.derived());
+        assert_eq!(check.failed().len(), 1);
+        assert_eq!(ingest_tasks(json), 1);
+        let done = ItemCheck {
+            tasks: parse_tasks(r#"{"value":{"history":[{"task_id":1,"cmd":"derive.php"}]}}"#),
+            ..Default::default()
+        };
+        assert!(done.derived() && !done.busy());
+    }
+
+    #[test]
+    fn details_changes_are_tested_patches_of_the_shows_fields() {
+        let current = serde_json::json!({
+            "identifier": "gd1977-05-08.sbd.miller.flac16",
+            "collection": ["GratefulDead", "etree"],
+            "title": item().title(),
+            "source": "SBD > Reel",
+            "notes": ["old note"],
+            "runtime": "2:30:00",
+        });
+        let current = current.as_object().unwrap();
+        let c = changes(current, &item());
+        let fields: Vec<&str> = c.iter().map(|(f, ..)| f.as_str()).collect();
+        assert!(!fields.contains(&"title"), "unchanged: {fields:?}");
+        assert!(fields.contains(&"source") && fields.contains(&"date") && fields.contains(&"creator"), "{fields:?}");
+        assert!(!fields.iter().any(|f| ["collection", "mediatype", "identifier", "runtime"].contains(f)));
+        let p = patch(&c);
+        let ops = p.as_array().unwrap();
+        let source = ops.iter().position(|o| o["path"] == "/source").unwrap();
+        assert_eq!(ops[source]["op"], "test");
+        assert_eq!(ops[source]["value"], "SBD > Reel");
+        assert_eq!(ops[source + 1]["op"], "replace");
+        assert!(ops.iter().any(|o| o["path"] == "/date" && o["op"] == "add"));
+    }
+
+    #[test]
+    fn sends_details_changes_with_the_keys() {
+        let answer = r#"{"success":true,"task_id":42,"log":"x"}"#;
+        let ok: &'static str = Box::leak(
+            format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{answer}", answer.len())
+                .into_boxed_str(),
+        );
+        let (base, server) = fake_archive(vec![ok]);
+        let keys = Keys { access: "AK".into(), secret: "SK".into() };
+        let c = vec![("notes".to_string(), None, "New note".to_string())];
+        assert_eq!(update_metadata_at(&base, &keys, "gd77-05-08.flac16", &c).unwrap(), Some(42));
+        let seen = server.join().unwrap();
+        let req = seen[0].to_ascii_lowercase();
+        assert!(req.starts_with("post /metadata/gd77-05-08.flac16 "), "{req}");
+        assert!(req.contains("authorization: low ak:sk"));
+        assert!(req.contains("-target=metadata"), "{req}");
+        let bad = vec![("collection".to_string(), None, "other".to_string())];
+        assert!(update_metadata_at(&base, &keys, "gd77-05-08.flac16", &bad).is_err());
     }
 
     #[test]
