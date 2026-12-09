@@ -116,15 +116,20 @@ fn format_from_wav_header(h: &[u8]) -> Option<PcmFormat> {
 /// Bytes of decoded PCM a reader hands over at a time.
 const CHUNK_BYTES: usize = 1 << 16;
 
+/// The highest sample rate TTA can store (its header field is 23 bits).
+const TTA_MAX_RATE: u32 = 0x7F_FFFF;
+
 // ---------------------------------------------------------------- Shorten
 
 /// The most verbatim (stored header) bytes kept from a Shorten file. The WAV
 /// header is at the start and is all that is used.
 const SHN_VERBATIM_KEEP: usize = 1 << 20;
 
-/// The most samples one channel may run ahead of the others while decoding.
-/// Blocks arrive one channel at a time; a damaged stream that keeps feeding
-/// one channel must not grow memory without end.
+/// The most samples held back while decoding, waiting for the other
+/// channels to catch up (all channels together). Blocks arrive one channel
+/// at a time, so a real file holds at most a block per channel; a damaged
+/// or crafted stream that keeps feeding some channels (changing the block
+/// size partway through a round, say) must not grow memory without end.
 const SHN_MAX_SKEW: usize = 1 << 24;
 
 /// Decode a Shorten stream block by block, calling `on_frames` with each run
@@ -138,6 +143,8 @@ fn shn_walk(
 ) -> std::result::Result<crate::shorten::StreamInfo, String> {
     use crate::shorten::Event;
     let mut queues: Vec<VecDeque<i32>> = Vec::new();
+    // Samples in all the queues together.
+    let mut queued = 0usize;
     let mut inter = Vec::new();
     let mut failed = None;
     let (info, _) = crate::shorten::walk(bytes, None, |ev| match ev {
@@ -151,10 +158,10 @@ fn shn_walk(
             true
         }
         Event::Block { channel, samples } => {
-            let q = &mut queues[channel];
-            q.extend(samples);
-            if q.len() > SHN_MAX_SKEW {
-                failed = Some("one channel runs far ahead of the others");
+            queues[channel].extend(samples);
+            queued += samples.len();
+            if queued > SHN_MAX_SKEW {
+                failed = Some("channels run far ahead of each other");
                 return false;
             }
             // Blocks come channel by channel: a frame is whole once the
@@ -169,6 +176,7 @@ fn shn_walk(
                     inter.push(q.pop_front().unwrap_or(0));
                 }
             }
+            queued -= n * queues.len();
             on_frames(&inter)
         }
     })?;
@@ -578,13 +586,20 @@ impl LegacyWriter {
         let ok = match codec {
             LegacyCodec::Shn => matches!(format.bits_per_sample, 8 | 16),
             LegacyCodec::Ape => matches!(format.bits_per_sample, 8 | 16 | 24) && format.channels <= 2,
-            LegacyCodec::Tta => matches!(format.bits_per_sample, 16 | 24) && format.channels <= 6,
+            // TTA's frame length comes from the sample rate, which it caps at
+            // 8,388,607 Hz: above that a frame would never fill, and all the
+            // audio would pile up in memory before the encoder refused it.
+            LegacyCodec::Tta => {
+                matches!(format.bits_per_sample, 16 | 24) && format.channels <= 6 && format.sample_rate <= TTA_MAX_RATE
+            }
         };
         if !ok {
             let name = match codec {
                 LegacyCodec::Shn => "Shorten supports 8- and 16-bit audio only",
                 LegacyCodec::Ape => "Monkey's Audio output supports 8/16/24-bit mono or stereo only",
-                LegacyCodec::Tta => "TTA output supports 16- and 24-bit audio with up to 6 channels only",
+                LegacyCodec::Tta => {
+                    "TTA output supports 16- and 24-bit audio with up to 6 channels, at up to 8,388,607 Hz, only"
+                }
             };
             return Err(Error::format(path, format!("{name} (input is {format})")));
         }
@@ -961,6 +976,80 @@ fn crc32(data: &[u8]) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Shorten's bitstream, written the way its reader takes it.
+    #[derive(Default)]
+    struct ShnBits {
+        bits: Vec<bool>,
+    }
+
+    impl ShnBits {
+        fn uvar(&mut self, nbin: u32, v: u32) {
+            self.bits.extend(std::iter::repeat(false).take((v >> nbin) as usize));
+            self.bits.push(true);
+            self.bits.extend((0..nbin).rev().map(|i| v >> i & 1 != 0));
+        }
+        fn ulong(&mut self, v: u32) {
+            let n = 32 - v.leading_zeros();
+            self.uvar(2, n);
+            self.uvar(n, v);
+        }
+        fn bytes(&self) -> Vec<u8> {
+            let mut out = b"ajkg\x02".to_vec();
+            for c in self.bits.chunks(8) {
+                out.push(c.iter().enumerate().fold(0u8, |b, (i, &on)| b | (on as u8) << (7 - i)));
+            }
+            out.resize(out.len() + 8, 0);
+            out
+        }
+    }
+
+    /// A stream that changes its block size partway through each round, so
+    /// all but the last channel get a whole block and the last one a single
+    /// sample: memory for the waiting samples must stay bounded overall,
+    /// not just per channel (that still allowed about 4 GB).
+    #[test]
+    fn tta_refuses_rates_it_cannot_store() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("x.tta");
+        let ok = PcmFormat { sample_rate: 192_000, channels: 2, bits_per_sample: 24, float: false };
+        assert!(LegacyWriter::create(&p, LegacyCodec::Tta, ok, &LegacyOptions::default()).is_ok());
+        let too_fast = PcmFormat { sample_rate: TTA_MAX_RATE + 1, ..ok };
+        let e = LegacyWriter::create(&p, LegacyCodec::Tta, too_fast, &LegacyOptions::default()).err().unwrap();
+        assert!(e.to_string().contains("8,388,607 Hz"), "{e}");
+    }
+
+    #[test]
+    fn shorten_channels_running_apart_are_refused() {
+        const ZERO: u32 = 8;
+        const BLOCKSIZE: u32 = 5;
+        const QUIT: u32 = 4;
+        let mut b = ShnBits::default();
+        for v in [5, 64, 65536, 0, 0, 0] {
+            b.ulong(v); // s16, 64 channels, 65536 a block, no LPC, no means, no header
+        }
+        for _ in 0..300 {
+            for _ in 0..63 {
+                b.uvar(2, ZERO);
+            }
+            b.uvar(2, BLOCKSIZE);
+            b.ulong(1);
+            b.uvar(2, ZERO);
+            b.uvar(2, BLOCKSIZE);
+            b.ulong(65536);
+        }
+        b.uvar(2, QUIT);
+        let bytes = b.bytes();
+        assert!(bytes.len() < 20_000);
+        let mut frames = 0usize;
+        let e = shn_walk(&bytes, &mut Vec::new(), |f| {
+            frames += f.len();
+            true
+        })
+        .unwrap_err();
+        assert!(e.contains("far ahead"), "{e}");
+        assert!(frames < 1000, "{frames}");
+    }
 
     /// A test signal: a slow sine plus a little noise, in range for `bits`.
     fn signal(frames: usize, ch: usize, bits: u16) -> Vec<i32> {

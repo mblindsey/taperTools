@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Security: crafted files that crash or hang
+- MP3 output from a float file holding NaN, infinite or absurdly loud
+  samples no longer stops the whole program (LAME's own checks aborted
+  it). Such samples become silence or are held to +24 dBFS; files from
+  integer sources and normal float recordings encode exactly as before.
+- Opening a crafted ALAC (.m4a) file, a WAV with a huge number of markers
+  or a long iXML chunk, or a torrent listing a huge number of files, no
+  longer takes minutes or hours: these are now read in one pass.
+- A crafted Shorten file can no longer make TaperTools hold gigabytes of
+  samples while decoding: the limit on samples waiting for the other
+  channels now counts all channels together.
+- TTA output refuses a source whose sample rate is above what TTA can
+  store (8,388,607 Hz), instead of holding all of the audio in memory.
+
+## Unreleased
+
 ### Security: dependency advisories
 - serde_json updated to 1.0.157 (and serde to 1.0.230, replacing a yanked
   release). serde_json 1.0.154 could run out of stack on crafted JSON

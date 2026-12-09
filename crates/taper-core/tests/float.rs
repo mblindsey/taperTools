@@ -98,3 +98,43 @@ fn float_converts_to_integer_and_lossy() {
     assert!(taper_core::dsp::integrated([&ops::loudness(&src).unwrap()]).is_some());
     taper_core::spectrum::analyze(&src).unwrap();
 }
+
+/// Float files can hold NaN, infinity and absurd levels. LAME aborts the
+/// whole process on those (its checks guard an out-of-bounds read), so MP3
+/// output must never hand them over: this test would crash if it did.
+#[test]
+fn mp3_survives_nan_infinity_and_huge_float_samples() {
+    let dir = tempfile::tempdir().unwrap();
+    for (name, channels) in [("stereo", 2u16), ("mono", 1)] {
+        let fmt = PcmFormat::float(44100, channels, 32);
+        let src = dir.path().join(format!("{name}.wav"));
+        let mut data = Vec::new();
+        for i in 0..44100usize {
+            let v = match (i / 4410) % 7 {
+                0 => f32::NAN,
+                1 => f32::INFINITY,
+                2 => f32::NEG_INFINITY,
+                3 => (i as f32 * 0.05).sin() * 1e30,
+                4 => (i as f32 * 0.05).sin() * 1e8,
+                5 => {
+                    if i % 2 == 0 {
+                        16.0
+                    } else {
+                        -16.0
+                    }
+                }
+                _ => (i as f32 * 0.05).sin() * 0.5,
+            };
+            for _ in 0..channels {
+                data.extend_from_slice(&v.to_le_bytes());
+            }
+        }
+        let mut w: Box<dyn PcmWrite> = Box::new(WavWriter::create(&src, fmt).unwrap());
+        w.write(&data).unwrap();
+        w.finish().unwrap();
+        let out = dir.path().join(format!("{name}.mp3"));
+        let spec = OutputSpec { format: OutputFormat::Mp3, overwrite: true, ..Default::default() };
+        ops::convert(&src, &out, &spec).unwrap();
+        assert!(std::fs::metadata(&out).unwrap().len() > 1000, "{name}");
+    }
+}

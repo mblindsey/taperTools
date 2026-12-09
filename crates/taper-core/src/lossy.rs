@@ -104,6 +104,10 @@ fn enc_err(path: &Path, what: &str, e: impl std::fmt::Debug) -> Error {
 
 // ---------------------------------------------------------------- MP3
 
+/// The largest sample level (16.0 = +24 dBFS) given to LAME; see
+/// `Mp3Writer::encode_floats`.
+const MP3_MAX_LEVEL: f32 = 16.0;
+
 /// Encodes PCM to MP3 with LAME (mono or stereo only).
 pub struct Mp3Writer {
     path: PathBuf,
@@ -181,7 +185,16 @@ impl Mp3Writer {
         use mp3lame_encoder::{InterleavedPcm, MonoPcm};
         let frames_per_call = 8192;
         let step = frames_per_call * self.channels as usize;
-        let floats = std::mem::take(&mut self.samples.floats);
+        let mut floats = std::mem::take(&mut self.samples.floats);
+        // Float sources can hold NaN, infinity or absurd levels. LAME's own
+        // checks stop the whole program on those (they guard a table read
+        // that would otherwise go out of bounds), so such a file from
+        // someone else would crash TaperTools. Silence what isn't a number
+        // and limit the rest to +24 dBFS, far above any real recording's
+        // overs; samples from integer sources (within +/-1) don't change.
+        for x in &mut floats {
+            *x = if x.is_finite() { x.clamp(-MP3_MAX_LEVEL, MP3_MAX_LEVEL) } else { 0.0 };
+        }
         for chunk in floats.chunks(step) {
             self.out.clear();
             let frames = chunk.len() / self.channels as usize;
