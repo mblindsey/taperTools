@@ -171,3 +171,144 @@ fn our_shorten_files_get_tables() {
     let (at, _) = shorten::appended(&std::fs::read(&shn).unwrap()).unwrap();
     assert_eq!(std::fs::read(&shn).unwrap()[..at], std::fs::read(&plain).unwrap()[..]);
 }
+
+/// Writes a Shorten bitstream: the reader's variable-length codes, packed
+/// into big-endian 32-bit words.
+struct ShnBits {
+    out: Vec<u8>,
+    word: u64,
+    used: u32,
+}
+
+impl ShnBits {
+    fn new(version: u8) -> ShnBits {
+        let mut out = b"ajkg".to_vec();
+        out.push(version);
+        ShnBits { out, word: 0, used: 0 }
+    }
+
+    fn bit(&mut self, b: bool) {
+        self.word = (self.word << 1) | b as u64;
+        self.used += 1;
+        if self.used == 32 {
+            self.out.extend_from_slice(&(self.word as u32).to_be_bytes());
+            self.word = 0;
+            self.used = 0;
+        }
+    }
+
+    fn uvar(&mut self, v: u32, nbin: u32) {
+        for _ in 0..(v as u64 >> nbin) {
+            self.bit(false);
+        }
+        self.bit(true);
+        for i in (0..nbin).rev() {
+            self.bit(v >> i & 1 != 0);
+        }
+    }
+
+    fn svar(&mut self, v: i32, nbin: u32) {
+        let u = if v < 0 { ((!v as u32) << 1) | 1 } else { (v as u32) << 1 };
+        self.uvar(u, nbin + 1);
+    }
+
+    fn ulong(&mut self, v: u32) {
+        let n = 32 - v.leading_zeros();
+        self.uvar(n, 2);
+        self.uvar(v, n);
+    }
+
+    fn finish(mut self) -> Vec<u8> {
+        while self.used != 0 {
+            self.bit(false);
+        }
+        self.out
+    }
+}
+
+/// A mono 16-bit Shorten v2 stream whose blocks all use LPC (`FN_QLPC`, as
+/// `shorten -p` writes them), with a running mean of 4 blocks, made the way
+/// shorten and FFmpeg decode it: the prediction sum starts at
+/// `1 << LPCQUANT` (32) and works on samples less the mean.
+fn qlpc_stream(samples: &[i16]) -> Vec<u8> {
+    const BLOCK: usize = 256;
+    const NMEAN: usize = 4;
+    let coefs: [i32; 3] = [45, -20, 6];
+    let mut b = ShnBits::new(2);
+    b.ulong(5); // s16lh
+    b.ulong(1); // channels
+    b.ulong(BLOCK as u32);
+    b.ulong(coefs.len() as u32); // maxnlpc
+    b.ulong(NMEAN as u32);
+    b.ulong(0); // nskip
+                // The WAV header, stored verbatim (FFmpeg insists on one).
+    let data_len = samples.len() as u32 * 2;
+    let mut wav = b"RIFF".to_vec();
+    wav.extend_from_slice(&(36 + data_len).to_le_bytes());
+    wav.extend_from_slice(b"WAVEfmt ");
+    for v in [16u32, 1 | (1 << 16), 44100, 88200, 2 | (16 << 16)] {
+        wav.extend_from_slice(&v.to_le_bytes());
+    }
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&data_len.to_le_bytes());
+    b.uvar(9, 2); // FN_VERBATIM
+    b.uvar(wav.len() as u32, 5);
+    for &x in &wav {
+        b.uvar(x as u32, 8);
+    }
+    let mut history = vec![0i64; coefs.len()];
+    let mut means = [0i64; NMEAN];
+    for block in samples.chunks(BLOCK) {
+        assert_eq!(block.len(), BLOCK, "whole blocks only");
+        let coffset = (NMEAN as i64 / 2 + means.iter().sum::<i64>()) / NMEAN as i64;
+        let mut all: Vec<i64> = history.clone();
+        all.extend(block.iter().map(|&s| s as i64));
+        let h = history.len();
+        let residuals: Vec<i32> = (0..BLOCK)
+            .map(|i| {
+                let mut sum = 32i64;
+                for (j, &c) in coefs.iter().enumerate() {
+                    sum += c as i64 * (all[h + i - j - 1] - coffset);
+                }
+                (all[h + i] - coffset - (sum >> 5)) as i32
+            })
+            .collect();
+        let biggest = residuals.iter().map(|r| r.unsigned_abs()).max().unwrap_or(0);
+        let resn = (32 - biggest.leading_zeros()).saturating_sub(1);
+        b.uvar(7, 2); // FN_QLPC
+        b.uvar(resn, 3);
+        b.uvar(coefs.len() as u32, 2);
+        for &c in &coefs {
+            b.svar(c, 5);
+        }
+        for &r in &residuals {
+            b.svar(r, resn);
+        }
+        means.rotate_left(1);
+        means[NMEAN - 1] = (BLOCK as i64 / 2 + block.iter().map(|&s| s as i64).sum::<i64>()) / BLOCK as i64;
+        history = all[all.len() - h..].to_vec();
+    }
+    b.uvar(4, 2); // FN_QUIT
+    b.finish()
+}
+
+/// Files made with `shorten -p` (LPC) decode to the audio they were made
+/// from. The decoder once read an LPC block's order and coefficients before
+/// its residual size (shorten writes the size first) and started the
+/// prediction sum at 0, not 32, so LPC files decoded to garbage. The MD5 is
+/// FFmpeg's decode of this stream (`ffmpeg -i lpc.shn -f s16le - | md5sum`).
+#[test]
+fn lpc_blocks_decode_as_shorten_and_ffmpeg_do() {
+    let source: Vec<i16> = pcm16(256 * 12, 1, 7).chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
+    let bytes = qlpc_stream(&source);
+    let (info, d) = shorten::decode(&bytes).unwrap();
+    assert_eq!(info.channels, 1);
+    let want: Vec<i32> = source.iter().map(|&s| s as i32).collect();
+    assert_eq!(d.channels[0], want);
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("lpc.shn");
+    std::fs::write(&path, &bytes).unwrap();
+    let got = taper_core::util::hex(&taper_core::ops::pcm_md5(&path).unwrap());
+    assert_eq!(got, "e7cbf518acc8dec739a3e7cd8d348506");
+}

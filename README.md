@@ -170,7 +170,9 @@ one set, in order:
   plugins from the standard folders (or `TAPERTOOLS_PLUGIN_PATH`, `VST3_PATH`,
   `CLAP_PATH`), and on macOS the installed Audio Units, as
   `"NAME|PARAM=VALUE|..."` with values from 0 to 1. `taper plugins params
-  NAME` lists a plugin's parameters. In the app, each plugin opens in its own
+  NAME` lists a plugin's parameters. NAME is the plugin's name or ID, or the
+  path of its bundle ending in `.vst3` or `.clap`; a plain name is never
+  looked for as a folder where the command runs. In the app, each plugin opens in its own
   window with its real interface (macOS, Windows and Linux; an Audio Unit
   without one of its own gets Apple's generic view), with sliders as a
   fallback. Only VST3 and CLAP plugins in the standard folders,

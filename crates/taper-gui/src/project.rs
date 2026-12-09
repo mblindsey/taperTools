@@ -286,7 +286,10 @@ impl App {
                 return;
             }
         };
-        p.relocate(path.parent());
+        let had_output = p.render.out_dir.is_some() || p.render.save_in.is_some() || p.render.overwrite;
+        // A project saved in another folder (moved, copied or from someone
+        // else) doesn't keep the output folder or Replace files.
+        let moved = p.relocate(path.parent());
         self.apply_project(p);
         self.project_path = Some(path.to_path_buf());
         let missing: Vec<String> =
@@ -296,6 +299,10 @@ impl App {
         } else {
             format!("Opened {}, but can't find: {}", path.display(), missing.join(", "))
         };
+        if moved && had_output {
+            self.status += ". It was saved in another folder, so its output folder and Replace files already \
+                            there weren't kept: check them on Render";
+        }
         self.tab = Tab::Editor;
     }
 

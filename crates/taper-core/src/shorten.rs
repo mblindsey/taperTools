@@ -45,7 +45,8 @@
 //! keeps `shorten`'s reader accounting, so the tables it makes are the ones
 //! `shorten` 3.6.1 makes, byte for byte. `tests/shorten.rs` checks that
 //! against files `shorten` 3.6.1 made from synthetic signals
-//! (`tests/data/shorten`), and checks the decoded audio against FFmpeg's.
+//! (`tests/data/shorten`), and checks the decoded audio against FFmpeg's,
+//! including an LPC stream (`shorten -p`) the test builds itself.
 //!
 //! Only mono and stereo streams get tables: an entry has room for two
 //! channels, which is all `shorten` supports here.
@@ -592,7 +593,12 @@ pub fn walk(
                 if cmd == FN_ZERO {
                     buf.iter_mut().for_each(|s| *s = 0);
                 } else {
-                    let mut resn = 0;
+                    // The residual size comes first, then (for LPC) the
+                    // order and coefficients, as shorten and FFmpeg read them.
+                    let resn = b.uvar(ENERGYSIZE).map_err(e)?;
+                    if resn > MAX_ENERGY {
+                        return Err("implausible residual size".into());
+                    }
                     let mut coefs = Vec::new();
                     if cmd == FN_QLPC {
                         let order = b.uvar(LPCQSIZE).map_err(e)?;
@@ -602,10 +608,6 @@ pub fn walk(
                         for _ in 0..order {
                             coefs.push(b.svar(LPCQUANT).map_err(e)? as i64);
                         }
-                    }
-                    resn = resn.max(b.uvar(ENERGYSIZE).map_err(e)?);
-                    if resn > MAX_ENERGY {
-                        return Err("implausible residual size".into());
                     }
                     let hl = h.len();
                     // Samples so far: the history, then the block.
@@ -625,7 +627,10 @@ pub fn walk(
                             FN_DIFF2 => r + 2 * at(&buf, h, ii - 1) - at(&buf, h, ii - 2),
                             FN_DIFF3 => r + 3 * (at(&buf, h, ii - 1) - at(&buf, h, ii - 2)) + at(&buf, h, ii - 3),
                             _ => {
-                                let mut sum: i64 = 0;
+                                // Versions 2 and 3 round the prediction: the
+                                // sum starts at 1 << LPCQUANT (shorten's
+                                // V2LPCQOFFSET).
+                                let mut sum: i64 = 1 << LPCQUANT;
                                 for (j, c) in coefs.iter().enumerate() {
                                     sum += c * (at(&buf, h, ii - j as isize - 1) - coffset);
                                 }

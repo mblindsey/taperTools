@@ -577,7 +577,7 @@ enum PluginsCmd {
     },
     /// Show a plugin's parameters, with IDs and current values
     Params {
-        /// Plugin name, ID or bundle path
+        /// Plugin name, ID, or bundle path ending in .vst3 or .clap
         plugin: String,
     },
 }
