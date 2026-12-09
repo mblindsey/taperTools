@@ -18,7 +18,6 @@
 //! to temporary files (up to the disc's size, about 800 MB) and removed
 //! after.
 
-use std::fs::File;
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
@@ -263,9 +262,8 @@ impl TempFiles {
     /// Writes `zeros` silent sectors, then `sectors` of `audio`, to a new
     /// file and opens it as a stream.
     fn add(&mut self, audio: &mut PlanStream, zeros: u64, sectors: u64) -> Result<IStream> {
-        let path = std::env::temp_dir().join(format!("tapertools-burn-{}-{}.raw", std::process::id(), self.0.len()));
+        let (path, mut f) = crate::util::create_exclusive(&std::env::temp_dir(), "tapertools-burn-", ".raw")?;
         self.0.push(path.clone());
-        let mut f = File::create(&path).map_err(|e| Error::msg(format!("{}: {e}", path.display())))?;
         let io = |e: std::io::Error| Error::msg(format!("{}: {e}", path.display()));
         let mut buf = vec![0u8; 64 * SECTOR];
         let mut z = zeros * SECTOR as u64;

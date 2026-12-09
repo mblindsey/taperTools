@@ -950,10 +950,11 @@ pub fn fix(inputs: &[PathBuf], opts: &FixOptions, spec: &OutputSpec) -> Result<V
             continue;
         }
         let dest = spec.path_for(&plan.input, &opts.suffix);
-        // Fixing in place is allowed: that is the point when output goes to
-        // the source folder. Other existing files are protected.
-        if dest.exists() && !spec.overwrite && !inputs.contains(&dest) {
-            return Err(Error::msg(format!("{} already exists (use --force to replace it)", dest.display())));
+        // Nothing already there is replaced, the originals included, unless
+        // asked (`taper fix --force` fixes in place).
+        if dest.exists() && !spec.overwrite {
+            let what = if inputs.contains(&dest) { "is one of the originals" } else { "already exists" };
+            return Err(Error::msg(format!("{} {what} (use --force to replace it)", dest.display())));
         }
         if let Some(parent) = dest.parent() {
             if !parent.as_os_str().is_empty() {
@@ -1240,7 +1241,9 @@ pub fn rename_plan(files: &[PathBuf], pattern: &str) -> Result<Vec<(PathBuf, Pat
     Ok(plan)
 }
 
-fn same_path(a: &Path, b: &Path) -> bool {
+/// Whether `a` and `b` are the same file (after resolving links), or the
+/// same path when either doesn't exist.
+pub fn same_path(a: &Path, b: &Path) -> bool {
     match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
         (Ok(x), Ok(y)) => x == y,
         _ => a == b,

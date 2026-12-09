@@ -237,7 +237,12 @@ fn sbe_fix_in_place() {
         write_wav(&p, PcmFormat::CD, &d);
         inputs.push(p);
     }
+    // The originals are only replaced when asked.
     let s = OutputSpec { format: OutputFormat::Wav, dir: None, ..Default::default() };
+    let e = ops::fix(&inputs, &FixOptions { shift: BreakShift::Forward, ..Default::default() }, &s).unwrap_err();
+    assert!(e.to_string().contains("one of the originals"), "{e}");
+    assert_eq!(read_all(&inputs[0]).len() as u64, SECTOR_BYTES * 10 + 4, "untouched");
+    let s = OutputSpec { overwrite: true, ..s };
     ops::fix(&inputs, &FixOptions { shift: BreakShift::Forward, ..Default::default() }, &s).unwrap();
     let a = read_all(&inputs[0]);
     assert_eq!(a.len() as u64, SECTOR_BYTES * 11);

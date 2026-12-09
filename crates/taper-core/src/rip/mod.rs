@@ -1205,14 +1205,8 @@ pub fn rip(
 
     let folder = opts.dir.join(folder_name(info.as_ref(), toc));
     std::fs::create_dir_all(&folder).map_err(|e| Error::msg(format!("{}: {e}", folder.display())))?;
-    let tmp_path = folder.join(".tapertools-rip.raw");
-    let mut tmp = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .open(&tmp_path)
-        .map_err(|e| Error::msg(format!("{}: {e}", tmp_path.display())))?;
+    // A new file of our own, never one (or a link) already in the folder.
+    let (tmp_path, mut tmp) = crate::util::create_exclusive(&folder, ".tapertools-rip-", ".raw")?;
     struct Remove<'a>(&'a Path);
     impl Drop for Remove<'_> {
         fn drop(&mut self) {

@@ -354,3 +354,25 @@ fn a_cue_sheet_for_wavs_finds_the_flacs_and_keeps_gaps_in_the_file_before() {
     assert_eq!(stream_all(&p, 0), [a, b].concat());
     assert_eq!(read_all(&dir.path().join("02.flac")).len(), 380 * S);
 }
+
+#[test]
+fn a_cue_sheet_only_names_files_in_its_own_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let show = dir.path().join("show");
+    std::fs::create_dir_all(show.join("disc 1")).unwrap();
+    std::fs::write(dir.path().join("private.wav"), b"x").unwrap();
+    std::fs::write(show.join("t01.flac"), b"x").unwrap();
+    std::fs::write(show.join("disc 1").join("t02.wav"), b"x").unwrap();
+    // In the folder, below it, and a WAV name finding the FLAC beside it.
+    assert_eq!(find_cue_file(&show, "t01.flac").unwrap(), show.join("t01.flac"));
+    assert_eq!(find_cue_file(&show, "t01.wav").unwrap(), show.join("t01.flac"));
+    assert_eq!(find_cue_file(&show, "disc 1/t02.wav").unwrap(), show.join("disc 1").join("t02.wav"));
+    // Never above it, whichever way it's written.
+    for name in ["../private.wav", "..\\private.wav", "disc 1/../../private.wav"] {
+        let e = find_cue_file(&show, name).unwrap_err().to_string();
+        assert!(e.contains("isn't in the cue sheet's folder"), "{name}: {e}");
+    }
+    // An absolute path is taken as inside the folder, where it isn't.
+    let abs = dir.path().join("private.wav");
+    assert!(find_cue_file(&show, abs.to_str().unwrap()).is_err());
+}

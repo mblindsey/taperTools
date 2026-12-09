@@ -144,6 +144,36 @@ pub fn reserve_temp(dest: &Path) -> Result<PathBuf> {
     Err(Error::msg(format!("couldn't make a temporary file next to {}", dest.display())))
 }
 
+/// Creates a new, empty file in `dir` named `<prefix><unique><suffix>`,
+/// open for reading and writing. It is always a file this call made: it is
+/// created exclusively, so neither an existing file nor a link someone left
+/// in a shared temporary folder (`/tmp`) is ever opened, and on macOS and
+/// Linux only this user can read it.
+pub fn create_exclusive(dir: &Path, prefix: &str, suffix: &str) -> Result<(PathBuf, std::fs::File)> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    // Not guessable in advance, so another user can't fill the names first.
+    let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
+    for _ in 0..100 {
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let tag = seed.wrapping_add(n).wrapping_mul(0x9E37_79B9_7F4A_7C15).rotate_left(29);
+        let path = dir.join(format!("{prefix}{}-{tag:016x}{suffix}", std::process::id()));
+        let mut opts = std::fs::OpenOptions::new();
+        opts.read(true).write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        match opts.open(&path) {
+            Ok(f) => return Ok((path, f)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(Error::Io { path, source: e }),
+        }
+    }
+    Err(Error::msg(format!("couldn't make a temporary file in {}", dir.display())))
+}
+
 /// Removes a temporary file when dropped (on an error return or a panic)
 /// unless [`TempGuard::keep`] was called after it was moved into place.
 pub struct TempGuard<'a>(Option<&'a Path>);
@@ -621,6 +651,22 @@ pub fn output_path(input: &Path, dir: Option<&Path>, suffix: &str, ext: &str) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exclusive_files_are_new_and_private() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, _) = create_exclusive(dir.path(), ".x-", ".raw").unwrap();
+        let (b, _) = create_exclusive(dir.path(), ".x-", ".raw").unwrap();
+        assert_ne!(a, b);
+        assert_eq!(a.parent(), Some(dir.path()));
+        let name = a.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(name.starts_with(".x-") && name.ends_with(".raw"), "{name}");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&a).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+    }
 
     #[test]
     fn batch_outputs_never_collide() {
