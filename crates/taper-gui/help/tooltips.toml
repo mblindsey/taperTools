@@ -1364,7 +1364,7 @@ tip = "Open this show's page at one of your own setlist sources, in your browser
 doc = "show-info.md#my-sources"
 
 [show.sources]
-tip = "Setlist sites of your own: add a fan site TaperTools doesn't know, and open the show there with one click. Kept in a plain text file you can also edit in any text editor; it starts with 26 fan, archive, trading and Usenet sites."
+tip = "Setlist sites of your own: add a fan site TaperTools doesn't know, and open the show there with one click. Kept in a plain text file you can also edit in any text editor; it starts with 27 fan, archive, trading and Usenet sites."
 doc = "show-info.md#my-sources"
 
 [show.sources_folder]
