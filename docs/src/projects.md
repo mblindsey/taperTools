@@ -58,6 +58,18 @@ If the show's folder has moved (to another disk, or another computer),
 TaperTools looks for the files in the same place relative to the project
 file, then next to it. If a file still can't be found, the status line at
 the bottom says which; put it back, or add it again on the Files tab.
+It never looks outside the project's folder for a file that moved, so a
+project from someone else can't pull a file from elsewhere on your
+computer into the tracks.
+
+A project opened from a different folder than the one it was saved in
+(moved, copied, or from someone else) doesn't keep Render's output folder,
+the folder to make the show folder in, or **Replace files already there**:
+those belong to the computer it was saved on. Render puts the tracks next
+to the recording until you choose a folder, and replaces nothing. The
+status line says so when the project had them. A project you open from the
+folder it was saved in (including the one Render saves with the tracks)
+keeps them all.
 
 ## Rendering from the command line {#command-line}
 

@@ -11,6 +11,26 @@
   against the RustSec advisory database whenever dependencies change and
   every Monday.
 
+### Security: project files and plugins from someone else
+- A project opened from a different folder than the one it was saved in
+  (moved, copied, or someone else's) no longer keeps Render's output
+  folder, the folder to make the show folder in, or **Replace files
+  already there**. Render puts the tracks next to the recording until you
+  choose a folder, and the status line says so. A project opened where it
+  was saved (including the one Render saves with the tracks) keeps them.
+- Looking for a project's files that moved never leaves the project's
+  folder: a relative path or one with `..` is taken inside it, never from
+  the current folder or above it.
+- `taper process --plugin NAME` and `taper plugins params NAME` take NAME
+  as a bundle path only when it ends in `.vst3` or `.clap`; a plain name
+  is only looked up among the installed plugins, never as a folder where
+  the command runs.
+- A plugin is loaded from the same resolved path that was checked against
+  the plugin folders.
+- A project's saved plugin parameters are applied once each (the last
+  value wins), and a project listing an implausible number is refused
+  instead of keeping the app busy.
+
 ### Fixed
 - Apple Lossless: encoding no longer stops with a crash when the last
   packet of hard-to-compress audio (noise, or very loud material) is 4095
