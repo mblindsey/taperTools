@@ -288,6 +288,10 @@ pub struct FlacReader {
     path: PathBuf,
     done: bool,
     produced: u64,
+    /// Bytes of PCM in all: STREAMINFO's count, or, when that is 0
+    /// ("unknown", as streaming encoders leave it), what decoding the
+    /// file gives.
+    len: u64,
 }
 
 // The decoder is only used from the thread that owns the reader.
@@ -300,7 +304,29 @@ impl FlacReader {
     }
 
     /// `check_md5` makes `finish` compare the decoded audio with STREAMINFO's MD5.
+    ///
+    /// A file whose STREAMINFO gives no length (0 samples, allowed and left
+    /// by encoders writing to a pipe) is decoded once here to measure it,
+    /// so [`PcmRead::data_len`](crate::audio::PcmRead::data_len) is right.
     pub fn open_with(path: &Path, check_md5: bool) -> Result<Self> {
+        let mut r = Self::open_decoder(path, check_md5)?;
+        if r.info.total_samples == 0 {
+            let mut m = Self::open_decoder(path, false)?;
+            let mut buf = vec![0u8; 1 << 16];
+            let mut total = 0u64;
+            loop {
+                let n = crate::audio::PcmRead::read(&mut m, &mut buf)?;
+                if n == 0 {
+                    break;
+                }
+                total += n as u64;
+            }
+            r.len = total;
+        }
+        Ok(r)
+    }
+
+    fn open_decoder(path: &Path, check_md5: bool) -> Result<Self> {
         let info = read_streaminfo(path)?;
         info.format.validate().map_err(|m| Error::format(path, m))?;
         let file = File::open(path).at(path)?;
@@ -336,7 +362,8 @@ impl FlacReader {
                 ffi::FLAC__stream_decoder_delete(dec);
                 return Err(Error::format(path, "could not initialise FLAC decoder"));
             }
-            Ok(FlacReader { dec, state, info, path: path.to_path_buf(), done: false, produced: 0 })
+            let len = info.data_len();
+            Ok(FlacReader { dec, state, info, path: path.to_path_buf(), done: false, produced: 0, len })
         }
     }
 
@@ -398,7 +425,7 @@ impl crate::audio::PcmRead for FlacReader {
         self.info.format
     }
     fn data_len(&self) -> u64 {
-        self.info.data_len()
+        self.len
     }
     fn read(&mut self, buf: &mut [u8]) -> Result<usize> {
         loop {

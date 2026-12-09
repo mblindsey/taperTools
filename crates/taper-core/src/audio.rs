@@ -303,7 +303,8 @@ pub fn info(path: &Path) -> Result<AudioInfo> {
         AudioKind::Flac => {
             let si = flac::read_streaminfo(path)?;
             let file_size = std::fs::metadata(path).at(path)?.len();
-            let data_len = if si.total_samples == 0 { count_pcm(path)? } else { si.data_len() };
+            // No length in STREAMINFO: the reader measures it.
+            let data_len = if si.total_samples == 0 { open(path)?.data_len() } else { si.data_len() };
             AudioInfo {
                 kind,
                 format: si.format,
@@ -351,20 +352,6 @@ pub fn info(path: &Path) -> Result<AudioInfo> {
             }
         }
     })
-}
-
-/// Decode a whole file just to count its PCM bytes.
-fn count_pcm(path: &Path) -> Result<u64> {
-    let mut r = open(path)?;
-    let mut buf = vec![0u8; 1 << 16];
-    let mut total = 0u64;
-    loop {
-        let n = r.read(&mut buf)?;
-        if n == 0 {
-            return Ok(total);
-        }
-        total += n as u64;
-    }
 }
 
 /// Copy up to `limit` bytes from `r` to `w`; returns bytes copied.

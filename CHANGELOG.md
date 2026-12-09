@@ -85,6 +85,10 @@
   of each file (before its track's INDEX 01) was dropped, losing that audio
   and the gapless join. It now goes on the end of the track before, as it
   already did for single-file images.
+- FLAC files whose header gives no length (0 samples, as encoders writing
+  to a pipe leave it) are measured by decoding them once. They were taken
+  as 0 seconds long, so Render refused them and converting one wrote a WAV
+  whose header said it was empty.
 
 ### Security: keys and setlist lookups
 - `taper profile set` no longer takes `--archive-access-key` and
