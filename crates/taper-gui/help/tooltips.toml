@@ -628,7 +628,7 @@ tip = "Fill in your name, gear, lineage and setlist.fm key from a saved taper pr
 doc = "info-file.md#profile"
 
 [info.setlist]
-tip = "Get the setlist and show notes online and match the songs to the tracks, using the artist, date and setlist link on the Show info tab. Band and fan sites are tried first, then setlist.fm."
+tip = "Get the setlist and show notes online and match the songs to the tracks, using the artist, date and setlist link on the Show info tab. Your Songfish sources and the band and fan sites are tried first, then setlist.fm, then the Live Music Archive."
 doc = "info-file.md#set-list"
 
 [info.checksums]
@@ -1364,12 +1364,72 @@ tip = "The songs, one per line. Looked up online when the show is there, or type
 doc = "show-info.md#setlist"
 
 [show.lookup]
-tip = "Get the setlist and show notes online by artist and date (or from the link). Band and fan sites are tried first, then setlist.fm. Only empty boxes are filled in."
+tip = "Get the setlist and show notes online by artist and date (or from the link). Your Songfish sources and the band and fan sites are tried first, then setlist.fm, then the track titles of the show's recording in the Live Music Archive. Only empty boxes are filled in."
 doc = "show-info.md#setlist"
 
 [show.setlist_url]
 tip = "Optional: paste the show's page on setlist.fm, phish.net, jerrybase.com, a band's own site or another setlist page to read the songs from it instead of searching."
 doc = "show-info.md#setlist-link"
+
+[show.nearby]
+tip = "Nothing for this date? Look up the same band's shows up to 3 days before and after. Many bands play much the same set night after night, so their songs tell you what to listen for in your recording. It's another show's list: fix it to match yours. Bands that change their sets every night (Phish, the Dead) won't match."
+doc = "show-info.md#nearby"
+
+[show.open_at]
+tip = "Open this show's page at one of your own setlist sources, in your browser. Copy the songs into the box below, or paste the page's link beside Look up the setlist."
+doc = "show-info.md#my-sources"
+
+[show.sources]
+tip = "Setlist sites of your own: add a fan site TaperTools doesn't know, and open the show there with one click. Kept in a plain text file you can also edit in any text editor; it starts with 32 fan, archive, trading and Usenet sites."
+doc = "show-info.md#my-sources"
+
+[show.sources_folder]
+tip = "The folder your setlist-sources.txt is kept in. Pick a synced or backed-up folder to keep it safe or share it; a folder that already has one is used as it is."
+doc = "show-info.md#sources-file"
+
+[show.sources_open]
+tip = "Open setlist-sources.txt in your text editor, or its folder. Edits made there show up here when you save them."
+doc = "show-info.md#sources-file"
+
+[show.sources_edit]
+tip = "Edit your sources as a list of fields, or as the file's own text."
+doc = "show-info.md#sources-file"
+
+[show.sources_save]
+tip = "Write your changes to setlist-sources.txt, or go back to what's saved."
+doc = "show-info.md#sources-file"
+
+[show.sources_add]
+tip = "A setlist site of your own: its name is shown on its button and credited in the info file."
+doc = "show-info.md#my-sources"
+
+[show.sources_artists]
+tip = "The bands this site covers, separated by commas. Leave it empty for a site that covers everyone."
+doc = "show-info.md#my-sources"
+
+[show.sources_kind]
+tip = "Link: TaperTools opens the show's page and you copy the setlist in (nothing to break when the site changes). Songfish site: a site with the Songfish API (like El Goose), looked up for you."
+doc = "show-info.md#my-sources"
+
+[show.sources_site]
+tip = "The site's address. Links you paste from it are credited to this source; a Songfish site's API is read here."
+doc = "show-info.md#my-sources"
+
+[show.sources_show_page]
+tip = "The show's page, with blanks TaperTools fills in: {yyyy} {yy} {mm} {dd} {m} {d} {date} {artist} {artist-slug}."
+doc = "show-info.md#show-page-blanks"
+
+[show.sources_search_page]
+tip = "A page to open when the site has no page per show, such as its search or a year's list. Takes the same blanks."
+doc = "show-info.md#show-page-blanks"
+
+[show.sources_robots]
+tip = "Untick to read a pasted link from this site even where its robots.txt asks programs not to. Following the site's terms is then up to you."
+doc = "show-info.md#my-sources"
+
+[show.sources_builtin]
+tip = "Untick a built-in site not to ask it when looking up a setlist."
+doc = "show-info.md#my-sources"
 
 [show.segues]
 tip = "Add \" >\" after songs that run straight into the next one, as many tapers do (Scarlet Begonias >). The info file marks tracks named after these songs too."

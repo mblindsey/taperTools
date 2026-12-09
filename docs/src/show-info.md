@@ -86,6 +86,10 @@ TaperTools fills it in from the artist, looking in this order:
    collection: the start most of its shows' names share;
 5. the band's initials (`tlg` for Tea Leaf Green), or a one-word name whole.
 
+When the setlist comes from a Live Music Archive recording, its link names
+the band's abbreviation (`gd1977-05-08...`), and that replaces initials
+filled in by step 5.
+
 The first two and the last need no internet. **Look up online** asks the
 etree wiki and the Live Music Archive, and the note beside the box says
 where the abbreviation came from. The etree page is fetched only when
@@ -148,7 +152,9 @@ tracks with each track's own timecode.
 **Look up the setlist** fetches the songs and show notes for the artist and
 date. It asks the band's own fan site first, when it knows one, because
 those are often more accurate and have notes worth keeping, then
-[setlist.fm](https://www.setlist.fm):
+[setlist.fm](https://www.setlist.fm), then the
+[Live Music Archive](https://archive.org/details/etree). Sites you add
+yourself come first ([My setlist sources](#my-sources)).
 
 | Site | Covers | Needs |
 |---|---|---|
@@ -158,6 +164,7 @@ those are often more accurate and have notes worth keeping, then
 | [KGLW.net](https://kglw.net) | King Gizzard & The Lizard Wizard | nothing |
 | [Neighbortunes](https://neighbortunes.net) | Neighbor | nothing |
 | [Stoopidheads](https://stoopidheads.com) | Slightly Stoopid | nothing |
+| [Melt Base](https://meltbase.com) | Melt | nothing |
 | [JerryBase](https://jerrybase.com) | Grateful Dead, Jerry Garcia Band and Jerry's other bands | nothing |
 | [setlists.net](https://www.setlists.net) | Grateful Dead (asked after JerryBase) | nothing |
 | [Dead & Company DB](http://www.deadandcodb.com) | Dead & Company | nothing |
@@ -166,6 +173,13 @@ those are often more accurate and have notes worth keeping, then
 | [cure-concerts.de](https://www.cure-concerts.de) | The Cure | nothing |
 | [BillyBase](https://billybase.net) | Billy Strings: paste the show's link, as the site can't be searched by date | nothing |
 | [setlist.fm](https://www.setlist.fm) | everyone | your free [setlist.fm key](profiles.md#setlistfm-key) |
+| [Live Music Archive](https://archive.org/details/etree) | every band with a collection there | nothing |
+
+The Live Music Archive's setlist is the track titles of the show's
+most-downloaded recording in the band's collection, as its taper named
+them, with the venue and city. It's handy when you taped a band you don't
+know, and it's there for shows no setlist site has, but it has no set
+headings and may list tuning or crowd tracks: tidy it up in the songs box.
 
 What it finds fills the **songs** box, one song per line under its set's
 heading (`Set 1:`, `Set 2:`, `Encore:`), and any empty
@@ -194,17 +208,158 @@ names never carry the mark.
 The Editor's split list names your tracks from these songs (its
 [Fill names](editor.md#setlist) button).
 
+### Nearby shows {#nearby}
+
+When nothing is found for the date, **Try nearby shows** looks up the same
+band's shows up to 3 days before and after it, nearest first, and puts the
+first one found in the songs box. It's another show's list, and the note
+says which: nothing else is filled in, and the info file doesn't credit
+it. Outside the jam band world most bands play the same set, or nearly,
+night after night, so a show from the same tour tells you what to listen
+for: play your recording, match what you hear, and fix the list. For bands
+that never repeat a set (Phish, the Dead, Goose...) it's little help.
+
+To look further, the starter list's **setlist.fm: the artist's shows**
+button opens every show setlist.fm has for the band, so you can read the
+tour around your date. On the command line, `taper setlist "Band" DATE
+--nearby 3` does the same when the show itself isn't found.
+
 ### Setlist link {#setlist-link}
 
 Paste a link to the show's page in the box beside the button to use that
 setlist instead of searching. A link to one of the sites above is read by
-that site's own reader. A link to any other site (a band's own site, a fan
+that site's own reader, and a Live Music Archive recording's page
+(`archive.org/details/...`) gives its track titles. A link to one of
+[your own sources](#my-sources) is credited to it. A link to any other site (a band's own site, a fan
 site TaperTools doesn't know yet...) is read by a general reader that
 looks for "Set 1" / "Encore" headings or a numbered list, the date and a
 "Notes" section. Every site lays its pages out differently, so check what it
 found. It honors the site's robots.txt, and if the page no longer loads it
 tries the copy in the Internet Archive's
 [Wayback Machine](https://web.archive.org).
+
+### My setlist sources {#my-sources}
+
+Your favorite band's fan site isn't on the list above? Add it yourself
+under **My setlist sources**, below the lookup. For each site give a
+**Name**, the **Artists** it covers (separated by commas; leave it empty
+for a site that covers everyone) and the **Site**'s address, then pick
+its **Kind**:
+
+- **Link** (the usual): TaperTools doesn't read the site. An
+  **Open at** button beside **Look up the setlist** opens the show's page
+  in your browser. Copy the songs into the songs box, or paste the page's
+  link beside the button and press **Look up the setlist** to have the
+  general reader try it (see [Setlist link](#setlist-link)). Because
+  there's no reader to keep up with each site, nothing breaks when a site
+  changes its pages.
+- **Songfish site**: a site built on Songfish (like El Goose or KGLW.net,
+  which answer at `<site>/api/v2`). It's looked up for you, before the
+  built-in sites, for the artists it covers.
+
+The **Open at** button opens the **Show page** when the date is filled
+in, otherwise the **Search page**, otherwise the site.
+
+![My setlist sources: Open at buttons beside the lookup, and a fan site's name, artists, kind, site and show page link with blanks for the date](images/show-info-my-sources.png)
+
+#### Blanks in links {#show-page-blanks}
+
+The **Show page** and **Search page** take blanks that TaperTools fills in
+from Artist and Date:
+
+| Blank | For 1997-03-11, Widespread Panic |
+|---|---|
+| `{yyyy}` `{yy}` | `1997` `97` |
+| `{mm}` `{dd}` | `03` `11` |
+| `{m}` `{d}` | `3` `11` |
+| `{date}` | `1997-03-11` |
+| `{artist}` | `Widespread%20Panic` (for a search box) |
+| `{artist-slug}` | `widespread-panic` (as many sites' links spell it) |
+
+To find the pattern, open one show on the site and look at its link. A
+few from the starter list (see [below](#sources-file)):
+
+| Site | Covers | Show page or Search page |
+|---|---|---|
+| Everyday Companion | Widespread Panic | Show page `https://www.everydaycompanion.com/setlists/{yyyy}{mm}{dd}a.asp` |
+| LivePhish | Phish | Search page `https://www.livephish.com/on/demandware.store/Sites-LivePhish-Site/default/Search-Show?q={m}/{d}/{yyyy}` |
+| nugs.net | many bands | Search page `https://www.nugs.net/search/?q={artist}+{m}/{d}/{yyyy}` |
+| Brucebase | Bruce Springsteen | Search page `https://brucebase.wikidot.com/{yyyy}` |
+| Relisten | bands on the Live Music Archive | Show page `https://relisten.net/{artist-slug}/{yyyy}/{mm}/{dd}` |
+
+**Robots.txt**: a site's robots.txt can ask programs not to read its
+pages, and TaperTools respects that when it reads a link you paste. Untick
+**Respect the site's robots.txt** to read it anyway; following that site's
+terms of use is then up to you. Opening a page in your browser is just
+you visiting the site.
+
+**Built-in sources** lists the sites above: untick one not to ask it.
+
+#### The sources file {#sources-file}
+
+Your sources are kept in `setlist-sources.txt`, a plain text file.
+**Kept in** shows where. It starts in TaperTools' settings folder;
+**Choose folder…** keeps it somewhere else, such as a synced or backed-up
+folder, or one you share with a taping friend. A folder that already has
+a `setlist-sources.txt` is used as it is; otherwise yours is saved there.
+**Use the settings folder** goes back.
+
+Until you save your own, TaperTools uses the **starter list** it comes
+with: 32 sites, all of them links whose **Open at** buttons show up for the
+bands they cover. Several sites often have the same show, or another
+taper's source of it; that's fine, so they're all kept.
+
+- Fan archives: Everyday Companion, Deadlists, GDSets, Brucebase, DMB
+  Almanac, Brownbase, U2gigs, Five Horizons, Setlist Oracle, Still On The
+  Road, BMFSDB, Daniel Base, the Biscuits Internet Project, Phantasy Tour,
+  Go Set and Concert Archives.
+- Recordings: Relisten and Phish.in, and the official live stores
+  LivePhish and nugs.net.
+- Trading sites: The Traders' Den, Dimeadozen, the etree BitTorrent
+  tracker and SHNFLAC, whose shows carry their info files, the etree
+  database of shows and sources, and the tapers' forum Taper's Section, whose board of shows
+  has posts found nowhere else. They need a free account: sign up and sign
+  in in your browser once.
+- Google Drive: many shows are shared there "to anyone with the link",
+  but Drive has no public list of them. A folder can be found only where
+  someone posted its link and Google picked it up, so this Google search
+  finds some, not most.
+- Usenet, where tapers traded setlists before the web: searches of
+  rec.music.gdead and rec.music.phish on Google Groups (no account needed),
+  and of every newsgroup (Google asks you to sign in). A free Usenet server
+  for a newsreader is listed too, turned off, as it has no page per show.
+
+A few lines are commented out: the ones that would have TaperTools read a
+site whose robots.txt asks programs not to (U2gigs, Five Horizons, and Go
+Set's API). The note above each says what turning it on means.
+
+Edit it here as a **List** or as **Text**, then **Save** (or **Undo
+changes**). Or press **Open in text editor** and edit it there: when you
+save it, TaperTools reads it again. Each site is its name in brackets
+followed by `key = value` lines, and a line starting with `#` is a
+comment:
+
+```ini
+# Widespread Panic's setlist archive.
+[Everyday Companion]
+artists = Widespread Panic
+site = https://www.everydaycompanion.com
+kind = link
+show page = https://www.everydaycompanion.com/setlists/{yyyy}{mm}{dd}a.asp
+notes = "a" is the day's first show
+# robots.txt = ignore
+
+[Built-in sources turned off]
+setlistsnet
+```
+
+The other keys are `search page`, `robots.txt` (`respect` or `ignore`) and
+`enabled` (`yes` or `no`). Remove the `#` from a line to use it. Your
+comments stay where they are when TaperTools saves the file, and lines it
+doesn't know are kept too. A line it can't read is named under the list
+(with its line number) until you fix it. On the command line,
+`taper setlist --sources` lists your sources with the built-in ones, and
+`--source "Everyday Companion"` asks just that one.
 
 ## Tracks {#tracks}
 

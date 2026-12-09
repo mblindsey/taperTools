@@ -38,6 +38,7 @@ mod project;
 mod render_tab;
 mod rightclick;
 mod secrets;
+mod setlist_sources;
 mod shntool;
 mod show;
 mod theme;
