@@ -341,3 +341,35 @@ fn flac_seeks_to_any_frame() {
         assert_eq!(&buf[..n], &data[4 * at..4 * at + n], "at {at}");
     }
 }
+
+/// A FLAC whose STREAMINFO says 0 samples ("unknown", as an encoder
+/// writing to a pipe leaves it) is measured by decoding: its length was
+/// taken as 0, so Render refused it and converting it wrote an empty WAV
+/// header.
+#[test]
+fn flac_of_unknown_length_is_measured() {
+    let dir = tempfile::tempdir().unwrap();
+    let fmt = PcmFormat::CD;
+    let data = pcm(4 * 44100 * 2 + 4 * 17, 11);
+    let src = dir.path().join("s.wav");
+    write_wav(&src, fmt, &data);
+    let flac = dir.path().join("s.flac");
+    ops::convert(&src, &flac, &spec(dir.path(), OutputFormat::Flac)).unwrap();
+    // STREAMINFO's 64 bits of rate, channels, bits and sample count start
+    // 10 bytes into the block, after "fLaC" and the 4-byte block header;
+    // the count is the low 36.
+    let mut b = std::fs::read(&flac).unwrap();
+    let at = 4 + 4 + 10;
+    let packed = u64::from_be_bytes(b[at..at + 8].try_into().unwrap()) & !0xF_FFFF_FFFF;
+    b[at..at + 8].copy_from_slice(&packed.to_be_bytes());
+    std::fs::write(&flac, b).unwrap();
+    assert_eq!(taper_core::flac::read_streaminfo(&flac).unwrap().total_samples, 0);
+
+    assert_eq!(audio::open(&flac).unwrap().data_len(), data.len() as u64);
+    assert_eq!(audio::info(&flac).unwrap().data_len, data.len() as u64);
+    assert_eq!(read_all(&flac), data);
+    let wav = dir.path().join("back.wav");
+    ops::convert(&flac, &wav, &spec(dir.path(), OutputFormat::Wav)).unwrap();
+    assert_eq!(read_all(&wav), data);
+    assert_eq!(taper_core::flac::test_file(&flac).unwrap(), taper_core::flac::VerifyOutcome::Ok);
+}
