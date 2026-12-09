@@ -80,7 +80,7 @@ impl App {
                         Outcome::AlreadyHere => r.line(format!("        {} (already here, same MD5)", f.name)),
                         Outcome::Failed(why) => r.line(format!("FAILED  {}: {why}", f.name)),
                     },
-                    |d, t| r.progress((d / 1024) as usize, (t / 1024).max(1) as usize),
+                    |d, t| r.bytes(d, t),
                     || r.cancelled(),
                 );
                 match res {

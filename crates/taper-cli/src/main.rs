@@ -6,8 +6,12 @@ use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
+mod progress_line;
+
 use anyhow::{anyhow, bail, Context, Result};
 use clap::{Args, Parser, Subcommand};
+use progress_line::ProgressLine;
+use taper_core::progress::Unit;
 
 use taper_core::audio::{self, WriteOptions, AUDIO_EXTENSIONS};
 use taper_core::checksum::{self, ChecksumKind, Status};
@@ -1153,21 +1157,11 @@ fn rip_cmd(a: RipArgs) -> Result<bool> {
         println!("Saved: rips with this drive use it from now on.");
         return Ok(true);
     }
-    let mut last_stage = String::new();
+    let mut line = ProgressLine::new();
     let mut progress = |p: Progress| match p {
-        Progress::Stage(s) => {
-            eprintln!("{s}...");
-            last_stage = s;
-        }
-        Progress::Sectors(d, t) => {
-            if t > 0 && (d == t || d % 750 == 0) {
-                eprint!("\r  {last_stage}: {:>3}%", d * 100 / t);
-                if d == t {
-                    eprintln!();
-                }
-            }
-        }
-        Progress::Note(n) => eprintln!("\n  {n}"),
+        Progress::Stage(s) => line.stage(&s),
+        Progress::Sectors(d, t) => line.update(Unit::Sectors, d, t),
+        Progress::Note(n) => line.note(&format!("  {n}")),
     };
     let offset = match a.offset {
         Some(o) => {
@@ -1307,33 +1301,15 @@ fn burn_cmd(a: BurnArgs) -> Result<bool> {
         verify: !a.no_verify,
         read_offset,
     };
-    // One line per stage, its percentage rewritten in place.
-    let (mut last_stage, mut shown) = (String::new(), None);
+    // One line per stage, its progress rewritten in place.
+    let mut line = ProgressLine::new();
     let mut progress = |p: Progress| match p {
-        Progress::Stage(s) => {
-            if shown.take().is_some() {
-                eprintln!();
-            }
-            eprintln!("{s}...");
-            last_stage = s;
-        }
-        Progress::Sectors(d, t) => {
-            if let Some(pc) = (d * 100).checked_div(t).filter(|&pc| shown != Some(pc)) {
-                eprint!("\r  {last_stage}: {pc:>3}%");
-                shown = Some(pc);
-            }
-        }
-        Progress::Note(n) => {
-            if shown.take().is_some() {
-                eprintln!();
-            }
-            eprintln!("  {n}");
-        }
+        Progress::Stage(s) => line.stage(&s),
+        Progress::Sectors(d, t) => line.update(Unit::Sectors, d, t),
+        Progress::Note(n) => line.note(&format!("  {n}")),
     };
     let report = burn::burn(burner.as_mut(), &plan, &opts, &mut progress, &|| false);
-    if shown.is_some() {
-        eprintln!();
-    }
+    line.finish();
     let report = report?;
     println!("{}", report.log_text);
     if let Some(p) = &a.log {
@@ -1783,19 +1759,15 @@ fn import_cmd(a: ImportArgs) -> Result<bool> {
         restore_names: !a.keep_names,
         only: a.shows,
     };
-    let mut last_pct = u64::MAX;
+    let mut line = ProgressLine::new();
     let mut progress = |p: Progress| match p {
-        Progress::Show(s) => eprintln!("Copying {s}..."),
-        Progress::Note(n) => eprintln!("  {n}"),
-        Progress::Bytes(d, t) => {
-            let pct = (d * 100).checked_div(t).unwrap_or(100);
-            if pct != last_pct && pct % 10 == 0 {
-                last_pct = pct;
-                eprintln!("  {pct}%");
-            }
-        }
+        Progress::Show(s) => line.stage(&format!("Copying {s}")),
+        Progress::Note(n) => line.note(&format!("  {n}")),
+        Progress::Bytes(d, t) => line.update(Unit::Bytes, d, t),
     };
-    let report = discimport::import(&RealDisc, &source, &opts, &mut progress, &|| false)?;
+    let report = discimport::import(&RealDisc, &source, &opts, &mut progress, &|| false);
+    line.finish();
+    let report = report?;
     print!("{}", report.text());
     Ok(report.ok())
 }
@@ -1818,25 +1790,24 @@ fn download_cmd(a: DownloadArgs) -> Result<bool> {
     }
     let total: u64 = files.iter().map(|f| f.size).sum();
     eprintln!("{id}: {} files, {} MB", files.len(), total / 1_000_000);
-    let mut last = 0;
-    let (folder, outcomes) = iadownload::download(
+    let line = std::cell::RefCell::new(ProgressLine::new());
+    let res = iadownload::download(
         &id,
         &files,
         &a.to,
-        |f, o| match o {
-            Outcome::Downloaded => println!("ok      {}", f.name),
-            Outcome::AlreadyHere => println!("kept    {} (already here, same MD5)", f.name),
-            Outcome::Failed(why) => println!("FAILED  {}: {why}", f.name),
-        },
-        |d, t| {
-            let pct = d * 100 / t.max(1);
-            if pct >= last + 10 {
-                last = pct;
-                eprintln!("  {pct}%");
+        |f, o| {
+            line.borrow_mut().end_line();
+            match o {
+                Outcome::Downloaded => println!("ok      {}", f.name),
+                Outcome::AlreadyHere => println!("kept    {} (already here, same MD5)", f.name),
+                Outcome::Failed(why) => println!("FAILED  {}: {why}", f.name),
             }
         },
+        |d, t| line.borrow_mut().update(Unit::Bytes, d, t),
         || false,
-    )?;
+    );
+    line.borrow_mut().finish();
+    let (folder, outcomes) = res?;
     let failed = outcomes.iter().filter(|(_, o)| matches!(o, Outcome::Failed(_))).count();
     println!(
         "{}: {} of {} files match archive.org's MD5s in {}",
@@ -3037,17 +3008,42 @@ fn render_cmd(a: RenderArgs) -> Result<bool> {
         }
         return Ok(true);
     }
+    // The progress line counts audio at the output rate.
+    let rate = p
+        .render_options()
+        .ok()
+        .and_then(|o| taper_core::render::output_format(&p.recording.layout, &o).ok())
+        .map_or(0, |f| f.sample_rate);
+    let tracks = p.marks().len();
+    let line = std::cell::RefCell::new(ProgressLine::new());
+    let mut phase = None;
     let rep = project::render(
         &p,
         profile.as_ref(),
         |n| match n {
-            Note::Step(m) => eprintln!("{m}"),
-            Note::Done(m) => println!("{m}"),
-            Note::Failed(m) => eprintln!("warning: {m}"),
+            Note::Step(m) => line.borrow_mut().note(&m),
+            Note::Done(m) => {
+                line.borrow_mut().end_line();
+                println!("{m}")
+            }
+            Note::Failed(m) => line.borrow_mut().note(&format!("warning: {m}")),
         },
-        |_, _, _| Ok(()),
-    )
-    .map_err(|e| {
+        |ph, done, total| {
+            let mut l = line.borrow_mut();
+            if phase != Some(ph) {
+                phase = Some(ph);
+                // The render's own notes already say what each step writes.
+                l.name(&match ph {
+                    taper_core::render::Phase::Measuring => "Measuring levels (pass 1 of 2)".to_string(),
+                    taper_core::render::Phase::Writing(i) => format!("Writing track {} of {tracks}", i + 1),
+                });
+            }
+            l.update(if rate > 0 { Unit::Frames(rate) } else { Unit::Steps }, done, total);
+            Ok(())
+        },
+    );
+    line.borrow_mut().finish();
+    let rep = rep.map_err(|e| {
         let e = anyhow!(e);
         if e.to_string().ends_with("already exists") {
             e.context("tracks are already in the output folder; add --force to replace them, or use --dir")

@@ -128,7 +128,7 @@ pub(crate) fn verify_checksum_files(r: &Reporter, list: &[PathBuf]) -> bool {
                 r.line(format!("FAILED  {}: {e}", c.display()));
             }
         }
-        r.progress(i + 1, list.len());
+        r.files(i + 1, list.len());
     }
     ok
 }

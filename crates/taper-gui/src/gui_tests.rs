@@ -1426,3 +1426,130 @@ fn docs_upload_pictures() {
         .unwrap();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Runs frames while a job runs (a spinner never settles) until `done`
+/// holds, failing the test after 60 seconds.
+fn step_until(h: &mut Harness<'static, App>, what: &str, done: impl Fn(&App) -> bool) {
+    let start = Instant::now();
+    while !done(h.state()) {
+        assert!(start.elapsed() < Duration::from_secs(60), "timed out waiting for {what}");
+        h.step();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    h.run_steps(3);
+}
+
+/// Clicks, while a job runs.
+fn click_busy(h: &mut Harness<'static, App>, label: &str) {
+    h.get_all_by_label(label).next().unwrap().click();
+    h.run_steps(3);
+}
+
+/// Starts a job that copies "bytes" until it's stopped: 10 MB of 1 GB every
+/// 50 ms.
+fn start_endless_job(h: &mut Harness<'static, App>, warn: bool) {
+    let ctx = h.ctx.clone();
+    h.state_mut().start(&ctx, "Copy", move |r| {
+        if warn {
+            r.stage("Writing");
+            r.stop_warning(Some("Stopping now leaves the disc unusable."));
+        }
+        let mut done = 0;
+        while !r.cancelled() {
+            done = (done + 10_000_000).min(1_000_000_000);
+            r.bytes(done, 1_000_000_000);
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        r.line("Stopped.");
+        false
+    });
+}
+
+/// A job's progress window pops up with sizes, speed and time left; Hide
+/// tucks it into the bar above the log and Show progress brings it back;
+/// Stop stops the job, and the log ends with how long it took.
+#[test]
+fn progress_window_shows_sizes_speed_and_time_left() {
+    let mut h = app();
+    start_endless_job(&mut h, false);
+    step_until(&mut h, "the progress window", |a| {
+        a.job.as_ref().is_some_and(|j| j.progress.rate(Instant::now()).is_some())
+    });
+    assert!(h.query_by_label("Hide").is_some(), "no progress window");
+    assert!(h.query_by_label_contains("MB/s").is_some(), "no speed");
+    assert!(h.query_by_label_contains("left)").is_some(), "no amount left");
+    assert!(h.query_all_by_label_contains("about ").next().is_some(), "no time left");
+    click_busy(&mut h, "Hide");
+    assert!(h.query_by_label("Hide").is_none(), "Hide didn't hide the window");
+    click_busy(&mut h, "Show progress");
+    assert!(h.query_by_label("Hide").is_some(), "Show progress didn't bring the window back");
+    click_busy(&mut h, "Stop");
+    let log = finish_job(&mut h);
+    assert!(log.contains("Took 0:0"), "{log}");
+    assert!(log.contains("MB/s on average"), "{log}");
+}
+
+/// While Stop would do harm (a burn writing), it asks first.
+#[test]
+fn stop_asks_first_when_stopping_would_do_harm() {
+    let mut h = app();
+    start_endless_job(&mut h, true);
+    step_until(&mut h, "the progress window", |a| {
+        a.job
+            .as_ref()
+            .is_some_and(|j| j.stop_warning.is_some() && j.progress.elapsed(Instant::now()) > Duration::from_secs(2))
+    });
+    assert!(h.query_by_label("Writing").is_some(), "the window doesn't name the step");
+    click_busy(&mut h, "Stop");
+    assert!(h.query_by_label_contains("leaves the disc unusable").is_some(), "no warning");
+    click_busy(&mut h, "Keep going");
+    assert!(h.state().job.as_ref().is_some_and(|j| !j.stopping()), "Keep going stopped the job");
+    click_busy(&mut h, "Stop");
+    click_busy(&mut h, "Stop anyway");
+    finish_job(&mut h);
+}
+
+/// Makes the guide's picture of the progress window
+/// (`docs/src/images/progress-window.png`): a render 40 minutes into a
+/// three-hour show. Run by hand on Linux, then look at it:
+/// `cargo test -p taper-gui docs_progress_picture -- --ignored`.
+#[test]
+#[ignore]
+fn docs_progress_picture() {
+    let mut h = app();
+    let ctx = h.ctx.clone();
+    let (tx, rx) = std::sync::mpsc::channel::<()>();
+    h.state_mut().start(&ctx, "Render", move |r| {
+        let _ = rx.recv();
+        let _ = r;
+        true
+    });
+    // 95 seconds in, writing at a steady 42× real time.
+    let now = Instant::now();
+    let rate = 48_000u64;
+    let total = 3 * 3600 * rate;
+    let job = h.state_mut().job.as_mut().unwrap();
+    let start = now - Duration::from_secs(95);
+    job.progress = taper_core::progress::Tracker::new(start);
+    job.progress.stage("Writing track 9 of 21");
+    for s in 0..=95u64 {
+        let t = start + Duration::from_secs(s);
+        job.progress.update(t, taper_core::progress::Unit::Frames(48_000), s * 42 * rate, total);
+    }
+    h.run_steps(4);
+    let win = h.get_by_label("Hide").rect();
+    let top = h.get_by_label("Writing track 9 of 21").rect().top() - 44.0;
+    let img = h.render().unwrap();
+    let ppp = img.width() as f32 / 1360.0;
+    let left = win.left() - 18.0;
+    let (x, y) = ((left * ppp) as u32, (top * ppp) as u32);
+    let w = 460.0 * ppp;
+    let hgt = (win.bottom() + 16.0 - top) * ppp;
+    let images = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/src/images");
+    image::imageops::crop_imm(&img, x, y, w as u32, hgt as u32)
+        .to_image()
+        .save(images.join("progress-window.png"))
+        .unwrap();
+    let _ = tx.send(());
+    finish_job(&mut h);
+}

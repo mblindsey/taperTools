@@ -101,6 +101,7 @@ pub mod plugins;
 pub mod polywav;
 pub mod preview;
 pub mod profile;
+pub mod progress;
 pub mod project;
 pub mod recenter;
 pub mod render;

@@ -254,7 +254,9 @@ the show for everyone.
 
 ### Uploading {#uploading}
 
-Click **Upload to archive.org**. The log shows each file as it goes; a
+Click **Upload to archive.org**. The log shows each file as it goes, and
+the [progress window](getting-started.md#progress) shows the file it's
+on, how much of the show is sent and left, the speed and the time left; a
 show of a few gigabytes can take an hour or more on a home connection.
 TaperTools reads each file for its MD5 just before sending it, and
 archive.org compares the file it receives with that MD5: if a single byte

@@ -198,10 +198,12 @@ impl App {
             let src = scan.root.clone();
             self.start(ctx, "Import from disc", move |r| {
                 let mut progress = |p: Progress| match p {
-                    Progress::Show(s) => r.line(format!("Copying {s}...")),
+                    Progress::Show(s) => {
+                        r.line(format!("Copying {s}..."));
+                        r.stage(format!("Copying {s}"));
+                    }
                     Progress::Note(n) => r.line(n),
-                    // In MB, so the counts fit any system's usize.
-                    Progress::Bytes(d, t) => r.progress((d >> 20) as usize, (t >> 20).max(1) as usize),
+                    Progress::Bytes(d, t) => r.bytes(d, t),
                 };
                 let cancel = || r.cancelled();
                 match discimport::import(&RealDisc, &src, &opts, &mut progress, &cancel) {
@@ -247,7 +249,7 @@ impl App {
             let stem = cue.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "CD".into());
             let spec = OutputSpec { format: self.dimport.format, dir: Some(dest.join(stem)), ..Default::default() };
             self.start(ctx, "CD image", move |r| {
-                match taper_core::cdimage::extract(&cue, &spec, &mut |d, t| r.progress(d, t)) {
+                match taper_core::cdimage::extract(&cue, &spec, &mut |d, t| r.tracks(d, t)) {
                     Ok((files, notes)) => {
                         for n in notes {
                             r.line(n);

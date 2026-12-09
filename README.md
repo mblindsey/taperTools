@@ -132,6 +132,16 @@ Common output options: `-d DIR` (output folder, default: next to the input),
 `-j N` (files processed at once for `encode`/`decode`/`convert`/`test`),
 `--keep-meta drop|flac|all` (see below).
 
+**Progress.** Long jobs (renders, uploads, rips, burns, copies off data
+discs, torrents, batches) show how far they've got: the percent, how much
+is done and left (gigabytes, audio time or files), the speed (MB/s, or
+"42× real time") and the time left, measured over the last 20 seconds. In
+the desktop app this is a progress window you can hide while you keep
+working, with **Stop** where stopping is safe; the log gets a progress line
+every tenth of the way and a summary at the end. `taper render`, `rip`,
+`burn`, `import` and `download` show the same line on the terminal. See
+[the guide](https://mblindsey.github.io/taperTools/getting-started.html#progress).
+
 **Recorder metadata and timecode.** What a field recorder writes into its
 WAV files (Broadcast WAV `bext`, iXML, marks, and the timecode video editors
 sync by) is kept in FLAC output the way `flac --keep-foreign-metadata` keeps

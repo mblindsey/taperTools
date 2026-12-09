@@ -234,7 +234,9 @@ the one it was saved in comes with this off and no output folder chosen
 
 **Render to output files** starts. If normalization or a true-peak ceiling
 is on, Render first goes through the whole show measuring it, then writes;
-the progress bar runs twice. The log lists each track with the gain applied
+the progress window says *Measuring levels (pass 1 of 2)* and then
+*Writing track 1 of …*, with the time left worked out again for the
+second pass (see [Progress](getting-started.md#progress)). The log lists each track with the gain applied
 and its loudness and true peak, then the other files. A red line above the
 button says what's missing if it can't start yet. **Stop** stops it; tracks
 already written stay.

@@ -794,11 +794,17 @@ impl App {
                 &folder,
                 &files,
                 |e| match e {
-                    lma::Event::Checking(f) => r.line(format!("Reading {} for its MD5", f.display())),
-                    lma::Event::File(f) => r.line(format!("Uploading {}", f.display())),
+                    lma::Event::Checking(f) => {
+                        r.line(format!("Reading {} for its MD5", f.display()));
+                        r.stage(format!("Reading {} for its MD5", f.display()));
+                    }
+                    lma::Event::File(f) => {
+                        r.line(format!("Uploading {}", f.display()));
+                        r.stage(format!("Uploading {}", f.display()));
+                    }
                     lma::Event::Waiting(s) => r.line(format!("archive.org is busy: trying again in {s} seconds")),
                 },
-                |d, t| r.progress((d / 1024) as usize, (t / 1024).max(1) as usize),
+                |d, t| r.bytes(d, t),
                 || !r.cancelled(),
             );
             match res {
@@ -1002,13 +1008,7 @@ impl App {
         if ui.add_enabled(ready, egui::Button::new("Copy the show folder")).help("upload.copy_run").clicked() {
             let (folder, dest, overwrite) = (folder.unwrap(), self.upload.dest.clone().unwrap(), self.upload.overwrite);
             self.start(ctx, "Copy", move |r| {
-                match upload::copy_folder(
-                    &folder,
-                    &dest,
-                    overwrite,
-                    |d, t| r.progress((d / 1024) as usize, (t / 1024).max(1) as usize),
-                    || !r.cancelled(),
-                ) {
+                match upload::copy_folder(&folder, &dest, overwrite, |d, t| r.bytes(d, t), || !r.cancelled()) {
                     Ok(to) => {
                         r.line(format!("OK      copied and checked: {}", to.display()));
                         true

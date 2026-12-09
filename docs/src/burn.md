@@ -84,7 +84,10 @@ suggests no write offset: the shift could be the read offset.
 
 Choose the **speed** (Auto lets the drive pick; older drives and cheap
 discs often burn better slower), then click **Burn**. Buffer underrun
-protection is always on.
+protection is always on. The [progress window](getting-started.md#progress)
+shows the step, how much of the show is written, the speed (*16.0× speed*)
+and the time left. While the laser is writing or blanking, **Stop** asks
+first: a CD-R stopped mid-burn can't be used again.
 
 **Test write (laser off)** goes through the whole burn without writing
 anything: a check that the drive, disc and speed work, without using up a

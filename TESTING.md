@@ -171,6 +171,9 @@ renders its frames with wgpu. It checks that:
   statement is ticked, stops a soundboard for a `NoSBD` band and a nugs
   source, and takes only the band's own LMA collection (or the closest
   one, when you say it's the same band).
+- a job's progress window shows sizes, speed and time left, hides and
+  comes back, and Stop stops it, with a summary in the log; while stopping
+  would do harm (a burn writing), Stop asks first.
 
 The tests run on all three platforms. Screenshots are compared on Linux
 only (Mesa's software Vulkan driver, `mesa-vulkan-drivers`, draws the same
@@ -189,10 +192,10 @@ picture of the difference as an artifact named `gui-snapshots-Linux`.
 Most of the guide's own pictures (`docs/src/images/`) are made by hand
 (see the guide's [contributing page](docs/src/contributing.md#screenshots)):
 these tests show when the app changed, which is the reminder to update
-them. The Show info, Render, Editor, retro theme and Upload (archive.org)
-pictures come from ignored tests, `docs_show_info_pictures`,
-`docs_editor_pictures`, `docs_theme_pictures` and `docs_upload_pictures`,
-run by hand.
+them. The Show info, Render, Editor, retro theme, Upload (archive.org)
+and progress window pictures come from ignored tests,
+`docs_show_info_pictures`, `docs_editor_pictures`, `docs_theme_pictures`,
+`docs_upload_pictures` and `docs_progress_picture`, run by hand.
 
 ### Disc image {#disc-image}
 

@@ -56,6 +56,18 @@ each old value checked first so nobody else's change is lost). The
 identifier and collection never change, and the upload's checks and
 confirmations apply.
 
+### Progress windows with time left
+Every long job now opens a progress window: the step it's on, a percent
+bar, how much is done and left (gigabytes for uploads, downloads, copies,
+imports and torrents; audio time for renders, rips and burns; files for
+batches), the speed (MB/s, "42× real time", "8.0× speed"), the time so
+far and the time left, worked out from the last 20 seconds. **Hide**
+keeps it in the bar above the log while you work; **Stop** asks first
+while a burn is writing, since stopping then ruins the disc. The log gets
+a progress line about every tenth of the way and a summary at the end
+(how long, how much, average speed), and `taper render`, `rip`, `burn`,
+`import` and `download` show the same progress line on the terminal.
+
 ### Download a show from archive.org
 **Tools › Download from archive.org** (and `taper download`) brings an
 archive.org item down as a show folder: the uploader's files (or every

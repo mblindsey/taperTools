@@ -267,7 +267,7 @@ impl App {
                             r.line(format!("FAILED  {}: {e}", f.display()));
                         }
                     }
-                    r.progress(i + 1, files.len());
+                    r.files(i + 1, files.len());
                 }
                 ok
             }),
