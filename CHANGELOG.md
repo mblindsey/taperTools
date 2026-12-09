@@ -139,6 +139,17 @@
 - A cue sheet with a huge time no longer wraps around to a wrong split
   point (the split is refused as past the end), and tagging split tracks
   from a cue sheet that starts at TRACK 00 no longer overflows.
+- Remove DC offset: 32-bit integer and 64-bit float files kept only
+  32-bit float precision (about 24 bits), so more than the offset
+  changed. The offset now comes off the samples as stored, and the rest
+  of the audio is bit for bit at every depth.
+- Repair from a rip log: a log naming a file outside its own folder
+  (`../`, or an absolute name) is refused before anything is read or
+  written, so a log from someone else can't reach other files.
+- Polyphonic WAV: ISO tracks, and channels picked for Render or Process,
+  no longer carry the recording's other chunks (`axml`, `chna`, `_PMX`,
+  `LIST` and so on), which describe all its channels. As the guide says,
+  those stay only on a whole, unchanged copy.
 
 ### Security: keys and setlist lookups
 - `taper profile set` no longer takes `--archive-access-key` and
