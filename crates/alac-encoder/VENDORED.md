@@ -16,6 +16,12 @@ TaperTools keeps its own copy because the published crate only accepts
   Upstream read 24-bit input as big-endian.
 - Every `unsafe` block is gone: sample reads and bit-buffer writes are
   bounds-checked, and a `transmute` became a `match`.
+- `max_packet_size` (the size of the caller's packet buffer) counts the
+  32-bit sample count of a partial packet, and is at least Apple's 5 bytes a
+  sample, as the encoder's work buffer already was. Upstream's size was a few
+  bits short for a 4095-frame last packet of incompressible mono audio, and
+  had no room for a compressed attempt that overshoots before the encoder
+  falls back to an escape packet.
 - Formatted with the workspace's `rustfmt.toml`; clippy's style lints are
   allowed in `lib.rs` so the code stays close to upstream for comparison.
 - Upstream's tests are left out: they need fixture files that the published

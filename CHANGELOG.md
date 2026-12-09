@@ -11,6 +11,12 @@
   against the RustSec advisory database whenever dependencies change and
   every Monday.
 
+### Fixed
+- Apple Lossless: encoding no longer stops with a crash when the last
+  packet of hard-to-compress audio (noise, or very loud material) is 4095
+  frames long in a mono file or a 3-, 5- or 7-channel one. The packet
+  buffer now has room for everything an ALAC packet can hold.
+
 ## 0.1.10
 
 ### Added: light and dark themes
