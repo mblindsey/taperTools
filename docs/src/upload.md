@@ -295,6 +295,23 @@ done. The rules and the confirmations apply to every upload, finished or
 not, and archive.org only lets you add to items you uploaded yourself.
 The box clears when you change the identifier.
 
+### Checking an item on archive.org {#check-item}
+
+**Check on archive.org** compares the item named by the identifier with
+the show folder, file by file and MD5 by MD5, and lists what archive.org
+is doing with it: taking files in, making the MP3s and other copies, or a
+task that failed. Use it a while after an upload (or any time later, for
+any show you uploaded) to make sure archive.org has every file exactly as
+it is on your disk. With your S3 keys entered it also shows archive.org's
+tasks on the item, and the log links to the item's progress page.
+
+- **Every file is there, matching the folder**: nothing more to do.
+- **Missing or different files**: tick [Finish my earlier
+  upload](#finish-upload) and upload again.
+- **A task failed**: archive.org's staff usually fix these by themselves;
+  if it stays failed for days, write to `info@archive.org` with the
+  item's address.
+
 ## Copy to a folder, drive or cloud folder {#copy}
 
 Pick a folder with **Choose…** and click **Copy the show folder**. The

@@ -1287,6 +1287,7 @@ fn recordings_already_there_are_listed_and_confirmed() {
     ));
     h.run();
     h.get_by_label("Already on archive.org from this show (1)");
+    assert!(!h.get_by_label("Check on archive.org").accesskit_node().is_disabled());
     h.get_by_label("hp2024-09-20.sbd.flac16");
     h.get_by_label_contains("taper: Lee Marsh");
     let statements = h.state().lma_item().confirmations();

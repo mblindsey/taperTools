@@ -598,11 +598,7 @@ pub fn files_in_progress(keys: &Keys, identifier: &str) -> Result<usize> {
 }
 
 fn ingest_tasks(json: &str) -> usize {
-    let v: serde_json::Value = serde_json::from_str(json).unwrap_or_default();
-    v["value"]["catalog"]
-        .as_array()
-        .map(|a| a.iter().filter(|t| t["cmd"].as_str() == Some("archive.php")).count())
-        .unwrap_or(0)
+    parse_tasks(json).iter().filter(|t| t.cmd == "archive.php" && t.state != TaskState::Done).count()
 }
 
 /// What finishing an earlier upload does with the folder's files.
@@ -658,6 +654,139 @@ pub fn plan_resume(
 /// A folder file's name in the item: its relative path with `/`.
 fn archive_name(f: &Path) -> String {
     f.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/")
+}
+
+/// Where a task archive.org runs on an item stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TaskState {
+    Queued,
+    Running,
+    /// Paused by archive.org's staff.
+    Paused,
+    /// Failed ("red"): archive.org's staff look at these.
+    Failed,
+    Done,
+}
+
+/// A task archive.org runs on an item: taking files in (`archive.php`),
+/// making the MP3s and other copies (`derive.php`), and so on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Task {
+    pub id: u64,
+    pub cmd: String,
+    pub state: TaskState,
+}
+
+impl Task {
+    /// The task in plain words.
+    pub fn what(&self) -> &str {
+        match self.cmd.as_str() {
+            "archive.php" => "taking in files",
+            "derive.php" => "making the MP3s and other copies",
+            "modify_xml.php" => "updating the details",
+            "delete.php" => "deleting",
+            "bup.php" => "backing up",
+            "fixer.php" => "repairs",
+            other => other,
+        }
+    }
+}
+
+/// The item's tasks (waiting, running or failed, then the most recent
+/// finished ones), from the Tasks API.
+pub fn item_tasks(keys: &Keys, identifier: &str) -> Result<Vec<Task>> {
+    if !is_identifier(identifier) {
+        return Err(Error::msg(format!("{identifier:?} isn't a valid archive.org identifier")));
+    }
+    let url = format!(
+        "https://archive.org/services/tasks.php?identifier={identifier}&catalog=1&history=1&summary=0&limit=50"
+    );
+    let body = crate::online::archive_get(&url, |a, url| a.get(url).header("authorization", keys.header()).call())?;
+    Ok(parse_tasks(&body))
+}
+
+fn parse_tasks(json: &str) -> Vec<Task> {
+    let v: serde_json::Value = serde_json::from_str(json).unwrap_or_default();
+    let row = |t: &serde_json::Value, history: bool| {
+        let id = t["task_id"].as_u64().or_else(|| t["task_id"].as_str()?.parse().ok()).unwrap_or(0);
+        let state = if t["color"].as_str() == Some("red") || t["status"].as_str() == Some("error") {
+            TaskState::Failed
+        } else if history {
+            TaskState::Done
+        } else {
+            match t["status"].as_str() {
+                Some("running") => TaskState::Running,
+                Some("paused") => TaskState::Paused,
+                _ => TaskState::Queued,
+            }
+        };
+        Some(Task { id, cmd: t["cmd"].as_str()?.to_string(), state })
+    };
+    let list = |k: &str, history: bool| -> Vec<Task> {
+        v["value"][k].as_array().map(|a| a.iter().filter_map(|t| row(t, history)).collect()).unwrap_or_default()
+    };
+    let mut tasks = list("catalog", false);
+    tasks.extend(list("history", true));
+    tasks
+}
+
+/// How an item on archive.org compares with the show folder.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ItemCheck {
+    /// On archive.org with the same MD5.
+    pub same: Vec<PathBuf>,
+    /// Not on archive.org (yet).
+    pub missing: Vec<PathBuf>,
+    /// On archive.org with another MD5.
+    pub different: Vec<PathBuf>,
+    /// In the item but not in the folder.
+    pub only_archived: Vec<String>,
+    /// The item's tasks: see [`item_tasks`].
+    pub tasks: Vec<Task>,
+}
+
+impl ItemCheck {
+    /// Whether archive.org has every file, unchanged.
+    pub fn complete(&self) -> bool {
+        self.missing.is_empty() && self.different.is_empty()
+    }
+
+    /// Whether archive.org is still working on the item.
+    pub fn busy(&self) -> bool {
+        self.tasks.iter().any(|t| matches!(t.state, TaskState::Queued | TaskState::Running | TaskState::Paused))
+    }
+
+    /// The tasks that failed.
+    pub fn failed(&self) -> Vec<&Task> {
+        self.tasks.iter().filter(|t| t.state == TaskState::Failed).collect()
+    }
+
+    /// Whether archive.org has made the MP3s and other copies.
+    pub fn derived(&self) -> bool {
+        self.tasks.iter().any(|t| t.cmd == "derive.php" && t.state == TaskState::Done)
+    }
+}
+
+/// Compare an uploaded item with the show folder, file by file and MD5 by
+/// MD5, and read where archive.org's work on it stands. `None` when there
+/// is no such item.
+pub fn check_item(
+    keys: &Keys,
+    identifier: &str,
+    folder: &Path,
+    files: &[PathBuf],
+    keep_going: impl Fn() -> bool,
+) -> Result<Option<ItemCheck>> {
+    let Some(archived) = item_files(identifier)? else { return Ok(None) };
+    let plan = plan_resume(folder, files, &archived, keep_going)?;
+    let tasks = if keys.complete() { item_tasks(keys, identifier)? } else { Vec::new() };
+    Ok(Some(ItemCheck {
+        same: plan.already,
+        missing: plan.send.into_iter().filter(|f| !plan.replace.contains(f)).collect(),
+        different: plan.replace,
+        only_archived: plan.only_archived,
+        tasks,
+    }))
 }
 
 /// Whether archive.org's upload queue is too busy for this account now.
@@ -1249,6 +1378,31 @@ mod tests {
         let c = two.confirmations();
         assert_eq!(c.len(), base + 1);
         assert!(c.last().unwrap().contains("2 recordings"), "{c:?}");
+    }
+
+    #[test]
+    fn reads_an_items_tasks() {
+        let json = r#"{"success":true,"value":{
+            "catalog":[{"task_id":11,"cmd":"archive.php","status":"running"},
+                       {"task_id":"12","cmd":"derive.php","status":"queued"},
+                       {"task_id":13,"cmd":"derive.php","status":"error","color":"red"}],
+            "history":[{"task_id":9,"cmd":"archive.php","status":null}]}}"#;
+        let tasks = parse_tasks(json);
+        let states: Vec<_> = tasks.iter().map(|t| (t.id, t.state)).collect();
+        assert_eq!(
+            states,
+            [(11, TaskState::Running), (12, TaskState::Queued), (13, TaskState::Failed), (9, TaskState::Done)]
+        );
+        assert_eq!(tasks[1].what(), "making the MP3s and other copies");
+        let check = ItemCheck { tasks, ..Default::default() };
+        assert!(check.busy() && !check.derived());
+        assert_eq!(check.failed().len(), 1);
+        assert_eq!(ingest_tasks(json), 1);
+        let done = ItemCheck {
+            tasks: parse_tasks(r#"{"value":{"history":[{"task_id":1,"cmd":"derive.php"}]}}"#),
+            ..Default::default()
+        };
+        assert!(done.derived() && !done.busy());
     }
 
     #[test]
