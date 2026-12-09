@@ -814,7 +814,9 @@ impl Default for Project {
 /// able to pull files from elsewhere on this computer into the tracks.
 pub fn relocate(p: &Path, old: Option<&Path>, new: Option<&Path>) -> PathBuf {
     let inside = |rest: &Path| rest.components().all(|c| matches!(c, Component::Normal(_) | Component::CurDir));
-    if p.is_relative() {
+    // Relative: inside the project's folder. Rooted paths (`/x`, `C:\x`,
+    // `\\server\x`, and `\x` on Windows) are followed below.
+    if !p.has_root() {
         let Some(new) = new else { return p.to_path_buf() };
         return match (inside(p), p.file_name()) {
             (true, _) => new.join(p),
