@@ -52,7 +52,8 @@ or 48 kHz show first (in [Render](render.md) or [Convert](convert.md)).
 
 The disc's layout is shown before you burn: each track's start, length,
 gap and flags. A CD holds at most 99 tracks of at least 4 seconds each,
-and about 80 minutes; TaperTools says what's wrong before it starts.
+and 79:57 on an 80-minute CD-R (as much as the disc itself says it
+takes); TaperTools says what's wrong before it starts.
 
 ### Tracks that don't end on a sector boundary {#sector-boundaries}
 
@@ -76,6 +77,8 @@ You don't have to look it up. Set the drive's read offset first (in
 the burned audio is shifted, the check says by how much and suggests the
 write offset. Click **Use it** (or add `--write-offset N` on the command
 line) and later burns come out exact. It's remembered for each burner.
+Without the read offset, the check still says the audio is shifted, but
+suggests no write offset: the shift could be the read offset.
 
 ## Burning {#burning}
 

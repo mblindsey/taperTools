@@ -48,9 +48,11 @@ pub const LEAD_GAP: u32 = 150;
 pub const MIN_TRACK: u32 = 300;
 /// Most tracks on a CD.
 pub const MAX_TRACKS: usize = 99;
-/// What an 80-minute CD-R holds, in sectors (79:59.74), when the disc
-/// can't say.
-pub const CAPACITY_80: u32 = 79 * 4500 + 59 * 75 + 74;
+/// What an 80-minute CD-R holds, in sectors of audio after the 2-second
+/// gap (79:57.74: its lead-out may start at 79:59.74 at the latest), when
+/// the disc can't say. The same figure Show info and Render plan discs by
+/// ([`crate::infofile::disc_capacity`]).
+pub const CAPACITY_80: u32 = 79 * 4500 + 57 * 75 + 74;
 
 // ---------------------------------------------------------------- layout
 
@@ -266,8 +268,16 @@ impl Plan {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Files opened by [`open_cd`] on this thread (tests count them).
+    pub(crate) static OPENS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Opens an audio file for burning: it must be CD audio.
 fn open_cd(path: &Path) -> Result<Box<dyn crate::audio::PcmRead>> {
+    #[cfg(test)]
+    OPENS.with(|c| c.set(c.get() + 1));
     let r = crate::audio::open(path)?;
     if !r.format().is_cd_quality() {
         return Err(Error::msg(format!(
@@ -512,7 +522,11 @@ pub fn plan(inputs: &[PathBuf]) -> Result<Plan> {
 pub struct PlanStream {
     segments: Vec<Segment>,
     seg: usize,
-    reader: Option<Box<dyn crate::audio::PcmRead>>,
+    /// The file being read, and where in its PCM the reader is. It is kept
+    /// from one segment to the next: a single-file show is cut into one
+    /// segment per track, and reopening the file at each would decode it
+    /// from the start again to get there.
+    reader: Option<(Box<dyn crate::audio::PcmRead>, PathBuf, u64)>,
     /// Bytes of the current segment already read.
     done: u64,
     /// Bytes of silence still to give before the audio (negative offset).
@@ -548,7 +562,6 @@ impl PlanStream {
             if left == 0 {
                 self.seg += 1;
                 self.done = 0;
-                self.reader = None;
                 continue;
             }
             let n = left.min((buf.len() - filled) as u64) as usize;
@@ -556,29 +569,32 @@ impl PlanStream {
             match &seg {
                 Segment::Silence { .. } => out.fill(0),
                 Segment::Audio { path, from, .. } => {
-                    if self.reader.is_none() {
-                        let mut r = open_cd(path)?;
-                        let mut skip = *from;
-                        let mut tmp = vec![0u8; 1 << 16];
-                        while skip > 0 {
-                            let want = skip.min(tmp.len() as u64) as usize;
-                            let k = r.read(&mut tmp[..want])?;
-                            if k == 0 {
-                                return Err(Error::msg(format!("{}: shorter than it was", path.display())));
-                            }
-                            skip -= k as u64;
-                        }
-                        self.reader = Some(r);
+                    let want = from + self.done;
+                    // Go on with the open file when this is further on in
+                    // it; otherwise open it (again).
+                    if !matches!(&self.reader, Some((_, p, at)) if p == path && *at <= want) {
+                        self.reader = Some((open_cd(path)?, path.clone(), 0));
                     }
-                    let r = self.reader.as_mut().unwrap();
+                    let (r, _, at) = self.reader.as_mut().unwrap();
+                    let short = || Error::msg(format!("{}: shorter than it was", path.display()));
+                    let mut tmp = vec![0u8; 1 << 16];
+                    while *at < want {
+                        let k = (want - *at).min(tmp.len() as u64) as usize;
+                        let k = r.read(&mut tmp[..k])?;
+                        if k == 0 {
+                            return Err(short());
+                        }
+                        *at += k as u64;
+                    }
                     let mut got = 0;
                     while got < n {
                         let k = r.read(&mut out[got..])?;
                         if k == 0 {
-                            return Err(Error::msg(format!("{}: shorter than it was", path.display())));
+                            return Err(short());
                         }
                         got += k;
                     }
+                    *at += n as u64;
                 }
             }
             self.done += n as u64;
@@ -638,7 +654,8 @@ pub struct Media {
     pub kind: MediaKind,
     /// Nothing has been written on it.
     pub blank: bool,
-    /// Sectors it holds, when it says.
+    /// Sectors of audio it holds after the 2-second gap before track 1
+    /// (the latest address its lead-out may start at), when it says.
     pub capacity: Option<u32>,
 }
 
@@ -865,8 +882,9 @@ pub struct BurnOptions {
     pub blank: Option<bool>,
     /// Read the disc back and check it ([`verify`]).
     pub verify: bool,
-    /// The burner's read offset, for verifying.
-    pub read_offset: i32,
+    /// The burner's read offset, for verifying; `None` when it hasn't been
+    /// set (verifying then assumes 0 and suggests no write offset).
+    pub read_offset: Option<i32>,
 }
 
 impl Default for BurnOptions {
@@ -876,7 +894,7 @@ impl Default for BurnOptions {
             write_offset: 0,
             blank: None,
             verify: true,
-            read_offset: 0,
+            read_offset: None,
         }
     }
 }
@@ -920,7 +938,8 @@ pub fn burn(
         },
         _ => {}
     }
-    let need = plan.layout.total_sectors() + LEAD_GAP;
+    // Both counted from track 1's start, after the 2-second gap.
+    let need = plan.layout.total_sectors();
     let room = media.capacity.unwrap_or(CAPACITY_80);
     if need > room {
         return Err(Error::msg(format!(
@@ -1046,13 +1065,21 @@ impl VerifyReport {
                 self.edge_samples
             ));
         }
-        if let (Some(d), Some(w)) = (self.shift, self.suggested_write_offset) {
-            s.push_str(&format!(
+        match (self.shift, self.suggested_write_offset) {
+            (Some(d), Some(w)) => s.push_str(&format!(
                 "  The burned audio is {} samples {} than planned: this burner's write offset correction is {w:+}. \
                  Set it, and later burns come out exact.\n",
                 d.abs(),
                 if d > 0 { "later" } else { "earlier" }
-            ));
+            )),
+            (Some(d), None) => s.push_str(&format!(
+                "  The disc reads back {} samples {} than planned. The reading drive's read offset isn't set, so \
+                 this may be its read offset rather than the burner's write offset: set the read offset (Rip a \
+                 CD) and check again to find the write offset.\n",
+                d.abs(),
+                if d > 0 { "later" } else { "earlier" }
+            )),
+            _ => {}
         }
         s.push_str(if self.ok() { "  Verified: the disc holds the show bit for bit.\n" } else { "  NOT verified.\n" });
         s
@@ -1061,11 +1088,13 @@ impl VerifyReport {
 
 /// Reads a burned disc back securely and compares it with the plan:
 /// the table of contents, then each track's CRC. `read_offset` is the
-/// drive's read offset; `write_offset` the correction it was burned with.
+/// drive's read offset, `None` when it isn't known (0 is assumed, and no
+/// write offset is suggested: a shift found could be the read offset);
+/// `write_offset` the correction it was burned with.
 pub fn verify(
     drive: &mut dyn Drive,
     plan: &Plan,
-    read_offset: i32,
+    known_read_offset: Option<i32>,
     write_offset: i32,
     progress: &mut dyn FnMut(Progress),
     cancel: &dyn Fn() -> bool,
@@ -1078,6 +1107,7 @@ pub fn verify(
         && toc.tracks.iter().zip(&starts).all(|(t, &s)| t.audio && t.start == s + crate::disc::LEAD_IN)
         && toc.leadout == l.total_sectors() + crate::disc::LEAD_IN;
     let total = l.total_sectors();
+    let read_offset = known_read_offset.unwrap_or(0);
     let ext = (read_offset.unsigned_abs() as u64 * 4).div_ceil(SECTOR as u64) as u32;
     let (ra, mut rb) = if read_offset < 0 { (0, total) } else { (0, total + ext) };
     let mut edge = 0u32;
@@ -1152,7 +1182,7 @@ pub fn verify(
                 let d = m.offset - read_offset;
                 if d != 0 {
                     report.shift = Some(d);
-                    report.suggested_write_offset = Some(write_offset + d);
+                    report.suggested_write_offset = known_read_offset.map(|_| write_offset + d);
                 }
             }
         }

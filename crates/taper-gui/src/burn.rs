@@ -98,7 +98,9 @@ impl App {
                     .response
                     .help("burn.burner");
             }
-            if ui.button("Look again").help("burn.burner").clicked() {
+            // Not while burning: libburn can't scan a busy drive, and the
+            // list would come back empty.
+            if ui.add_enabled(!busy, egui::Button::new("Look again")).help("burn.burner").clicked() {
                 self.burn.burners = Some(burn::burners());
             }
         });
@@ -218,7 +220,7 @@ impl App {
                 write_offset: self.burn.write_offset,
                 blank: self.burn.blank,
                 verify: self.burn.verify,
-                read_offset: read_offset.unwrap_or(0),
+                read_offset,
             };
             let (path, name) = (b.path.clone(), b.name.clone());
             self.burn.suggested = None;

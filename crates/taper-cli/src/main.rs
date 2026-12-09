@@ -1266,8 +1266,8 @@ fn burn_cmd(a: BurnArgs) -> Result<bool> {
         .copied();
     if read_offset.is_none() && !a.no_verify {
         eprintln!(
-            "note: the read offset of {name} isn't set (taper rip --offset N), so verifying assumes 0 and may \
-             report a shift that is really the read offset."
+            "note: the read offset of {name} isn't set (taper rip --offset N), so verifying assumes 0 and \
+             can't work out the write offset."
         );
     }
     let opts = BurnOptions {
@@ -1281,7 +1281,7 @@ fn burn_cmd(a: BurnArgs) -> Result<bool> {
             None
         },
         verify: !a.no_verify,
-        read_offset: read_offset.unwrap_or(0),
+        read_offset,
     };
     // One line per stage, its percentage rewritten in place.
     let (mut last_stage, mut shown) = (String::new(), None);
