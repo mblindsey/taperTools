@@ -1,28 +1,13 @@
 # TaperTools status
 
-Updated for the 0.1.9 release (December 2026). The next coordinator reads
+Updated for the 0.1.10 release (December 2026). The next coordinator reads
 this with SPEC.md and CLAUDE.md. Details of each release are in CHANGELOG.md.
 
 ## Done
-- **0.1.0**: first test release.
-- **0.1.1**: Editor tab (waveform, playback, splits, cue export), level
-  meters and clip detection, tooltips and the user guide (F1), plugin
-  scanning fixes, damaged files reported instead of crashing.
-- **0.1.2**: more setlist sources and pasted links, setlist cache, live FX
-  while playing, Recenter stereo, DAW-style Editor (lanes, mixer dock),
-  FX chains on every track.
-- **0.1.3**: S adds a split, song names on splits from the setlist.
-- **0.1.4**: plugins' own windows on macOS, FX chain in its own window.
-- **0.1.5**: workflow tabs (Files, Editor, Render, Show info, Tools),
-  Upload tab (Live Music Archive, copy, torrent), shntool functions in
-  Tools, projects (`.ttproj`) and `taper render`, plugin windows on Windows
-  and Linux, only installed plugins load from a project.
-- **0.1.6**: fixes from the independent code reviews (atomic, no-replace
-  writes; batch output checks; exact splits; album gain), bundled licenses.
-- **0.1.7**: suggested splits, trims and fades, right-click menus, CLAP and
-  Audio Unit plugins, LMA Taper's Section, Shorten seek tables, ALAC,
-  secure ripping of live CD-R/RW, recorder metadata (BWF, iXML, RF64), data
-  disc import, pane resizing fixes, scope limited to recorded tapes.
+- **0.1.0-0.1.7**: the Files, Editor, Render, Show info, Tools and Upload
+  tabs; shntool functions; plugin hosting (VST3, CLAP, Audio Unit);
+  projects and `taper render`; secure ripping of live CD-Rs; data disc
+  import; review fixes. Details in CHANGELOG.md.
 - **0.1.8** (tagged, never published): plain tab names, Editor pane buttons
   at top left, clearer bit depths, automatic releases on a version bump.
 - **0.1.9** (pre-release, published 2026-12-08): everything in 0.1.8;
@@ -31,12 +16,26 @@ this with SPEC.md and CLAUDE.md. Details of each release are in CHANGELOG.md.
   shntool exactly; ALAC and BIN/CUE hardening (#49); disc import and batch
   check fixes (#51); actions on Node 24, pinned to commits, Dependabot
   (#47); Mac packaging on Intel runners (#52).
+- **0.1.10** (pre-release): CD ripping to EAC's standard and burning
+  disc-at-once with read-back check (#61); five EAC FAQ features: peak
+  level, track quality, slow-down, disc image, click repair and DC offset
+  (#69); etree file and folder names with band abbreviations (#67); a
+  fuller info file on Show info; a simpler split list (#72); Upload warns
+  that WAV uploads get untagged MP3 copies (#68); About window and tape
+  icon (#70); dark mode (#71) and five retro themes (#73); CI fast lane
+  for PRs (#60), with main runs left to finish so caches save (#74);
+  Dependabot bumps of ureq, sha1, sha2 and md-5 (#63-#66).
 
 ## In flight
-- Cut redundant CI runs (branch `claude/project-thread-9z9wxt`, PR open):
-  CI runs once per PR; docs-only changes skip all but the Linux tests.
-- Otherwise none. Checked 2026-12-08: no open issues. About 45 branches
-  remain on the remote, most of them merged; delete the merged ones.
+- None. Merged branches remain on the remote; delete them.
+
+## Follow-ups from 0.1.10
+- Hand-test burning on each OS, and click repair on worn CD-Rs (Michael's
+  friends with old drives).
+- Decide whether to remove the DAT lettering from the icon (possible
+  trademark; undecided).
+- From the naming work: a CLI batch rename, a check for archive.org
+  identifier collisions, and BTAT taping policies.
 
 ## Next (in priority order)
 There are no GitHub issues yet; the IDs below are from the review triage.
@@ -52,9 +51,7 @@ There are no GitHub issues yet; the IDs below are from the review triage.
 4. Shorten parity in CI: SPEC.md requires output byte-identical to the
    original `shorten`; add it to `reference.rs`.
 5. Library diagnostics channel so `taper-core` stops using `eprintln!` (L3).
-6. ~~Mac runners: move packaging off Intel runners~~ (done: both Mac
-   architectures build and package on one `macos-latest` job each).
-7. Smaller deferred items: VST3 threading, symlink reads, project version,
+6. Smaller deferred items: VST3 threading, symlink reads, project version,
    MSRV, `cargo audit` (FU-3..5); path canonicalization on Windows/macOS
    (L7); upload retry vs Stop (L9).
 
