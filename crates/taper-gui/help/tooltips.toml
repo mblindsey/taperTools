@@ -956,6 +956,11 @@ band abbreviation, date, source, taper, format. It can't be changed after upload
 and \"_\" only."""
 doc = "upload.md#identifier"
 
+[upload.same_show]
+tip = """Recordings of this show already on archive.org: in the band's LMA collection, or in the Taper's Section.
+The LMA keeps every source of a show but removes copies of the same recording, so check yours isn't one of these."""
+doc = "upload.md#same-show"
+
 [upload.resume]
 tip = """For an upload that stopped or failed: TaperTools reads the item's files and MD5s from archive.org and sends
 only those that are missing or different. archive.org refuses items that aren't yours. The rules and confirmations

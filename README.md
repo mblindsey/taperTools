@@ -355,6 +355,8 @@ taper torrent create flac16 -t https://tracker.example/announce --private
    rips are refused, and each upload confirms what can't be checked.
    archive.org checks every file's MD5 as it arrives, and an upload that
    stopped partway can be finished, sending only what is missing.
+   The band's notes are read fresh before each upload, and recordings of
+   the same show already on archive.org are listed to avoid duplicates.
 7. **CD extraction and desktop integration** (done): secure ripping of live
    recordings from CD-R and CD-RW (`taper rip`, Tools › Rip a CD): two
    reads and re-reads, C2 error pointers, read offset correction, slower

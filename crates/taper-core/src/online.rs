@@ -405,8 +405,149 @@ fn ia_search(query: &str, fields: &str, rows: u32) -> Result<String> {
         percent_encode(query),
         fields.replace(',', "&fl[]=")
     );
-    let mut resp = agent().get(&url).call().map_err(|e| net_err("archive.org", e))?;
-    resp.body_mut().read_to_string().map_err(|e| net_err("archive.org", e))
+    archive_get(&url, |a, url| a.get(url).call())
+}
+
+/// The longest archive.org may ask us to wait before we give up and say so.
+const LONGEST_WAIT: u64 = 120;
+
+/// How long archive.org asks us to wait: its `Retry-After` header in
+/// seconds (an HTTP date, or none, counts as 30).
+pub(crate) fn retry_after(resp: &ureq::http::Response<ureq::Body>) -> u64 {
+    resp.headers()
+        .get("retry-after")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .unwrap_or(30)
+}
+
+/// GET from archive.org, honoring its "slow down" answers (429 and 503,
+/// with `Retry-After`) as its guidelines for automated clients ask: wait as
+/// long as it says, up to two minutes, and try again twice. `send` makes the
+/// request (so callers can add headers). Returns the body of a 200 answer.
+pub(crate) fn archive_get(
+    url: &str,
+    send: impl Fn(&ureq::Agent, &str) -> std::result::Result<ureq::http::Response<ureq::Body>, ureq::Error>,
+) -> Result<String> {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(std::time::Duration::from_secs(30)))
+        .user_agent(USER_AGENT)
+        .http_status_as_error(false)
+        // Keys may be in the request: never follow archive.org elsewhere.
+        .max_redirects(0)
+        .build()
+        .into();
+    for attempt in 0.. {
+        let mut resp = send(&agent, url).map_err(|e| net_err("archive.org", e))?;
+        match resp.status().as_u16() {
+            200 => return resp.body_mut().read_to_string().map_err(|e| net_err("archive.org", e)),
+            429 | 503 => {
+                let wait = retry_after(&resp);
+                if attempt >= 2 || wait > LONGEST_WAIT {
+                    return Err(Error::msg(format!(
+                        "archive.org is busy and asks us to wait {}: try again then",
+                        if wait >= 120 { format!("{} minutes", wait.div_ceil(60)) } else { format!("{wait} seconds") }
+                    )));
+                }
+                std::thread::sleep(std::time::Duration::from_secs(wait));
+            }
+            s => return Err(Error::msg(format!("archive.org answered HTTP {s}"))),
+        }
+    }
+    unreachable!()
+}
+
+/// A band collection's policy notes (its `rights`) as archive.org has them
+/// now, from the Metadata API: archive.org's search index, which
+/// [`lookup_lma_band`] searches, can be hours or days behind.
+pub fn collection_rights(collection: &str) -> Result<String> {
+    if !is_ia_identifier(collection) {
+        return Err(Error::msg(format!("{collection:?} isn't an archive.org identifier")));
+    }
+    let json = archive_get(&format!("https://archive.org/metadata/{collection}/metadata"), |a, url| a.get(url).call())?;
+    rights_from_metadata(&json)
+}
+
+/// The `rights` in a partial Metadata API answer (`{"result": {...}}`).
+fn rights_from_metadata(json: &str) -> Result<String> {
+    let v: serde_json::Value = serde_json::from_str(json).map_err(|e| net_err("archive.org answer", e))?;
+    if let Some(e) = v.get("error").and_then(|e| e.as_str()) {
+        return Err(Error::msg(format!("archive.org: {e}")));
+    }
+    let r = &v["result"]["rights"];
+    let text = match r {
+        serde_json::Value::String(s) => s.clone(),
+        serde_json::Value::Array(a) => a.iter().filter_map(|v| v.as_str()).collect::<Vec<_>>().join("\n"),
+        _ => String::new(),
+    };
+    Ok(without_controls(&text))
+}
+
+/// Whether two sets of policy notes say the same (spacing aside).
+pub fn same_rights(a: &str, b: &str) -> bool {
+    let words = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+    words(a) == words(b)
+}
+
+fn is_ia_identifier(s: &str) -> bool {
+    !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
+/// A recording of a show already on archive.org.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Recording {
+    pub identifier: String,
+    /// Its source chain, as its page gives it.
+    pub source: String,
+    pub taper: String,
+}
+
+/// Recordings of the band's show on `date` already on archive.org: in the
+/// band's LMA collection when `collection` is given, else in the Taper's
+/// Section (or on their way there, in Community Audio with the subject
+/// `taperssection`). The LMA's curators remove duplicates of a recording.
+pub fn recordings_of(collection: Option<&str>, band: &str, date: ShowDate) -> Result<Vec<Recording>> {
+    let q = match collection {
+        Some(c) => {
+            if !is_ia_identifier(c) {
+                return Err(Error::msg(format!("{c:?} isn't an archive.org identifier")));
+            }
+            format!("collection:{c} AND date:{}", date.long())
+        }
+        None => {
+            let phrase: String = band.chars().filter(|c| !matches!(c, '"' | '\\')).collect();
+            format!(
+                "(collection:taperssection OR subject:taperssection) AND date:{} AND creator:(\"{phrase}\")",
+                date.long()
+            )
+        }
+    };
+    parse_recordings(&ia_search(&q, "identifier,source,taper", 50)?)
+}
+
+fn parse_recordings(json: &str) -> Result<Vec<Recording>> {
+    let v: serde_json::Value = serde_json::from_str(json).map_err(|e| net_err("archive.org answer", e))?;
+    let text = |v: &serde_json::Value| match v {
+        serde_json::Value::String(s) => without_controls(s),
+        serde_json::Value::Array(a) => {
+            without_controls(&a.iter().filter_map(|v| v.as_str()).collect::<Vec<_>>().join("; "))
+        }
+        _ => String::new(),
+    };
+    Ok(v["response"]["docs"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|d| {
+            let id = d["identifier"].as_str()?;
+            is_ia_identifier(id).then(|| Recording {
+                identifier: id.to_string(),
+                source: text(&d["source"]),
+                taper: text(&d["taper"]),
+            })
+        })
+        .collect())
 }
 
 /// Live Music Archive collections: each one's identifier, title and
@@ -482,6 +623,8 @@ pub fn lookup_lma_band(band: &str) -> Result<Option<LmaBand>> {
         return Err(Error::msg(format!("archive.org returned an odd collection identifier {collection:?}")));
     }
     let items = ia_search(&format!("collection:{collection} AND mediatype:etree"), "identifier", 50)?;
+    // The notes as they are now: the search index can lag behind.
+    let rights = collection_rights(&collection).unwrap_or(rights);
     Ok(Some(LmaBand { collection, title, abbreviation: abbreviation_from_identifiers(&items)?, rights }))
 }
 
@@ -526,6 +669,29 @@ mod tests {
         assert_eq!(s.sets[0].songs[2].name, "Fire]52;c;ZXZpbA== on the Mountain");
         assert_eq!(s.tour.as_deref(), Some("Spring[2J 1977"));
         assert_eq!(without_controls("line one\nline\ttwo\r"), "line one\nline\ttwo");
+    }
+
+    #[test]
+    fn reads_live_policy_notes_and_recordings() {
+        let r =
+            rights_from_metadata(r#"{"result":{"identifier":"HollowPines","rights":"Limited Flag: NoSBD\u001b[2J"}}"#);
+        assert_eq!(r.unwrap(), "Limited Flag: NoSBD[2J");
+        let r = rights_from_metadata(r#"{"result":{"rights":["one","two"]}}"#).unwrap();
+        assert_eq!(r, "one\ntwo");
+        assert!(rights_from_metadata(r#"{"error":"no such item"}"#).is_err());
+        assert!(same_rights("NoSBD  please\n", "NoSBD please"));
+        assert!(!same_rights("NoSBD", "NoSBD / LimShows"));
+        let recs = parse_recordings(
+            r#"{"response":{"docs":[
+                {"identifier":"hp2024-09-20.aud.rivers.flac16","source":"Schoeps > F6","taper":"Ann Rivers"},
+                {"identifier":"hp2024-09-20.sbd.flac16","source":["SBD","DAT"]},
+                {"identifier":"bad id"}]}}"#,
+        )
+        .unwrap();
+        assert_eq!(recs.len(), 2);
+        assert_eq!(recs[0].taper, "Ann Rivers");
+        assert_eq!(recs[1].source, "SBD; DAT");
+        assert_eq!(recs[1].taper, "");
     }
 
     #[test]
