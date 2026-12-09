@@ -185,6 +185,11 @@ fn split_tracks_get_their_titles_in_tags() {
         assert_eq!(t[2].artist.as_deref(), Some("Guest Band"));
         assert_eq!(t[1].album.as_deref(), Some("1997-11-22 Hampton"));
         assert_eq!(t[1].date.as_deref(), Some("1997-11-22"));
+        // A cue sheet that starts at TRACK 00 numbers from 0.
+        let zero = SplitNames { first: 0, ..names.clone() };
+        assert!(ops::tag_split(&files, &zero, &show).is_empty());
+        let last = taper_core::tags::read(&files[2]).unwrap();
+        assert_eq!((last.track, last.track_total), (Some(2), Some(2)), "{format:?}");
         // Tags don't change the audio.
         assert_eq!(read_all(&files[0]), a[..third as usize]);
     }

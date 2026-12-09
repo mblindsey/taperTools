@@ -2133,12 +2133,17 @@ fn split_cmd(a: SplitArgs) -> Result<bool> {
         // Cue times are CD frames (1/75 s); converted exactly for hi-res audio too.
         sheet.split_points_for(&fmt)
     } else if let Some(m) = a.every {
-        if m <= 0.0 {
-            bail!("--every must be positive");
+        // NaN fails this test too.
+        if !(m > 0.0 && m.is_finite()) {
+            bail!("--every must be a positive number of minutes");
         }
         let step = (m * 60.0 * fmt.bytes_per_sec() as f64) as u64;
         let step =
             if fmt.is_cd_quality() { step - step % SECTOR_BYTES } else { step - step % fmt.block_align() as u64 };
+        // A step that rounds to nothing would never reach the end.
+        if step == 0 {
+            bail!("--every {m} is shorter than one {}", if fmt.is_cd_quality() { "CD sector" } else { "sample" });
+        }
         (1..).map(|k| k * step).take_while(|&p| p < info.data_len).collect()
     } else {
         bail!("give split points with --points, --at, --cue or --every");
@@ -2704,7 +2709,9 @@ fn process_cmd(a: ProcessArgs) -> Result<bool> {
                 eprintln!("  warning: peaks reach {t:+.1} dBTP and may clip; add --true-peak -1");
             }
         }
-        if !a.no_tags && !matches!(r.output.extension().and_then(|e| e.to_str()), Some("wav" | "aif" | "aiff")) {
+        // WAV and AIFF stay canonical (no tag chunks) for trading, whatever
+        // the case of the name (-o show.WAV).
+        if !a.no_tags && !taper_core::util::has_ext(&r.output, &["wav", "aif", "aiff"]) {
             if let Err(e) = tags::copy(&r.input, &r.output) {
                 eprintln!("  warning: tags not copied: {e}");
                 ok = false;

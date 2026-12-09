@@ -130,6 +130,15 @@
   a disc layout, the later set heading showed the wrong time (often the
   tuning's). Each set heading now shows its own time, with the tracks
   listed under it.
+- `taper split --every` with 0, `NaN`, infinity or a step shorter than one
+  CD sector (or sample) is refused; it used to run until it ran out of
+  memory.
+- `taper process -o show.WAV` (an upper-case WAV or AIFF name) no longer
+  copies tags into the file; WAV and AIFF stay untagged for trading, as
+  with a lower-case name.
+- A cue sheet with a huge time no longer wraps around to a wrong split
+  point (the split is refused as past the end), and tagging split tracks
+  from a cue sheet that starts at TRACK 00 no longer overflows.
 
 ### Security: keys and setlist lookups
 - `taper profile set` no longer takes `--archive-access-key` and
