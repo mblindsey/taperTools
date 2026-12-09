@@ -489,11 +489,22 @@ pub fn repair_rip(log: &Path) -> Result<Vec<RepairedFile>> {
     if files.is_empty() {
         return Ok(Vec::new());
     }
+    // A log can come from anywhere (a trade), so the files it names must be
+    // in its folder: `../` or an absolute name would read, and write into
+    // Repaired, files elsewhere. Checked for all of them before writing.
+    let mut paths = Vec::new();
+    for (name, spots) in files {
+        match (crate::util::resolve_listed(dir, &name), crate::util::resolve_listed(&out_dir, &name)) {
+            (Some(input), Some(output)) if input.is_file() => paths.push((input, output, spots)),
+            _ => return Err(Error::msg(format!("{}: {name:?} isn't a file in the log's folder", log.display()))),
+        }
+    }
     std::fs::create_dir_all(&out_dir).map_err(|e| Error::msg(format!("{}: {e}", out_dir.display())))?;
     let mut done = Vec::new();
-    for (name, spots) in files {
-        let input = dir.join(&name);
-        let output = out_dir.join(&name);
+    for (input, output, spots) in paths {
+        if let Some(parent) = output.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| Error::msg(format!("{}: {e}", parent.display())))?;
+        }
         let spec = OutputSpec { format: format_of(&input)?, ..Default::default() };
         let spots = repair_file(&input, &output, &spec, &spots)?;
         done.push(RepairedFile { input, output, spots });
@@ -561,43 +572,70 @@ fn step(fmt: &PcmFormat) -> Option<f64> {
     (!fmt.float).then(|| 1.0 / (1u64 << (fmt.bits_per_sample - 1)) as f64)
 }
 
+/// Take an offset off one stored sample `b` (little-endian, as in WAV):
+/// `steps` whole steps for integer audio, held at full scale, or `dc` for
+/// float audio, in the sample's own precision.
+fn shift_sample(fmt: &PcmFormat, b: &mut [u8], steps: i64, dc: f64) {
+    match (fmt.float, b.len()) {
+        (true, 4) => {
+            let v = f32::from_le_bytes([b[0], b[1], b[2], b[3]]) - dc as f32;
+            b.copy_from_slice(&v.to_le_bytes());
+        }
+        (true, 8) => {
+            let v = f64::from_le_bytes(b[..8].try_into().expect("8 bytes")) - dc;
+            b.copy_from_slice(&v.to_le_bytes());
+        }
+        (false, n @ 1..=4) => {
+            let bits = 8 * n as u32;
+            let v = match n {
+                // 8-bit WAV is unsigned.
+                1 => b[0] as i64 - 128,
+                2 => i16::from_le_bytes([b[0], b[1]]) as i64,
+                3 => (i32::from_le_bytes([0, b[0], b[1], b[2]]) >> 8) as i64,
+                _ => i32::from_le_bytes([b[0], b[1], b[2], b[3]]) as i64,
+            };
+            let (lo, hi) = (-(1i64 << (bits - 1)), (1i64 << (bits - 1)) - 1);
+            let v = (v - steps).clamp(lo, hi);
+            match n {
+                1 => b[0] = (v + 128) as u8,
+                _ => b.copy_from_slice(&v.to_le_bytes()[..n]),
+            }
+        }
+        _ => {}
+    }
+}
+
 /// Copies `input` to `dest` without its DC offset: each channel's average,
 /// rounded to a whole step of the bit depth, is subtracted, so the rest of
 /// the audio is unchanged (samples pushed past full scale are held there).
 /// Returns the offsets removed (as [`measure_dc`] gives them).
+///
+/// The samples are changed as they are stored, not through 32-bit float,
+/// so 32-bit integer and 64-bit float audio keep every bit too.
 pub fn remove_dc(input: &Path, dest: &Path, spec: &OutputSpec) -> Result<Vec<f64>> {
     let dc = measure_dc(input)?;
     let mut r = audio::open(input)?;
     let fmt = r.format();
     let ch = fmt.channels as usize;
-    let sub: Vec<f32> = dc
-        .iter()
-        .map(|&d| match step(&fmt) {
-            Some(q) => ((d / q).round() * q) as f32,
-            None => d as f32,
-        })
-        .collect();
+    let bps = fmt.bytes_per_sample() as usize;
+    // Integer audio: whole steps to subtract (step() is one step of the
+    // depth). Float audio: the offset itself.
+    let steps: Vec<i64> = dc.iter().map(|&d| step(&fmt).map_or(0, |q| (d / q).round() as i64)).collect();
     let align = fmt.block_align() as usize;
     let len = r.data_len();
     let seg = crate::bwf::Segment { same_audio: false, ..crate::bwf::Segment::whole(fmt, len / align as u64) };
     let meta = spec.source_meta(input).map(|m| m.for_output(&seg));
-    let mut q = crate::dsp::Quantizer::with_dither(fmt, crate::dsp::Dither::None);
     crate::ops::write_audio_meta(dest, spec, fmt, Some(len), meta.as_ref(), |w| {
         let mut buf = vec![0u8; align * 16384];
-        let (mut floats, mut bytes) = (Vec::new(), Vec::new());
         loop {
             let n = audio::read_full(r.as_mut(), &mut buf)?;
             let whole = n / align * align;
-            floats.clear();
-            crate::resample::pcm_to_f32(&fmt, &buf[..whole], &mut floats);
-            for f in floats.chunks_exact_mut(ch) {
-                for (v, s) in f.iter_mut().zip(&sub) {
-                    *v -= s;
+            for frame in buf[..whole].chunks_exact_mut(align) {
+                for (c, b) in frame.chunks_exact_mut(bps).enumerate().take(ch) {
+                    shift_sample(&fmt, b, steps[c], dc[c]);
                 }
             }
-            bytes.clear();
-            q.quantize(&floats, &mut bytes);
-            w.write(&bytes)?;
+            w.write(&buf[..whole])?;
             if n < buf.len() {
                 return Ok(());
             }
@@ -697,6 +735,52 @@ mod tests {
         }
     }
 
+    /// Writes `pcm` as a WAV in `fmt`, takes its DC offset off and returns
+    /// the result's PCM and the offsets removed.
+    fn dc_round_trip(dir: &Path, fmt: PcmFormat, pcm: &[u8]) -> (Vec<u8>, Vec<f64>) {
+        use crate::audio::PcmWrite;
+        let src = dir.join(format!("in-{}{}.wav", fmt.bits_per_sample, if fmt.float { "f" } else { "" }));
+        let mut w = crate::wav::WavWriter::create(&src, fmt).unwrap();
+        w.write(pcm).unwrap();
+        Box::new(w).finish().unwrap();
+        let dest = src.with_extension("dc.wav");
+        let spec = OutputSpec { format: crate::OutputFormat::Wav, ..Default::default() };
+        let dc = remove_dc(&src, &dest, &spec).unwrap();
+        let mut r = audio::open(&dest).unwrap();
+        assert_eq!(r.format(), fmt);
+        let mut out = vec![0u8; pcm.len() + 16];
+        let n = audio::read_full(r.as_mut(), &mut out).unwrap();
+        out.truncate(n);
+        (out, dc)
+    }
+
+    #[test]
+    fn dc_removal_keeps_32_bit_and_64_bit_float_audio_exact() {
+        let dir = tempfile::tempdir().unwrap();
+        let wave = music(4410);
+        // 32-bit integer, mono, with an offset of 12345 steps on top.
+        let fmt = PcmFormat { sample_rate: 44100, channels: 1, bits_per_sample: 32, float: false };
+        let ints: Vec<i32> = wave.iter().map(|v| (v * 2e9) as i32 + 12345 + 1_000_000).collect();
+        let pcm: Vec<u8> = ints.iter().flat_map(|v| v.to_le_bytes()).collect();
+        let (out, dc) = dc_round_trip(dir.path(), fmt, &pcm);
+        let got: Vec<i32> = out.chunks_exact(4).map(|b| i32::from_le_bytes(b.try_into().unwrap())).collect();
+        assert_eq!(got.len(), ints.len());
+        // Every sample moved by the same whole number of steps: the offset.
+        let k = (dc[0] * 2f64.powi(31)).round() as i32;
+        assert!(k > 1_000_000, "{k}");
+        assert!(got.iter().zip(&ints).all(|(g, i)| i - g == k), "32-bit samples changed by more than the offset");
+
+        // 64-bit float, stereo: the offset comes off in f64.
+        let fmt = PcmFormat { sample_rate: 44100, channels: 2, bits_per_sample: 64, float: true };
+        let floats: Vec<f64> = wave.iter().flat_map(|v| [v * 0.5 + 0.01 + 1e-12, v * 0.5]).collect();
+        let pcm: Vec<u8> = floats.iter().flat_map(|v| v.to_le_bytes()).collect();
+        let (out, dc) = dc_round_trip(dir.path(), fmt, &pcm);
+        let got: Vec<f64> = out.chunks_exact(8).map(|b| f64::from_le_bytes(b.try_into().unwrap())).collect();
+        for (i, (g, v)) in got.iter().zip(&floats).enumerate() {
+            assert_eq!(*g, v - dc[i % 2], "sample {i}");
+        }
+    }
+
     #[test]
     fn spots_merge_and_times_parse() {
         let s = |start, frames| Spot { start, frames };
@@ -706,6 +790,30 @@ mod tests {
         assert_eq!(parse_time("0:01:15", 44100), Some(44100 + 8820));
         assert_eq!(parse_time("3", 1000), Some(3000));
         assert_eq!(parse_time("x", 1000), None);
+    }
+
+    #[test]
+    fn a_rip_log_cannot_name_files_outside_its_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let rip = dir.path().join("rip");
+        std::fs::create_dir(&rip).unwrap();
+        // A file outside the rip's folder that the log points at. A
+        // leading slash is taken as relative (as in checksum files), so
+        // that name is looked for inside the folder.
+        std::fs::write(dir.path().join("outside.wav"), b"not touched").unwrap();
+        let outside = dir.path().join("outside.wav").to_string_lossy().into_owned();
+        let mut names = vec!["../outside.wav".to_string(), outside, String::new()];
+        if cfg!(windows) {
+            names.push("C:outside.wav".into());
+        }
+        for name in names {
+            let log = rip.join("rip.log");
+            std::fs::write(&log, format!("Track  1  {name}\n  Suspicious at:    0:00.01\n")).unwrap();
+            let e = repair_rip(&log).unwrap_err().to_string();
+            assert!(e.contains("isn't a file in the log's folder"), "{name:?}: {e}");
+            assert!(!rip.join(REPAIRED_FOLDER).exists(), "{name:?}: wrote a Repaired folder");
+        }
+        assert_eq!(std::fs::read(dir.path().join("outside.wav")).unwrap(), b"not touched");
     }
 
     #[test]

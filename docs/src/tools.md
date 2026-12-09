@@ -69,7 +69,8 @@ of full scale, as EAC does (`+0.000 %` is none; anything under about
 0.01 % doesn't matter). **Remove DC offset** writes copies with `-dc`
 added to the names, without it. It subtracts each channel's average,
 rounded to a whole step of the file's bit depth, so the rest of the audio
-is exactly as it was, just moved.
+is exactly as it was, just moved. That holds at every depth, 32-bit and
+64-bit float files included.
 
 ```sh
 taper dc --measure show.flac   # each channel's DC offset
