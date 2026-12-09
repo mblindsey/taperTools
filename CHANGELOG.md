@@ -120,6 +120,16 @@
   now reported as stopped. Looking for missing files by checksum reads
   each checksum file once (with the usual 16 MiB cap) instead of once per
   missing line, and stops as soon as you press Stop.
+- `taper name`: an abbreviation with a digit now gets a hyphen before the
+  date (`sts9-2026-11-04`), as Render's names and the suggested archive.org
+  identifier do; such names are read back too, so their dates are found.
+  Dates written `1977/05/08` are read. Renames that only change letter
+  case (on macOS and Windows, where those are the same file) no longer stop
+  with "already exists", for files or the folder.
+- Info file: when tracks with no set (tuning, say) sat between two sets on
+  a disc layout, the later set heading showed the wrong time (often the
+  tuning's). Each set heading now shows its own time, with the tracks
+  listed under it.
 
 ### Security: keys and setlist lookups
 - `taper profile set` no longer takes `--archive-access-key` and
