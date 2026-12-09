@@ -45,7 +45,8 @@ Ideas from archive.org's own `ia` tool and developer documentation:
 **Check on archive.org** compares an uploaded item with the show folder,
 file by file and MD5 by MD5, and shows archive.org's tasks on it (taking
 files in, making the MP3s, anything that failed), with a link to the
-item's progress page.
+item's progress page, and how often the show has been viewed or
+downloaded (archive.org's Views API).
 
 ### Upload: fix an item's details after uploading
 **Update details on archive.org** brings an uploaded item's title, date,
@@ -54,6 +55,14 @@ info, changing only what differs (archive.org's Metadata Write API, with
 each old value checked first so nobody else's change is lost). The
 identifier and collection never change, and the upload's checks and
 confirmations apply.
+
+### Download a show from archive.org
+**Tools › Download from archive.org** (and `taper download`) brings an
+archive.org item down as a show folder: the uploader's files (or every
+file with `--all`), each checked against archive.org's MD5 and size before
+it gets its name, damaged files fetched again, and files already there
+kept, so a stopped download can be run again. Handy for old SHN shows
+that live on only at archive.org.
 
 ## 0.1.12
 

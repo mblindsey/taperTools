@@ -139,3 +139,31 @@ Now and then people trade a CD-R as an image instead of as files:
   Mounter), then choose the disc that appears and import it as usual.
 
 CloneCD (`.ccd`) and Nero (`.nrg`) images aren't read.
+
+## Download a show from archive.org {#download-archive}
+
+Plenty of older shows live on only as archive.org items, many still in
+SHN or other older formats. **Tools › Download from archive.org** brings
+one down as a show folder, file for file, so you can check it, convert it
+or share it again:
+
+1. Type the item's identifier (such as `gd1977-05-08.sbd.miller.flac16`)
+   or paste its archive.org link.
+2. **Into folder** is the folder the show folder is made in (named after
+   the identifier). It's the same folder Import from disc uses.
+3. Click **Download**.
+
+Only the uploader's files are fetched: the audio, info file, checksum
+files and pictures. Tick **Also the MP3s and other copies archive.org
+made** for those too. Each file is written under a temporary `.part` name,
+checked against the MD5 (and size) archive.org keeps for it, and only then
+given its name; a file that arrives damaged is fetched again, up to three
+times. Files already in the folder with the right MD5 are kept, so a
+download that stopped or failed can simply be run again. archive.org's own
+bookkeeping files (`_meta.xml`, `_files.xml`, its torrent) are left
+behind, and a file whose name would land outside the show folder is
+refused.
+
+From the command line:
+`taper download gd1977-05-08.sbd.miller.flac16 --to ~/Music/Shows`
+(`--list` lists the files first; `--all` takes the copies too).

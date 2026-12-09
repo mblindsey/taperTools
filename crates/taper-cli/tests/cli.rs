@@ -806,3 +806,16 @@ fn gaps_suggests_points_that_split_reads() {
     let (ok, _) = taper(&["gaps", "show.wav", "--sensitivity", "11"], d);
     assert!(!ok);
 }
+
+/// `taper download` takes only archive.org identifiers and links (checked
+/// before anything goes online).
+#[test]
+fn download_refuses_what_isnt_an_archive_org_item() {
+    let tmp = tempfile::tempdir().unwrap();
+    let to = tmp.path().display().to_string();
+    for bad in ["https://example.com/details/x", "_bad-id", "../etc"] {
+        let (ok, out) = taper(&["download", "--to", &to, "--", bad], tmp.path());
+        assert!(!ok, "{bad}: {out}");
+        assert!(out.contains("isn't an archive.org identifier or link"), "{bad}: {out}");
+    }
+}

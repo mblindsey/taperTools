@@ -730,6 +730,35 @@ fn parse_tasks(json: &str) -> Vec<Task> {
     tasks
 }
 
+/// How often an item has been viewed or downloaded, from archive.org's
+/// Views API (daily figures; robots left out where archive.org can tell).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Views {
+    pub all_time: u64,
+    pub last_30_days: u64,
+    pub last_7_days: u64,
+}
+
+/// An item's views; `None` when archive.org has no figures for it yet.
+pub fn item_views(identifier: &str) -> Result<Option<Views>> {
+    if !is_identifier(identifier) {
+        return Err(Error::msg(format!("{identifier:?} isn't a valid archive.org identifier")));
+    }
+    let url = format!("https://be-api.us.archive.org/views/v1/short/{identifier}");
+    let body = crate::online::archive_get(&url, |a, url| a.get(url).call())?;
+    Ok(parse_views(&body, identifier))
+}
+
+fn parse_views(json: &str, identifier: &str) -> Option<Views> {
+    let v: serde_json::Value = serde_json::from_str(json).ok()?;
+    let r = v.get(identifier)?;
+    if r["have_data"].as_bool() != Some(true) {
+        return None;
+    }
+    let n = |k: &str| r[k].as_u64().unwrap_or(0);
+    Some(Views { all_time: n("all_time"), last_30_days: n("last_30day"), last_7_days: n("last_7day") })
+}
+
 /// How an item on archive.org compares with the show folder.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ItemCheck {
@@ -1501,6 +1530,18 @@ mod tests {
         let c = two.confirmations();
         assert_eq!(c.len(), base + 1);
         assert!(c.last().unwrap().contains("2 recordings"), "{c:?}");
+    }
+
+    #[test]
+    fn reads_an_items_views() {
+        let json = r#"{"gd77.flac16":{"have_data":true,"all_time":31565,"last_30day":361,"last_7day":84},
+                       "new.item":{"have_data":false,"all_time":0,"last_30day":0,"last_7day":0}}"#;
+        assert_eq!(
+            parse_views(json, "gd77.flac16"),
+            Some(Views { all_time: 31565, last_30_days: 361, last_7_days: 84 })
+        );
+        assert_eq!(parse_views(json, "new.item"), None);
+        assert_eq!(parse_views(json, "other"), None);
     }
 
     #[test]
