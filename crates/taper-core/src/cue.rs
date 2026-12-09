@@ -61,7 +61,9 @@ impl CueSheet {
     /// points for a single-file cue sheet. Pregaps stay with the previous track,
     /// as shntool does.
     pub fn split_points(&self) -> Vec<u64> {
-        self.tracks.iter().skip(1).map(|t| t.index1 * SECTOR_BYTES).filter(|&b| b > 0).collect()
+        // Saturating: a huge time in the sheet lands past the end of the
+        // audio, where the split refuses it, instead of wrapping around.
+        self.tracks.iter().skip(1).map(|t| t.index1.saturating_mul(SECTOR_BYTES)).filter(|&b| b > 0).collect()
     }
 
     /// The same split points for audio in any format. Cue times count CD

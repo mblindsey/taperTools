@@ -574,8 +574,10 @@ pub fn tag_split(written: &[PathBuf], names: &SplitNames, show: &ShowTags) -> Ve
             album_artist: show.artist.clone(),
             album: show.album.clone(),
             date: show.date.clone(),
-            track: Some(names.first + i as u32),
-            track_total: Some(names.first - 1 + total),
+            // Saturating: a cue sheet can start at TRACK 00, or claim a
+            // huge number.
+            track: Some(names.first.saturating_add(i as u32)),
+            track_total: Some(names.first.saturating_add(total).saturating_sub(1)),
             ..Default::default()
         };
         if let Err(e) = crate::tags::write(path, &t, crate::tags::WriteMode::Merge) {

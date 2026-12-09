@@ -341,6 +341,15 @@ fn process_levels_and_polywav_commands() {
     assert!(out.contains("(all)"), "{out}");
     let (ok, out) = taper(&["process", "t1.wav"], d);
     assert!(!ok && out.contains("nothing to do"), "{out}");
+    // A WAV output stays untagged for trading, whatever the case of its
+    // name, even from a tagged source.
+    let (ok, out) = taper(&["tags", "set", "t1-processed.flac", "--artist", "Test Band"], d);
+    assert!(ok, "{out}");
+    let (ok, out) = taper(&["process", "t1-processed.flac", "--fade-in", "0.5", "--combine", "-o", "out.WAV"], d);
+    assert!(ok, "{out}");
+    let wav = std::fs::read(d.join("out.WAV")).unwrap();
+    assert!(wav.starts_with(b"RIFF"), "{out}");
+    assert!(!wav.windows(4).any(|w| w.eq_ignore_ascii_case(b"id3 ")), "out.WAV got an ID3 chunk");
 
     // A 4-channel file: split ISO tracks and a pair.
     let (ok, out) = taper(&["polywav", "split", "t1.wav", "-c", "2", "-g", "1,2"], d);
@@ -773,6 +782,22 @@ fn gaps_suggests_points_that_split_reads() {
     let (ok, out) = taper(&["split", "show.wav", "--points", "points.txt", "-d", "tracks"], d);
     assert!(ok, "{out}");
     assert_eq!(std::fs::read_dir(d.join("tracks")).unwrap().count(), 2, "{out}");
+
+    // Steps that never reach the end, and cue times past it, are refused.
+    for every in ["0", "NaN", "inf", "0.0000001"] {
+        let (ok, out) = taper(&["split", "show.wav", "--every", every, "-d", "never"], d);
+        assert!(!ok && out.contains("--every"), "--every {every}: {out}");
+    }
+    let (ok, out) = taper(&["split", "show.wav", "--every", "0.5", "-d", "halves"], d);
+    assert!(ok, "{out}");
+    assert_eq!(std::fs::read_dir(d.join("halves")).unwrap().count(), 3, "{out}");
+    std::fs::write(
+        d.join("huge.cue"),
+        "FILE \"show.wav\" WAVE\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n  TRACK 02 AUDIO\n    INDEX 01 4000000000000000:00:00\n",
+    )
+    .unwrap();
+    let (ok, out) = taper(&["split", "show.wav", "--cue", "huge.cue", "-d", "huge"], d);
+    assert!(!ok && out.contains("beyond the end"), "{out}");
 
     // A setlist of one song: no splits.
     let (ok, out) = taper(&["gaps", "show.wav", "--songs", "1"], d);
