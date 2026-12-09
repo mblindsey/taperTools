@@ -341,6 +341,9 @@ enum Cmd {
     /// sectors, then check the copies against the shows' .md5/.ffp/.st5/.sfv files; or write out the
     /// tracks of an audio CD image (BIN/CUE)
     Import(ImportArgs),
+    /// Download a show from archive.org (an identifier or its link), checking every file against
+    /// archive.org's MD5; files already there and matching are kept
+    Download(DownloadArgs),
     /// Show TaperTools' license and the notices of the code it includes
     Licenses,
 }
@@ -816,6 +819,21 @@ enum ChecksumCmd {
         #[arg(required = true)]
         files: Vec<PathBuf>,
     },
+}
+
+#[derive(Args)]
+struct DownloadArgs {
+    /// The item's identifier (gd1977-05-08.sbd.miller.flac16) or its archive.org link
+    item: String,
+    /// The folder to make the show folder (named after the identifier) in
+    #[arg(long)]
+    to: PathBuf,
+    /// Every file, including the MP3s and other copies archive.org made; default: the uploader's files only
+    #[arg(long)]
+    all: bool,
+    /// List the files and exit
+    #[arg(long)]
+    list: bool,
 }
 
 #[derive(Args)]
@@ -1691,6 +1709,7 @@ fn run(cmd: Cmd) -> Result<bool> {
         Cmd::Rip(a) => rip_cmd(a),
         Cmd::Burn(a) => burn_cmd(a),
         Cmd::Import(a) => import_cmd(a),
+        Cmd::Download(a) => download_cmd(a),
     }
 }
 
@@ -1779,6 +1798,54 @@ fn import_cmd(a: ImportArgs) -> Result<bool> {
     let report = discimport::import(&RealDisc, &source, &opts, &mut progress, &|| false)?;
     print!("{}", report.text());
     Ok(report.ok())
+}
+
+fn download_cmd(a: DownloadArgs) -> Result<bool> {
+    use taper_core::iadownload::{self, Outcome};
+    let Some(id) = iadownload::identifier_of(&a.item) else {
+        bail!("{:?} isn't an archive.org identifier or link", a.item)
+    };
+    let Some(all) = iadownload::item_contents(&id)? else { bail!("archive.org has no item {id}") };
+    let files = iadownload::wanted(&all, a.all);
+    if a.list {
+        for f in &files {
+            println!("{:>12}  {:<16} {}", f.size, f.format, f.name);
+        }
+        return Ok(true);
+    }
+    if files.is_empty() {
+        bail!("{id} has no files to download");
+    }
+    let total: u64 = files.iter().map(|f| f.size).sum();
+    eprintln!("{id}: {} files, {} MB", files.len(), total / 1_000_000);
+    let mut last = 0;
+    let (folder, outcomes) = iadownload::download(
+        &id,
+        &files,
+        &a.to,
+        |f, o| match o {
+            Outcome::Downloaded => println!("ok      {}", f.name),
+            Outcome::AlreadyHere => println!("kept    {} (already here, same MD5)", f.name),
+            Outcome::Failed(why) => println!("FAILED  {}: {why}", f.name),
+        },
+        |d, t| {
+            let pct = d * 100 / t.max(1);
+            if pct >= last + 10 {
+                last = pct;
+                eprintln!("  {pct}%");
+            }
+        },
+        || false,
+    )?;
+    let failed = outcomes.iter().filter(|(_, o)| matches!(o, Outcome::Failed(_))).count();
+    println!(
+        "{}: {} of {} files match archive.org's MD5s in {}",
+        if failed == 0 { "OK" } else { "FAILED" },
+        outcomes.len() - failed,
+        outcomes.len(),
+        folder.display()
+    );
+    Ok(failed == 0)
 }
 
 fn integrate_cmd(c: IntegrateCmd) -> Result<bool> {

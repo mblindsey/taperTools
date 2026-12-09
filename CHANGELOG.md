@@ -55,6 +55,14 @@ each old value checked first so nobody else's change is lost). The
 identifier and collection never change, and the upload's checks and
 confirmations apply.
 
+### Download a show from archive.org
+**Tools › Download from archive.org** (and `taper download`) brings an
+archive.org item down as a show folder: the uploader's files (or every
+file with `--all`), each checked against archive.org's MD5 and size before
+it gets its name, damaged files fetched again, and files already there
+kept, so a stopped download can be run again. Handy for old SHN shows
+that live on only at archive.org.
+
 ## 0.1.12
 
 Setlists and uploads. Show info can now open your own setlist sources:

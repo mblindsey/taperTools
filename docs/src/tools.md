@@ -27,6 +27,8 @@ files, or all of them). Open a section by clicking its name:
 - [Import from disc](import.md): copy shows off old CD-R, DVD and BD-R data
   discs, retrying unreadable spots, and check them against their checksums;
   also writes out the tracks of an audio CD image (BIN/CUE)
+- [Download from archive.org](import.md#download-archive): bring a show
+  down from archive.org, every file checked against archive.org's MD5
 
 Some of these overlap with what [Render](render.md) does for a show; here
 they work on files that already exist.

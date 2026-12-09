@@ -1703,6 +1703,24 @@ as on the disc and flagged in the cue sheet: the faithful archive. On, the boost
 right anywhere."""
 doc = "rip.md#pre-emphasis"
 
+[tools.iadownload_section]
+tip = """Download a show from archive.org into a folder named after it, checking every file against archive.org's MD5."""
+doc = "import.md#download-archive"
+
+[tools.iadownload]
+tip = """The item's identifier (such as gd1977-05-08.sbd.miller.flac16) or its archive.org link. Only the uploader's
+files are fetched, each checked against archive.org's MD5; files already there and matching are kept."""
+doc = "import.md#download-archive"
+
+[tools.iadownload_dest]
+tip = """The folder the show folder (named after the identifier) is made in. The same folder as Import from disc."""
+doc = "import.md#download-archive"
+
+[tools.iadownload_all]
+tip = """Also download the MP3s, Ogg files, spectrograms and other copies archive.org made from the uploader's files.
+Usually not wanted: the uploader's lossless files are the show."""
+doc = "import.md#download-archive"
+
 [tools.import]
 tip = """Copy the shows on a data disc (CD-R, DVD, BD-R of .shn, .flac or other files) to a folder, retrying spots
 that don't read, then check the copies against the shows' checksum files."""

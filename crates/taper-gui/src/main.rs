@@ -29,6 +29,7 @@ mod glfix;
 #[cfg(test)]
 mod gui_tests;
 mod help;
+mod ia_download;
 mod icons;
 mod meta;
 mod mixer;
@@ -344,6 +345,7 @@ struct App {
     cd: cd::CdState,
     burn: burn::BurnState,
     dimport: disc_import::ImportState,
+    iadl: ia_download::DownloadState,
     /// A Tools section to open when the tab is next drawn (a right-click
     /// launch that needs one).
     open_section: Option<&'static str>,
@@ -441,6 +443,7 @@ impl App {
             cd: Default::default(),
             burn: Default::default(),
             dimport: Default::default(),
+            iadl: Default::default(),
             open_section: None,
             layout: Default::default(),
             appearance: theme::Appearance::load(),
@@ -1538,7 +1541,7 @@ impl App {
              for example making MP3s from FLACs you made earlier, or checking a download's checksums.",
         );
         egui::ScrollArea::vertical().id_salt("tools").auto_shrink(false).show(ui, |ui| {
-            let sections: [(&str, &str, ToolSection); 12] = [
+            let sections: [(&str, &str, ToolSection); 13] = [
                 ("Convert", "tools.convert", App::convert_section),
                 ("Checksums and checks", "tools.verify", App::verify_section),
                 ("Fix sector boundary errors (SBEs)", "tools.fix", App::fix_section),
@@ -1555,6 +1558,7 @@ impl App {
                 ("Rip a CD", "tools.rip", App::rip_section),
                 ("Burn a CD", "tools.burn", App::burn_section),
                 ("Import from disc (CD-R, DVD, BD-R of files)", "tools.import", App::import_section),
+                ("Download from archive.org", "tools.iadownload_section", App::ia_download_section),
             ];
             let open = self.open_section.take();
             for (title, key, f) in sections {

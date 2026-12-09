@@ -88,6 +88,7 @@ pub mod effects;
 pub mod error;
 pub mod flac;
 pub mod format;
+pub mod iadownload;
 pub mod infofile;
 pub mod integrate;
 pub mod layout;
