@@ -139,6 +139,9 @@ pub struct Item {
     /// where else it says so; Taper's Section only). It goes in the notes,
     /// for the LMA's admins.
     pub policy_url: String,
+    /// Other recordings of this show already on archive.org (see
+    /// [`crate::online::recordings_of`]); this item itself left out.
+    pub same_show: Vec<crate::online::Recording>,
 }
 
 impl Item {
@@ -313,6 +316,15 @@ impl Item {
                     self.band.trim()
                 ));
             }
+        }
+        let others = self.same_show.iter().filter(|r| r.identifier != self.identifier).count();
+        if others > 0 {
+            c.push(format!(
+                "archive.org already has {others} recording{} of this show (listed above): this one isn't a copy of \
+                 {}.",
+                if others == 1 { "" } else { "s" },
+                if others == 1 { "it" } else { "any of them" }
+            ));
         }
         c
     }
@@ -521,11 +533,7 @@ pub fn identifier_taken(identifier: &str) -> Result<bool> {
         return Err(Error::msg(format!("{identifier:?} isn't a valid archive.org identifier")));
     }
     let url = format!("https://archive.org/metadata/{identifier}");
-    let mut resp = agent(Some(Duration::from_secs(20))).get(&url).call().map_err(|e| net_err("archive.org", e))?;
-    if resp.status() != 200 {
-        return Err(Error::msg(format!("archive.org answered {}", resp.status())));
-    }
-    let body = resp.body_mut().read_to_string().map_err(|e| net_err("archive.org", e))?;
+    let body = crate::online::archive_get(&url, |a, url| a.get(url).call())?;
     Ok(taken_from_metadata(&body))
 }
 
@@ -553,11 +561,7 @@ pub fn item_files(identifier: &str) -> Result<Option<Vec<ArchivedFile>>> {
         return Err(Error::msg(format!("{identifier:?} isn't a valid archive.org identifier")));
     }
     let url = format!("https://archive.org/metadata/{identifier}");
-    let mut resp = agent(Some(Duration::from_secs(30))).get(&url).call().map_err(|e| net_err("archive.org", e))?;
-    if resp.status() != 200 {
-        return Err(Error::msg(format!("archive.org answered {}", resp.status())));
-    }
-    let body = resp.body_mut().read_to_string().map_err(|e| net_err("archive.org", e))?;
+    let body = crate::online::archive_get(&url, |a, url| a.get(url).call())?;
     Ok(originals_from_metadata(&body))
 }
 
@@ -589,15 +593,7 @@ pub fn files_in_progress(keys: &Keys, identifier: &str) -> Result<usize> {
         return Err(Error::msg(format!("{identifier:?} isn't a valid archive.org identifier")));
     }
     let url = format!("https://archive.org/services/tasks.php?identifier={identifier}&catalog=1&summary=0");
-    let mut resp = agent(Some(Duration::from_secs(30)))
-        .get(&url)
-        .header("authorization", keys.header())
-        .call()
-        .map_err(|e| net_err("archive.org", e))?;
-    if resp.status() != 200 {
-        return Err(Error::msg(format!("archive.org's task list answered {}", resp.status())));
-    }
-    let body = resp.body_mut().read_to_string().map_err(|e| net_err("archive.org", e))?;
+    let body = crate::online::archive_get(&url, |a, url| a.get(url).header("authorization", keys.header()).call())?;
     Ok(ingest_tasks(&body))
 }
 
@@ -1238,6 +1234,21 @@ mod tests {
             .to_string();
         assert!(e.contains("S3 keys") && !e.contains("SK"), "{e}");
         server.join().unwrap();
+    }
+
+    #[test]
+    fn recordings_already_there_must_be_confirmed() {
+        let rec =
+            |id: &str| crate::online::Recording { identifier: id.into(), source: String::new(), taper: String::new() };
+        let base = item().confirmations().len();
+        // The item itself (finishing an upload) doesn't count.
+        let own = Item { same_show: vec![rec("gd1977-05-08.sbd.miller.flac16")], ..item() };
+        assert_eq!(own.confirmations().len(), base);
+        let two =
+            Item { same_show: vec![rec("gd1977-05-08.sbd.hicks.flac16"), rec("gd77-05-08.aud.x.shnf")], ..item() };
+        let c = two.confirmations();
+        assert_eq!(c.len(), base + 1);
+        assert!(c.last().unwrap().contains("2 recordings"), "{c:?}");
     }
 
     #[test]

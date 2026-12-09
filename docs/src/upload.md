@@ -174,6 +174,11 @@ Each band's LMA collection quotes the band's permission and its wishes in
 the **Rights** section of its page. Once **Find the band** has found the
 collection, TaperTools shows these notes under it, with a link to the
 page. Read them before every upload: bands add limits over time.
+TaperTools reads the notes from the collection's live record on
+archive.org (its search, which finds the collection, can be hours or days
+behind), and reads them again just before uploading: if they changed in
+the meantime, the upload stops and asks you to click **Find the band**
+and read them again.
 
 Many notes start with a **Limited Flag** line in the LMA's shorthand.
 TaperTools spells each flag out above the notes, and acts on them:
@@ -194,6 +199,16 @@ you must confirm the show may go up: bands list their off-limits and
 commercially released dates there.
 
 ![The band's policy notes on the Upload tab: the NoSBD and LimShows flags spelled out above the notes, and the confirmations they add](images/upload-policy-notes.png)
+
+### Recordings already on archive.org {#same-show}
+
+Once the band is found and the show has a date, TaperTools looks for
+recordings of the same show already on archive.org: in the band's LMA
+collection, or for the Taper's Section, in the Taper's Section and among
+uploads on their way there. Each is listed with a link, its source and
+its taper. The LMA keeps every source of a show, but its curators remove
+copies of a recording that's already there, so when there are any you
+confirm that yours isn't one of them before uploading.
 
 ### The identifier {#identifier}
 

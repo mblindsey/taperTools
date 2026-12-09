@@ -18,6 +18,19 @@ Ideas from archive.org's own `ia` tool and developer documentation:
 - The deprecated `year` field is no longer sent: archive.org reads the
   year from `date`.
 
+### Upload: the band's latest policy notes, and recordings already there
+- **Find the band** reads the band's policy notes from its collection's
+  live record (archive.org's search can be days behind), and the upload
+  reads them again first: if they changed, it stops and asks you to read
+  them again.
+- The Upload tab lists recordings of the same show already on
+  archive.org (in the band's LMA collection, or in the Taper's Section),
+  and asks you to confirm yours isn't a copy of one: the LMA removes
+  duplicates.
+- When archive.org asks TaperTools to slow down (429 or 503 with
+  `Retry-After`), lookups wait as long as it asks (up to two minutes) and
+  try again, as archive.org's guidelines for automated tools ask.
+
 ## 0.1.12
 
 Setlists and uploads. Show info can now open your own setlist sources:
