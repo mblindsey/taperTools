@@ -14,6 +14,13 @@ use taper_core::project::{PlannedTrack, Show as SavedShow};
 /// A setlist found online, or why not.
 type Lookup = Result<Setlist, String>;
 
+/// Starts a lookup's answer when nothing was found for the date, so nearby
+/// shows can be offered.
+const NOT_FOUND: &str = "\u{0}not found\u{0}";
+
+/// How many days either side of the show to look for a nearby one.
+const NEARBY_DAYS: u32 = 3;
+
 /// An online abbreviation lookup's answer: band, abbreviation, where it
 /// came from, and notes on lookups that failed.
 type AbbrAnswer = (String, String, String, Vec<String>);
@@ -78,6 +85,10 @@ pub(crate) struct ShowState {
     pub band_site: String,
     /// The user's own setlist sources (Setlist › My setlist sources).
     pub sources: crate::setlist_sources::SourcesState,
+    /// The last lookup by date found nothing: offer nearby shows.
+    pub offer_nearby: bool,
+    /// The lookup running is for nearby shows, not this one.
+    nearby: bool,
     /// How the info file is laid out.
     pub style: InfoStyle,
     /// The info file as edited by hand, and the one TaperTools made when
@@ -204,6 +215,8 @@ impl ShowState {
         }
         // Whether the user has sites of their own to open for this artist.
         let links = !self.sources.links_for(&artist, date).is_empty();
+        self.nearby = false;
+        self.offer_nearby = false;
         let (tx, rx) = channel();
         self.rx = Some(rx);
         self.setlist_note = "Looking up the setlist…".into();
@@ -214,7 +227,7 @@ impl ShowState {
                 match taper_core::setlists::lookup(&opts, &artist, date.unwrap()) {
                     Ok((Some(s), _)) => Ok(s),
                     Ok((None, report)) => Err(format!(
-                        "No setlist found online{}. {}Type the songs below, one per line.",
+                        "{NOT_FOUND}No setlist found online{}. {}Type the songs below, one per line.",
                         if report.lines.is_empty() { String::new() } else { format!(" ({})", report.lines.join("; ")) },
                         if links { "Try an Open at button, or t" } else { "T" }
                     )),
@@ -222,6 +235,35 @@ impl ShowState {
                 }
             } else {
                 taper_core::setlists::from_url(&opts, &url).map(|(s, _)| s).map_err(|e| e.to_string())
+            };
+            let _ = tx.send(res);
+            ctx.request_repaint();
+        });
+    }
+
+    /// Look for the artist's shows a few days either side of the date: many
+    /// bands play much the same set night after night, so a nearby show's
+    /// songs tell the taper what to listen for.
+    pub fn start_nearby(&mut self, keys: taper_core::setlists::Keys, ctx: &egui::Context) {
+        let artist = self.artist.trim().to_string();
+        let Some(date) = ShowDate::parse(self.date.trim()) else { return };
+        if artist.is_empty() {
+            return;
+        }
+        let (tx, rx) = channel();
+        self.rx = Some(rx);
+        self.nearby = true;
+        self.offer_nearby = false;
+        self.setlist_note = format!("Looking for {artist}'s shows up to {NEARBY_DAYS} days either side…");
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let opts = taper_core::setlists::Options { keys, ..Default::default() };
+            let res = match taper_core::setlists::lookup_nearby(&opts, &artist, date, NEARBY_DAYS) {
+                Ok((Some(s), _)) => Ok(s),
+                Ok((None, _)) => Err(format!(
+                    "No setlist found for {artist} within {NEARBY_DAYS} days either side either. Type the songs below."
+                )),
+                Err(e) => Err(format!("Lookup failed: {e}")),
             };
             let _ = tx.send(res);
             ctx.request_repaint();
@@ -306,6 +348,37 @@ impl ShowState {
     pub fn poll_setlist(&mut self) {
         let Some(rx) = &self.rx else { return };
         match rx.try_recv() {
+            Ok(Ok(s)) if self.nearby => {
+                self.rx = None;
+                self.nearby = false;
+                // Another show's songs: a guide to listen with, not this
+                // show's setlist, so nothing else is filled in or credited.
+                if self.setlist_text.trim().is_empty() || self.setlist_text == self.filled {
+                    self.found = s
+                        .sets
+                        .iter()
+                        .flat_map(|set| {
+                            let name = (!set.name.trim().is_empty()).then(|| set.name.trim().to_string());
+                            set.songs.iter().map(move |g| (name.clone(), g.name.clone(), g.segue))
+                        })
+                        .collect();
+                    self.setlist_text = self.songs_text();
+                    self.filled = self.setlist_text.clone();
+                }
+                self.setlist_site.clear();
+                self.setlist_page.clear();
+                self.setlist_note = format!(
+                    "Nothing for this date, so these are the {} songs {} played on {}{} ({}): a nearby show, not \
+                     yours. Many bands play much the same set night after night: listen for these in your \
+                     recording and fix the list to match. Not much help for bands that change their sets every \
+                     night.",
+                    s.song_count(),
+                    s.artist,
+                    s.date,
+                    s.venue.as_deref().map(|v| format!(" at {v}")).unwrap_or_default(),
+                    s.source
+                );
+            }
             Ok(Ok(s)) => {
                 self.rx = None;
                 self.found = s
@@ -340,7 +413,14 @@ impl ShowState {
             }
             Ok(Err(e)) => {
                 self.rx = None;
-                self.setlist_note = e;
+                self.nearby = false;
+                match e.strip_prefix(NOT_FOUND) {
+                    Some(rest) => {
+                        self.offer_nearby = true;
+                        self.setlist_note = rest.to_string();
+                    }
+                    None => self.setlist_note = e,
+                }
             }
             Err(std::sync::mpsc::TryRecvError::Disconnected) => self.rx = None,
             Err(std::sync::mpsc::TryRecvError::Empty) => {}
@@ -655,6 +735,16 @@ impl App {
             });
             if !s.setlist_note.is_empty() {
                 ui.add(egui::Label::new(egui::RichText::new(&s.setlist_note).weak()).wrap());
+            }
+            if s.offer_nearby
+                && !s.looking()
+                && ui
+                    .button("Try nearby shows")
+                    .on_hover_text("The same band's shows up to 3 days before and after")
+                    .help("show.nearby")
+                    .clicked()
+            {
+                s.start_nearby(keys.clone(), ctx);
             }
             // Sites of the user's own that TaperTools doesn't read: open the
             // show's page there and copy the setlist in.

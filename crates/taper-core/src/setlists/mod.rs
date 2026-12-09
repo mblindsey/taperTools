@@ -498,6 +498,49 @@ fn lookup_raw(opts: &Options, artist: &str, date: ShowDate) -> Result<(Option<Se
     Ok((None, report))
 }
 
+/// The date `days` after (or before, when negative) `d`.
+pub fn shift_date(d: ShowDate, days: i64) -> Option<ShowDate> {
+    if d.month == 0 || d.day == 0 {
+        return None;
+    }
+    // Days since 1970-01-01, and back (Howard Hinnant's civil-date method).
+    let (y, m, dd) = (d.year as i64, d.month as i64, d.day as i64);
+    let y0 = if m <= 2 { y - 1 } else { y };
+    let era = y0.div_euclid(400);
+    let yoe = y0 - era * 400;
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + dd - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let z = era * 146_097 + doe + days;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    Some(ShowDate { year: u16::try_from(year).ok()?, month: month as u8, day: day as u8 })
+}
+
+/// When a show can't be found: the nearest show by the same artist up to
+/// `days` before or after it (the day before, the day after, two days
+/// before ...). Many bands play much the same set night after night, so a
+/// nearby show tells a taper what to listen for in their own recording. It
+/// is another show's setlist: don't credit it as this one's.
+pub fn lookup_nearby(opts: &Options, artist: &str, date: ShowDate, days: u32) -> Result<(Option<Setlist>, Report)> {
+    let mut report = Report::default();
+    for k in 1..=i64::from(days) {
+        for d in [shift_date(date, -k), shift_date(date, k)].into_iter().flatten() {
+            let (found, r) = lookup(opts, artist, d)?;
+            report.lines.extend(r.lines.into_iter().map(|l| format!("{d}: {l}")));
+            if found.is_some() {
+                return Ok((found, report));
+            }
+        }
+    }
+    Ok((None, report))
+}
+
 /// Read a setlist from a link: a known site's show page through its API, any
 /// other page with the generic reader. Saved copies are used first, and a
 /// page that no longer answers is looked for in the Wayback Machine.
@@ -670,6 +713,19 @@ mod tests {
         assert_eq!(d("https://www.cure-concerts.de/concerts/1985-12-05.php").as_deref(), Some("1985-12-05"));
         assert_eq!(d("Track 12 of 20, 1990 songs"), None);
         assert_eq!(d("Mayday 12 1990"), None);
+    }
+
+    #[test]
+    fn dates_shift_across_months_and_years() {
+        let d = |s| ShowDate::parse(s).unwrap();
+        let f = |s, n| shift_date(d(s), n).unwrap().long();
+        assert_eq!(f("1977-05-08", 1), "1977-05-09");
+        assert_eq!(f("1977-05-01", -1), "1977-04-30");
+        assert_eq!(f("1999-12-31", 1), "2000-01-01");
+        assert_eq!(f("2000-03-01", -1), "2000-02-29");
+        assert_eq!(f("1900-03-01", -1), "1900-02-28");
+        assert_eq!(f("2024-08-17", -3), "2024-08-14");
+        assert!(shift_date(ShowDate { year: 1977, month: 0, day: 0 }, 1).is_none());
     }
 
     #[test]

@@ -8,7 +8,7 @@
   then `key = value` lines, `#` for comments) in a folder you choose.
   Edit it as a list or as text in the app, or in any text editor; the
   app reads it again when it changes, and keeps your comments.
-- It starts with 31 sites: fan archives (Everyday Companion, Deadlists,
+- It starts with 32 sites: fan archives (Everyday Companion, Deadlists,
   Brucebase, DMB Almanac, Brownbase, U2gigs ...), the official live
   stores (LivePhish, nugs.net), Relisten, the trading sites The Traders'
   Den, Dimeadozen, bt.etree.org and SHNFLAC, the etree database, the
@@ -29,6 +29,13 @@
   the site's terms is then up to you.
 - `taper setlist --sources` lists your sources too, and `--source` takes
   their names.
+
+### Nearby shows
+- When a show isn't found, **Try nearby shows** (`taper setlist ...
+  --nearby 3`) finds the band's nearest show up to 3 days either side and
+  puts its songs in the box as a guide to what to listen for, without
+  filling in or crediting anything else. Most bands outside the jam world
+  play much the same set night after night.
 
 ### More setlists
 - The **Live Music Archive** is asked last, after setlist.fm: the track

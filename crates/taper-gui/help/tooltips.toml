@@ -1359,12 +1359,16 @@ doc = "show-info.md#setlist"
 tip = "Optional: paste the show's page on setlist.fm, phish.net, jerrybase.com, a band's own site or another setlist page to read the songs from it instead of searching."
 doc = "show-info.md#setlist-link"
 
+[show.nearby]
+tip = "Nothing for this date? Look up the same band's shows up to 3 days before and after. Many bands play much the same set night after night, so their songs tell you what to listen for in your recording. It's another show's list: fix it to match yours. Bands that change their sets every night (Phish, the Dead) won't match."
+doc = "show-info.md#nearby"
+
 [show.open_at]
 tip = "Open this show's page at one of your own setlist sources, in your browser. Copy the songs into the box below, or paste the page's link beside Look up the setlist."
 doc = "show-info.md#my-sources"
 
 [show.sources]
-tip = "Setlist sites of your own: add a fan site TaperTools doesn't know, and open the show there with one click. Kept in a plain text file you can also edit in any text editor; it starts with 31 fan, archive, trading and Usenet sites."
+tip = "Setlist sites of your own: add a fan site TaperTools doesn't know, and open the show there with one click. Kept in a plain text file you can also edit in any text editor; it starts with 32 fan, archive, trading and Usenet sites."
 doc = "show-info.md#my-sources"
 
 [show.sources_folder]

@@ -204,6 +204,22 @@ names never carry the mark.
 The Editor's split list names your tracks from these songs (its
 [Fill names](editor.md#setlist) button).
 
+### Nearby shows {#nearby}
+
+When nothing is found for the date, **Try nearby shows** looks up the same
+band's shows up to 3 days before and after it, nearest first, and puts the
+first one found in the songs box. It's another show's list, and the note
+says which: nothing else is filled in, and the info file doesn't credit
+it. Outside the jam band world most bands play the same set, or nearly,
+night after night, so a show from the same tour tells you what to listen
+for: play your recording, match what you hear, and fix the list. For bands
+that never repeat a set (Phish, the Dead, Goose...) it's little help.
+
+To look further, the starter list's **setlist.fm: the artist's shows**
+button opens every show setlist.fm has for the band, so you can read the
+tour around your date. On the command line, `taper setlist "Band" DATE
+--nearby 3` does the same when the show itself isn't found.
+
 ### Setlist link {#setlist-link}
 
 Paste a link to the show's page in the box beside the button to use that
@@ -285,7 +301,7 @@ a `setlist-sources.txt` is used as it is; otherwise yours is saved there.
 **Use the settings folder** goes back.
 
 Until you save your own, TaperTools uses the **starter list** it comes
-with: 31 sites, all of them links whose **Open at** buttons show up for the
+with: 32 sites, all of them links whose **Open at** buttons show up for the
 bands they cover. Several sites often have the same show, or another
 taper's source of it; that's fine, so they're all kept.
 

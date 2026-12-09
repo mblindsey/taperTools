@@ -307,6 +307,10 @@ enum Cmd {
         /// List the setlist sites TaperTools knows, and your own
         #[arg(long)]
         sources: bool,
+        /// When the show isn't found, try the band's shows up to this many
+        /// days before and after it (a guide to what they were playing)
+        #[arg(long, value_name = "DAYS")]
+        nearby: Option<u32>,
         #[arg(short = 'p', long)]
         profile: Option<String>,
     },
@@ -1674,8 +1678,8 @@ fn run(cmd: Cmd) -> Result<bool> {
         }
         Cmd::Profile(c) => profile_cmd(c),
         Cmd::Abbr { band, online, set } => abbr_cmd(&band, online, set),
-        Cmd::Setlist { artist, date, url, source, refresh, sources, profile } => {
-            setlist_cmd(artist, date, url, source, refresh, sources, profile.as_deref())
+        Cmd::Setlist { artist, date, url, source, refresh, sources, nearby, profile } => {
+            setlist_cmd(artist, date, url, source, refresh, sources, nearby, profile.as_deref())
         }
         Cmd::Infofile(a) => infofile_cmd(a),
         Cmd::Name(a) => name_cmd(a),
@@ -3382,6 +3386,7 @@ fn print_setlist(s: &setlists::Setlist) {
     println!("\nSource: {} ({})", s.source, s.url);
 }
 
+#[allow(clippy::too_many_arguments)] // one per command-line option
 fn setlist_cmd(
     artist: Option<String>,
     date: Option<String>,
@@ -3389,6 +3394,7 @@ fn setlist_cmd(
     source: Option<String>,
     refresh: bool,
     list: bool,
+    nearby: Option<u32>,
     profile: Option<&str>,
 ) -> Result<bool> {
     if list {
@@ -3445,6 +3451,22 @@ fn setlist_cmd(
         }
         None => {
             println!("No setlist found for {artist} on {date}.");
+            let Some(days) = nearby.filter(|d| *d > 0) else { return Ok(false) };
+            let (found, report) = setlists::lookup_nearby(&opts, &artist, date, days)?;
+            for l in report.lines {
+                eprintln!("{l}");
+            }
+            match found {
+                Some(s) => {
+                    println!(
+                        "\nThe nearest show found, on {} (not yours: many bands play much the same set night \
+                         after night, so listen for these songs in your recording):\n",
+                        s.date
+                    );
+                    print_setlist(&s);
+                }
+                None => println!("Nothing within {days} days either side either."),
+            }
             Ok(false)
         }
     }

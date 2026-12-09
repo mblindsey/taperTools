@@ -35,6 +35,12 @@
 # working, open one show on the site, look at its address, and fix the
 # show page line.
 
+[setlist.fm: the artist's shows]
+site = https://www.setlist.fm
+kind = link
+search page = https://www.setlist.fm/search?query={artist}
+notes = Every show setlist.fm has for the artist, newest first. When the show you taped isn't there, open the shows just before and after it: many bands play much the same set night after night, so their songs tell you what to listen for.
+
 [Everyday Companion]
 artists = Widespread Panic
 site = https://www.everydaycompanion.com
