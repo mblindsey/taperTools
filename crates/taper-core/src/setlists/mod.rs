@@ -343,6 +343,16 @@ pub struct Report {
     pub lines: Vec<String>,
 }
 
+impl Report {
+    /// The lines without control characters: they can quote what a site sent.
+    fn without_controls(mut self) -> Report {
+        for l in &mut self.lines {
+            *l = crate::online::without_controls(l);
+        }
+        self
+    }
+}
+
 /// How to look a setlist up.
 #[derive(Clone, Debug, Default)]
 pub struct Options {
@@ -364,8 +374,14 @@ fn max_age(s: &Source) -> Option<std::time::Duration> {
 }
 
 /// Find a show's setlist: the saved copy if there is one, otherwise each
-/// source that covers the artist in turn until one has it.
+/// source that covers the artist in turn until one has it. Control
+/// characters (terminal escapes) in what the sites sent are removed.
 pub fn lookup(opts: &Options, artist: &str, date: ShowDate) -> Result<(Option<Setlist>, Report)> {
+    let (s, report) = lookup_raw(opts, artist, date)?;
+    Ok((s.map(Setlist::without_controls), report.without_controls()))
+}
+
+fn lookup_raw(opts: &Options, artist: &str, date: ShowDate) -> Result<(Option<Setlist>, Report)> {
     let mut report = Report::default();
     let candidates: Vec<&Source> = match &opts.only {
         Some(id) => vec![source(id).ok_or_else(|| Error::msg(format!("no setlist source called {id:?}")))?],
@@ -406,7 +422,13 @@ pub fn lookup(opts: &Options, artist: &str, date: ShowDate) -> Result<(Option<Se
 /// Read a setlist from a link: a known site's show page through its API, any
 /// other page with the generic reader. Saved copies are used first, and a
 /// page that no longer answers is looked for in the Wayback Machine.
+/// Control characters (terminal escapes) in the page are removed.
 pub fn from_url(opts: &Options, url: &str) -> Result<(Setlist, Report)> {
+    let (s, report) = from_url_raw(opts, url)?;
+    Ok((s.without_controls(), report.without_controls()))
+}
+
+fn from_url_raw(opts: &Options, url: &str) -> Result<(Setlist, Report)> {
     let url = url.trim();
     if !(url.starts_with("http://") || url.starts_with("https://")) {
         return Err(Error::msg("a setlist link starts with http:// or https://"));

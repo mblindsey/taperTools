@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::{Error, IoContext, Result};
 
 /// One saved profile.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Profile {
     /// The profile's own name, e.g. "schoeps rig" or "home transfers".
@@ -50,10 +50,28 @@ pub struct Profile {
     pub setlistfm_key: Option<String>,
     /// Your own phish.net API key (free from https://api.phish.net/keys).
     pub phishnet_key: Option<String>,
-    /// archive.org S3 keys (https://archive.org/account/s3.php).
-    pub archive_access_key: Option<String>,
-    /// The secret half of the archive.org S3 key pair.
-    pub archive_secret_key: Option<String>,
+}
+
+// By hand, so a profile printed with `{:?}` never shows the API keys.
+impl std::fmt::Debug for Profile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let hidden = |k: &Option<String>| k.as_ref().map(|_| "(hidden)");
+        f.debug_struct("Profile")
+            .field("name", &self.name)
+            .field("taper", &self.taper)
+            .field("email", &self.email)
+            .field("source", &self.source)
+            .field("lineage", &self.lineage)
+            .field("transfer", &self.transfer)
+            .field("notes", &self.notes)
+            .field("extra_lines", &self.extra_lines)
+            .field("info_style", &self.info_style)
+            .field("naming", &self.naming)
+            .field("folder_tags", &self.folder_tags)
+            .field("setlistfm_key", &hidden(&self.setlistfm_key))
+            .field("phishnet_key", &hidden(&self.phishnet_key))
+            .finish()
+    }
 }
 
 /// Everything in `profiles.toml`.
@@ -98,7 +116,18 @@ impl Store {
     pub fn load() -> Result<Store> {
         let path = store_path()?;
         match std::fs::read_to_string(&path) {
-            Ok(text) => toml::from_str(&text).map_err(|e| Error::format(&path, e.to_string())),
+            Ok(text) => {
+                let store: Store = toml::from_str(&text).map_err(|e| Error::format(&path, e.to_string()))?;
+                // Versions up to 0.1.10 let `taper profile set` save
+                // archive.org S3 keys here, in plain text, though nothing
+                // used them (uploads keep the keys in the system keychain).
+                // They aren't read any more; write the file again without
+                // them.
+                if ["archive_access_key", "archive_secret_key"].iter().any(|k| text.contains(k)) {
+                    let _ = store.save();
+                }
+                Ok(store)
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Store::default()),
             Err(e) => Err(Error::Io { path, source: e }),
         }

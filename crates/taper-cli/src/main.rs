@@ -3242,12 +3242,6 @@ struct ProfileSetArgs {
     /// Your phish.net API key (free at https://api.phish.net/keys)
     #[arg(long)]
     phishnet_key: Option<String>,
-    /// Your archive.org S3 access key
-    #[arg(long)]
-    archive_access_key: Option<String>,
-    /// Your archive.org S3 secret key
-    #[arg(long)]
-    archive_secret_key: Option<String>,
     /// Make this the default profile
     #[arg(long)]
     default: bool,
@@ -3270,7 +3264,6 @@ fn describe_profile(p: &Profile, is_default: bool) -> String {
     let hidden = |k: &Option<String>| k.as_ref().map(|_| "(set)".to_string());
     line("setlist.fm:", &hidden(&p.setlistfm_key));
     line("phish.net:", &hidden(&p.phishnet_key));
-    line("archive.org:", &hidden(&p.archive_access_key));
     s
 }
 
@@ -3306,8 +3299,6 @@ fn profile_cmd(c: ProfileCmd) -> Result<bool> {
             set(&mut p.notes, a.notes);
             set(&mut p.setlistfm_key, a.setlistfm_key);
             set(&mut p.phishnet_key, a.phishnet_key);
-            set(&mut p.archive_access_key, a.archive_access_key);
-            set(&mut p.archive_secret_key, a.archive_secret_key);
             if let Some(t) = a.folder_tags {
                 p.folder_tags = t.into_iter().filter(|t| !t.is_empty()).collect();
             }
