@@ -39,11 +39,15 @@ pub struct Toc {
 }
 
 impl Toc {
-    /// Checks the TOC makes sense: 1-99 tracks, numbered in order, each
+    /// Checks the TOC makes sense: 1-99 tracks, numbered in order, the
+    /// first no earlier than 00:02:00 (where every CD's audio starts), each
     /// after the one before, all before the lead-out.
     pub fn validate(&self) -> Result<()> {
         if self.tracks.is_empty() || self.tracks.len() > 99 {
             return Err(Error::msg(format!("a CD has 1 to 99 tracks, not {}", self.tracks.len())));
+        }
+        if self.tracks[0].start < LEAD_IN {
+            return Err(Error::msg("the table of contents puts track 1 before 00:02:00, where a CD's audio starts"));
         }
         let mut prev: Option<&TocTrack> = None;
         for t in &self.tracks {
@@ -197,6 +201,9 @@ mod tests {
         assert!(Toc::from_track_lengths(&[10, 0]).is_err());
         assert!(Toc::from_track_lengths(&[1; 100]).is_err());
         let toc = Toc { tracks: vec![TocTrack { number: 1, start: 150, audio: true }], leadout: 100 };
+        assert!(toc.validate().is_err());
+        // Track 1 before 00:02:00: every LBA (start - 150) would wrap.
+        let toc = Toc { tracks: vec![TocTrack { number: 1, start: 0, audio: true }], leadout: 1000 };
         assert!(toc.validate().is_err());
     }
 

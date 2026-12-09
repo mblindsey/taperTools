@@ -161,7 +161,8 @@ pub fn parse_full_toc(buf: &[u8]) -> Result<DriveToc> {
     let len = (u16::from_be_bytes([buf[0], buf[1]]) as usize + 2).min(buf.len());
     let mut tracks: Vec<(TocTrack, u8)> = Vec::new();
     let mut leadout = 0u32;
-    for d in buf[4..len].chunks_exact(11) {
+    // A length field under 2 leaves no descriptors (not a backwards range).
+    for d in buf.get(4..len).unwrap_or_default().chunks_exact(11) {
         let (adr, control, point) = (d[1] >> 4, d[1] & 0x0F, d[3]);
         if adr != 1 {
             continue;
@@ -785,11 +786,19 @@ pub fn read_secure(
         let n = CHUNK.min(end - lba);
         let b = &mut buf[..n as usize * SECTOR];
         let (bad, flagged) = read_chunk(drive, lba, b, c2);
-        for s in &bad {
-            progress(Progress::Note(format!("unreadable sector at {}", position(*s))));
+        if opts.secure {
+            // Re-read in the second pass; whether it is unreadable in the
+            // end is decided there.
+            for s in &bad {
+                progress(Progress::Note(format!("couldn't read sector at {} on the first pass", position(*s))));
+            }
+        } else {
+            for s in &bad {
+                progress(Progress::Note(format!("unreadable sector at {}", position(*s))));
+            }
+            report.unreadable.extend(&bad);
         }
-        report.unreadable.extend(bad);
-        crcs.push((crc32fast::hash(b), flagged.clone()));
+        crcs.push((crc32fast::hash(b), flagged.clone(), bad));
         report.c2.extend(flagged);
         test.feed((lba - first) as u64 * SECTOR as u64, b);
         out.write_all(b).map_err(io)?;
@@ -806,7 +815,7 @@ pub fn read_secure(
     let mut lba = first;
     let mut first_copy = vec![0u8; CHUNK as usize * SECTOR];
     let mut speed = Speed::new(opts);
-    for (crc, flagged_a) in crcs {
+    for (crc, flagged_a, bad_a) in crcs {
         if cancel() {
             return Err(Error::msg("stopped"));
         }
@@ -816,11 +825,16 @@ pub fn read_secure(
         let b = &mut buf[..len];
         let (bad, flagged_b) = read_chunk(drive, lba, b, c2);
         report.c2.extend(&flagged_b);
-        if crc32fast::hash(b) != crc || !bad.is_empty() || !flagged_a.is_empty() || !flagged_b.is_empty() {
+        if crc32fast::hash(b) != crc
+            || !bad.is_empty()
+            || !bad_a.is_empty()
+            || !flagged_a.is_empty()
+            || !flagged_b.is_empty()
+        {
             let pos = (lba - first) as u64 * SECTOR as u64;
             out.seek(SeekFrom::Start(pos)).map_err(io)?;
             out.read_exact(&mut first_copy[..len]).map_err(io)?;
-            let copies = [(&first_copy[..len], &flagged_a[..]), (&*b, &flagged_b[..])];
+            let copies = [(&first_copy[..len], &flagged_a[..], &bad_a[..]), (&*b, &flagged_b[..], &bad[..])];
             let chosen = settle(drive, lba, first, end, copies, c2, opts, &mut speed, &mut report, progress);
             out.seek(SeekFrom::Start(pos)).map_err(io)?;
             out.write_all(&chosen).map_err(io)?;
@@ -837,18 +851,21 @@ pub fn read_secure(
 }
 
 /// Re-reads a chunk whose two reads differ (or that the drive flagged with
-/// C2 errors) until each sector has settled: [`ReadOptions::agree`]
-/// identical copies (3 unless asked for more), at least two more than any
-/// other version (or two identical and no other).
+/// C2 errors, or couldn't read) until each sector has settled:
+/// [`ReadOptions::agree`] identical copies (3 unless asked for more), at
+/// least two more than any other version (or two identical and no other).
 /// A copy the drive flagged with C2 errors doesn't count; it is kept only
-/// for when no clean copy ever comes. Returns the chosen data.
+/// for when no clean copy ever comes. A read that failed doesn't count
+/// either (its copy is only the silence put in its place): a sector no
+/// read got is unreadable, and goes into [`ReadReport::unreadable`] here.
+/// Returns the chosen data.
 #[allow(clippy::too_many_arguments)]
 fn settle(
     drive: &mut dyn Drive,
     lba: u32,
     first: u32,
     end: u32,
-    copies: [(&[u8], &[u32]); 2],
+    copies: [(&[u8], &[u32], &[u32]); 2],
     c2: bool,
     opts: &ReadOptions,
     speed: &mut Speed,
@@ -861,8 +878,14 @@ fn settle(
     // flagged copy (the fallback).
     let mut votes: Vec<Vec<(Vec<u8>, u32)>> = vec![Vec::new(); n];
     let mut flagged_copy: Vec<Option<Vec<u8>>> = vec![None; n];
-    let mut add = |votes: &mut Vec<Vec<(Vec<u8>, u32)>>, data: &[u8], flagged: &[u32]| {
+    // Sectors some read failed on.
+    let mut failed = vec![false; n];
+    let mut add = |votes: &mut Vec<Vec<(Vec<u8>, u32)>>, data: &[u8], flagged: &[u32], bad: &[u32]| {
         for (i, s) in data.chunks(SECTOR).enumerate() {
+            if bad.contains(&(lba + i as u32)) {
+                failed[i] = true;
+                continue;
+            }
             if flagged.contains(&(lba + i as u32)) {
                 flagged_copy[i] = Some(s.to_vec());
                 continue;
@@ -879,8 +902,8 @@ fn settle(
         let (best, second) = (c.first().copied().unwrap_or(0), c.get(1).copied().unwrap_or(0));
         (best >= 2 && second == 0) || (best >= opts.agree.max(2) && best >= second + 2)
     };
-    for (data, flagged) in copies {
-        add(&mut votes, data, flagged);
+    for (data, flagged, bad) in copies {
+        add(&mut votes, data, flagged, bad);
     }
     let mut buf = vec![0u8; len];
     let mut tries = 0;
@@ -895,11 +918,11 @@ fn settle(
             )));
         }
         report.flush_failures += flush_cache(drive, lba, first, end, opts.cache_flush_sectors);
+        // The sectors this read got count, even when others in the chunk
+        // failed.
         let (bad, flagged) = read_chunk(drive, lba, &mut buf, c2);
         report.c2.extend(&flagged);
-        if bad.is_empty() {
-            add(&mut votes, &buf, &flagged);
-        }
+        add(&mut votes, &buf, &flagged, &bad);
         tries += 1;
         report.rereads += 1;
     }
@@ -914,16 +937,29 @@ fn settle(
     for (i, v) in votes.iter().enumerate() {
         let at = lba + i as u32;
         let Some(best) = v.iter().max_by_key(|x| x.1) else {
-            // Every copy was flagged: keep one, and say so.
-            report.suspicious.push(at);
-            progress(Progress::Note(format!("suspicious sector at {} (C2 errors on every read)", position(at))));
-            out.extend_from_slice(flagged_copy[i].as_deref().unwrap_or(&copies[0].0[i * SECTOR..(i + 1) * SECTOR]));
+            match &flagged_copy[i] {
+                // Every copy was flagged: keep one, and say so.
+                Some(copy) => {
+                    report.suspicious.push(at);
+                    progress(Progress::Note(format!(
+                        "suspicious sector at {} (C2 errors on every read)",
+                        position(at)
+                    )));
+                    out.extend_from_slice(copy);
+                }
+                // No read got it at all: silence.
+                None => {
+                    report.unreadable.push(at);
+                    progress(Progress::Note(format!("unreadable sector at {}", position(at))));
+                    out.extend_from_slice(&[0u8; SECTOR]);
+                }
+            }
             continue;
         };
         if !settled(v) {
             report.suspicious.push(at);
             progress(Progress::Note(format!("suspicious sector at {} (reads never agreed)", position(at))));
-        } else if v.len() > 1 || flagged_copy[i].is_some() {
+        } else if v.len() > 1 || flagged_copy[i].is_some() || failed[i] {
             report.corrected.push(at);
         }
         out.extend_from_slice(&best.0);
@@ -1890,6 +1926,10 @@ mod tests {
         jitter: bool,
         /// Sectors that read differently every time above 4x.
         slow_only: Vec<u32>,
+        /// Sectors that read once, then never again (fading dye).
+        fading: Vec<u32>,
+        /// Sectors that fail their first `n` reads, then read well.
+        late: Vec<(u32, u32)>,
         /// How often each flaky sector has been read.
         reads: Cell<Vec<(u32, u32)>>,
     }
@@ -1921,6 +1961,8 @@ mod tests {
                 no_overread: false,
                 jitter: false,
                 slow_only: vec![],
+                fading: vec![],
+                late: vec![],
                 reads: Cell::new(Vec::new()),
             }
         }
@@ -1957,6 +1999,13 @@ mod tests {
             let n = buf.len() / SECTOR;
             if (lba..lba + n as u32).any(|s| self.dead.contains(&s)) {
                 return Err(Error::msg("read error"));
+            }
+            for s in lba..lba + n as u32 {
+                let fails = (self.fading.contains(&s) && self.count(s) > 1)
+                    || self.late.iter().any(|&(l, k)| l == s && self.count(s) <= k);
+                if fails {
+                    return Err(Error::msg("read error"));
+                }
             }
             if self.no_overread && lba + n as u32 > self.toc.leadout - LEAD_IN {
                 return Err(Error::msg("read past the end of the disc"));
@@ -2075,6 +2124,16 @@ mod tests {
         assert_eq!(t.toc.leadout, (9 * 60 + 8) * 75 + 7);
         assert_eq!(t.emphasized(), vec![2]);
         assert!(parse_full_toc(&[0, 2, 1, 1]).is_err());
+        // A header whose length field says 0 or 1 (less than itself).
+        assert!(parse_full_toc(&[0, 0, 1, 1]).is_err());
+        assert!(parse_full_toc(&[0, 1, 1, 1, 0, 0]).is_err());
+        // Track 1 at 00:00:00, before the 2-second lead-in.
+        let mut b = vec![0, 0, 1, 1];
+        b.extend([1, 0x10, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
+        b.extend([1, 0x10, 0, 0xA2, 0, 0, 0, 0, 5, 0, 0]);
+        let len = (b.len() - 2) as u16;
+        b[..2].copy_from_slice(&len.to_be_bytes());
+        assert!(parse_full_toc(&b).is_err());
     }
 
     #[test]
@@ -2107,6 +2166,47 @@ mod tests {
         f.read_to_end(&mut got).unwrap();
         assert_eq!(&got[..199 * SECTOR], &d.audio[..199 * SECTOR]);
         assert!(got[199 * SECTOR..].iter().all(|&b| b == 0));
+    }
+
+    fn secure_read(d: &mut SimDrive, sectors: u32) -> (ReadReport, Vec<u8>) {
+        let dir = tempfile::tempdir().unwrap();
+        let mut f =
+            File::options().read(true).write(true).create(true).truncate(true).open(dir.path().join("raw")).unwrap();
+        let o = ReadOptions { cache_flush_sectors: 10, max_rereads: 12, ..Default::default() };
+        let rep = read_secure(d, 0, sectors, &mut f, &o, &[], &mut |_| {}, &|| false).unwrap();
+        let mut got = Vec::new();
+        f.seek(SeekFrom::Start(0)).unwrap();
+        f.read_to_end(&mut got).unwrap();
+        (rep, got)
+    }
+
+    /// A sector that failed every try of the first pass, then read well
+    /// again and again: its audio is kept, and it isn't listed as
+    /// unreadable (the log's "Unreadable at" would make Repair replace it).
+    #[test]
+    fn a_sector_that_reads_well_after_failing_is_not_unreadable() {
+        let mut d = SimDrive::new(&[200], 0);
+        // Three tries of the chunk and three of the sector fail: all of
+        // the first pass.
+        d.late = vec![(100, 6)];
+        let (rep, got) = secure_read(&mut d, 200);
+        assert!(rep.unreadable.is_empty(), "{rep:?}");
+        assert!(rep.suspicious.is_empty(), "{rep:?}");
+        assert!(rep.corrected.contains(&100), "{rep:?}");
+        assert_eq!(got, d.audio[..200 * SECTOR]);
+    }
+
+    /// A sector that read once and then never again (fading dye): the one
+    /// good read is kept and the sector called suspicious. The silence put
+    /// in for the failed reads once outvoted it.
+    #[test]
+    fn a_failed_read_does_not_outvote_a_good_one() {
+        let mut d = SimDrive::new(&[200], 0);
+        d.fading = vec![100];
+        let (rep, got) = secure_read(&mut d, 200);
+        assert_eq!(rep.suspicious, vec![100], "{rep:?}");
+        assert!(rep.unreadable.is_empty(), "{rep:?}");
+        assert_eq!(got, d.audio[..200 * SECTOR]);
     }
 
     #[test]
