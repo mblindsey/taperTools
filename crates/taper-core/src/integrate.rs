@@ -646,15 +646,29 @@ pub fn write_plan(plan: &Plan) -> Result<Vec<PathBuf>> {
 
 /// Imports a `.reg` file with `reg import` (Windows).
 fn reg_import(bytes: &[u8]) -> Result<()> {
-    let file = std::env::temp_dir().join(format!("tapertools-menus-{}.reg", std::process::id()));
-    fs::write(&file, bytes).map_err(|e| Error::msg(format!("{}: {e}", file.display())))?;
-    let out = std::process::Command::new("reg").arg("import").arg(&file).output();
+    use std::io::Write;
+    let (file, mut f) = crate::util::create_exclusive(&std::env::temp_dir(), "tapertools-menus-", ".reg")?;
+    let written = f.write_all(bytes).and_then(|_| f.sync_all());
+    drop(f);
+    if let Err(e) = written {
+        let _ = fs::remove_file(&file);
+        return Err(Error::msg(format!("{}: {e}", file.display())));
+    }
+    let out = std::process::Command::new(reg_exe()).arg("import").arg(&file).output();
     let _ = fs::remove_file(&file);
     let out = out.map_err(|e| Error::msg(format!("couldn't run reg.exe: {e}")))?;
     if !out.status.success() {
         return Err(Error::msg(format!("reg import failed: {}", String::from_utf8_lossy(&out.stderr).trim())));
     }
     Ok(())
+}
+
+/// Windows' own reg.exe, by its full path. Run by name, Windows would look
+/// in TaperTools' own folder first (often Downloads), where a stray
+/// `reg.exe` could be waiting.
+fn reg_exe() -> PathBuf {
+    let root = std::env::var_os("SystemRoot").filter(|r| Path::new(r).is_absolute());
+    root.map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from).join("System32").join("reg.exe")
 }
 
 /// The user's home folder.
@@ -718,7 +732,7 @@ pub fn status() -> Status {
     match System::current() {
         System::Windows => {
             let key = format!("HKCU\\Software\\Classes\\{WIN_MENU_FOLDER}");
-            match std::process::Command::new("reg").args(["query", &key]).output() {
+            match std::process::Command::new(reg_exe()).args(["query", &key]).output() {
                 Ok(o) if o.status.success() => Status::Installed(None),
                 _ => Status::NotInstalled,
             }
