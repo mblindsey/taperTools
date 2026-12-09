@@ -675,19 +675,28 @@ impl ShowInfo {
         let st = &self.style;
         let discs = self.discs();
         let disc_len = self.disc_lengths();
-        // Set lengths, for the headings when the show is on discs.
-        let mut set_len: Vec<(Option<String>, f64)> = Vec::new();
+        // Set lengths, for the headings when the show is on discs: one per
+        // heading, found the way the headings are below. A set runs to the
+        // next heading, so tracks with no set after it (listed under it)
+        // count toward it; tracks before the first heading count toward none.
+        let mut set_len: Vec<f64> = Vec::new();
+        let mut cur: Option<&str> = None;
         for t in &self.tracks {
-            match set_len.last_mut() {
-                Some((s, secs)) if *s == t.set => *secs += t.seconds,
-                _ => set_len.push((t.set.clone(), t.seconds)),
+            let set = t.set.as_deref().filter(|s| !s.trim().is_empty());
+            if set.is_some() && set != cur {
+                set_len.push(0.0);
+                cur = set;
+            }
+            if let Some(secs) = set_len.last_mut() {
+                *secs += t.seconds;
             }
         }
         // Lines as (text, time); column times are lined up after.
         let mut lines: Vec<(String, Option<String>)> = Vec::new();
         let mut cur_disc = None;
         let mut cur_set: Option<&str> = None;
-        let mut set_i = 0usize;
+        // Headings so far, counting this one: set_len[headings - 1].
+        let mut headings = 0usize;
         let mut n = 0u32;
         for (i, t) in self.tracks.iter().enumerate() {
             let disc = discs[i];
@@ -706,8 +715,8 @@ impl ShowInfo {
             }
             let set = t.set.as_deref().filter(|s| !s.trim().is_empty());
             let set_changed = set.is_some() && set != cur_set;
-            if set_changed && i > 0 {
-                set_i += 1;
+            if set_changed {
+                headings += 1;
             }
             if set_changed || (new_disc && set.is_some()) {
                 if !lines.is_empty() && !new_disc {
@@ -717,7 +726,8 @@ impl ShowInfo {
                 let name = if set_changed { name } else { format!("{name} (cont.)") };
                 // Set times are shown when the show is on discs (a set can
                 // span two).
-                let time = (st.discs && set_changed).then(|| set_len.get(set_i).map(|(_, s)| self.time(*s))).flatten();
+                let time =
+                    (st.discs && set_changed).then(|| set_len.get(headings - 1).map(|s| self.time(*s))).flatten();
                 lines.push((name, time));
                 cur_set = set;
             }
@@ -1026,6 +1036,24 @@ mod tests {
             "Total time: 20:12",
             "Setlist from setlist.fm: https://www.setlist.fm/setlist/x.html",
         ] {
+            assert!(text.contains(want), "missing {want:?} in\n{text}");
+        }
+    }
+
+    #[test]
+    fn set_times_skip_tracks_with_no_set() {
+        // Tuning before Set 1 and between the sets has no set; each set's
+        // heading still shows its own time, with the tuning after it.
+        let mut s = show();
+        for (t, set) in s.tracks.iter_mut().zip([None, Some("Set 1"), None, Some("Set 2")]) {
+            t.set = set.map(str::to_string);
+        }
+        s.tracks[1].seconds = 600.0;
+        s.tracks[2].seconds = 60.0;
+        s.tracks[3].seconds = 420.0;
+        s.style.discs = true;
+        let text = s.render();
+        for want in ["Set 1 [11:00]\n", "Set 2 [7:00]\n"] {
             assert!(text.contains(want), "missing {want:?} in\n{text}");
         }
     }
