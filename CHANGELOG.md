@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Editor: scrub like a reel to reel
+- Dragging the playhead now plays the audio under it, the way rocking a
+  tape machine's reels by hand does: slow drags sound slow and low, fast
+  ones fast and high, and dragging back plays it backwards. Hold still and
+  it coasts to a stop and goes quiet. The sound eases between speeds so a
+  jerky hand doesn't crackle, and a long jump fades out and back in.
+- If it was playing when you grabbed the playhead, it plays on from where
+  you let go.
+- A new **Scrub** checkbox beside the transport turns it off, for the
+  playhead to move silently; it is on to begin with and kept between
+  sessions.
+
 ### Editor: Space goes back to where you started
 - The Space bar is now play / stop, as in most recording programs: stopping
   puts the playhead back where you started playing, so the next Space plays

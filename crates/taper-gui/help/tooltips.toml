@@ -207,6 +207,10 @@ doc = "editor.md#playback"
 tip = "When you stop (Space bar or Stop), put the playhead back where playing started, so the next Space plays the same passage again. Off, it stays where the audio stopped."
 doc = "editor.md#playback"
 
+[editor.scrub]
+tip = "Hear the audio while you drag the playhead, like rocking the reels of a tape machine by hand: drag slowly for low and slow, quickly for high and fast, and backwards to hear it backwards. Off, dragging moves the playhead silently."
+doc = "editor.md#scrubbing"
+
 [editor.zoom_in]
 tip = "Show less time across the window for a closer look (+ key, or scroll the mouse wheel)."
 doc = "editor.md#zooming"

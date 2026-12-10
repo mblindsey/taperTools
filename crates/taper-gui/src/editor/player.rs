@@ -16,6 +16,12 @@
 //! The callback also meters what it plays, before the output clamps it to
 //! full scale, so the level meters show exactly what is heard (processing
 //! gain and EQ included) and catch clipping the clamp would hide.
+//!
+//! Scrubbing (dragging the playhead) also runs on the decoder thread: the
+//! GUI posts where the pointer is, [`Scrubber`] plays the "tape" chasing
+//! it, and that goes through the same preview chain and ring buffer. While
+//! scrubbing the decoder keeps only a few hundredths of a second queued,
+//! so the sound follows the hand; the callback just plays what is there.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
@@ -29,15 +35,23 @@ use taper_core::plugins::PluginPool;
 use taper_core::preview::Preview;
 
 use super::meter::ClipWatch;
+use super::scrub::Scrubber;
 use super::source::SeekSource;
 
 enum Cmd {
     Seek(u64),
     Options(Box<ProcessOptions>),
+    /// Start scrubbing at this frame, or (`None`) stop.
+    Scrub(Option<u64>),
 }
 
 struct Shared {
     playing: AtomicBool,
+    /// The playhead is being dragged: the callback plays what the decoder
+    /// scrubs (`playing` stays off).
+    scrubbing: AtomicBool,
+    /// Where the pointer is while scrubbing (source frames, f64 bits).
+    scrub_target: AtomicU64,
     /// The decoder asks the callback to empty the buffer (after a seek).
     flush: AtomicBool,
     /// Source frame where the current run started.
@@ -108,6 +122,8 @@ impl Player {
         let (prod, cons) = rtrb::RingBuffer::<f32>::new((out_rate as usize / 5).max(4096) * 2);
         let shared = Arc::new(Shared {
             playing: AtomicBool::new(false),
+            scrubbing: AtomicBool::new(false),
+            scrub_target: AtomicU64::new(0),
             flush: AtomicBool::new(false),
             base: AtomicU64::new(0),
             played: AtomicU64::new(0),
@@ -160,6 +176,26 @@ impl Player {
         self.shared.base.store(frame, Ordering::Relaxed);
         self.shared.played.store(0, Ordering::Relaxed);
         let _ = self.cmd.send(Cmd::Seek(frame));
+    }
+
+    /// Start scrubbing at `frame` (the playhead was grabbed). Pause first:
+    /// playing and scrubbing don't mix.
+    pub fn scrub_start(&self, frame: u64) {
+        self.shared.scrub_target.store((frame as f64).to_bits(), Ordering::Relaxed);
+        self.shared.scrubbing.store(true, Ordering::Relaxed);
+        let _ = self.cmd.send(Cmd::Scrub(Some(frame)));
+    }
+
+    /// The playhead was dragged to `frame`; the sound follows.
+    pub fn scrub_to(&self, frame: f64) {
+        self.shared.scrub_target.store(frame.to_bits(), Ordering::Relaxed);
+    }
+
+    /// The playhead was let go. Seek after this (not before: until the
+    /// decoder hears this it keeps moving the source) to play on from it.
+    pub fn scrub_end(&self) {
+        self.shared.scrubbing.store(false, Ordering::Relaxed);
+        let _ = self.cmd.send(Cmd::Scrub(None));
     }
 
     pub fn set_options(&self, opts: ProcessOptions) {
@@ -235,11 +271,12 @@ fn build<T: SizedSample + FromSample<f32> + Send + 'static>(
                     shared.flush.store(false, Ordering::Release);
                 }
                 let playing = shared.playing.load(Ordering::Relaxed);
+                let live = playing || shared.scrubbing.load(Ordering::Relaxed);
                 let mut played = 0u64;
                 let mut peak = [0f32; 2];
                 let mut clips = [0u64; 2];
                 for frame in data.chunks_mut(dev_ch) {
-                    let lr = if playing && cons.slots() >= 2 {
+                    let lr = if live && cons.slots() >= 2 {
                         let l = cons.pop().unwrap_or(0.0);
                         let r = cons.pop().unwrap_or(0.0);
                         for (c, v) in [l, r].into_iter().enumerate() {
@@ -316,6 +353,15 @@ fn rebuild(
     preview.continue_from(&old);
 }
 
+/// Ask the callback to empty the ring, and wait (briefly) until it has.
+fn flush(shared: &Shared) {
+    shared.flush.store(true, Ordering::Release);
+    let t = Instant::now();
+    while shared.flush.load(Ordering::Acquire) && t.elapsed() < Duration::from_millis(500) {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
 fn decode(
     mut src: SeekSource,
     mut opts: ProcessOptions,
@@ -328,6 +374,13 @@ fn decode(
     const CHUNK: usize = 2048;
     // Silence pushed past the estimated hold at the end, in case it is low.
     const DRAIN_SPARE: u64 = 2048;
+    // Scrubbed audio is made this many source frames at a time...
+    const SCRUB_CHUNK: usize = 128;
+    // ...keeping no more than this queued (output frames): enough to ride
+    // over a late wake-up, little enough that the sound follows the hand.
+    let scrub_queue = (out_rate as usize / 30).max(1024) * 2;
+    let ring = prod.buffer().capacity();
+    let mut scrub: Option<Scrubber> = None;
     let mut pool = PluginPool::default();
     let mut preview = make_preview(&src, &opts, out_rate, &shared, &mut pool);
     let mut input = Vec::new();
@@ -347,11 +400,7 @@ fn decode(
         loop {
             match rx.try_recv() {
                 Ok(Cmd::Seek(frame)) => {
-                    shared.flush.store(true, Ordering::Release);
-                    let t = Instant::now();
-                    while shared.flush.load(Ordering::Acquire) && t.elapsed() < Duration::from_millis(500) {
-                        std::thread::sleep(Duration::from_millis(1));
-                    }
+                    flush(&shared);
                     pending.clear();
                     at = frame;
                     drained = 0;
@@ -364,6 +413,14 @@ fn decode(
                     shared.ended.store(false, Ordering::Relaxed);
                     rebuild(&mut preview, &src, &opts, out_rate, &shared, &mut pool);
                 }
+                Ok(Cmd::Scrub(at)) => {
+                    flush(&shared);
+                    pending.clear();
+                    shared.channel_peaks.lock().unwrap_or_else(|e| e.into_inner()).clear();
+                    scrub = at.map(|f| Scrubber::new(f as f64, src.format.sample_rate, ch));
+                    // Start from a clean chain: nothing from before the grab.
+                    rebuild(&mut preview, &src, &opts, out_rate, &shared, &mut pool);
+                }
                 Ok(Cmd::Options(o)) => {
                     opts = *o;
                     rebuild(&mut preview, &src, &opts, out_rate, &shared, &mut pool);
@@ -373,6 +430,32 @@ fn decode(
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => return,
             }
+        }
+        if let Some(s) = &mut scrub {
+            if pending.is_empty() && ring - prod.slots() < scrub_queue {
+                let target = f64::from_bits(shared.scrub_target.load(Ordering::Relaxed));
+                if let Err(e) = s.render(target, SCRUB_CHUNK, &mut src, &mut input) {
+                    *shared.warning.lock().unwrap_or_else(|e| e.into_inner()) = Some(e);
+                }
+                if let Err(e) = preview.process(&input, &mut out) {
+                    *shared.warning.lock().unwrap_or_else(|e| e.into_inner()) = Some(e.to_string());
+                }
+                if preview.out_channels() == 1 {
+                    pending.extend(out.iter().flat_map(|&s| [s, s]));
+                } else {
+                    pending.extend_from_slice(&out);
+                }
+            }
+            let room = prod.slots().min(pending.len()) & !1;
+            if room > 0 {
+                if let Ok(chunk) = prod.write_chunk_uninit(room) {
+                    chunk.fill_from_iter(pending.drain(..room));
+                }
+            }
+            if !pending.is_empty() || ring - prod.slots() >= scrub_queue {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            continue;
         }
         if pending.is_empty() && !shared.ended.load(Ordering::Relaxed) {
             if let Err(e) = src.read(CHUNK, &mut input) {

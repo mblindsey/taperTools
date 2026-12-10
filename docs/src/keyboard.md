@@ -28,4 +28,5 @@ These work when you're not typing in a box.
 | + or = | Zoom in |
 | - | Zoom out |
 | Mouse wheel | Zoom in and out |
+| Drag the playhead | Scrub: hear the audio follow the drag, at its speed and in its direction (with **Scrub** on) |
 | Double-click the waveform | Add a split (on a trim bracket or fade square: clear it) |

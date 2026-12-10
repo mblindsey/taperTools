@@ -275,7 +275,7 @@ can to delete a split; the set column fills down, so one pick places a whole
 set). Drag the lines between the parts to resize them: the panes, the
 track controls' width, the overview strip's height and each lane's height
 (double-click a line to put it back). Scroll to zoom, scroll sideways (or
-drag the overview strip) to move, click to place the playhead and press Space to play; Space again stops and puts the playhead back where you started (turn off **Return on stop** to have it stay where it stopped). While it plays, the
+drag the overview strip) to move, click to place the playhead and press Space to play; Space again stops and puts the playhead back where you started (turn off **Return on stop** to have it stay where it stopped). Drag the playhead to **scrub**: the audio follows your hand like tape on a reel to reel, slow and low or fast and high, backwards when you drag back (turn off **Scrub** to drag silently). While it plays, the
 mixer, every track's and the master's **FX chain** (VST3, CLAP and Audio Unit plugins, switched on
 and off live), stereo width, EQ and extra gain are heard live. **Recenter
 stereo** fixes a recording that leans to one side, live while it plays, with a

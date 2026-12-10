@@ -18,6 +18,7 @@ pub(crate) mod meter;
 mod peaks;
 mod player;
 mod prefs;
+mod scrub;
 mod source;
 
 use std::sync::atomic::Ordering;
@@ -274,6 +275,9 @@ pub(crate) struct EditorState {
     pub(crate) snap: bool,
     audition: bool,
     player: Option<Player>,
+    /// Scrubbing (the playhead is being dragged, with Scrub on), and
+    /// whether it was playing when grabbed, to play on when let go.
+    scrub_resume: Option<bool>,
     meter: Meter,
     options_key: String,
     detail: Option<Detail>,
@@ -336,6 +340,7 @@ impl Default for EditorState {
             player: None,
             meter: Meter::default(),
             options_key: String::new(),
+            scrub_resume: None,
             detail: None,
             detail_rx: None,
             detail_want: None,
@@ -1504,6 +1509,10 @@ impl App {
             if ui.checkbox(&mut back, "Return on stop").help("editor.return_on_stop").changed() {
                 prefs.set_return_on_stop(back);
             }
+            let mut scrub = prefs.scrub;
+            if ui.checkbox(&mut scrub, "Scrub").help("editor.scrub").changed() {
+                prefs.set_scrub(scrub);
+            }
             if let Some(p) = &ed.player {
                 ui.weak(&p.device);
                 if let Some(w) = p.warning() {
@@ -2166,6 +2175,9 @@ impl App {
                             ed.selected = None;
                             let f = frame_at(ed, p.x).clamp(0.0, total as f64) as u64;
                             ed.seek(f);
+                            if prefs.scrub {
+                                scrub_start(ed, f, &popts, &key, ctx);
+                            }
                         }
                     }
                 }
@@ -2181,8 +2193,15 @@ impl App {
                         ed.marks[i].frame = ed.snap_frame(f.clamp(lo, hi), rate);
                     }
                     _ => {
-                        // Scrub: move the playhead (the seek happens on release).
-                        ed.cursor = f.clamp(0.0, total as f64) as u64;
+                        // Move the playhead (the seek happens on release),
+                        // and with Scrub on, the sound follows.
+                        let f = f.clamp(0.0, total as f64);
+                        ed.cursor = f as u64;
+                        if ed.scrub_resume.is_some() {
+                            if let Some(p) = &ed.player {
+                                p.scrub_to(f);
+                            }
+                        }
                     }
                 }
             }
@@ -2196,7 +2215,13 @@ impl App {
                 }
             } else {
                 let c = ed.cursor;
+                let resume = scrub_end(ed);
                 ed.seek(c);
+                if resume {
+                    if let Some(p) = &ed.player {
+                        p.play();
+                    }
+                }
             }
         }
         let on_fade = resp.interact_pointer_pos().and_then(|p| fade_square(ed, p));
@@ -2353,18 +2378,8 @@ impl App {
 }
 
 fn toggle_play(ed: &mut EditorState, opts: &ProcessOptions, key: &str, ctx: &egui::Context) {
-    if ed.player.is_none() {
-        let Some(f) = &ed.file else { return };
-        match Player::new(&f.rec, f.format.sample_rate, f.frames, opts.clone(), ctx.clone()) {
-            Ok(p) => {
-                ed.options_key = key.to_string();
-                ed.player = Some(p);
-            }
-            Err(e) => {
-                ed.message = format!("Can't play: {e}");
-                return;
-            }
-        }
+    if !ensure_player(ed, opts, key, ctx) {
+        return;
     }
     let p = ed.player.as_ref().unwrap();
     if p.is_playing() {
@@ -2380,6 +2395,47 @@ fn toggle_play(ed: &mut EditorState, opts: &ProcessOptions, key: &str, ctx: &egu
         ed.cursor = from;
         p.play();
     }
+}
+
+/// The player, made if there isn't one yet. `false` if it can't be.
+fn ensure_player(ed: &mut EditorState, opts: &ProcessOptions, key: &str, ctx: &egui::Context) -> bool {
+    if ed.player.is_none() {
+        let Some(f) = &ed.file else { return false };
+        match Player::new(&f.rec, f.format.sample_rate, f.frames, opts.clone(), ctx.clone()) {
+            Ok(p) => {
+                ed.options_key = key.to_string();
+                ed.player = Some(p);
+            }
+            Err(e) => {
+                ed.message = format!("Can't play: {e}");
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// The playhead was grabbed at `frame` with Scrub on: pause if playing and
+/// let the sound follow the drag (see [`scrub`]).
+fn scrub_start(ed: &mut EditorState, frame: u64, opts: &ProcessOptions, key: &str, ctx: &egui::Context) {
+    if !ensure_player(ed, opts, key, ctx) {
+        return;
+    }
+    let p = ed.player.as_ref().unwrap();
+    let was_playing = p.is_playing();
+    p.pause();
+    p.scrub_start(frame);
+    ed.scrub_resume = Some(was_playing);
+}
+
+/// The playhead was let go: stop scrubbing. `true` if it was playing when
+/// grabbed, to play on from where it was dropped (seek there first).
+fn scrub_end(ed: &mut EditorState) -> bool {
+    let Some(resume) = ed.scrub_resume.take() else { return false };
+    if let Some(p) = &ed.player {
+        p.scrub_end();
+    }
+    resume
 }
 
 /// Stop playing (the Space bar while playing, or the Stop button). With
@@ -2400,18 +2456,8 @@ fn stop(ed: &mut EditorState, back: bool) {
 
 /// Start playing from `frame`.
 fn play_from(ed: &mut EditorState, frame: u64, opts: &ProcessOptions, key: &str, ctx: &egui::Context) {
-    if ed.player.is_none() {
-        let Some(f) = &ed.file else { return };
-        match Player::new(&f.rec, f.format.sample_rate, f.frames, opts.clone(), ctx.clone()) {
-            Ok(p) => {
-                ed.options_key = key.to_string();
-                ed.player = Some(p);
-            }
-            Err(e) => {
-                ed.message = format!("Can't play: {e}");
-                return;
-            }
-        }
+    if !ensure_player(ed, opts, key, ctx) {
+        return;
     }
     ed.cursor = frame;
     let p = ed.player.as_ref().unwrap();
