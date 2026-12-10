@@ -79,7 +79,7 @@ system warns you once:
 | Listening copies | `taper convert -f mp3 --mp3 V0 FILES` | MP3 V0-V9 or CBR (gapless LAME tag), `--vorbis-quality`, `--opus-kbps` |
 | Test files | `taper test FILES` | Full decode with MD5 check (FLAC, WavPack, APE); a SHN's seek table is checked against its audio |
 | Checksum files | `taper checksum create -t md5\|ffp\|st5\|sfv FILES` | `.st5` matches `shntool hash -m` |
-| Verify checksum files | `taper checksum verify FILES` | |
+| Verify checksum files | `taper checksum verify FILES` | In the app, Tools › Checksums and checks lists each file as OK or FAILED with a summary; pick checksum files or a show folder, or drop checksum files on the window |
 | Fix sector boundary errors | `taper fix FILES -d OUTDIR` | Output is byte-identical to `shntool fix` (`--forward` = `-f`, `--nearest` = `-u`, `--no-pad` = `-n`) |
 | Check for SBEs | `taper fix --check FILES` | |
 | Join | `taper join FILES -o show.flac` | Pads CD audio to a sector boundary like `shntool join` |

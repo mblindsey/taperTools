@@ -548,16 +548,33 @@ A file flagged here was probably made from an MP3, even though it is now WAV or 
 doc = "verify.md#check-for-lossy-source"
 
 [verify.kind]
-tip = """Which kind of checksum file to make, one per folder: ffp (FLAC fingerprint, the etree standard),
-md5 (whole file), st5 (shntool audio checksum) or sfv (CRC, used by some older traders)."""
+tip = """Which kind of checksum file Create makes: ffp (FLAC fingerprint, the etree standard), md5 (whole file),
+st5 (shntool audio checksum) or sfv (CRC, used by some older traders). Only for making them: checking reads
+any kind."""
 doc = "verify.md#checksum-files"
 
 [verify.create]
-tip = "Write the chosen checksum file into each folder of the files being worked on."
+tip = "Write a checksum file of the chosen kind into each folder of the files being worked on."
 doc = "verify.md#checksum-files"
 
 [verify.verify_files]
-tip = "Pick .ffp, .md5, .st5 or .sfv files and check every file they list. Run this on a download before you share it on."
+tip = """Pick .ffp, .md5, .st5 or .sfv files and check every file they list against them. The results show
+below, a line for each file. You can also drop checksum files on the window. Do this with a download
+before you share it on."""
+doc = "verify.md#verify-checksum-files"
+
+[verify.verify_folder]
+tip = """Pick a show's folder: every .ffp, .md5, .st5 and .sfv file in it (and in its disc folders) is found
+and checked."""
+doc = "verify.md#verify-checksum-files"
+
+[verify.verify_here]
+tip = "Check the checksum files in the folders of the files being worked on (the Files tab's ticked files, or all)."
+doc = "verify.md#verify-checksum-files"
+
+[verify.results]
+tip = """The last check: how many files match their checksums. FAILED means a file is damaged, missing or was
+changed after the checksum file was made: get it again from the source."""
 doc = "verify.md#verify-checksum-files"
 
 # ------------------------------------------------------------------ Tools: Fix SBEs

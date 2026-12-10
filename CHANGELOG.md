@@ -1,5 +1,23 @@
 # Changes
 
+## Unreleased
+
+### Checking checksum files
+- **Tools › Checksums and checks** now shows a check's results in the
+  section itself, not only in the log: a summary line (how many files were
+  checked, and how many failed), then a list for each checksum file with
+  every file marked **OK** or **FAILED** and why (doesn't match, missing).
+- Making and checking checksum files are now separate rows. The ffp, md5,
+  st5 and sfv choice is under **Make checksum files**, beside **Create, one
+  per folder**, since it only applies there.
+- New ways to start a check: **Choose a show folder…** finds every
+  checksum file in a folder and its disc folders, **These files' folders**
+  checks the ones beside the Files tab's files, and checksum files dropped
+  on the window are checked at once. The right-click menus' Verify
+  checksums shows its results in the same list.
+- The log names each checksum file as it's checked and ends each with a
+  summary line.
+
 ## 0.1.15
 
 Print case inserts and J-cards for CDs, DVDs, cassettes and DATs as a

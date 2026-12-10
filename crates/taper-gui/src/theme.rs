@@ -567,6 +567,15 @@ fn warn_for(dark: bool) -> Color32 {
     }
 }
 
+/// A pass's text colour (green), readable on the window's background.
+pub fn ok(ui: &egui::Ui) -> Color32 {
+    if ui.visuals().dark_mode {
+        Color32::from_rgb(110, 200, 110)
+    } else {
+        Color32::from_rgb(20, 130, 40)
+    }
+}
+
 /// An error's text colour (red), readable on the window's background.
 pub fn error(ui: &egui::Ui) -> Color32 {
     error_for(ui.visuals().dark_mode)
