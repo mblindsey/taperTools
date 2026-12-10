@@ -9,6 +9,10 @@
   show's folder (`wgb2026-12-09`, `wgb2026-12-09.flac24 (etree)`), and
   the pattern itself (`{abbr}{date}{extra}`) until Show info has the band
   and the date. Hover over a preset to see its pattern.
+- Where each wildcard's value comes from is now in its hover text under
+  the boxes, the Folder name and File names tooltips and the guide's
+  wildcard table: `{extra}` is Show info's **Name extra**, `{abbr}` its
+  **Abbreviation**, `{date}` its **Date**, and so on.
 
 ## 0.1.15
 

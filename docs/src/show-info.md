@@ -119,8 +119,9 @@ better. `taper abbr "Band Name" --online` does the same lookup.
 
 ### Name extra {#name-extra}
 
-The **Name extra** goes after the date in file and folder names. Leave it
-empty for most shows. Use it for two shows on one day (`early`, `late`),
+The **Name extra** goes after the date in file and folder names: it is
+what the `{extra}` wildcard in Render's [Folder name](render.md#folder-name)
+and [File names](render.md#file-names) writes. Leave it empty for most shows. Use it for two shows on one day (`early`, `late`),
 or to tell your source from another taper's (`gefell`, `mk4`). Its two
 boxes pick what goes before and after it: none, `-`, `.` or `_`. Nothing
 is added when the Name extra is empty. For example:
