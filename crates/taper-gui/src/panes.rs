@@ -92,7 +92,10 @@ pub const MIXER: Pane = Pane {
     name: "editor-mixer",
     side: Side::Bottom,
     default: 250.0,
-    min: 150.0,
+    // The shortest strip with every part in its place, plus the dock's
+    // title row and margins: any shorter and the strips would have to
+    // scroll (see mixer::STRIP_MIN_H).
+    min: crate::mixer::STRIP_MIN_H + 36.0,
     max: 520.0,
     keep: 170.0,
     fill: Some(egui::Color32::from_gray(24)),

@@ -774,6 +774,16 @@ impl eframe::App for App {
                 ] {
                     ui.selectable_value(&mut self.tab, t, name).help(t.help_key());
                 }
+                // The project buttons, Theme and Help sit at the right end.
+                // In a window too narrow for them beside the tabs they wrap
+                // to a row of their own, as a toolbar does, rather than
+                // being drawn over the last tabs. Their width is last
+                // frame's, kept in egui's memory.
+                let right_id = ui.scope_id().with("tab-bar-right");
+                let right_w = ui.data(|d| d.get_temp::<f32>(right_id)).unwrap_or(0.0);
+                if ui.available_size_before_wrap().x < right_w {
+                    ui.end_row();
+                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.menu_button("Help", |ui| {
                         let guide = if cfg!(target_os = "macos") { "Cmd+?" } else { "F1" };
@@ -809,6 +819,8 @@ impl eframe::App for App {
                         ui.weak(p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
                             .on_hover_text(p.display().to_string());
                     }
+                    let w = ui.min_rect().width() + ui.spacing().item_spacing.x;
+                    ui.data_mut(|d| d.insert_temp(right_id, w));
                 });
             });
         });
@@ -1212,8 +1224,10 @@ impl App {
             }
             ui.label("Checksums").help("convert.md5");
             ui.horizontal(|ui| {
-                ui.add_enabled(c.format == OutputFormat::Flac, egui::Checkbox::new(&mut c.ffp, ".ffp"))
-                    .help("convert.ffp");
+                // .ffp is FLAC's own: hidden for other formats, keeping its tick.
+                if c.format == OutputFormat::Flac {
+                    ui.checkbox(&mut c.ffp, ".ffp").help("convert.ffp");
+                }
                 ui.checkbox(&mut c.md5, ".md5").help("convert.md5");
             });
             ui.end_row();

@@ -139,6 +139,56 @@ fn remove_title(marks: &mut [Mark], at: usize) {
     }
 }
 
+/// Put `titles` on the splits from `at` on, in order, moving the names
+/// already there down to make room. Returns the names pushed off the last
+/// split (empty ones left out).
+fn shift_in_titles(marks: &mut [Mark], at: usize, titles: &[String]) -> Vec<String> {
+    if at >= marks.len() {
+        return titles.iter().filter(|t| !t.trim().is_empty()).cloned().collect();
+    }
+    let mut names: Vec<String> = titles.to_vec();
+    names.extend(marks[at..].iter_mut().map(|m| std::mem::take(&mut m.title)));
+    let mut names = names.into_iter();
+    for m in &mut marks[at..] {
+        m.title = names.next().unwrap_or_default();
+    }
+    names.filter(|t| !t.trim().is_empty()).collect()
+}
+
+/// After a named split is deleted, its name has gone with it, and the
+/// names after it no longer line up with the setlist. This is the offer
+/// to put it back in order (see [`EditorState::keep_names_in_order`]).
+/// Deleting splits next to each other adds to one offer, so deleting two
+/// false splits in a row is set right with one click.
+#[derive(Clone, Debug)]
+struct NameOffer {
+    /// The split the names go back on (0-based).
+    at: usize,
+    /// The deleted splits' names, in their order in the show.
+    titles: Vec<String>,
+    /// The splits as the last delete left them: any other change to them
+    /// (Undo, a typed name, a moved split) takes the offer away.
+    after: Vec<Mark>,
+}
+
+/// A song under Not on a split yet was clicked: it becomes the selected
+/// split's name (the name it replaces goes back under Not on a split yet),
+/// and the next split is selected, so clicking the songs in order names the
+/// splits in order, as a CD ripper's track list does.
+fn name_split(ed: &mut EditorState, song: String) {
+    let Some(i) = ed.selected.filter(|&i| i < ed.marks.len()) else {
+        ed.message = "Click a split's name (or its number) first, then the song".into();
+        return;
+    };
+    ed.checkpoint();
+    ed.marks[i].title = song;
+    ed.message = format!("Named split {:02} \"{}\"", i + 1, ed.marks[i].title);
+    if i + 1 < ed.marks.len() {
+        ed.selected = Some(i + 1);
+        ed.message += &format!("; the next song you click goes on split {:02}", i + 2);
+    }
+}
+
 /// Setlist songs that no split is named after.
 fn unplaced(songs: &[String], marks: &[Mark]) -> Vec<String> {
     let key = |s: &str| s.trim().trim_end_matches('>').trim().to_lowercase();
@@ -310,6 +360,8 @@ pub(crate) struct EditorState {
     pub(crate) tracks_for: Option<Recording>,
     /// The split the setlist fills from (0-based).
     fill_from: usize,
+    /// After deleting a named split: the offer to keep the names in order.
+    name_offer: Option<NameOffer>,
     /// Stereo recentering: on/off, and its settings (amount in percent).
     pub(crate) recenter_on: bool,
     pub(crate) rc_amount: f64,
@@ -362,6 +414,7 @@ impl Default for EditorState {
             track_meters: Vec::new(),
             tracks_for: None,
             fill_from: 0,
+            name_offer: None,
             recenter_on: rc.on,
             rc_amount: rc.amount,
             rc_response: rc.response,
@@ -655,8 +708,81 @@ impl EditorState {
                 // track runs on, and fades out where this one did.
                 let gone = self.marks.remove(i);
                 self.marks[i - 1].fade_out = gone.fade_out;
+                self.offer_names_in_order(i, gone.title);
             }
         }
+    }
+
+    /// After deleting split `at` (0-based), named `title`: say so, and
+    /// offer to keep the names in order (DAWs keep a marker's name with
+    /// it, which is the default here too; a setlist runs in order, so the
+    /// offer is one click away rather than a question asked every time).
+    fn offer_names_in_order(&mut self, at: usize, title: String) {
+        // The last delete's offer, if nothing has changed since.
+        let prior = self.name_offer.take().filter(|o| o.after == self.marks_before_last_delete());
+        let has_name = !title.trim().is_empty();
+        let mut offer = match prior {
+            // The split right where the names would go back: its name
+            // comes after the ones already waiting.
+            Some(mut o) if o.at == at => {
+                if has_name {
+                    o.titles.push(title.clone());
+                }
+                o
+            }
+            // The split just before it: its name comes first.
+            Some(mut o) if o.at == at + 1 => {
+                if has_name {
+                    o.titles.insert(0, title.clone());
+                }
+                o.at = at;
+                o
+            }
+            _ if has_name => NameOffer { at, titles: vec![title.clone()], after: Vec::new() },
+            _ => {
+                self.message = format!("Deleted split {:02}", at + 1);
+                return;
+            }
+        };
+        offer.after = self.marks.clone();
+        self.message = if has_name {
+            format!("Deleted split {:02} and its name \"{}\"", at + 1, title.trim())
+        } else {
+            format!("Deleted split {:02}", at + 1)
+        };
+        self.name_offer = (!offer.titles.is_empty() && at < self.marks.len()).then_some(offer);
+    }
+
+    /// The splits as they were before the last change: the top of the
+    /// undo list (each delete checkpoints first).
+    fn marks_before_last_delete(&self) -> Vec<Mark> {
+        self.undo.last().map(|s| s.marks.clone()).unwrap_or_default()
+    }
+
+    /// The offer to keep the names in order, while it still applies.
+    fn name_offer(&self) -> Option<&NameOffer> {
+        self.name_offer.as_ref().filter(|o| o.after == self.marks)
+    }
+
+    /// Put the deleted splits' names back on the split after them, moving
+    /// the later names down, so the names keep the setlist's order.
+    fn keep_names_in_order(&mut self) {
+        let Some(o) = self.name_offer().cloned() else { return };
+        self.name_offer = None;
+        self.checkpoint();
+        let lost = shift_in_titles(&mut self.marks, o.at, &o.titles);
+        self.message = match lost.as_slice() {
+            [] => format!("Moved the names down from split {:02}", o.at + 1),
+            [one] => format!(
+                "Moved the names down from split {:02}; \"{one}\" fell off the last split: add a split for it",
+                o.at + 1
+            ),
+            many => format!(
+                "Moved the names down from split {:02}; {} names fell off the last split: add splits for them",
+                o.at + 1,
+                many.len()
+            ),
+        };
     }
 
     /// The recording the editor shows (or will, once it opens).
@@ -1860,22 +1986,28 @@ impl App {
         let mut name_op: Option<(usize, NameOp)> = None;
         let mut jump = None;
         let mut delete = None;
+        let mut title_focus = None;
         let mut open_fx = None;
         let mut mix_changed = false;
         {
             layout.show(ui, &panes::MIXER, |ui| {
                 // Dark in both themes, like a mixing desk (see theme.rs).
                 crate::theme::dark_inside(ui);
-                ui.horizontal_wrapped(|ui| {
+                // One row, whatever the width: the note is shortened with
+                // "…" (whole on hover) so the strips keep their height.
+                ui.horizontal(|ui| {
                     ui.strong("Mixer").help("mixer.show");
-                    ui.weak(if mix.mixer_on {
+                    let note = if mix.mixer_on {
                         "what you set here is written when you render"
                     } else {
                         "touch a control to turn the mixer on (as recorded until then)"
-                    });
+                    };
+                    ui.add(egui::Label::new(egui::RichText::new(note).weak()).truncate());
                 });
-                // The strips fit the dock's height, down to the smallest they can be.
-                let h = ui.available_height().max(150.0);
+                // The strips fit the dock's height, down to the shortest
+                // they can be with nothing covering anything; below that
+                // they keep that height and the dock scrolls.
+                let h = ui.available_height().max(crate::mixer::STRIP_MIN_H);
                 egui::ScrollArea::both().id_salt("mixer-strips").show(ui, |ui| {
                     ui.horizontal_top(|ui| {
                         ui.spacing_mut().item_spacing.x = 4.0;
@@ -1976,6 +2108,7 @@ impl App {
                             .help("editor.fill_names");
                     });
                     let left = unplaced(&songs, &ed.marks);
+                    let mut name_song = None;
                     if !left.is_empty() {
                         // Kept to about two rows so the track list keeps its room.
                         egui::ScrollArea::vertical().id_salt("unplaced-songs").max_height(54.0).show(ui, |ui| {
@@ -1984,16 +2117,32 @@ impl App {
                                 for song in left {
                                     let r = ui.small_button(&song).help("editor.unplaced");
                                     if r.clicked() {
-                                        if let Some(i) = ed.selected {
-                                            ed.checkpoint();
-                                            ed.marks[i].title = song.clone();
-                                        } else {
-                                            ed.message = "Select a split (its number in the list) first".into();
-                                        }
+                                        name_song = Some(song.clone());
                                     }
                                 }
                             });
                         });
+                    }
+                    if let Some(song) = name_song {
+                        name_split(ed, song);
+                    }
+                }
+                // After deleting named splits: their names, and the offer to
+                // put them back in order, right above the names they affect.
+                if let Some(o) = ed.name_offer() {
+                    let names = o.titles.iter().map(|t| format!("\"{}\"", t.trim())).collect::<Vec<_>>().join(", ");
+                    let what = if o.titles.len() == 1 {
+                        format!("Went with the deleted split: {names}")
+                    } else {
+                        format!("Went with the deleted splits: {names}")
+                    };
+                    let mut keep = false;
+                    ui.horizontal_wrapped(|ui| {
+                        keep = ui.button("Keep names in order").help("editor.keep_names_in_order").clicked();
+                        ui.weak(what);
+                    });
+                    if keep {
+                        ed.keep_names_in_order();
                     }
                 }
                 ui.horizontal_wrapped(|ui| {
@@ -2065,11 +2214,17 @@ impl App {
                             }
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = 2.0;
-                                ui.add_sized(
-                                    [title_w, 18.0],
-                                    egui::TextEdit::singleline(&mut m.title).hint_text("name"),
-                                )
-                                .help("editor.split_name");
+                                let r = ui
+                                    .add_sized(
+                                        [title_w, 18.0],
+                                        egui::TextEdit::singleline(&mut m.title).hint_text("name"),
+                                    )
+                                    .help("editor.split_name");
+                                // Clicking in a name selects its split, so a
+                                // song under Not on a split yet goes there.
+                                if r.has_focus() && !sel {
+                                    title_focus = Some(i);
+                                }
                                 ui.menu_button("…", |ui| {
                                     if ui
                                         .button("Insert a name here (the rest move down)")
@@ -2361,13 +2516,17 @@ impl App {
                 2.0,
                 crate::theme::desk().gray(30),
             );
-            hp.text(
-                Pos2::new(ov_row.left() + 8.0, ov_row.center().y),
-                Align2::LEFT_CENTER,
-                format!("{} track{}", n_ch, if n_ch == 1 { "" } else { "s" }),
-                FontId::proportional(12.0),
-                crate::theme::desk().gray(170),
-            );
+            // The track count only where the overview row has room for it,
+            // so it's never drawn under the ruler of a squeezed editor.
+            if ov_row.height() >= 14.0 {
+                ui.painter_at(Rect::from_min_max(ov_row.min, Pos2::new(headers.right(), ov_row.bottom()))).text(
+                    Pos2::new(ov_row.left() + 8.0, ov_row.center().y),
+                    Align2::LEFT_CENTER,
+                    format!("{} track{}", n_ch, if n_ch == 1 { "" } else { "s" }),
+                    FontId::proportional(12.0),
+                    crate::theme::desk().gray(170),
+                );
+            }
             hp.rect_filled(
                 Rect::from_min_size(headers.min, Vec2::new(headers.width(), ruler_h)),
                 0.0,
@@ -2441,6 +2600,9 @@ impl App {
         if let Some(i) = delete {
             ed.selected = Some(i);
             ed.delete_selected();
+        }
+        if let Some(i) = title_focus {
+            ed.selected = Some(i);
         }
         if ShowFades::of(mix) != ed.show_fades {
             ed.show_fades.put(mix);
@@ -3336,6 +3498,56 @@ mod tests {
         assert_eq!(titles(&marks), ["A", "C", "D", ""]);
         remove_title(&mut marks, 9);
         assert_eq!(titles(&marks), ["A", "C", "D", ""]);
+    }
+
+    #[test]
+    fn shifting_names_in_moves_the_rest_down() {
+        let mut marks = named(&["A", "D", "E", "F"]);
+        let lost = shift_in_titles(&mut marks, 1, &strings(&["B", "C"]));
+        assert_eq!(titles(&marks), ["A", "B", "C", "D"]);
+        assert_eq!(lost, ["E", "F"]);
+        // Empty names that fall off aren't lost names.
+        let mut marks = named(&["A", "C", ""]);
+        assert!(shift_in_titles(&mut marks, 1, &strings(&["B"])).is_empty());
+        assert_eq!(titles(&marks), ["A", "B", "C"]);
+        // Past the end: the names have nowhere to go.
+        assert_eq!(shift_in_titles(&mut marks, 9, &strings(&["X", ""])), ["X"]);
+    }
+
+    #[test]
+    fn deleting_named_splits_offers_to_keep_the_order() {
+        // Delete split 3 (B), then split 2 (A): one offer, A then B.
+        let mut ed =
+            EditorState { marks: named(&["Banter", "A", "B", "C", "D"]), selected: Some(2), ..Default::default() };
+        ed.delete_selected();
+        ed.selected = Some(1);
+        ed.delete_selected();
+        assert_eq!(titles(&ed.marks), ["Banter", "C", "D"]);
+        ed.keep_names_in_order();
+        assert_eq!(titles(&ed.marks), ["Banter", "A", "B"]);
+        assert!(ed.name_offer().is_none());
+        // A delete after another change starts a new offer.
+        ed.undo();
+        ed.marks[2].title = "typed".into();
+        ed.selected = Some(1);
+        ed.delete_selected();
+        assert_eq!(ed.name_offer().map(|o| o.titles.clone()), Some(strings(&["C"])));
+        // An unnamed split, or the last one, has nothing to offer.
+        ed.marks = named(&["A", "", "B"]);
+        ed.name_offer = None;
+        ed.selected = Some(1);
+        ed.delete_selected();
+        assert!(ed.name_offer().is_none());
+        ed.selected = Some(1);
+        ed.delete_selected();
+        assert!(ed.name_offer().is_none());
+        // Any change to the splits takes the offer away.
+        ed.marks = named(&["A", "B", "C"]);
+        ed.selected = Some(1);
+        ed.delete_selected();
+        assert!(ed.name_offer().is_some());
+        ed.marks[1].frame += 1;
+        assert!(ed.name_offer().is_none());
     }
 
     #[test]
