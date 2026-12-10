@@ -17,8 +17,8 @@
 //! goes to the generic reader. Every page reader first checks the site's
 //! `robots.txt`.
 //!
-//! Users add sites of their own in a Markdown file ([`user`]), and can turn
-//! built-in ones off there. Built-in sources stay in code: most need a
+//! Users add sites of their own in a plain text file ([`user`]), and can
+//! turn built-in ones off there. Built-in sources stay in code: most need a
 //! reader that knows the site, and new ones reach everyone with updates.
 //!
 //! Nothing here runs unless the user asks for a lookup. Sites that need an
@@ -498,6 +498,20 @@ fn lookup_raw(opts: &Options, artist: &str, date: ShowDate) -> Result<(Option<Se
     Ok((None, report))
 }
 
+/// The user's source that reads `url`: their Songfish site for its host
+/// wins over a built-in one; a link-only source of theirs (which reads the
+/// page with the general reader) only where no built-in reads that site, so
+/// a setlist.fm link still goes through setlist.fm's API.
+fn user_source_for<'a>(
+    mine: &'a user::SourcesFile,
+    built_in: Option<&Source>,
+    url: &str,
+) -> Option<&'a user::UserSource> {
+    mine.sources
+        .iter()
+        .find(|u| u.enabled && u.handles_url(url) && (u.kind == user::UserKind::Songfish || built_in.is_none()))
+}
+
 /// The date `days` after (or before, when negative) `d`.
 pub fn shift_date(d: ShowDate, days: i64) -> Option<ShowDate> {
     if d.month == 0 || d.day == 0 {
@@ -558,9 +572,8 @@ fn from_url_raw(opts: &Options, url: &str) -> Result<(Setlist, Report)> {
     let mut report = Report::default();
     let key = cache::url_key(url);
     let mine = opts.user_sources();
-    // A site of the user's own wins over a built-in one with the same host.
-    let theirs = mine.sources.iter().find(|u| u.enabled && u.handles_url(url));
     let site = sources().iter().find(|s| s.handles_url(url));
+    let theirs = user_source_for(&mine, site, url);
     if !opts.no_cache && !opts.refresh {
         let age = if theirs.is_some() { None } else { site.and_then(max_age) };
         if let Some(s) = cache::load_fresh(&key, age).and_then(|v| v.into_iter().next()) {
@@ -778,6 +791,27 @@ mod tests {
         let opts = Options { no_cache: true, user: Some(mine), only: Some("Just a link".into()), ..Default::default() };
         let (_, report) = lookup(&opts, "Grateful Dead", ShowDate::parse("1977-05-08").unwrap()).unwrap();
         assert!(report.lines[0].starts_with("Just a link: Just a link is looked up by hand"), "{:?}", report.lines);
+    }
+
+    #[test]
+    fn built_in_readers_keep_their_links() {
+        // The starter file's setlist.fm entry is a link to open, not a reader:
+        // a pasted setlist.fm link still goes through setlist.fm's API.
+        let starter = user::parse(user::STARTER);
+        let fm = "https://www.setlist.fm/setlist/grateful-dead/1977/barton-hall-ithaca-ny-3bd6b8a4.html";
+        let site = sources().iter().find(|s| s.handles_url(fm));
+        assert_eq!(site.map(|s| s.id), Some("setlistfm"));
+        assert!(user_source_for(&starter, site, fm).is_none());
+        // A link source for a site nothing built in reads is credited.
+        let ec = "https://www.everydaycompanion.com/setlists/19970311a.asp";
+        let site = sources().iter().find(|s| s.handles_url(ec));
+        assert_eq!(user_source_for(&starter, site, ec).map(|u| u.name.as_str()), Some("Everyday Companion"));
+        // A Songfish source of the user's own wins over the built-in reader.
+        let mine = user::parse("[My Goose]\nartists = Goose\nkind = songfish\nsite = https://elgoose.net\n");
+        let goose = "https://elgoose.net/setlists/goose-december-31-2023-madison-square-garden.html";
+        let site = sources().iter().find(|s| s.handles_url(goose));
+        assert!(site.is_some());
+        assert_eq!(user_source_for(&mine, site, goose).map(|u| u.name.as_str()), Some("My Goose"));
     }
 
     #[test]

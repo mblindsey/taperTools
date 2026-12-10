@@ -1439,7 +1439,7 @@ tip = "A setlist site of your own: its name is shown on its button and credited 
 doc = "show-info.md#my-sources"
 
 [show.sources_artists]
-tip = "The bands this site covers, separated by commas. Leave it empty for a site that covers everyone."
+tip = "The bands this site covers, separated by commas (a band with a comma in its name, such as Earth, Wind & Fire, is matched whole). Leave it empty for a site that covers everyone."
 doc = "show-info.md#my-sources"
 
 [show.sources_kind]
@@ -1722,7 +1722,8 @@ doc = "import.md#download-archive"
 
 [tools.iadownload]
 tip = """The item's identifier (such as gd1977-05-08.sbd.miller.flac16) or its archive.org link. Only the uploader's
-files are fetched, each checked against archive.org's MD5; files already there and matching are kept."""
+files are fetched, each checked against archive.org's MD5; files already there and matching are kept. A file that
+arrives damaged, or stalls for two minutes, is tried again."""
 doc = "import.md#download-archive"
 
 [tools.iadownload_dest]

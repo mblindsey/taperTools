@@ -150,7 +150,8 @@ pub fn parse_item(json: &str, artist: Option<&str>) -> Result<Option<Setlist>> {
             })
             .collect();
     }
-    tracks.sort_by(|a, b| a.0.cmp(&b.0));
+    // File order, as a file manager sorts them: `t2` before `t10`.
+    tracks.sort_by(|a, b| crate::util::natural_cmp(&a.0, &b.0));
     let songs: Vec<Song> = tracks
         .into_iter()
         .map(|(_, t)| {
@@ -208,6 +209,19 @@ mod tests {
         let names: Vec<&str> = s.sets[0].songs.iter().map(|g| g.name.as_str()).collect();
         assert_eq!(names, ["Tuning", "Minglewood Blues", "Scarlet Begonias", "Fire on the Mountain"]);
         assert!(s.sets[0].songs[2].segue);
+    }
+
+    #[test]
+    fn unpadded_track_numbers_keep_their_order() {
+        let json = r#"{"metadata":{"identifier":"ph1997-11-22.shnf","date":"1997-11-22"},"files":[
+          {"name":"ph97-11-22d1t10.shn","source":"original","format":"Shorten","title":"Ten"},
+          {"name":"ph97-11-22d1t2.shn","source":"original","format":"Shorten","title":"Two"},
+          {"name":"ph97-11-22d1t1.shn","source":"original","format":"Shorten","title":"One"},
+          {"name":"ph97-11-22d2t1.shn","source":"original","format":"Shorten","title":"Disc two"}
+        ]}"#;
+        let s = parse_item(json, Some("Phish")).unwrap().unwrap();
+        let names: Vec<&str> = s.sets[0].songs.iter().map(|g| g.name.as_str()).collect();
+        assert_eq!(names, ["One", "Two", "Ten", "Disc two"]);
     }
 
     #[test]

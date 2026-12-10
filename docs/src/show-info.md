@@ -229,8 +229,12 @@ tour around your date. On the command line, `taper setlist "Band" DATE
 Paste a link to the show's page in the box beside the button to use that
 setlist instead of searching. A link to one of the sites above is read by
 that site's own reader, and a Live Music Archive recording's page
-(`archive.org/details/...`) gives its track titles. A link to one of
-[your own sources](#my-sources) is credited to it. A link to any other site (a band's own site, a fan
+(`archive.org/details/...`) gives its track titles, in the order of its
+files. A link to one of [your own sources](#my-sources) is credited to it:
+a Songfish site of yours is read through its API (before a built-in one
+for the same site), while a link source of yours never takes over a site
+listed above, so a setlist.fm link still goes through setlist.fm's own
+reader. A link to any other site (a band's own site, a fan
 site TaperTools doesn't know yet...) is read by a general reader that
 looks for "Set 1" / "Encore" headings or a numbered list, the date and a
 "Notes" section. Every site lays its pages out differently, so check what it
@@ -243,8 +247,9 @@ tries the copy in the Internet Archive's
 Your favorite band's fan site isn't on the list above? Add it yourself
 under **My setlist sources**, below the lookup. For each site give a
 **Name**, the **Artists** it covers (separated by commas; leave it empty
-for a site that covers everyone) and the **Site**'s address, then pick
-its **Kind**:
+for a site that covers everyone; a band with a comma in its name, such as
+Earth, Wind & Fire, is matched whole) and the **Site**'s address, then
+pick its **Kind**:
 
 - **Link** (the usual): TaperTools doesn't read the site. An
   **Open at** button beside **Look up the setlist** opens the show's page
@@ -335,7 +340,12 @@ Set's API). The note above each says what turning it on means.
 
 Edit it here as a **List** or as **Text**, then **Save** (or **Undo
 changes**). Or press **Open in text editor** and edit it there: when you
-save it, TaperTools reads it again. Each site is its name in brackets
+save it, TaperTools reads it again (it looks for changes once a second).
+Any text editor will do: UTF-8 is best, but a file saved as Windows
+"ANSI" or "Unicode", or with a byte-order mark, is read too, accents and
+all, and saved back as UTF-8. TaperTools saves the file to a temporary
+file first and then moves it into place, so a crash can't leave it half
+written. Each site is its name in brackets
 followed by `key = value` lines, and a line starting with `#` is a
 comment:
 
