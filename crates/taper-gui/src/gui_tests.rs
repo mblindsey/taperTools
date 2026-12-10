@@ -1803,6 +1803,7 @@ fn show_info_boxes_take_spaces() {
     type_beside(&mut h, "Folder tags (e.g. aud,schoeps)", "aud, schoeps");
     assert_eq!(h.state().profile_edit.folder_tags, ["aud", "schoeps"]);
     assert_eq!(h.state().profile_edit.tidied().taper.as_deref(), Some("Sam Okafor"), "tidied when saved");
+}
 
 /// However short the mixer dock is dragged, and however small the window,
 /// a strip's parts never cover each other: M/S/Ø stay above the track's
