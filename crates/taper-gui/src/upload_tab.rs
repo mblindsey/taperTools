@@ -177,9 +177,10 @@ impl App {
             Ok(f) => (lma::runtime(folder, &f.upload), format_tag(folder, &f.upload)),
             Err(_) => (String::new(), String::new()),
         };
-        // The folder's info file (its first .txt), read once per look.
+        // The folder's info file (named after the folder, as Render writes
+        // it), read once per look.
         self.upload.info_txt = files.as_ref().ok().and_then(|f| {
-            let txt = f.upload.iter().find(|p| taper_core::util::has_ext(p, &["txt"]))?;
+            let txt = lma::info_file(folder, &f.upload)?;
             std::fs::read_to_string(folder.join(txt)).ok()
         });
         self.upload.scan = Some((folder.to_path_buf(), dest, files, runtime, format));
@@ -615,13 +616,26 @@ impl App {
         ui.checkbox(&mut self.upload.resume, "Finish my earlier upload with this identifier").help("upload.resume");
         let item = self.lma_item();
         egui::CollapsingHeader::new("Details sent with the files").id_salt("lma-meta").show(ui, |ui| {
+            let metadata = item.metadata();
             egui::Grid::new("lma-meta-grid").num_columns(2).striped(true).show(ui, |ui| {
-                for (k, v) in item.metadata() {
+                for (k, v) in &metadata {
                     ui.monospace(k);
                     ui.label(v);
                     ui.end_row();
                 }
             });
+            let (_, long) = lma::split_metadata(&metadata);
+            if !long.is_empty() {
+                let mut fields: Vec<&str> = long.iter().map(|(k, _)| k.as_str()).collect();
+                fields.dedup();
+                ui.weak(format!(
+                    "The {} {} too long to go with the files: TaperTools writes {} to the item once the files are \
+                     in.",
+                    fields.join(" and "),
+                    if fields.len() == 1 { "is" } else { "are" },
+                    if fields.len() == 1 { "it" } else { "them" },
+                ));
+            }
             ui.weak("Change these on Show info.");
         });
 
@@ -827,6 +841,15 @@ impl App {
                         r.stage(format!("Uploading {}", f.display()));
                     }
                     lma::Event::Waiting(s) => r.line(format!("archive.org is busy: trying again in {s} seconds")),
+                    lma::Event::Details(fields) => {
+                        let what = fields.join(" and ");
+                        r.line(format!("Writing the {what} (too long to send with the files)"));
+                        r.stage(format!("Writing the {what}"));
+                    }
+                    lma::Event::DetailsLater(why) => r.line(format!(
+                        "WARNING the files are in, but archive.org didn't take the long details yet ({why}). Once \
+                         the item shows up, press Update details on archive.org to write them."
+                    )),
                 },
                 |d, t| r.bytes(d, t),
                 || !r.cancelled(),
@@ -841,7 +864,8 @@ impl App {
                     if item.destination == Destination::TapersSection {
                         r.line(
                             "        It starts in Community Audio; the LMA's admins move it into the Taper's Section \
-                             (they go through new uploads once or twice a week)."
+                             (they go through new uploads tagged taperssection once or twice a week). Questions \
+                             about it: write to LMA@archive.org with the item's address."
                                 .to_string(),
                         );
                     }

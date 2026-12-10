@@ -379,6 +379,27 @@ pub fn meta_headers(metadata: &[(String, String)]) -> Vec<(String, String)> {
     out
 }
 
+/// The longest value TaperTools sends in an `x-archive-meta…` header. A
+/// Taper's Section item's description is the whole info file, which in
+/// archive.org's `uri(...)` form easily runs past the 8 kB a header line
+/// may hold, and archive.org then refuses the file outright ("400 Bad
+/// Request"). Longer values go through the Metadata Write API once the
+/// files are in: see [`split_metadata`].
+pub const HEADER_VALUE_LIMIT: usize = 2048;
+
+/// `metadata` split into what goes in the upload's headers and what is
+/// written after the files, with the Metadata Write API: values whose
+/// header would be longer than [`HEADER_VALUE_LIMIT`] (in practice the
+/// description, and long notes). A repeated field stays together.
+pub fn split_metadata(metadata: &[(String, String)]) -> (Vec<(String, String)>, Vec<(String, String)>) {
+    let long: Vec<&str> = metadata
+        .iter()
+        .filter(|(k, v)| header_value(v).len() > HEADER_VALUE_LIMIT && EDITABLE.contains(&k.as_str()))
+        .map(|(k, _)| k.as_str())
+        .collect();
+    metadata.iter().cloned().partition(|(k, _)| !long.contains(&k.as_str()))
+}
+
 /// The folder's files sorted into those to upload and those left out.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Files {
@@ -424,6 +445,7 @@ pub fn files(folder: &Path, destination: Destination) -> Result<Files> {
     let mut odd_names = Vec::new();
     let mut other_lossless = Vec::new();
     let mut wav = 0;
+    let mut to_tag_check = Vec::new();
     let (mut not_shown, mut large, mut located) = (Vec::new(), Vec::new(), Vec::new());
     for f in super::folder_files(folder)? {
         let ext = f.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
@@ -454,6 +476,9 @@ pub fn files(folder: &Path, destination: Destination) -> Result<Files> {
         }
         if crate::audio::AUDIO_EXTENSIONS.contains(&ext.as_str()) {
             audio += 1;
+            if TAPERS_SECTION_AUDIO.contains(&ext.as_str()) {
+                to_tag_check.push(f.clone());
+            }
             if ts && !TAPERS_SECTION_AUDIO.contains(&ext.as_str()) {
                 other_lossless.push(name.clone());
             }
@@ -541,6 +566,9 @@ pub fn files(folder: &Path, destination: Destination) -> Result<Files> {
     if audio == 0 {
         out.problems.push("No lossless audio in this folder: render the show first.".into());
     }
+    if let Some(w) = untagged_warning(folder, &to_tag_check, place) {
+        out.warnings.push(w);
+    }
     if ts {
         if !other_lossless.is_empty() {
             out.problems.push(format!(
@@ -561,6 +589,66 @@ pub fn files(folder: &Path, destination: Destination) -> Result<Files> {
         }
     }
     Ok(out)
+}
+
+/// The tags every track should have: the Taper's Section's guide calls
+/// tagging essential (artist, venue, date, city, equipment, setlist), and
+/// archive.org's MP3 copies take their track titles from them.
+fn untagged_warning(folder: &Path, files: &[PathBuf], place: &str) -> Option<String> {
+    let mut untagged = 0;
+    let mut missing: Vec<&str> = Vec::new();
+    for f in files {
+        // A file whose tags can't be read is left to the other checks.
+        let Ok(t) = crate::tags::read(&folder.join(f)) else { continue };
+        let has = |v: &Option<String>| v.as_deref().is_some_and(|s| !s.trim().is_empty());
+        let venue =
+            has(&t.album) || t.extra.iter().any(|(k, v)| k.eq_ignore_ascii_case("VENUE") && !v.trim().is_empty());
+        let mut lacks = Vec::new();
+        for (ok, name) in
+            [(has(&t.artist), "artist"), (has(&t.title), "title"), (has(&t.date), "date"), (venue, "venue")]
+        {
+            if !ok {
+                lacks.push(name);
+            }
+        }
+        if !lacks.is_empty() {
+            untagged += 1;
+            for l in lacks {
+                if !missing.contains(&l) {
+                    missing.push(l);
+                }
+            }
+        }
+    }
+    (untagged > 0).then(|| {
+        format!(
+            "{untagged} audio file{} no {} tag{}: the {place} asks for every track to be tagged with the artist, \
+             venue, date and song title, and archive.org's MP3 copies take their titles from the tags. Render \
+             tags the tracks from Show info, and Tools › Edit tags fixes files you already have.",
+            if untagged == 1 { " has" } else { "s have" },
+            missing.join(", "),
+            if missing.len() == 1 { "" } else { "s" },
+        )
+    })
+}
+
+/// The folder's info file, the Taper's Section's description: the one
+/// named after the folder, as Render writes it, else the first `.txt` that
+/// isn't a checksum or fingerprint list.
+pub fn info_file<'a>(folder: &Path, files: &'a [PathBuf]) -> Option<&'a PathBuf> {
+    let txt: Vec<&PathBuf> = files.iter().filter(|p| crate::util::has_ext(p, &["txt"])).collect();
+    let named = crate::infofile::default_path(folder);
+    let named = named.file_name();
+    txt.iter()
+        .find(|p| p.file_name() == named)
+        .or_else(|| {
+            txt.iter().find(|p| {
+                let n = p.to_string_lossy().to_ascii_lowercase();
+                !["ffp", "md5", "st5", "sha", "checksum", "fingerprint"].iter().any(|w| n.contains(w))
+            })
+        })
+        .or(txt.first())
+        .copied()
 }
 
 /// The total running time of the folder's lossless audio, as `h:mm:ss`.
@@ -920,7 +1008,31 @@ pub fn item_metadata(identifier: &str) -> Result<Option<serde_json::Map<String, 
 
 /// The [`EDITABLE`] details where the item and the show differ. A detail
 /// the show leaves empty is left as it is on archive.org.
+///
+/// A Taper's Section item missing the subject `taperssection` also gets it
+/// added to its subjects (the others kept), as the archive's guide asks of
+/// an uploader who forgot it: the LMA's admins only move items that have it.
 pub fn changes(current: &serde_json::Map<String, serde_json::Value>, item: &Item) -> Vec<Change> {
+    let mut out = field_changes(current, item);
+    if item.destination == Destination::TapersSection {
+        let old = current.get("subject");
+        let mut subjects: Vec<String> = match old {
+            Some(serde_json::Value::String(s)) => s.split(';').map(|s| s.trim().to_string()).collect(),
+            Some(serde_json::Value::Array(a)) => {
+                a.iter().filter_map(|v| v.as_str()).flat_map(|s| s.split(';')).map(|s| s.trim().to_string()).collect()
+            }
+            _ => Vec::new(),
+        };
+        subjects.retain(|s| !s.is_empty());
+        if !subjects.iter().any(|s| s.eq_ignore_ascii_case(TAPERS_SECTION_SUBJECT)) {
+            subjects.insert(0, TAPERS_SECTION_SUBJECT.to_string());
+            out.push(("subject".into(), old.cloned(), subjects.join(";")));
+        }
+    }
+    out
+}
+
+fn field_changes(current: &serde_json::Map<String, serde_json::Value>, item: &Item) -> Vec<Change> {
     let wanted = item.metadata();
     let text = |v: &serde_json::Value| match v {
         serde_json::Value::String(s) => s.clone(),
@@ -973,7 +1085,12 @@ fn update_metadata_at(base: &str, keys: &Keys, identifier: &str, changes: &[Chan
     if !is_identifier(identifier) {
         return Err(Error::msg(format!("{identifier:?} isn't a valid archive.org identifier")));
     }
-    if changes.iter().any(|(f, ..)| !EDITABLE.contains(&f.as_str())) {
+    // The subjects change only to add `taperssection` (see [`changes`]).
+    let allowed = |f: &str, v: &str| {
+        EDITABLE.contains(&f)
+            || (f == "subject" && v.split(';').any(|s| s.trim().eq_ignore_ascii_case(TAPERS_SECTION_SUBJECT)))
+    };
+    if changes.iter().any(|(f, _, v)| !allowed(f, v)) {
         return Err(Error::msg("only the show's details can be changed"));
     }
     if changes.is_empty() {
@@ -1027,6 +1144,12 @@ pub enum Event<'a> {
     File(&'a Path),
     /// The archive is busy; waiting this many seconds before trying again.
     Waiting(u64),
+    /// Writing the details too long to send with the files (see
+    /// [`split_metadata`]): these fields.
+    Details(&'a [String]),
+    /// Those details couldn't be written yet (why): the files are in, and
+    /// Update details on archive.org can write them later.
+    DetailsLater(String),
 }
 
 /// Upload `files` (relative to `folder`) as a new archive.org item, in the
@@ -1046,12 +1169,26 @@ pub fn upload(
     progress: impl FnMut(u64, u64),
     keep_going: impl Fn() -> bool,
 ) -> Result<String> {
-    put_files(S3, keys, item, folder, files, note, progress, keep_going)
+    let to = Endpoints { s3: S3, metadata: "https://archive.org", details_wait: Duration::from_secs(30) };
+    put_files(&to, keys, item, folder, files, note, progress, keep_going)
 }
+
+/// Where [`put_files`] sends things (fakes in the tests).
+struct Endpoints<'a> {
+    s3: &'a str,
+    metadata: &'a str,
+    /// How long to wait before trying the long details again while
+    /// archive.org is still making the new item.
+    details_wait: Duration,
+}
+
+/// How many times to try writing the long details, [`Endpoints::details_wait`]
+/// apart: about ten minutes with archive.org.
+const DETAILS_TRIES: u32 = 20;
 
 #[allow(clippy::too_many_arguments)]
 fn put_files(
-    base: &str,
+    to: &Endpoints,
     keys: &Keys,
     item: &Item,
     folder: &Path,
@@ -1069,8 +1206,12 @@ fn put_files(
     if files.is_empty() {
         return Err(Error::msg("Nothing to upload."));
     }
+    let base = to.s3;
     let total = super::total_size(folder, files);
-    let meta = meta_headers(&item.metadata());
+    // Long details (a Taper's Section description is the whole info file)
+    // don't fit in a header: they're written once the files are in.
+    let (short, long) = split_metadata(&item.metadata());
+    let meta = meta_headers(&short);
     let agent = agent(None);
     let mut done = 0u64;
     for (i, f) in files.iter().enumerate() {
@@ -1185,7 +1326,58 @@ fn put_files(
         done += len;
         progress(done, total);
     }
+    if !long.is_empty() {
+        write_long_details(to, keys, &item.identifier, &long, &mut note, &keep_going);
+    }
     Ok(format!("https://archive.org/details/{}", item.identifier))
+}
+
+/// Write the details too long for the upload's headers with the Metadata
+/// Write API. archive.org makes a new item a little after its first file
+/// arrives, so this tries again for a while; if it still can't, the
+/// upload stands and [`Event::DetailsLater`] says so.
+fn write_long_details(
+    to: &Endpoints,
+    keys: &Keys,
+    identifier: &str,
+    long: &[(String, String)],
+    note: &mut impl FnMut(Event),
+    keep_going: &impl Fn() -> bool,
+) {
+    let mut fields: Vec<String> = Vec::new();
+    for (k, _) in long {
+        if !fields.contains(k) {
+            fields.push(k.clone());
+        }
+    }
+    note(Event::Details(&fields));
+    // "add" sets a field whether or not the item has it already.
+    let changes: Vec<Change> = fields
+        .iter()
+        .map(|f| {
+            let v = long.iter().filter(|(k, _)| k == f).map(|(_, v)| v.as_str()).collect::<Vec<_>>().join("\n");
+            (f.clone(), None, v)
+        })
+        .collect();
+    let mut last = String::new();
+    for attempt in 0..DETAILS_TRIES {
+        if !keep_going() {
+            last = "stopped".into();
+            break;
+        }
+        if attempt > 0 {
+            let secs = to.details_wait.as_secs();
+            if secs > 0 {
+                note(Event::Waiting(secs));
+                sleep_unless_stopped(secs, keep_going);
+            }
+        }
+        match update_metadata_at(to.metadata, keys, identifier, &changes) {
+            Ok(_) => return,
+            Err(e) => last = e.to_string(),
+        }
+    }
+    note(Event::DetailsLater(last));
 }
 
 /// An archive.org error in plain words.
@@ -1398,6 +1590,168 @@ mod tests {
     }
 
     #[test]
+    fn untagged_tracks_get_a_warning() {
+        use crate::audio::PcmWrite;
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        std::fs::write(dir.join("kx2024-09-20.txt"), b"x").unwrap();
+        let flac = dir.join("kx2024-09-20t01.flac");
+        let wav = dir.join("t.wav");
+        let mut w: Box<dyn PcmWrite> = Box::new(crate::wav::WavWriter::create(&wav, crate::PcmFormat::CD).unwrap());
+        w.write(&[0u8; 2352 * 4]).unwrap();
+        w.finish().unwrap();
+        crate::ops::convert(
+            &wav,
+            &flac,
+            &crate::ops::OutputSpec { format: crate::OutputFormat::Flac, ..Default::default() },
+        )
+        .unwrap();
+        std::fs::remove_file(&wav).unwrap();
+        std::fs::write(dir.join("kx2024-09-20.ffp"), b"x").unwrap();
+        let ts = Destination::TapersSection;
+        let f = files(dir, ts).unwrap();
+        let w = f.warnings.iter().find(|w| w.contains("tagged")).expect("a tags warning");
+        assert!(w.starts_with("1 audio file has no artist, title, date, venue tags"), "{w}");
+        assert!(f.problems.is_empty(), "a warning only: {:?}", f.problems);
+        let t = crate::tags::TagSet {
+            title: Some("Jeannie's Song".into()),
+            artist: Some("King's X".into()),
+            date: Some("2024-09-20".into()),
+            album: Some("2024-09-20 The Vault".into()),
+            ..Default::default()
+        };
+        crate::tags::write(&flac, &t, crate::tags::WriteMode::Merge).unwrap();
+        let f = files(dir, ts).unwrap();
+        assert!(f.warnings.is_empty(), "{:?}", f.warnings);
+    }
+
+    #[test]
+    fn finds_the_info_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let show = tmp.path().join("kx2024-09-20.aud.flac16");
+        std::fs::create_dir(&show).unwrap();
+        let p = |s: &str| PathBuf::from(s);
+        let list = [p("checksums.txt"), p("kx2024-09-20.aud.flac16.txt"), p("notes.txt")];
+        assert_eq!(info_file(&show, &list), Some(&list[1]));
+        let list = [p("kx-ffp.txt"), p("kx-md5.txt"), p("readme.txt")];
+        assert_eq!(info_file(&show, &list), Some(&list[2]));
+        let list = [p("kx-ffp.txt")];
+        assert_eq!(info_file(&show, &list), Some(&list[0]));
+        assert_eq!(info_file(&show, &[p("t01.flac")]), None);
+    }
+
+    /// A long info file as the Taper's Section's description.
+    fn long_info() -> String {
+        let mut t = String::from(
+            "King's X\n2024-09-20\nThe Vault, New Bedford, MA\n\nSource: Schoeps MK4 > KC5 > CMC6 > \
+                                  Sound Devices MixPre-6 II (24/96)\n\n",
+        );
+        for i in 1..=40 {
+            t.push_str(&format!("d1t{i:02} - A song with a fairly long name, number {i} [5:{i:02}]\n"));
+        }
+        t
+    }
+
+    /// archive.org's answer to a details change before it has made the item.
+    fn not_made_yet() -> &'static str {
+        let body = r#"{"success":false,"error":"no such item yet"}"#;
+        Box::leak(
+            format!("HTTP/1.1 400 Bad Request\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len())
+                .into_boxed_str(),
+        )
+    }
+
+    #[test]
+    fn long_details_go_after_the_files() {
+        let item = Item { info_text: long_info(), ..ts_item() };
+        let (short, long) = split_metadata(&item.metadata());
+        assert_eq!(long.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(), ["description"]);
+        assert!(meta_headers(&short).iter().all(|(_, v)| v.len() <= HEADER_VALUE_LIMIT));
+        assert!(short.iter().any(|(k, v)| k == "subject" && v == "taperssection"));
+        // Short ones stay with the files.
+        let (_, none) = split_metadata(&ts_item().metadata());
+        assert!(none.is_empty(), "{none:?}");
+
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("t01.flac"), b"first").unwrap();
+        let ok = "HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n";
+        let answer = r#"{"success":true,"task_id":7}"#;
+        let written: &'static str = Box::leak(
+            format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{answer}", answer.len())
+                .into_boxed_str(),
+        );
+        let not_yet = not_made_yet();
+        let (base, server) = fake_archive(vec![ok, not_yet, written]);
+        let keys = Keys { access: "AK".into(), secret: "SK".into() };
+        let mut events = Vec::new();
+        let note = |e: Event| {
+            events.push(match e {
+                Event::Details(f) => format!("details {}", f.join(",")),
+                Event::DetailsLater(why) => format!("later {why}"),
+                _ => String::new(),
+            })
+        };
+        put_files(&fake(&base), &keys, &item, tmp.path(), &[PathBuf::from("t01.flac")], note, |_, _| {}, || true)
+            .unwrap();
+        assert!(events.contains(&"details description".to_string()), "{events:?}");
+        assert!(!events.iter().any(|e| e.starts_with("later")), "{events:?}");
+        let seen = server.join().unwrap();
+        let put = seen[0].to_ascii_lowercase();
+        assert!(put.contains("x-archive-meta01-subject: taperssection"), "{put}");
+        assert!(!put.contains("x-archive-meta-description"), "{put}");
+        // Tried again once archive.org had made the item.
+        for req in &seen[1..] {
+            assert!(req.starts_with("POST /metadata/kings-x-2024-09-20 "), "{req}");
+            assert!(req.contains("%2Fdescription") && req.contains("d1t40"), "{req}");
+        }
+    }
+
+    #[test]
+    fn long_details_that_cant_be_written_leave_the_upload_standing() {
+        let item = Item { info_text: long_info(), ..ts_item() };
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("t01.flac"), b"first").unwrap();
+        let ok = "HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n";
+        let no = not_made_yet();
+        let mut answers = vec![ok];
+        answers.extend(std::iter::repeat_n(no, DETAILS_TRIES as usize));
+        let (base, server) = fake_archive(answers);
+        let keys = Keys { access: "AK".into(), secret: "SK".into() };
+        let mut later = None;
+        let note = |e: Event| {
+            if let Event::DetailsLater(why) = e {
+                later = Some(why);
+            }
+        };
+        let page =
+            put_files(&fake(&base), &keys, &item, tmp.path(), &[PathBuf::from("t01.flac")], note, |_, _| {}, || true);
+        assert_eq!(page.unwrap(), "https://archive.org/details/kings-x-2024-09-20");
+        assert!(later.unwrap().contains("no such item yet"));
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn a_forgotten_taperssection_subject_is_added() {
+        let current = serde_json::json!({ "title": ts_item().title(), "subject": ["Live concert", "rock"] });
+        let c = changes(current.as_object().unwrap(), &ts_item());
+        let s = c.iter().find(|(f, ..)| f == "subject").expect("subject added");
+        assert_eq!(s.2, "taperssection;Live concert;rock");
+        assert_eq!(s.1, Some(serde_json::json!(["Live concert", "rock"])));
+        // Already there (any case, or in a ;-list): left alone.
+        let has = serde_json::json!({ "subject": "Live concert; TapersSection" });
+        assert!(!changes(has.as_object().unwrap(), &ts_item()).iter().any(|(f, ..)| f == "subject"));
+        // Never on the LMA.
+        assert!(!changes(current.as_object().unwrap(), &item()).iter().any(|(f, ..)| f == "subject"));
+        // The Metadata Write API takes it, and no other subject change.
+        let keys = Keys { access: "AK".into(), secret: "SK".into() };
+        let other = vec![("subject".to_string(), None, "rock".to_string())];
+        assert!(update_metadata_at("http://127.0.0.1:9", &keys, "kings-x-2024-09-20", &other)
+            .unwrap_err()
+            .to_string()
+            .contains("only the show's details"));
+    }
+
+    #[test]
     fn wav_files_get_a_tags_warning() {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path();
@@ -1497,6 +1851,11 @@ mod tests {
         assert!(!format!("{:?}", Keys { access: "a".into(), secret: "s3cret".into() }).contains("s3cret"));
     }
 
+    /// Uploads and details both to the fake archive.org, without waiting.
+    fn fake(base: &str) -> Endpoints<'_> {
+        Endpoints { s3: base, metadata: base, details_wait: Duration::ZERO }
+    }
+
     /// A one-shot fake archive.org: answers each request with the next of
     /// `answers` and hands back what it received.
     fn fake_archive(answers: Vec<&'static str>) -> (String, std::thread::JoinHandle<Vec<String>>) {
@@ -1543,7 +1902,8 @@ mod tests {
         let keys = Keys { access: "AK".into(), secret: "SK".into() };
         let files = [PathBuf::from("t01.flac"), PathBuf::from("info.txt")];
         let mut last = (0, 0);
-        let page = put_files(&base, &keys, &item(), tmp.path(), &files, |_| {}, |d, t| last = (d, t), || true).unwrap();
+        let page =
+            put_files(&fake(&base), &keys, &item(), tmp.path(), &files, |_| {}, |d, t| last = (d, t), || true).unwrap();
         assert_eq!(page, "https://archive.org/details/gd1977-05-08.sbd.miller.flac16");
         assert_eq!(last, (12, 12));
         let seen = server.join().unwrap();
@@ -1567,8 +1927,17 @@ mod tests {
         let away = "HTTP/1.1 307 Temporary Redirect\r\nlocation: https://evil.example/steal\r\ncontent-length: 0\r\nconnection: close\r\n\r\n";
         let (base, server) = fake_archive(vec![away]);
         let keys = Keys { access: "AK".into(), secret: "SK".into() };
-        let e = put_files(&base, &keys, &item(), tmp.path(), &[PathBuf::from("t01.flac")], |_| {}, |_, _| {}, || true)
-            .unwrap_err();
+        let e = put_files(
+            &fake(&base),
+            &keys,
+            &item(),
+            tmp.path(),
+            &[PathBuf::from("t01.flac")],
+            |_| {},
+            |_, _| {},
+            || true,
+        )
+        .unwrap_err();
         assert!(e.to_string().contains("unexpected"), "{e}");
         server.join().unwrap();
     }
@@ -1580,9 +1949,18 @@ mod tests {
         let no = "HTTP/1.1 403 Forbidden\r\ncontent-length: 69\r\nconnection: close\r\n\r\n<Error><Code>InvalidAccessKeyId</Code><Message>nope</Message></Error>";
         let (base, server) = fake_archive(vec![no]);
         let keys = Keys { access: "AK".into(), secret: "SK".into() };
-        let e = put_files(&base, &keys, &item(), tmp.path(), &[PathBuf::from("t01.flac")], |_| {}, |_, _| {}, || true)
-            .unwrap_err()
-            .to_string();
+        let e = put_files(
+            &fake(&base),
+            &keys,
+            &item(),
+            tmp.path(),
+            &[PathBuf::from("t01.flac")],
+            |_| {},
+            |_, _| {},
+            || true,
+        )
+        .unwrap_err()
+        .to_string();
         assert!(e.contains("S3 keys") && !e.contains("SK"), "{e}");
         server.join().unwrap();
     }
@@ -1691,9 +2069,18 @@ mod tests {
         let spam = "HTTP/1.1 503 Service Unavailable\r\ncontent-length: 41\r\nconnection: close\r\n\r\nYour upload appears to be spam. Sorry.   ";
         let (base, server) = fake_archive(vec![spam]);
         let keys = Keys { access: "AK".into(), secret: "SK".into() };
-        let e = put_files(&base, &keys, &item(), tmp.path(), &[PathBuf::from("t01.flac")], |_| {}, |_, _| {}, || true)
-            .unwrap_err()
-            .to_string();
+        let e = put_files(
+            &fake(&base),
+            &keys,
+            &item(),
+            tmp.path(),
+            &[PathBuf::from("t01.flac")],
+            |_| {},
+            |_, _| {},
+            || true,
+        )
+        .unwrap_err()
+        .to_string();
         assert!(e.contains("spam filter"), "{e}");
         assert_eq!(server.join().unwrap().len(), 1, "no retries");
     }

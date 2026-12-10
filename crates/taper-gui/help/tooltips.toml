@@ -1024,8 +1024,9 @@ doc = "upload.md#same-show"
 
 [upload.update_details]
 tip = """Fixes an uploaded item's details on archive.org (title, date, venue, source, lineage, taper, setlist, notes)
-to match Show info. Only what differs is changed; the identifier and collection stay as they are. The same checks
-and confirmations as an upload apply."""
+to match Show info. Only what differs is changed; the identifier and collection stay as they are. A Taper's Section
+item missing the subject taperssection gets it added, so the LMA's admins can move it. The same checks and
+confirmations as an upload apply."""
 doc = "upload.md#update-details"
 
 [upload.check]

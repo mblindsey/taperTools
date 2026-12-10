@@ -174,14 +174,25 @@ this section works the same for both.
 The [Taper's Section](https://archive.org/details/taperssection) is the
 LMA's general collection for **taper-friendly bands that have no LMA
 collection of their own**. It has no per-band collections. Following the
-archive's own instructions ("Uploading to Taper's Section", at
+archive's own guide ("Uploading to Taper's Section",
+[tsupload.pdf](https://archive.org/download/lmaupload/tsupload.pdf) at
 [archive.org/details/lmaupload](https://archive.org/details/lmaupload)),
 TaperTools uploads the show to **Community Audio** with the subject
-`taperssection`, the band as creator, the show date as date, the title
-"*Band* Live at *Venue* on *date*", and the show's info file as the
-description. The LMA's admins look for `taperssection` uploads once or
-twice a week and move them into the Taper's Section, so the item shows up
-in Community Audio first.
+`taperssection`, the band (not the taper) as creator, the show date (not
+the upload date) as date, the title "*Band* Live at *Venue* on *date*",
+an etree-style identifier, and the show's info file as the description.
+The LMA's admins look for `taperssection` uploads once or twice a week and
+move them into the Taper's Section, so the item shows up in Community
+Audio first.
+
+The info file used is the one named after the show folder, as
+[Render](render.md) writes it (otherwise the first `.txt` that isn't a
+checksum or fingerprint list). A whole info file is too long to send
+along with the files, so TaperTools uploads the files first and then
+writes the description to the item; the log says so. If archive.org
+hasn't finished making the new item after about ten minutes, the upload
+still stands and the log asks you to click
+[Update details on archive.org](#update-details) once the item shows up.
 
 Its rules, and what TaperTools checks before uploading:
 
@@ -205,12 +216,24 @@ Its rules, and what TaperTools checks before uploading:
   [Render](render.md) writes; it becomes the item's description.
 - **FLAC fingerprints if possible.** A folder of FLACs with no `.ffp`
   gets a reminder, which doesn't stop the upload.
+- **Tagged tracks.** The guide calls tagging essential: every track should
+  carry the artist, venue, date and song title. Tracks missing any of
+  these get a reminder (it doesn't stop the upload). [Render](render.md#tags)
+  tags the tracks it writes from Show info, and [Edit tags](tags.md) fixes
+  files you already have. The same reminder shows for the LMA.
 - **WAV gets the same reminder as on the LMA:** its MP3 copies have no
   track titles, so FLAC is the better choice.
 
 The identifier (the end of the item's address) is checked and suggested as
 for the LMA. As there, it can't be changed after uploading, but the title
 can be, from your item's page on archive.org.
+
+If an item went up without the `taperssection` subject, the admins can't
+find it: click [Update details on archive.org](#update-details), which
+adds it. To have shows you uploaded to Community Audio earlier moved into
+the Taper's Section, or for any other question, write to
+`LMA@archive.org` with your archive.org username and account email (and
+the item's address, for a question about one item).
 
 ![The Upload tab set to the Taper's Section: the band checked as not on the Live Music Archive, the link to its taping policy, the identifier, and the four statements to confirm](images/upload-tapers-section.png)
 
@@ -389,8 +412,10 @@ identifier and click **Update details on archive.org**. TaperTools reads
 the item's details from archive.org, lists each one that differs (old →
 new) in the log, and changes only those: the title, creator, date, venue,
 city, source, lineage, taper, transferer, description (the setlist, or the
-info file for the Taper's Section) and notes. A detail left empty on Show
-info stays as it is on archive.org.
+info file for the Taper's Section) and notes. A Taper's Section item that
+lacks the subject `taperssection` also gets it added (its other subjects
+are kept), so the LMA's admins move it. A detail left empty on Show info
+stays as it is on archive.org.
 
 The identifier, the collection and the media type never change from
 here: moving an item between collections is for the LMA's curators. The
