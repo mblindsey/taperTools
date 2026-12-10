@@ -64,10 +64,18 @@ Section" (`tsupload.pdf` in archive.org's `lmaupload` item).
   (no `Live concert`), and its identifier must be etree style, the band's
   abbreviation then the show date (`wgb2026-12-09`), as the guide asks:
   it can't change later.
-- The LMA's band checks no longer apply to the Taper's Section: no **Find
-  the band**, it doesn't matter whether the band has an LMA collection,
-  and the taping policy link is optional (the uploader still confirms the
-  band is taper-friendly).
+- **Upload to** is no longer a choice: TaperTools looks the band up on
+  the LMA by itself once Show info has it, and a band with an LMA
+  collection goes there (under its policy notes) while one without goes
+  to the Taper's Section. An uploader who didn't know the band has an LMA
+  collection can't send its show to Community Audio by mistake, and a
+  show the band keeps off the LMA doesn't fall back to the Taper's
+  Section. Only the collection's existence counts for the Taper's
+  Section, not the notes in it, and its taping policy link is now
+  optional (the uploader still confirms the band is taper-friendly).
+- Other recordings of the show are now also looked for anywhere in
+  Community Audio under the band's name, so one uploaded without the
+  `taperssection` subject isn't uploaded again.
 - New: **More subjects** on the Upload tab adds your own subjects
   (topics), separated by semicolons as on archive.org's form (`Team
   Kansasouri; bluegrass`), to LMA and Taper's Section uploads alike, and

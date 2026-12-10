@@ -78,6 +78,8 @@ pub(crate) struct UploadState {
     info_txt: Option<String>,
     /// What to do in archive.org's web uploader, once opened.
     web_note: String,
+    /// The band last looked up on the LMA by itself (Taper's Section).
+    auto_looked: String,
     /// Copy: where to, and whether to replace files already there.
     dest: Option<PathBuf>,
     overwrite: bool,
@@ -252,6 +254,25 @@ impl App {
         lma::suggest_identifier(&abbr, info.date, &[source, &taper, &format])
     }
 
+    /// Look `band` up on the Live Music Archive in the background.
+    fn start_band_lookup(&mut self, ctx: &egui::Context, band: String) {
+        // Tests never go online: they set what was found themselves.
+        #[cfg(test)]
+        {
+            let _ = (ctx, band);
+            return;
+        }
+        #[allow(unreachable_code)]
+        let (tx, rx) = channel();
+        self.upload.band_rx = Some(rx);
+        self.upload.band_note = "Looking on archive.org…".into();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(taper_core::online::lookup_lma_band(&band).map_err(|e| e.to_string()));
+            ctx.request_repaint();
+        });
+    }
+
     fn poll_band(&mut self) {
         let Some(rx) = &self.upload.band_rx else { return };
         let Ok(res) = rx.try_recv() else { return };
@@ -271,21 +292,23 @@ impl App {
             Ok(Some(b)) => {
                 self.upload.band_note = format!(
                     "No collection named {band} on the Live Music Archive; the closest is {} (collection {}). If \
-                     that is this band under another name, click Use it; otherwise the band has no LMA collection.",
+                     that is this band under another name, click Use it; otherwise the band has no LMA collection, \
+                     so the show goes to the Taper's Section.",
                     b.title, b.collection
                 );
                 // Only a match keeps a band out of the Taper's Section, and
                 // only a match (or the person's word) gives the LMA
                 // collection.
                 self.upload.lma_check = (band, LmaCheck::NotOnLma);
+                self.upload.destination = Destination::TapersSection;
                 self.upload.closest = Some(b);
             }
             Ok(None) => {
-                self.upload.band_note = "This band has no Live Music Archive collection, so its shows can't go to the \
-                                         LMA itself (the band has to give the archive permission first). If the band \
-                                         is taper-friendly, upload to the Taper's Section."
+                self.upload.band_note = "This band has no Live Music Archive collection, so the show goes to the \
+                                         Taper's Section, the LMA's place for taper-friendly bands without one."
                     .into();
                 self.upload.lma_check = (band, LmaCheck::NotOnLma);
+                self.upload.destination = Destination::TapersSection;
             }
             Err(e) => self.upload.band_note = format!("Lookup failed: {e}"),
         }
@@ -294,6 +317,8 @@ impl App {
     /// Take a found LMA collection as the band's.
     fn use_lma_band(&mut self, band: String, b: LmaBand) {
         self.upload.lma_check = (band, LmaCheck::OnLma(b.collection.clone()));
+        // A band with an LMA collection goes there, under its rules.
+        self.upload.destination = Destination::Lma;
         self.upload.collection = b.collection;
         self.upload.rights = b.rights;
         self.upload.closest = None;
@@ -495,10 +520,26 @@ impl App {
              files. The Live Music Archive takes bands that have given it permission; the Taper's Section takes \
              taper-friendly bands without an LMA collection.",
         );
-        ui.horizontal(|ui| {
+        // Where the show goes follows from the band, not a choice: a band
+        // with an LMA collection goes there (under its policy notes; a show
+        // they keep off the LMA can't go to the Taper's Section either),
+        // and one without goes to the Taper's Section.
+        ui.horizontal_wrapped(|ui| {
             ui.label("Upload to").help("upload.destination");
-            for d in [Destination::Lma, Destination::TapersSection] {
-                ui.radio_value(&mut self.upload.destination, d, d.name()).help("upload.destination");
+            let band = self.show.artist.trim();
+            match &self.upload.lma_check {
+                (b, LmaCheck::OnLma(c)) if b == band => {
+                    ui.strong(Destination::Lma.name()).help("upload.destination");
+                    ui.weak(format!("(the band's collection, {c})"));
+                }
+                (b, LmaCheck::NotOnLma) if b == band => {
+                    ui.strong(Destination::TapersSection.name()).help("upload.destination");
+                    ui.weak("(the band has no Live Music Archive collection)");
+                }
+                _ => {
+                    ui.weak("decided once TaperTools has looked the band up on the Live Music Archive")
+                        .help("upload.destination");
+                }
             }
         });
         let ts = self.upload.destination == Destination::TapersSection;
@@ -535,26 +576,32 @@ impl App {
         }
 
         ui.separator();
-        help::section(ui, if ts { "The band" } else { "The band on the Live Music Archive" }, "upload.band");
+        help::section(
+            ui,
+            if ts { "Check the band isn't on the Live Music Archive" } else { "The band on the Live Music Archive" },
+            "upload.band",
+        );
+        // Look the band up by itself, once per band (Find the band tries
+        // again): whether it has an LMA collection decides where the show
+        // goes, and the uploader may not know it has one.
+        let band_now = self.show.artist.trim().to_string();
+        if !band_now.is_empty()
+            && self.upload.lma_check.0 != band_now
+            && self.upload.band_rx.is_none()
+            && self.upload.auto_looked != band_now
+        {
+            self.upload.auto_looked = band_now.clone();
+            self.start_band_lookup(ctx, band_now);
+        }
         ui.horizontal(|ui| {
             let band = self.show.artist.trim().to_string();
             let looking = self.upload.band_rx.is_some();
-            // The Taper's Section doesn't go by the band's LMA collection or
-            // its permission there: no look-up.
-            if !ts
-                && ui
-                    .add_enabled(!band.is_empty() && !looking, egui::Button::new("Find the band"))
-                    .help("upload.band")
-                    .clicked()
+            if ui
+                .add_enabled(!band.is_empty() && !looking, egui::Button::new("Find the band"))
+                .help("upload.band")
+                .clicked()
             {
-                let (tx, rx) = channel();
-                self.upload.band_rx = Some(rx);
-                self.upload.band_note = "Looking on archive.org…".into();
-                let ctx = ctx.clone();
-                std::thread::spawn(move || {
-                    let _ = tx.send(taper_core::online::lookup_lma_band(&band).map_err(|e| e.to_string()));
-                    ctx.request_repaint();
-                });
+                self.start_band_lookup(ctx, band);
             }
             if looking {
                 ui.spinner();
@@ -572,10 +619,10 @@ impl App {
         });
         if self.show.artist.trim().is_empty() {
             ui.weak("Fill in the artist on Show info first.");
-        } else if !ts && !self.upload.band_note.is_empty() {
+        } else if !self.upload.band_note.is_empty() {
             ui.weak(&self.upload.band_note);
         }
-        if let Some(b) = self.upload.closest.clone().filter(|_| !ts) {
+        if let Some(b) = self.upload.closest.clone() {
             if ui.button(format!("Use {}: it's the same band", b.title)).help("upload.collection").clicked() {
                 self.upload.band_note = format!("Using {} (collection {}).", b.title, b.collection);
                 self.use_lma_band(self.show.artist.trim().to_string(), b);

@@ -163,11 +163,19 @@ TaperTools also checks, for both:
   there (`FLAC, no MP3 anywhere`). You confirm which it is under
   [Before uploading](#before-uploading).
 
-**Upload to** picks where the show goes: **Live Music Archive** (the
-band's own collection) or **Taper's Section** (below). Everything else on
-this section works the same for both.
+**Upload to** shows where the show goes, and it isn't a choice:
+TaperTools looks the band up on the LMA by itself as soon as Show info has
+it (**Find the band** looks again). A band with an LMA collection goes to
+the **Live Music Archive**, under the band's policy notes there; a band
+without one goes to the **Taper's Section** (below), so a show never ends
+up in Community Audio when the band already has an LMA home its uploader
+didn't know about. A show the band's LMA notes keep off the LMA (a
+soundboard from a NoSBD band, a date they withheld) doesn't fall back to
+the Taper's Section either: the Taper's Section doesn't take what a band
+restricts on its LMA page. Everything else on this section works the same
+for both.
 
-![The Upload tab's archive.org section before the first upload: archive.org's rules to read and tick, then the keys and the band found on the Live Music Archive with its policy notes](images/upload-lma.png)
+![The Upload tab's archive.org section before the first upload: archive.org's rules to read and tick, where the show goes (the band's LMA collection), then the keys and the band found on the Live Music Archive with its policy notes](images/upload-lma.png)
 
 ### The Taper's Section {#tapers-section}
 
@@ -196,10 +204,10 @@ still stands and the log asks you to click
 
 Its rules, and what TaperTools checks before uploading:
 
-- **The LMA's band checks don't apply.** There's no **Find the band**
-  here: whether the band has an LMA collection, and its permission and
-  policy notes there, are the Live Music Archive's rules, not the Taper's
-  Section's.
+- **The band must not have an LMA collection.** TaperTools checks this
+  by itself (see **Upload to** above): a band with one goes to the LMA.
+  Only whether there is a collection counts here, not the permission and
+  policy notes in it, which are the LMA's own rules.
 - **The band must be taper-friendly.** You confirm that the band's written
   policy allows taping and sharing. **Band's taping policy** can hold a
   link to it (its website, or a post from the band); it's optional, and
@@ -290,9 +298,9 @@ Only a collection named like the band (case, spaces and punctuation
 aside) is filled in. When the closest collection has another name, the
 note says which, and a **Use *name*: it's the same band** button takes it
 if that really is the band under another name. The collection can't be
-typed in: it always comes with the band's notes. A Taper's Section
-upload has no **Find the band** (or Collection): only the
-**Abbreviation**, for the identifier.
+typed in: it always comes with the band's notes. Clicking it also sends
+the show to the Live Music Archive; with no match, it goes to the Taper's
+Section (where the Collection box is hidden).
 
 ### The band's policy notes {#policy-notes}
 
@@ -328,11 +336,11 @@ commercially released dates there.
 
 ### Recordings already on archive.org {#same-show}
 
-Once the band is found (for the Taper's Section, once Show info has the
-band) and the show has a date, TaperTools looks for
+Once the band is looked up and the show has a date, TaperTools looks for
 recordings of the same show already on archive.org: in the band's LMA
-collection, or for the Taper's Section, in the Taper's Section and among
-uploads on their way there. Each is listed with a link, its source and
+collection, or for the Taper's Section, in the Taper's Section and
+anywhere in Community Audio (on its way there, or uploaded without the
+`taperssection` subject) under the band's name. Each is listed with a link, its source and
 its taper. The LMA keeps every source of a show, but its curators remove
 copies of a recording that's already there, so when there are any you
 confirm that yours isn't one of them before uploading.

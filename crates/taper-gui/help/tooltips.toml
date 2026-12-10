@@ -995,9 +995,10 @@ tip = "Upload the folder to archive.org, with the show's details from Show info:
 doc = "upload.md#live-music-archive"
 
 [upload.destination]
-tip = """Live Music Archive: the band's own LMA collection (the band gave the archive permission).
-Taper's Section: for taper-friendly bands with no LMA collection. It goes up to Community Audio tagged taperssection,
-and the LMA's admins move it into the Taper's Section."""
+tip = """Where the show goes, from the band's look-up on the Live Music Archive (not a choice).
+Live Music Archive: the band has an LMA collection (it gave the archive permission), and its policy notes apply.
+Taper's Section: the band has none. It goes up to Community Audio tagged taperssection, and the LMA's admins move it
+into the Taper's Section."""
 doc = "upload.md#tapers-section"
 
 [upload.keys]
@@ -1014,7 +1015,7 @@ tip = "Remove the saved archive.org keys from the system keychain and clear them
 doc = "upload.md#archive-keys"
 
 [upload.band]
-tip = "Look the band up on the Live Music Archive. LMA uploads need the band's LMA collection (the band gave the archive permission) and show its policy notes. Also finds the band's usual abbreviation. Taper's Section uploads don't use it."
+tip = "Look the band up on the Live Music Archive again (TaperTools does it by itself once the band is filled in). A band with an LMA collection goes there, under its policy notes; one without goes to the Taper's Section. Also finds the band's usual abbreviation."
 doc = "upload.md#band-collection"
 
 [upload.collection]

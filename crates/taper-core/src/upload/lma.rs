@@ -277,11 +277,23 @@ impl Item {
                     p.extend(self.assessment().problems);
                 }
             }
-            // The LMA's checks of the band (its collection, and the
-            // permission and policy notes there) don't apply: the uploader
-            // confirms the band is taper-friendly (see `confirmations`),
-            // and the policy link is optional.
-            Destination::TapersSection => {}
+            // Only whether the band has an LMA collection counts here (its
+            // shows belong there, and the uploader may not know it has
+            // one): the permission and policy notes in it are the LMA's
+            // business. The uploader confirms the band is taper-friendly
+            // (see `confirmations`); the policy link is optional.
+            Destination::TapersSection => match &self.lma_check {
+                LmaCheck::NotChecked => p.push(
+                    "Wait for TaperTools to check that the band has no Live Music Archive collection (or click Find \
+                     the band): a band with one goes there instead."
+                        .into(),
+                ),
+                LmaCheck::NotOnLma => {}
+                LmaCheck::OnLma(c) => p.push(format!(
+                    "This band already has a Live Music Archive collection ({c}): its shows go to the Live Music \
+                     Archive, under its policy notes. The Taper's Section is for bands without one."
+                )),
+            },
         }
         if self.band.trim().is_empty() {
             p.push("Fill in the artist on Show info.".into());
@@ -1584,15 +1596,14 @@ mod tests {
     }
 
     #[test]
-    fn tapers_section_skips_the_lmas_band_checks() {
-        // Whether the band has an LMA collection, and its permission there,
-        // aren't the Taper's Section's business.
-        for check in [LmaCheck::NotChecked, LmaCheck::NotOnLma, LmaCheck::OnLma("KingsX".into())] {
-            let i = Item { lma_check: check, ..ts_item() };
-            assert!(i.problems().is_empty(), "{:?}", i.problems());
-        }
-        // The policy link is optional; given, it goes in the notes.
-        let none = Item { policy_url: " ".into(), ..ts_item() };
+    fn tapers_section_is_for_bands_without_an_lma_collection() {
+        let unchecked = Item { lma_check: LmaCheck::NotChecked, ..ts_item() };
+        assert!(unchecked.problems().join("\n").contains("Find the band"));
+        let on = Item { lma_check: LmaCheck::OnLma("KingsX".into()), ..ts_item() };
+        assert!(on.problems().join("\n").contains("(KingsX)"));
+        // Only the collection's existence counts: not its notes, and the
+        // policy link is optional; given, it goes in the notes.
+        let none = Item { policy_url: " ".into(), rights: "Limited Flag: NoSBD".into(), ..ts_item() };
         assert!(none.problems().is_empty(), "{:?}", none.problems());
         let m = ts_item().metadata();
         let notes: Vec<_> = m.iter().filter(|(k, _)| k == "notes").map(|(_, v)| v.as_str()).collect();
@@ -1600,7 +1611,7 @@ mod tests {
             notes,
             ["Café recording\nsecond line\nBand's taping and sharing policy: https://kingsx.example/taping"]
         );
-        // The uploader still confirms the band is taper-friendly.
+        // The uploader confirms the band is taper-friendly.
         let c = ts_item().confirmations().join("\n");
         assert!(c.contains("studio") && c.contains("King's X's written taping policy"), "{c}");
     }
