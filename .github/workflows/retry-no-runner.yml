@@ -77,7 +77,7 @@ jobs:
           fi
           since=$(date -u -d '12 hours ago' +%Y-%m-%dT%H:%M:%SZ)
           for wf in ci.yml release.yml; do
-            for c in failure cancelled; do
+            for c in failure cancelled timed_out; do
               gh api "repos/$GH_REPO/actions/workflows/$wf/runs?status=$c&created=>=$since&per_page=100" --jq '.workflow_runs[].id'
             done
           done | sort -u | while read -r id; do

@@ -17,11 +17,20 @@ pub struct ProgressLine {
     /// The line is on screen, unfinished: anything else printed must start
     /// a new line first.
     open: bool,
+    /// How many characters the line on screen has, to blank out what a
+    /// shorter line leaves of it.
+    width: usize,
 }
 
 impl ProgressLine {
     pub fn new() -> ProgressLine {
-        ProgressLine { t: Tracker::new(Instant::now()), tty: std::io::stderr().is_terminal(), drawn: None, open: false }
+        ProgressLine {
+            t: Tracker::new(Instant::now()),
+            tty: std::io::stderr().is_terminal(),
+            drawn: None,
+            open: false,
+            width: 0,
+        }
     }
 
     /// `done` of `total`, in `unit`.
@@ -31,8 +40,13 @@ impl ProgressLine {
         if self.tty {
             let due = self.drawn.map_or(true, |d| now.duration_since(d) >= Duration::from_millis(500));
             if due || done == total {
-                // \x1b[K clears what's left of a longer earlier line.
-                eprint!("\r  {}\x1b[K", self.t.line(now));
+                // Spaces, not an ANSI "clear to end of line", blank what's
+                // left of a longer earlier line: the Windows console shows
+                // escape codes as text unless a program turns them on.
+                let line = format!("  {}", self.t.line(now));
+                let width = line.chars().count();
+                eprint!("\r{line}{}", " ".repeat(self.width.saturating_sub(width)));
+                self.width = self.width.max(width);
                 self.drawn = Some(now);
                 self.open = true;
             }
@@ -63,6 +77,7 @@ impl ProgressLine {
         if std::mem::take(&mut self.open) {
             eprintln!();
         }
+        self.width = 0;
     }
 
     /// The task ended: how long it took, and how much at what rate.

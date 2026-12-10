@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use eframe::egui;
@@ -187,7 +187,19 @@ struct Reporter {
     tx: Sender<Msg>,
     ctx: egui::Context,
     cancel: Arc<AtomicBool>,
+    /// The progress last sent: see [`PROGRESS_EVERY`].
+    last: Arc<Mutex<Option<LastProgress>>>,
 }
+
+/// When progress was last sent, its unit and total, and the done count
+/// last reported (sent or not).
+type LastProgress = (Instant, Unit, u64, u64);
+
+/// Progress goes to the app at most this often. A fast copy, download or
+/// upload reports thousands of times a second, and every message wakes the
+/// app to draw a frame; the window shows nothing finer anyway. The end of a
+/// pass, a new pass and a change of unit always go at once.
+const PROGRESS_EVERY: std::time::Duration = std::time::Duration::from_millis(100);
 
 impl Reporter {
     fn line(&self, s: impl Into<String>) {
@@ -197,27 +209,27 @@ impl Reporter {
     /// Progress in steps with no unit of their own: the window shows the
     /// percent and the time left.
     fn progress(&self, done: usize, total: usize) {
-        self.send(Msg::Progress(done as u64, total as u64, Unit::Steps));
+        self.send_progress(done as u64, total as u64, Unit::Steps);
     }
     /// Progress in files.
     fn files(&self, done: usize, total: usize) {
-        self.send(Msg::Progress(done as u64, total as u64, Unit::FILES));
+        self.send_progress(done as u64, total as u64, Unit::FILES);
     }
     /// Progress in tracks.
     fn tracks(&self, done: usize, total: usize) {
-        self.send(Msg::Progress(done as u64, total as u64, Unit::TRACKS));
+        self.send_progress(done as u64, total as u64, Unit::TRACKS);
     }
     /// Progress in bytes.
     fn bytes(&self, done: u64, total: u64) {
-        self.send(Msg::Progress(done, total, Unit::Bytes));
+        self.send_progress(done, total, Unit::Bytes);
     }
     /// Progress in CD audio sectors.
     fn sectors(&self, done: u64, total: u64) {
-        self.send(Msg::Progress(done, total, Unit::Sectors));
+        self.send_progress(done, total, Unit::Sectors);
     }
     /// Progress in audio frames at `rate`.
     fn frames(&self, done: u64, total: u64, rate: u32) {
-        self.send(Msg::Progress(done, total, Unit::Frames(rate)));
+        self.send_progress(done, total, Unit::Frames(rate));
     }
     /// What the job is doing now ("Writing track 3 of 12"), shown above
     /// the window's progress bar.
@@ -235,6 +247,31 @@ impl Reporter {
     fn send(&self, m: Msg) {
         let _ = self.tx.send(m);
         self.ctx.request_repaint();
+    }
+    /// Send progress, but not more often than [`PROGRESS_EVERY`].
+    fn send_progress(&self, done: u64, total: u64, unit: Unit) {
+        let now = Instant::now();
+        {
+            let mut last = self.last.lock().unwrap_or_else(|e| e.into_inner());
+            let due = match *last {
+                None => true,
+                Some((sent, u, seen, t)) => {
+                    u != unit
+                        || t != total
+                        || done < seen
+                        || (total > 0 && done >= total)
+                        || now.duration_since(sent) >= PROGRESS_EVERY
+                }
+            };
+            if !due {
+                if let Some(l) = last.as_mut() {
+                    l.2 = done;
+                }
+                return;
+            }
+            *last = Some((now, unit, done, total));
+        }
+        self.send(Msg::Progress(done, total, unit));
     }
 }
 
@@ -592,7 +629,7 @@ impl App {
         }
         let (tx, rx) = channel();
         let cancel = Arc::new(AtomicBool::new(false));
-        let r = Reporter { tx: tx.clone(), ctx: ctx.clone(), cancel: cancel.clone() };
+        let r = Reporter { tx: tx.clone(), ctx: ctx.clone(), cancel: cancel.clone(), last: Default::default() };
         self.log.push(format!("--- {name}"));
         std::thread::spawn(move || {
             // If the job panics (a bug, or a plugin misbehaving), report it
