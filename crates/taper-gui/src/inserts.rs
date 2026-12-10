@@ -107,7 +107,7 @@ impl App {
                 // The Editor's tracks once a recording is open there.
                 let open = self.editor.source_format().is_some();
                 let tracks = if open { self.editor.planned_tracks() } else { Vec::new() };
-                let info = self.show.info(self.current_profile(), &tracks, None, None);
+                let info = self.show.info(self.current_profile(), &tracks, Default::default());
                 Ok(if tracks.is_empty() {
                     Content::from_show(&SavedShow::from(&self.show), &info)
                 } else {
