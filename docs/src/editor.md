@@ -117,7 +117,8 @@ the pointer turns into a two-headed arrow when you're over it:
   whole area taller by making the [mixer dock](#mixer-dock) shorter, or by
   closing it. A lane can't get shorter than one row of buttons while
   there's room for that; when it's too short for two rows, its controls
-  fold onto one.
+  fold onto one, and in a window too small even for that, the lane shows
+  just its colour stripe rather than buttons cut in half.
 
 Double-click a line to put it back: the controls and the overview to their
 starting size, the lanes to equal heights. **Reset layout** (right-click
@@ -135,6 +136,19 @@ Each track has a strip with the same controls as its lane, plus a **fader**
 meter shows the track as you hear it: after its EQ, FX plugins, level, mute
 and solo (before the pan). The light at the top of a track meter comes on when the track reaches
 full scale (0 dBFS); click it to clear it.
+
+Like a mixing desk's channel strip, a strip keeps its buttons and its name
+in place however short you make the dock: pan and **FX** stay at the top,
+the level readout, **M**, **S** and **Ø** and the track's name stay at the
+foot, and only the fader and meter between them get shorter. A name too
+long for its strip is shortened with "…"; point at it to see all of it.
+The dock can't be dragged shorter than the shortest strip, and in a window
+too small for that the strips keep their size and the dock scrolls, so
+nothing is ever drawn over anything else.
+
+![The mixer dock at its shortest: each strip's pan, FX, level, M/S/Ø and
+name in place, the faders shorter, and long track names shortened with
+"…"](images/editor-mixer-squeezed.png)
 
 The **master** strip at the left is the whole mix:
 

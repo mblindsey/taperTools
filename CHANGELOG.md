@@ -1,5 +1,24 @@
 # Changes
 
+## Unreleased
+
+### Nothing drawn over anything else in a small window
+- Mixer strips keep their buttons and names in place however short the
+  dock is: pan and FX stay at the top, the level readout, M/S/Ø and the
+  track's name stay at the foot, and only the fader and meter get shorter,
+  as on a mixing desk. Before, a shorter dock pushed M/S/Ø over the names.
+  The dock can no longer be dragged shorter than the shortest strip; in a
+  window too small for that, the strips scroll. A name too long for its
+  strip is shortened with "…" (point at it for all of it) instead of
+  spilling into the next strip. The master strip works the same way.
+- In a narrow window, **Open project…**, **Save project**, **Theme** and
+  **Help** move to a row of their own under the tabs instead of covering
+  the Upload and Tools tabs.
+- The Editor's "4 tracks" label is no longer drawn under the ruler when the
+  lanes are squeezed, and a lane too short for its buttons shows its colour
+  stripe rather than buttons cut in half.
+- Mixer buttons (M, S, Ø, Mono, FX) now have names for screen readers.
+
 ## 0.1.14
 
 Fixes from a code review of what 0.1.13 added. Large downloads from

@@ -274,7 +274,9 @@ the right (number, set, start, length and title of each track, with a trash
 can to delete a split; the set column fills down, so one pick places a whole
 set). Drag the lines between the parts to resize them: the panes, the
 track controls' width, the overview strip's height and each lane's height
-(double-click a line to put it back). Scroll to zoom, scroll sideways (or
+(double-click a line to put it back); squeezed, a mixer strip keeps its
+buttons and name in place and only its fader gets shorter, and nothing in
+the window is ever drawn over anything else. Scroll to zoom, scroll sideways (or
 drag the overview strip) to move, click to place the playhead and press Space to play. While it plays, the
 mixer, every track's and the master's **FX chain** (VST3, CLAP and Audio Unit plugins, switched on
 and off live), stereo width, EQ and extra gain are heard live. **Recenter

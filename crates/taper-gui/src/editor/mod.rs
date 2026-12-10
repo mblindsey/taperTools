@@ -1765,16 +1765,21 @@ impl App {
             layout.show(ui, &panes::MIXER, |ui| {
                 // Dark in both themes, like a mixing desk (see theme.rs).
                 crate::theme::dark_inside(ui);
-                ui.horizontal_wrapped(|ui| {
+                // One row, whatever the width: the note is shortened with
+                // "…" (whole on hover) so the strips keep their height.
+                ui.horizontal(|ui| {
                     ui.strong("Mixer").help("mixer.show");
-                    ui.weak(if mix.mixer_on {
+                    let note = if mix.mixer_on {
                         "what you set here is written when you render"
                     } else {
                         "touch a control to turn the mixer on (as recorded until then)"
-                    });
+                    };
+                    ui.add(egui::Label::new(egui::RichText::new(note).weak()).truncate());
                 });
-                // The strips fit the dock's height, down to the smallest they can be.
-                let h = ui.available_height().max(150.0);
+                // The strips fit the dock's height, down to the shortest
+                // they can be with nothing covering anything; below that
+                // they keep that height and the dock scrolls.
+                let h = ui.available_height().max(crate::mixer::STRIP_MIN_H);
                 egui::ScrollArea::both().id_salt("mixer-strips").show(ui, |ui| {
                     ui.horizontal_top(|ui| {
                         ui.spacing_mut().item_spacing.x = 4.0;
@@ -2243,13 +2248,17 @@ impl App {
                 2.0,
                 crate::theme::desk().gray(30),
             );
-            hp.text(
-                Pos2::new(ov_row.left() + 8.0, ov_row.center().y),
-                Align2::LEFT_CENTER,
-                format!("{} track{}", n_ch, if n_ch == 1 { "" } else { "s" }),
-                FontId::proportional(12.0),
-                crate::theme::desk().gray(170),
-            );
+            // The track count only where the overview row has room for it,
+            // so it's never drawn under the ruler of a squeezed editor.
+            if ov_row.height() >= 14.0 {
+                ui.painter_at(Rect::from_min_max(ov_row.min, Pos2::new(headers.right(), ov_row.bottom()))).text(
+                    Pos2::new(ov_row.left() + 8.0, ov_row.center().y),
+                    Align2::LEFT_CENTER,
+                    format!("{} track{}", n_ch, if n_ch == 1 { "" } else { "s" }),
+                    FontId::proportional(12.0),
+                    crate::theme::desk().gray(170),
+                );
+            }
             hp.rect_filled(
                 Rect::from_min_size(headers.min, Vec2::new(headers.width(), ruler_h)),
                 0.0,

@@ -890,6 +890,29 @@ fn docs_editor_pictures() {
     park(&mut h);
     picture(&mut h, "editor-lanes-and-mixer.png", None);
 
+    // The mixer dock dragged as short as it goes, with names too long for
+    // their strips: the buttons and names stay put, the faders shrink.
+    let s = h.state_mut();
+    s.process.labels = ["Schoeps MK4 left", "Schoeps MK4 right", "Soundboard L", "Soundboard R"]
+        .iter()
+        .map(|n| n.to_string())
+        .collect();
+    s.layout.saved.sizes.insert(crate::panes::MIXER.name.into(), 0.0);
+    h.run();
+    park(&mut h);
+    let top = h.query_all_by_label("Mixer").map(|n| n.rect().top()).fold(0.0, f32::max) - 10.0;
+    let right = h.get_by_label("4 Soundboard R").rect().right() + 12.0;
+    let bottom = h.get_by_label("MASTER").rect().bottom() + 8.0;
+    picture(
+        &mut h,
+        "editor-mixer-squeezed.png",
+        Some(egui::Rect::from_min_max(egui::pos2(0.0, top), egui::pos2(right, bottom))),
+    );
+    let s = h.state_mut();
+    s.process.labels = (1..=4).map(|i| format!("Ch {i}")).collect();
+    s.layout.saved.sizes.remove(crate::panes::MIXER.name);
+    h.run();
+
     // The line between the first two lanes, with its tooltip.
     h.state_mut().process.tracks[1].mute = false;
     let lanes_top = h.get_by_label("Ch 1").rect().top() - 8.0;
@@ -1552,4 +1575,104 @@ fn docs_progress_picture() {
         .unwrap();
     let _ = tx.send(());
     finish_job(&mut h);
+}
+
+/// However short the mixer dock is dragged, and however small the window,
+/// a strip's parts never cover each other: M/S/Ø stay above the track's
+/// name, the name stays inside its strip (shortened with "…"), and the
+/// fader and meter are what gets shorter. Below the shortest a strip can
+/// be, the dock scrolls instead.
+#[test]
+fn mixer_strips_never_overlap_when_squeezed() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("show-4ch.wav");
+    songs_wav(&f, 4, &[6, 6]);
+    let mut h = app();
+    open_in_editor(&mut h, &f);
+    let names = ["Schoeps MK4 left", "Schoeps MK4 right", "Soundboard L", "Soundboard R"];
+    let s = h.state_mut();
+    s.process.labels = names.iter().map(|n| n.to_string()).collect();
+    s.process.mixer_on = true;
+    for (w, hgt) in [(1360.0, 900.0), (1024.0, 640.0), (760.0, 480.0)] {
+        h.set_size(egui::vec2(w, hgt));
+        for dock in [40.0, 150.0, 180.0, 200.0, 260.0, 520.0] {
+            h.state_mut().layout.saved.sizes.insert(crate::panes::MIXER.name.into(), dock);
+            h.run();
+            let at = format!("window {w}x{hgt}, dock {dock}");
+            for (i, name) in names.iter().enumerate() {
+                let plate = h.get_by_label(&format!("{} {name}", i + 1)).rect();
+                assert!(
+                    plate.width() <= crate::mixer::STRIP_W,
+                    "{at}: name {name} is wider than its strip ({plate:?})"
+                );
+                for b in ["M", "S", "Ø"] {
+                    // This strip's button (the lane headers have them too).
+                    let btn = h
+                        .query_all_by_label(b)
+                        .map(|n| n.rect())
+                        .find(|r| {
+                            r.center().x > plate.left() && r.center().x < plate.right() && r.top() > plate.top() - 200.0
+                        })
+                        .unwrap_or_else(|| {
+                            let all: Vec<_> = h.query_all_by_label(b).map(|n| n.rect()).collect();
+                            panic!("{at}: no {b} on {name}'s strip {plate:?}: {all:?}")
+                        });
+                    assert!(btn.bottom() <= plate.top(), "{at}: {b} covers {name} ({btn:?} over {plate:?})");
+                }
+            }
+            let master = h.get_by_label("MASTER").rect();
+            let mono = h.get_by_label("Mono").rect();
+            assert!(mono.bottom() < master.top(), "{at}: Mono covers MASTER");
+            if w == 1360.0 {
+                // With room for the dock at its smallest, the whole strip
+                // shows, name and all, without scrolling.
+                assert!(master.bottom() <= hgt, "{at}: the strips' foot is cut off ({master:?})");
+            }
+        }
+    }
+}
+
+/// Pictures of every tab, and the Editor with its panes at their
+/// smallest, in the smallest window, for checking by eye that nothing
+/// covers anything: `cargo test -p taper-gui audit_small -- --ignored`,
+/// then look in `target/audit/`.
+#[test]
+#[ignore]
+fn audit_small() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("show-4ch.wav");
+    songs_wav(&f, 4, &[6, 6]);
+    let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/audit");
+    std::fs::create_dir_all(&out).unwrap();
+    let mut h = app();
+    open_in_editor(&mut h, &f);
+    let s = h.state_mut();
+    s.process.labels = ["Schoeps MK4 left", "Schoeps MK4 right", "Soundboard L", "Soundboard R"]
+        .iter()
+        .map(|n| n.to_string())
+        .collect();
+    s.process.mixer_on = true;
+    s.layout.set_open(&crate::panes::PROCESSING, true);
+    s.layout.set_open(&crate::panes::LOG, true);
+    for (w, hgt) in [(760.0, 480.0), (1024.0, 640.0)] {
+        h.set_size(egui::vec2(w, hgt));
+        for (tag, size) in [("min", 0.0), ("max", 2000.0)] {
+            let s = h.state_mut();
+            for p in [
+                &crate::panes::MIXER,
+                &crate::panes::PROCESSING,
+                &crate::panes::SPLITS,
+                &crate::panes::LOG,
+                &crate::panes::FILES_RECORDING,
+            ] {
+                s.layout.saved.sizes.insert(p.name.into(), size);
+            }
+            for label in ["Files", "Show info", "Editor", "Render", "Upload", "Tools"] {
+                click(&mut h, label);
+                h.run();
+                let img = h.render().unwrap();
+                img.save(out.join(format!("{}-{w}x{hgt}-{tag}.png", label.replace(' ', "_")))).unwrap();
+            }
+        }
+    }
 }
