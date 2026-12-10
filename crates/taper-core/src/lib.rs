@@ -45,7 +45,8 @@
 //! - [`tags`]: read and write tags in every format.
 //! - [`naming`], [`bands`]: etree / archive.org style names
 //!   (`gd1977-05-08.sbd.miller.flac16`) and band abbreviations.
-//! - [`infofile`]: the show's info `.txt` file. [`online`]: setlist.fm and
+//! - [`infofile`]: the show's info `.txt` file; [`infolines`]: its
+//!   generated Recorded @, Seeded @ and Processing lines. [`online`]: setlist.fm and
 //!   archive.org lookups. [`setlists`]: setlists from setlist.fm, phish.net,
 //!   band fan sites and pasted links. [`profile`]: saved taper profiles and settings.
 //! - [`integrate`]: right-click menus in Finder, Explorer and Linux file
@@ -59,6 +60,8 @@
 //!   [`burn`]: burning shows to CD-R and CD-RW disc-at-once from a cue
 //!   sheet or tracks, with exact gaps, CD-Text and a verifying re-read.
 //!   [`cdimage`]: writing out the tracks of an audio CD image (BIN/CUE).
+//! - [`inserts`]: printable CD and DVD case inserts and cassette and DAT
+//!   J-cards, as PDF, from the show's details, setlist and pictures.
 //! - [`util`]: small helpers (natural sorting, safe file names, ...).
 //!
 //! # Untrusted input
@@ -90,6 +93,9 @@ pub mod flac;
 pub mod format;
 pub mod iadownload;
 pub mod infofile;
+pub mod infolines;
+
+pub mod inserts;
 pub mod integrate;
 pub mod layout;
 pub mod legacy;

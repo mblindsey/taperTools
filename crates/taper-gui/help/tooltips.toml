@@ -1389,11 +1389,11 @@ tip = "Where your microphones were, such as \"SBD cage\" or \"FOB, 20 ft\". An i
 doc = "show-info.md#show-details"
 
 [show.recorded]
-tip = "The format the show was recorded in. Empty reads it from the recording (shown in grey)."
+tip = "The format the show was recorded in. Empty reads it from the recording (shown in grey), naming the poly WAV and the ISO tracks used, if any."
 doc = "show-info.md#show-details"
 
 [show.seeded]
-tip = "The format of the files Render writes. Empty takes it from the Render tab (shown in grey)."
+tip = "The format of the files Render writes, with the encoder settings (FLAC level, LAME V0 VBR...). Empty follows the Render tab (shown in grey)."
 doc = "show-info.md#show-details"
 
 [show.extra_lines]
@@ -1505,7 +1505,7 @@ tip = "The info file Render will write, from these details, your profile, the sp
 doc = "show-info.md#preview"
 
 [show.edit_by_hand]
-tip = "Make the info file yours: type in it freely (footnotes and all) and Render writes it as it is. You're told when the splits change under it."
+tip = "Make the info file yours: type in it freely (footnotes and all) and Render writes it as it is. Recorded @, Seeded @ and the seed notes follow the settings until you change them. You're told when the splits change under it."
 doc = "show-info.md#edit-by-hand"
 
 [show.use_titles]
@@ -1566,7 +1566,7 @@ tip = "Venue and city on their own lines (the Live Music Archive's order), or Ve
 doc = "show-info.md#style"
 
 [show.seed_notes]
-tip = "Add notes on what Render did: fades, normalizing, bit depth and dither, resampling and CD sector boundaries."
+tip = "Add short notes on what TaperTools did: fades, mixer, EQ, recentering, width, external plugins (by kind only), normalizing and gain, dither, resampling, the format change and CD sector boundaries."
 doc = "show-info.md#style"
 
 [show.include_checksums]
@@ -1868,3 +1868,38 @@ doc = "burn.md#burning"
 tip = """Burn the disc, then (if ticked) check it. The log below shows the layout, what was written and what the
 check found, and ends with a checksum that shows if it is edited later."""
 doc = "burn.md#burning"
+
+[tools.inserts]
+tip = """Make printable inserts for a show's cases: a CD jewel case's front insert and tray card, a DVD case's wrap,
+and J-cards for cassettes and DATs, with the band, date, venue, setlist and a picture or two. Saved as a PDF to print
+on plain paper and cut out."""
+doc = "inserts.md#print-case-inserts"
+
+[tools.inserts.kinds]
+tip = """What to print. The CD front insert and tray card share a page; the DVD wrap fills a page turned sideways; the
+cassette and DAT J-cards share one."""
+doc = "inserts.md#what-to-print"
+
+[tools.inserts.from]
+tip = """Where the band, date, venue and setlist come from: the Show info tab (with the Editor's tracks, their
+lengths and disc breaks when the show is split), or the info file of a show you finished earlier."""
+doc = "inserts.md#details"
+
+[tools.inserts.picture]
+tip = """The picture on the fronts: Show info's album art unless you choose another, such as a photo from the show.
+JPEG, PNG or GIF; a phone photo is turned upright as the phone took it."""
+doc = "inserts.md#pictures"
+
+[tools.inserts.picture2]
+tip = """A second picture, for the backs: beside the setlist on the CD tray card and the DVD's back, and on a
+J-card's flap."""
+doc = "inserts.md#pictures"
+
+[tools.inserts.paper]
+tip = """The paper you print on: Letter (8.5 × 11 in) or A4. The inserts are the same size on either."""
+doc = "inserts.md#printing"
+
+[tools.inserts.save]
+tip = """Save the inserts as a PDF. Print it at 100 % (actual size): \"fit to page\" shrinks the inserts so they no
+longer fit their cases."""
+doc = "inserts.md#printing"

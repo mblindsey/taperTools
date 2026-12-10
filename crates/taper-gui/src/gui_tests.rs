@@ -697,8 +697,8 @@ fn made_up_show(h: &mut Harness<'static, App>, dir: &Path) {
     show.taper = "Sam Okafor".into();
     show.transfer = "Sam Okafor".into();
     show.mic_location = "FOB, DFC, 7 ft high".into();
-    show.format_recorded = "WAV 24-bit 48 kHz".into();
-    show.format_seeded = "FLAC 16-bit 44.1 kHz".into();
+    show.format_recorded = "WAV (BWF), 24-bit / 48 kHz, stereo".into();
+    show.format_seeded = "FLAC (level 8), 16-bit / 44.1 kHz, stereo".into();
     show.notes = "Rain on the roof during Saltwater.".into();
     show.style.discs = true;
     click(h, "Show info");
@@ -727,6 +727,33 @@ fn show_info_lays_out_discs() {
     assert!(text.contains("01. Ridgeline [11:00]"), "{text}");
 }
 
+/// A hand-edited info file keeps the lines the taper changed, while the
+/// Recorded @ and Seeded @ lines they left alone follow the settings.
+#[test]
+fn hand_edits_keep_up_with_the_render_format() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = app();
+    made_up_show(&mut h, dir.path());
+    let s = h.state_mut();
+    s.show.format_seeded.clear();
+    s.show.format_recorded.clear();
+    let text = s.info_preview();
+    let seeded = text.lines().find(|l| l.starts_with("Seeded @ FLAC (level 8)")).expect("seeded line").to_string();
+    let recorded = text.lines().find(|l| l.starts_with("Recorded @ ")).expect("recorded line").to_string();
+    s.show.info_base = text.clone();
+    s.show.info_text = Some(text.replace(&recorded, "Recorded @ my own words"));
+    s.render.format = taper_core::format::OutputFormat::Mp3;
+    h.run();
+    let s = h.state_mut();
+    let edited = s.show.info_text.clone().unwrap();
+    assert!(edited.contains("Recorded @ my own words"), "{edited}");
+    assert!(!edited.contains(&seeded), "{edited}");
+    assert!(edited.contains("Seeded @ MP3 (LAME V0 VBR, ~245 kbps)"), "{edited}");
+    assert!(edited.contains("- Converted from WAV to MP3"), "the seed notes follow too: {edited}");
+    let now = s.info_preview();
+    assert_eq!(s.show.info_base, now, "nothing else looks changed under the edits");
+}
+
 /// Makes the guide's Show info and Render pictures from a made-up show, into
 /// `docs/src/images/`. Run by hand on Linux, then look at them:
 /// `cargo test -p taper-gui docs_show_info_pictures -- --ignored`.
@@ -752,7 +779,7 @@ fn docs_show_info_pictures() {
     };
     crop("show-info.png", 0, 0, 1280, details_end);
     crop("show-info-tracks.png", 0, tracks, 900, tracks_end - tracks);
-    crop("show-info-preview.png", 0, preview, 900, 665);
+    crop("show-info-preview.png", 0, preview, 900, 715);
 
     // City typed another way, with archive.org's form offered under it.
     h.state_mut().show.city = "Millbrook, Vermont".into();
@@ -1300,7 +1327,7 @@ fn docs_editor_pictures() {
     let shown: Vec<Option<String>> = {
         let a = h.state();
         let planned = a.editor.planned_tracks();
-        a.show.info(None, &planned, None, None).tracks.into_iter().map(|t| t.set).collect()
+        a.show.info(None, &planned, Default::default()).tracks.into_iter().map(|t| t.set).collect()
     };
     taper_core::project::pick_set(&mut h.state_mut().editor.marks, &shown, 5, "Set 2");
     h.run();
@@ -2020,4 +2047,95 @@ fn audit_small() {
             }
         }
     }
+}
+
+/// A show's info file and a made-up show photo for the case inserts.
+fn inserts_show(dir: &Path) -> (PathBuf, PathBuf) {
+    let info = dir.join("hp2024-08-17.txt");
+    std::fs::write(
+        &info,
+        "The Hollow Pines\n2024-08-17\nThe Bottleneck\nLawrence, KS\n\n\
+         Source: Schoeps CMC6/MK4 > Sound Devices MixPre-6 II\n\
+         Lineage: MixPre-6 II (24/48 WAV) > TaperTools > FLAC\nTaper: Sam Rivers\n\n\
+         Disc 1 [52:44]\nSet 1:\n01. Intro [1:12]\n02. Ridgeline > [7:45]\n03. Carry the Lantern [6:02]\n\
+         04. Night Ferry [9:31]\n05. Copper Sky > [11:20]\n06. Ridgeline (reprise) [4:44]\n07. Old Mill Road [8:12]\n\n\
+         Disc 2 [57:41]\nSet 2:\n01. Northbound [10:11]\n02. The Long Way Around > [14:20]\n03. Drums > [6:30]\n\
+         04. Harvest Moon Jam [12:40]\nEncore:\n05. Smoke Signals [7:56]\n06. Goodnight, Lawrence [6:24]\n\n\
+         Total time: 1:50:25\n",
+    )
+    .unwrap();
+    // Stage lights over a dark room.
+    let photo = dir.join("stage.png");
+    let img = image::RgbImage::from_fn(900, 600, |x, y| {
+        let (fx, fy) = (x as f32 / 900.0, y as f32 / 600.0);
+        let beam = |cx: f32| (1.0 - ((fx - cx - (fy - 0.1) * 0.3).abs() * 6.0)).max(0.0) * (1.0 - fy);
+        let glow = beam(0.25) + beam(0.55) + beam(0.8);
+        let stage = if fy > 0.78 { 0.25 } else { 0.0 };
+        let r = 20.0 + 200.0 * glow + 60.0 * stage;
+        let g = 12.0 + 120.0 * beam(0.55) + 40.0 * stage;
+        let b = 40.0 + 180.0 * (beam(0.25) + beam(0.8)) + 20.0 * stage;
+        image::Rgb([r.min(255.0) as u8, g.min(255.0) as u8, b.min(255.0) as u8])
+    });
+    img.save(&photo).unwrap();
+    (info, photo)
+}
+
+/// Print case inserts reads an info file, takes Show info's album art as
+/// its front picture, and lays the inserts out for the preview.
+#[test]
+fn inserts_section_previews_a_show() {
+    use crate::inserts::From;
+    let dir = tempfile::tempdir().unwrap();
+    let (info, photo) = inserts_show(dir.path());
+    let mut h = app();
+    // Tall enough to show the last Tools section open.
+    h.set_size(egui::vec2(1360.0, 2000.0));
+    h.state_mut().show.cover = Some(photo.clone());
+    click(&mut h, "Tools");
+    h.state_mut().open_section = Some("tools.inserts");
+    h.run();
+    h.state_mut().inserts.from = From::InfoFile(Some(info));
+    h.run();
+    let c = h.state().insert_content().unwrap();
+    assert_eq!((c.artist.as_str(), c.tracks()), ("The Hollow Pines", 13));
+    h.get_by_label("Save PDF…");
+    assert_eq!(h.state().inserts.picture.as_deref(), Some(photo.as_path()));
+    // Show info's setlist, before anything is split.
+    let s = h.state_mut();
+    s.inserts.from = From::ShowInfo;
+    s.show.artist = "The Hollow Pines".into();
+    s.show.setlist_text = "Set 1:\nIntro\nRidgeline >\nEncore:\nGoodnight".into();
+    h.run();
+    assert_eq!(h.state().insert_content().unwrap().tracks(), 3);
+    // Every kind: three pages.
+    h.state_mut().inserts.kinds = taper_core::inserts::Kind::ALL.to_vec();
+    h.run();
+    h.get_by_label("Page 3");
+}
+
+/// Makes the guide's picture of Print case inserts
+/// (`docs/src/images/tools-inserts.png`) from a made-up show. Run by hand
+/// on Linux, then look at it:
+/// `cargo test -p taper-gui docs_inserts_picture -- --ignored`.
+#[test]
+#[ignore]
+fn docs_inserts_picture() {
+    use crate::inserts::From;
+    let dir = std::env::temp_dir().join("shot");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (info, photo) = inserts_show(&dir);
+    let mut h = app();
+    h.set_size(egui::vec2(1280.0, 1480.0));
+    h.state_mut().show.cover = Some(photo);
+    click(&mut h, "Tools");
+    h.state_mut().open_section = Some("tools.inserts");
+    h.state_mut().inserts.from = From::InfoFile(Some(info));
+    h.run();
+    // Park the pointer where it highlights nothing.
+    h.hover_at(egui::pos2(1275.0, 1475.0));
+    h.run();
+    let img = h.render().unwrap();
+    let images = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/src/images");
+    img.save(images.join("tools-inserts.png")).unwrap();
 }

@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+### Info file: Recorded @, Seeded @ and seed notes say what happened
+- **Recorded @** names the recorder's file properly. A pair of ISO tracks
+  from a Sound Devices MixPre-6 II poly WAV reads `WAV (BWF), 32-bit float
+  / 48 kHz, 4-track poly WAV, ISO tracks 3 (Ch1) and 4 (Ch2) as L/R`
+  instead of `WAV, 32-bit float / 48 kHz, 1 channel`, both when the
+  channels were picked from the poly WAV and when ISO files exported from
+  it were opened (the poly WAV beside them is matched by name, channels,
+  rate and length). Channels read `mono` and `stereo`, and `(BWF)` says
+  the recorder wrote Broadcast WAV metadata.
+- **Seeded @** gives the encoder settings, following the Render tab:
+  `MP3 (LAME V0 VBR, ~245 kbps), 48 kHz, stereo`, `FLAC (level 8), 16-bit
+  / 44.1 kHz, stereo`, `Ogg Vorbis (q6, ~192 kbps)`.
+- **Seed notes** are on by default (a profile saved with them off keeps
+  them off) and also list EQ, track levels and polarity in the mixer,
+  recentering, stereo width, gain, external plugins named only by their
+  kind (`External VST3 plugin processing`) and the format change
+  (`Converted from WAV to FLAC (level 8)`), besides fades, normalizing,
+  dither, resampling and sector boundaries.
+- In a hand-edited info file, Recorded @, Seeded @ and the seed notes
+  keep following the settings, at Render too, until you change them; a
+  line you changed stays as you typed it.
+
 ### Show info: fixes
 - Spaces typed in **Edit profiles** (Taper, Source, Lineage, Transfer by,
   Notes and the rest) no longer vanish: each box trimmed its text after
@@ -110,6 +132,15 @@
 - A bit depth the format can't hold (a 24-bit recording as SHN) is caught
   before anything is written, with a line saying which depths fit.
 - Tools › Convert shows **.ffp** only for FLAC too.
+
+### Print case inserts and J-cards
+- New: **Tools › Print case inserts** (and `taper insert`) makes
+  inserts for a show's cases: a CD jewel case's front insert and tray
+  card, a DVD case's wrap, and cassette and DAT J-cards. Each has the
+  band, date, venue and setlist (from Show info, the Editor's tracks or a
+  finished show's info file) and up to two pictures, at their real sizes
+  on plain Letter or A4 paper with cut and fold lines, as a PDF. Long
+  setlists are set smaller and in columns to fit.
 
 ## 0.1.14
 
