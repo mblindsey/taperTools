@@ -12,6 +12,7 @@ use eframe::egui;
 use taper_core::tags::Cover;
 
 use crate::help::HelpExt;
+use crate::pick::FilterExt;
 
 /// Extensions of the pictures album art can be.
 pub const IMAGE_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "gif"];
@@ -35,7 +36,7 @@ pub fn check(p: &Path) -> Result<PathBuf, String> {
 
 /// Pick a picture with the file dialog.
 fn choose() -> Option<PathBuf> {
-    rfd::FileDialog::new().add_filter("Pictures (JPEG, PNG, GIF)", IMAGE_EXTENSIONS).pick_file()
+    rfd::FileDialog::new().filter("Pictures (JPEG, PNG, GIF)", IMAGE_EXTENSIONS).pick_file()
 }
 
 /// The album art spot for `cover`. Returns a problem to show when a chosen

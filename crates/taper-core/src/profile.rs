@@ -74,6 +74,37 @@ impl std::fmt::Debug for Profile {
     }
 }
 
+impl Profile {
+    /// The profile as it's saved: spaces trimmed from its text, empty
+    /// fields left out, the extra lines keeping their indents. The Edit
+    /// profiles boxes leave the text as typed until then, so a space typed
+    /// at the end of a word isn't taken away before the next one.
+    pub fn tidied(&self) -> Profile {
+        let t = |v: &Option<String>| v.as_deref().map(str::trim).filter(|v| !v.is_empty()).map(String::from);
+        Profile {
+            name: self.name.trim().to_string(),
+            taper: t(&self.taper),
+            email: t(&self.email),
+            source: t(&self.source),
+            lineage: t(&self.lineage),
+            transfer: t(&self.transfer),
+            notes: t(&self.notes),
+            extra_lines: self.extra_lines.as_deref().filter(|v| !v.trim().is_empty()).map(|v| v.trim_end().to_string()),
+            info_style: self.info_style.clone(),
+            naming: self.naming.clone(),
+            folder_tags: self
+                .folder_tags
+                .iter()
+                .map(|t| t.trim())
+                .filter(|t| !t.is_empty())
+                .map(String::from)
+                .collect(),
+            setlistfm_key: t(&self.setlistfm_key),
+            phishnet_key: t(&self.phishnet_key),
+        }
+    }
+}
+
 /// Everything in `profiles.toml`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -235,5 +266,25 @@ mod tests {
         assert!(s.remove("home"));
         assert_eq!(s.default, None);
         assert_eq!(s.pick(None).unwrap().unwrap().name, "rig");
+    }
+
+    #[test]
+    fn tidied_trims_and_drops_empty_fields() {
+        let p = Profile {
+            name: " rig ".into(),
+            taper: Some("Jane Doe ".into()),
+            email: Some("  ".into()),
+            source: Some("Schoeps MK4 > ".into()),
+            extra_lines: Some("  TEAM\n  indented\n\n".into()),
+            folder_tags: vec!["aud".into(), " ".into(), " schoeps ".into()],
+            ..Default::default()
+        }
+        .tidied();
+        assert_eq!(p.name, "rig");
+        assert_eq!(p.taper.as_deref(), Some("Jane Doe"));
+        assert_eq!(p.email, None);
+        assert_eq!(p.source.as_deref(), Some("Schoeps MK4 >"));
+        assert_eq!(p.extra_lines.as_deref(), Some("  TEAM\n  indented"));
+        assert_eq!(p.folder_tags, ["aud", "schoeps"]);
     }
 }
