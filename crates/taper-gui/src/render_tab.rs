@@ -38,6 +38,12 @@ pub(crate) struct RenderState {
     pub overwrite: bool,
     /// Keep recorder metadata in WAV output too (Broadcast WAV).
     pub bwf_wav: bool,
+    /// Render only the tracks in `picked`, not all of them. Not saved in
+    /// projects: a project always renders the whole show.
+    pub pick: bool,
+    /// The tracks picked, by where they start (the split's frame), so a
+    /// pick follows its track when splits are added or removed elsewhere.
+    pub picked: std::collections::BTreeSet<u64>,
 }
 
 /// The bit depths offered, as kept in settings and projects ("32" is
@@ -185,6 +191,7 @@ impl App {
                 if tracks.len() == 1 { "" } else { "s" },
                 self.processing_summary()
             ));
+            self.pick_tracks(ui, &tracks);
 
             ui.separator();
             help::section(ui, "File format", "render.format");
@@ -417,6 +424,66 @@ impl App {
         });
     }
 
+    /// "All tracks" or "Only the tracks I pick", and with the latter, the
+    /// show's tracks to tick: number, title, length, set and file name.
+    fn pick_tracks(&mut self, ui: &mut egui::Ui, tracks: &[shared::PlannedTrack]) {
+        let n = tracks.len();
+        ui.horizontal(|ui| {
+            ui.label("Render").help("render.pick");
+            let all = if n == 1 { "The track".to_string() } else { format!("All {n} tracks") };
+            ui.radio_value(&mut self.render.pick, false, all).help("render.pick");
+            ui.radio_value(&mut self.render.pick, true, "Only the tracks I pick").help("render.pick");
+        });
+        if !self.render.pick {
+            return;
+        }
+        // A pick whose split was moved or deleted is dropped.
+        let starts: Vec<u64> = self.editor.marks.iter().map(|m| m.frame).collect();
+        self.render.picked.retain(|f| starts.contains(f));
+        let dests = self.render_folder().map(|f| self.planned_dests(&f)).unwrap_or_default();
+        let picked = &mut self.render.picked;
+        ui.horizontal(|ui| {
+            if ui.button("All").help("render.pick").clicked() {
+                picked.extend(starts.iter().copied());
+            }
+            if ui.button("None").help("render.pick").clicked() {
+                picked.clear();
+            }
+            ui.weak(format!("{} of {n} picked", picked.len()));
+        });
+        let mut last_set = None;
+        egui::ScrollArea::vertical().id_salt("render-pick-list").max_height(260.0).show(ui, |ui| {
+            egui::Grid::new("render-pick").num_columns(4).striped(true).spacing([16.0, 4.0]).show(ui, |ui| {
+                for (i, (t, start)) in tracks.iter().zip(&starts).enumerate() {
+                    let mut on = picked.contains(start);
+                    let title = if t.title.trim().is_empty() { "(no title)" } else { t.title.trim() };
+                    if ui.checkbox(&mut on, format!("{:02}  {title}", i + 1)).help("render.pick").changed() {
+                        if on {
+                            picked.insert(*start);
+                        } else {
+                            picked.remove(start);
+                        }
+                    }
+                    ui.monospace(taper_core::infofile::length(t.seconds));
+                    // The set, where it changes.
+                    let set = t.set.trim();
+                    ui.weak(if last_set != Some(set) { set } else { "" });
+                    last_set = Some(set);
+                    let file = dests.get(i).and_then(|d| d.file_name()).map(|f| f.to_string_lossy().into_owned());
+                    ui.weak(file.unwrap_or_default());
+                    ui.end_row();
+                }
+            });
+        });
+    }
+
+    /// The tracks to write, by their place in the show (`None` for all).
+    fn picked_tracks(&self, marks: &[shared::Mark]) -> Option<Vec<usize>> {
+        self.render.pick.then(|| {
+            marks.iter().enumerate().filter(|(_, m)| self.render.picked.contains(&m.frame)).map(|(i, _)| i).collect()
+        })
+    }
+
     fn processing_summary(&self) -> String {
         let Ok(o) = self.process_options() else { return "check the Editor's processing".into() };
         let mut parts = Vec::new();
@@ -464,7 +531,7 @@ impl App {
     }
 
     /// Why Render can't run now, if it can't.
-    fn render_problem(&self) -> Option<String> {
+    pub(crate) fn render_problem(&self) -> Option<String> {
         if let Err(e) = self.process_options() {
             return Some(format!("Editor: {e}"));
         }
@@ -496,9 +563,15 @@ impl App {
                 return Some(e.clone());
             }
         }
+        let only = self.picked_tracks(&self.editor.marks);
+        if only.as_ref().is_some_and(Vec::is_empty) {
+            return Some("No tracks picked: tick the ones to render, or choose all of them.".into());
+        }
         if !self.render.overwrite {
             let folder = self.render_folder()?;
-            if let Some(there) = self.planned_dests(&folder).iter().find(|d| d.exists()) {
+            let dests = self.planned_dests(&folder);
+            let mut writes = dests.iter().enumerate().filter(|(i, _)| only.as_ref().map_or(true, |o| o.contains(i)));
+            if let Some((_, there)) = writes.find(|(_, d)| d.exists()) {
                 return Some(format!(
                     "{} is already in the output folder: tick \"Replace files already there\" or choose another folder.",
                     there.file_name().unwrap_or_default().to_string_lossy()
@@ -517,6 +590,7 @@ impl App {
         }
         self.capture_plugin_states();
         let project = self.project(None);
+        let only = self.picked_tracks(&project.marks());
         let profile = self.current_profile().cloned();
         self.start(ctx, "Render", move |r| {
             // Progress counts frames at the output rate: the window shows
@@ -528,9 +602,10 @@ impl App {
                 .map_or(0, |f| f.sample_rate);
             let tracks = project.marks().len();
             let mut last = None;
-            let res = shared::render(
+            let res = shared::render_tracks(
                 &project,
                 profile.as_ref(),
+                only.as_deref(),
                 |n| match n {
                     Note::Step(m) => r.line(m),
                     Note::Done(m) => r.line(format!("OK      {m}")),
@@ -546,6 +621,7 @@ impl App {
                         r.stage(match phase {
                             Phase::Measuring => "Measuring levels (pass 1 of 2)".to_string(),
                             Phase::Writing(i) => format!("Writing track {} of {tracks}", i + 1),
+                            Phase::Passing(i) => format!("Passing track {} of {tracks} (not picked)", i + 1),
                         });
                     }
                     if rate > 0 {

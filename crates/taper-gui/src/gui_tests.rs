@@ -567,6 +567,55 @@ fn render_shows_only_what_applies_to_the_format() {
     assert!(r.ffp && r.bits == "16" && r.dither == taper_core::dsp::Dither::Shaped);
 }
 
+/// Render › Only the tracks I pick: ticking two of four tracks writes just
+/// those two, named and numbered as in the whole show.
+#[test]
+fn render_only_the_tracks_picked() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("show.wav");
+    cd_wav(&f, 44100 * 4, 9);
+    let mut h = app();
+    add_files(&mut h, std::slice::from_ref(&f));
+    click(&mut h, "Editor");
+    run_until(&mut h, "the recording to open", |a| a.editor.source_format().is_some());
+    {
+        let s = h.state_mut();
+        s.editor.marks = ["Tuning", "Bertha", "Jack Straw", "Loser"]
+            .iter()
+            .enumerate()
+            .map(|(i, t)| taper_core::project::Mark {
+                frame: i as u64 * 44100,
+                title: (*t).into(),
+                ..Default::default()
+            })
+            .collect();
+        s.show.artist = "The Band".into();
+        s.show.date = "2024-05-04".into();
+        s.render.out_dir = Some(dir.path().join("out"));
+    }
+    click(&mut h, "Render");
+    click(&mut h, "Only the tracks I pick");
+    assert!(h.query_by_label("0 of 4 picked").is_some());
+    // Nothing picked: Render can't start, and says why.
+    assert!(h.state().render_problem().is_some_and(|p| p.starts_with("No tracks picked")));
+    click(&mut h, "02  Bertha");
+    click(&mut h, "04  Loser");
+    assert!(h.query_by_label("2 of 4 picked").is_some());
+    click(&mut h, "Render to output files");
+    let log = finish_job(&mut h);
+    let mut made: Vec<String> = std::fs::read_dir(dir.path().join("out"))
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.ends_with(".flac"))
+        .collect();
+    made.sort();
+    assert_eq!(made, ["band2024-05-04t02.flac", "band2024-05-04t04.flac"], "{log}");
+    // All of them again with one click.
+    click(&mut h, "All");
+    assert!(h.query_by_label("4 of 4 picked").is_some());
+}
+
 /// The PCM of an audio file, read with taper-core.
 fn read_pcm(p: &Path) -> Vec<u8> {
     let mut r = taper_core::audio::open(p).unwrap();
@@ -724,6 +773,18 @@ fn docs_show_info_pictures() {
     let log = top(&h, "Clear log") - 10;
     let img = h.render().unwrap();
     image::imageops::crop_imm(&img, 0, 0, 1280, log).to_image().save(images.join("render-tab-mp3.png")).unwrap();
+
+    // Only some tracks: Night Ferry and Barn Owl, again.
+    let s = h.state_mut();
+    s.render.format = taper_core::OutputFormat::Flac;
+    s.render.pick = true;
+    let starts: Vec<u64> = s.editor.marks.iter().map(|m| m.frame).collect();
+    s.render.picked.extend([starts[2], starts[6]]);
+    h.run();
+    let from = top(&h, "What gets rendered") - 4;
+    let to = top(&h, "File format") - 8;
+    let img = h.render().unwrap();
+    image::imageops::crop_imm(&img, 0, from, 900, to - from).to_image().save(images.join("render-pick.png")).unwrap();
 }
 
 /// A sources file with a made-up fan site for the made-up show's band.

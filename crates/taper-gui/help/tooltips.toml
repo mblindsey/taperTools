@@ -825,6 +825,11 @@ doc = "process.md#measuring-levels"
 tip = "What Render will write: the files that make up the recording, how many tracks your splits make, and what processing is on."
 doc = "render.md#render-summary"
 
+[render.pick]
+tip = """Render every track, or only the ones you tick: say one track again after fixing a split or a fade. Picked
+tracks keep their names, numbers and tags from the whole show, and come out exactly as in a whole render."""
+doc = "render.md#pick-tracks"
+
 [render.format]
 tip = """The kind of file to make. FLAC is the standard for trading: lossless (sounds identical to the original)
 and about half the size of WAV. MP3, Ogg and Opus are much smaller but lossy, for listening copies only."""

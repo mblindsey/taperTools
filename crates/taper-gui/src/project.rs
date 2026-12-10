@@ -203,6 +203,8 @@ impl From<SavedRender> for RenderState {
             save_project: v.save_project,
             overwrite: v.overwrite,
             bwf_wav: v.bwf_wav,
+            pick: false,
+            picked: Default::default(),
         }
     }
 }

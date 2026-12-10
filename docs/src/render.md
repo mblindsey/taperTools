@@ -28,6 +28,29 @@ The top of the tab says which files make up the recording, how many tracks
 your splits make, and what processing is on. If something's wrong, fix it
 in the Editor (or on the Files tab) and come back.
 
+### All tracks, or only the ones you pick {#pick-tracks}
+
+**Render** picks **All tracks** (the usual) or **Only the tracks I pick**.
+With the second, the show's tracks are listed with their number, title,
+length, set and file name: tick the ones to render, or use **All** and
+**None**. Say you fixed a split or a fade on two songs: pick those two and
+render them again into the show's folder, with **Replace files already
+there** ticked, instead of rendering the whole show.
+
+![Only the tracks I pick: Night Ferry and Barn Owl ticked out of 11](images/render-pick.png)
+
+A picked track comes out exactly as it does from a whole render: it keeps
+its name, number and tags (track 7 of 11 stays `t07`, "7 of 11"), and gets
+the same level, plugin and EQ processing and dither, because Render still
+goes through the tracks before it (the progress window says *Passing track
+… (not picked)*) without writing them. The `.ffp`, `.md5`, cue sheet and
+info file list every track of the show in the folder, the picked ones and
+those already there, so they stay up to date. The pick isn't saved in the
+project: a project opened later renders the whole show.
+
+`taper render show.ttproj --tracks 3,7 --force` does the same from the
+command line.
+
 ## File format {#format}
 
 Usually **FLAC**: lossless, about half the size of WAV, and what trading

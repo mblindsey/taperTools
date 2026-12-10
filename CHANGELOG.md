@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Render: only the tracks you pick
+- **Render** now offers **All tracks** or **Only the tracks I pick**. The
+  second lists the show's tracks (number, title, length, set, file name)
+  to tick, with **All** and **None**: render one fixed song again
+  without rendering the whole show.
+- A picked track comes out exactly as from a whole render, with the same
+  name, number, tags, level, processing and dither. The checksum files,
+  cue sheet and info file list every track of the show in the folder.
+- `taper render --tracks 3,7` does the same.
+
 ### Render: only the settings that apply to the format
 - The Render tab shows only what applies to the format being rendered.
   Rendering a show to FLAC and then to MP3 left **.ffp** greyed out but

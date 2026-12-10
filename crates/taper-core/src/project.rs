@@ -1197,6 +1197,7 @@ impl Project {
             start: self.trim.start,
             end: self.trim.end,
             fades: marks.iter().map(|m| (m.fade_in, m.fade_out)).collect(),
+            only: None,
         }
     }
 
@@ -1358,6 +1359,23 @@ fn len_table(files: &[PathBuf]) -> String {
 pub fn render(
     project: &Project,
     profile: Option<&Profile>,
+    note: impl FnMut(Note),
+    progress: impl FnMut(Phase, u64, u64) -> Result<()>,
+) -> Result<Report> {
+    render_tracks(project, profile, None, note, progress)
+}
+
+/// [`render`], writing only the tracks in `only` (0-based; `None` for all
+/// of them). Each picked track comes out exactly as from a whole render
+/// (see [`render::Edit::only`]), named, numbered and tagged as in the
+/// whole show. The checksum files, cue sheet and info file cover every
+/// track of the show that is in the folder once the picked ones are
+/// written: so rendering one fixed track again into the show's folder
+/// brings them up to date.
+pub fn render_tracks(
+    project: &Project,
+    profile: Option<&Profile>,
+    only: Option<&[usize]>,
     mut note: impl FnMut(Note),
     progress: impl FnMut(Phase, u64, u64) -> Result<()>,
 ) -> Result<Report> {
@@ -1368,7 +1386,8 @@ pub fn render(
     let folder = p.output_folder().ok_or_else(|| Error::msg("the project has no recording"))?;
     let opts = p.render_options().map_err(Error::msg)?;
     let marks = p.marks();
-    let edit = p.edit();
+    let mut edit = p.edit();
+    edit.only = only.map(<[usize]>::to_vec);
     let titles: Vec<Option<String>> = marks.iter().map(|m| opt(&m.title)).collect();
     let ascii = p.show.style.ascii_tags;
     let tag_titles: Vec<Option<String>> =
@@ -1397,7 +1416,8 @@ pub fn render(
         // so a folder's earlier tracks and side files are never replaced
         // without "Replace files already there".
         let sides = checksums.iter().map(|&k| checksum_path(k)).chain(cue_path.clone()).chain(info_path.clone());
-        if let Some(d) = dests.iter().cloned().chain(sides).find(|d| d.exists()) {
+        let tracks = dests.iter().enumerate().filter(|(i, _)| edit.writes(*i)).map(|(_, d)| d.clone());
+        if let Some(d) = tracks.chain(sides).find(|d| d.exists()) {
             return Err(Error::msg(format!("{} already exists", d.display())));
         }
     }
@@ -1436,6 +1456,7 @@ pub fn render(
                 note(Note::Step(match phase {
                     Phase::Measuring => "Measuring levels…".to_string(),
                     Phase::Writing(i) => format!("Writing {}", dests[i].display()),
+                    Phase::Passing(i) => format!("Passing track {} (not picked)", i + 1),
                 }));
             }
             progress(phase, done, total)
@@ -1451,6 +1472,27 @@ pub fn render(
         }
         note(Note::Done(format!("{}  {}", t.path.display(), notes.join(", "))));
     }
+    // The tracks written, by their place in the show.
+    let picked: Vec<usize> = (0..dests.len()).filter(|&i| edit.writes(i)).collect();
+    // The show's tracks in the folder now, for the side files: the ones
+    // just written and, when only some were picked, the rest already there.
+    let in_folder: Vec<(usize, render::RenderedTrack)> = (0..dests.len())
+        .filter_map(|i| match picked.iter().position(|&j| j == i) {
+            Some(k) => made.get(k).map(|t| (i, t.clone())),
+            None => audio::info(&dests[i]).ok().map(|a| {
+                let frames = a.data_len / a.format.block_align().max(1) as u64;
+                let t = render::RenderedTrack {
+                    path: dests[i].clone(),
+                    frames,
+                    gain_db: 0.0,
+                    lufs: None,
+                    true_peak_db: None,
+                    format: a.format,
+                };
+                (i, t)
+            }),
+        })
+        .collect();
     let mut ok = true;
     let mut failed = |note: &mut dyn FnMut(Note), m: String| {
         ok = false;
@@ -1469,8 +1511,8 @@ pub fn render(
                 Err(e) => failed(&mut note, format!("album art: {e}")),
             }
         }
-        let n = made.len() as u32;
-        for (i, t) in made.iter().enumerate() {
+        let n = dests.len() as u32;
+        for (i, t) in picked.iter().copied().zip(&made) {
             if !tags::supported(&t.path) {
                 continue;
             }
@@ -1487,7 +1529,7 @@ pub fn render(
     }
 
     // Checksums, after the tags (an .md5 covers the whole file).
-    let written: Vec<PathBuf> = made.iter().map(|t| t.path.clone()).collect();
+    let written: Vec<PathBuf> = in_folder.iter().map(|(_, t)| t.path.clone()).collect();
     for &kind in &checksums {
         if !written.iter().any(|f| checksum::applies_to(kind, f)) {
             continue;
@@ -1511,10 +1553,10 @@ pub fn render(
     if p.render.cue {
         let title = p.show.album_title();
         let performer = opt(&p.show.artist);
-        let files: Vec<(String, String)> = made
+        let files: Vec<(String, String)> = in_folder
             .iter()
-            .enumerate()
             .map(|(i, t)| {
+                let i = *i;
                 (
                     t.path.file_name().unwrap_or_default().to_string_lossy().into_owned(),
                     tag_titles.get(i).cloned().flatten().unwrap_or_default(),
@@ -1526,10 +1568,10 @@ pub fn render(
     }
     if p.render.info {
         let marks = p.marks();
-        let tracks: Vec<PlannedTrack> = made
+        let tracks: Vec<PlannedTrack> = in_folder
             .iter()
-            .enumerate()
             .map(|(i, t)| {
+                let i = *i;
                 let secs = audio::info(&t.path)
                     .map(|a| a.data_len as f64 / a.format.bytes_per_sec() as f64)
                     .unwrap_or(t.frames as f64 / t.format.sample_rate.max(1) as f64);
@@ -1537,17 +1579,16 @@ pub fn render(
                 PlannedTrack { title: m.title, seconds: secs, set: m.set, new_disc: m.new_disc }
             })
             .collect();
-        let seeded = p.render.format_line(made.first().map(|t| t.format));
+        let seeded = p.render.format_line(in_folder.first().map(|(_, t)| t.format));
         let recorded = p.recording.first().and_then(|f| infofile::recorded_format(f));
         let mut info = p.show.info(profile, &tracks, recorded, seeded);
         for t in &mut info.tracks {
-            if let Some(m) = made.get(t.track as usize - 1) {
+            if let Some((_, m)) = in_folder.get(t.track as usize - 1) {
                 t.path = m.path.clone();
             }
         }
-        let written: Vec<PathBuf> = made.iter().map(|t| t.path.clone()).collect();
         if p.show.style.seed_notes {
-            info.seed_notes = p.seed_notes(made.first().map(|t| t.format));
+            info.seed_notes = p.seed_notes(in_folder.first().map(|(_, t)| t.format));
             if let Some(line) = sector_note(&written) {
                 info.seed_notes.push(line);
             }
@@ -2097,5 +2138,74 @@ mod tests {
         assert!(render(&again, None, |_| {}, |_, _, _| Ok(())).unwrap().ok);
         // The originals are untouched.
         assert_eq!(audio::info(&a).unwrap().data_len, 44100 * 3 * 4);
+    }
+
+    #[test]
+    fn picked_tracks_render_alone_and_side_files_cover_the_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = dir.path().join("show.wav");
+        wav(&a, 44100 * 6, 3);
+        let mut p = Project {
+            recording: Recording::joined(vec![a.clone()]),
+            splits: [(0, "Intro"), (2, "Scarlet Begonias >"), (4, "Fire on the Mountain")]
+                .iter()
+                .map(|&(s, t)| Mark { frame: s * 44100, title: t.into(), ..Default::default() })
+                .collect(),
+            ..Default::default()
+        };
+        p.processing.eq.push(EqBand::new(EqKind::HighPass, 40.0, 0.0));
+        p.show.artist = "The Band".into();
+        p.show.date = "2024-05-04".into();
+        p.render.md5 = true;
+        p.render.cue = true;
+        let whole = render(&p, None, |_| {}, |_, _, _| Ok(())).unwrap();
+        let folder = whole.folder.clone();
+        let read = |f: &str| std::fs::read_to_string(folder.join(f)).unwrap();
+        let (ffp, md5, cue) = (read("band2024-05-04.ffp"), read("band2024-05-04.md5"), read("2024-05-04.cue"));
+
+        // Track 2 again, into the same folder: only it is written, named,
+        // numbered and tagged as in the whole show, and the side files
+        // still list all three tracks.
+        let t2 = folder.join("band2024-05-04t02.flac");
+        let before = |f: &str| std::fs::metadata(folder.join(f)).unwrap().modified().unwrap();
+        let (t1_at, t3_at) = (before("band2024-05-04t01.flac"), before("band2024-05-04t03.flac"));
+        p.render.overwrite = true;
+        let mut notes = Vec::new();
+        let r = render_tracks(&p, None, Some(&[1]), |n| notes.push(n), |_, _, _| Ok(())).unwrap();
+        assert!(r.ok, "{notes:?}");
+        assert_eq!(r.tracks.len(), 1);
+        assert_eq!(r.tracks[0].path, t2);
+        assert_eq!(before("band2024-05-04t01.flac"), t1_at);
+        assert_eq!(before("band2024-05-04t03.flac"), t3_at);
+        let tags = tags::read(&t2).unwrap();
+        assert_eq!(
+            (tags.title.as_deref(), tags.track, tags.track_total),
+            (Some("Scarlet Begonias >"), Some(2), Some(3))
+        );
+        assert_eq!(read("band2024-05-04.ffp"), ffp);
+        assert_eq!(read("band2024-05-04.md5"), md5);
+        assert_eq!(read("2024-05-04.cue"), cue);
+        let info = read("band2024-05-04.txt");
+        assert!(info.contains("Intro") && info.contains("Fire on the Mountain"), "{info}");
+
+        // Into an empty folder: just the picked track and side files for it.
+        let mut fresh = p.clone();
+        fresh.render.out_dir = Some(dir.path().join("just-one"));
+        let r = render_tracks(&fresh, None, Some(&[2]), |_| {}, |_, _, _| Ok(())).unwrap();
+        assert!(r.ok);
+        let one = dir.path().join("just-one");
+        let names: Vec<String> = {
+            let mut v: Vec<String> = std::fs::read_dir(&one)
+                .unwrap()
+                .flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect();
+            v.sort();
+            v
+        };
+        assert!(names.contains(&"band2024-05-04t03.flac".to_string()), "{names:?}");
+        assert!(!names.iter().any(|n| n.ends_with("t01.flac") || n.ends_with("t02.flac")), "{names:?}");
+        let ffp = std::fs::read_to_string(one.join("just-one.ffp")).unwrap();
+        assert_eq!(ffp.lines().count(), 1, "{ffp}");
     }
 }

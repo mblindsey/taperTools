@@ -471,6 +471,7 @@ taper render show.ttproj -f mp3 -d ~/Music/mp3s --no-project\n  \
 taper render ZOOM0001.WAV ZOOM0001_002.WAV --at 4:12 9:30.500 --titles songs.txt --artist \"The Band\" --date 2024-05-04\n  \
 taper render SD_0001.wav --channels 7,8 --cue show.cue -b 16 --dither shaped\n  \
 taper render show.wav --at 4:12 9:30.500 --start 0:21.400 --end 118:02\n  \
+taper render show.ttproj --tracks 3,7 --force\n  \
 taper render show.ttproj --dry-run")]
 struct RenderArgs {
     /// A project file (.ttproj) saved by the app, or the recording's audio files in play order
@@ -575,9 +576,38 @@ struct RenderArgs {
     /// Replace files that already exist in the output folder
     #[arg(long)]
     force: bool,
+    /// Write only these tracks, e.g. 5 or 2,5-7 (count from 1), named, numbered and tagged as in
+    /// the whole show; the checksum files, cue sheet and info file cover the show's tracks in the folder
+    #[arg(short = 't', long)]
+    tracks: Option<TrackList>,
     /// Show what would be written, without writing anything
     #[arg(long)]
     dry_run: bool,
+}
+
+/// `taper render --tracks`: track numbers from 1, as 0-based indices.
+#[derive(Clone)]
+struct TrackList(Vec<usize>);
+
+impl std::str::FromStr for TrackList {
+    type Err = String;
+    fn from_str(s: &str) -> std::result::Result<Self, String> {
+        let mut out = Vec::new();
+        for part in s.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+            let (a, b) = part.split_once('-').unwrap_or((part, part));
+            let num = |v: &str| v.trim().parse::<usize>().map_err(|_| format!("bad track {part:?}"));
+            let (a, b) = (num(a)?, num(b)?);
+            // A show has at most 999 tracks (t001-t999).
+            if a == 0 || b < a || b > 999 {
+                return Err(format!("bad track range {part:?} (tracks count from 1)"));
+            }
+            out.extend((a..=b).map(|t| t - 1));
+        }
+        if out.is_empty() {
+            return Err("no tracks given".into());
+        }
+        Ok(TrackList(out))
+    }
 }
 
 #[derive(Subcommand)]
@@ -3008,12 +3038,19 @@ fn render_cmd(a: RenderArgs) -> Result<bool> {
         for (i, (m, path)) in marks.iter().zip(p.track_paths(&folder)).enumerate() {
             let start = if i == 0 { m.frame.max(p.trim.start) } else { m.frame };
             let end = marks.get(i + 1).map_or(show_end, |n| n.frame);
+            let picked = a.tracks.as_ref().map_or(true, |t| t.0.contains(&i));
             println!(
                 "{:>9}  {:>9}  {}{}",
                 len(start),
                 len(end.saturating_sub(start)),
                 path.file_name().unwrap_or_default().to_string_lossy(),
-                if path.exists() && !p.render.overwrite { "  (already there: --force replaces it)" } else { "" }
+                if !picked {
+                    "  (not picked)"
+                } else if path.exists() && !p.render.overwrite {
+                    "  (already there: --force replaces it)"
+                } else {
+                    ""
+                }
             );
         }
         let r = &p.render;
@@ -3045,9 +3082,11 @@ fn render_cmd(a: RenderArgs) -> Result<bool> {
     let tracks = p.marks().len();
     let line = std::cell::RefCell::new(ProgressLine::new());
     let mut phase = None;
-    let rep = project::render(
+    let only = a.tracks.as_ref().map(|t| t.0.as_slice());
+    let rep = project::render_tracks(
         &p,
         profile.as_ref(),
+        only,
         |n| match n {
             Note::Step(m) => line.borrow_mut().note(&m),
             Note::Done(m) => {
@@ -3064,6 +3103,9 @@ fn render_cmd(a: RenderArgs) -> Result<bool> {
                 l.name(&match ph {
                     taper_core::render::Phase::Measuring => "Measuring levels (pass 1 of 2)".to_string(),
                     taper_core::render::Phase::Writing(i) => format!("Writing track {} of {tracks}", i + 1),
+                    taper_core::render::Phase::Passing(i) => {
+                        format!("Passing track {} of {tracks} (not picked)", i + 1)
+                    }
                 });
             }
             l.update(if rate > 0 { Unit::Frames(rate) } else { Unit::Steps }, done, total);
