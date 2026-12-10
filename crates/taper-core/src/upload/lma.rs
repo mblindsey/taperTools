@@ -337,6 +337,42 @@ fn is_identifier(s: &str) -> bool {
     !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
 }
 
+/// archive.org's web uploader, opened with the item's details filled in
+/// (<https://blog.archive.org/2013/02/08/presetting-metadata-with-the-new-beta-uploader/>):
+/// the way the Taper's Section's guide uploads, with the green Upload
+/// Files button, for anyone who'd rather drop the files on the page than
+/// use S3 keys. Subjects are separated by commas there. The collection is
+/// left to the uploader's default, Community Audio, as the guide says
+/// (presetting a collection is only for its curators). A value too long
+/// for an address (the info file as description, usually) is left out:
+/// the second value is `true` when the description was, so the caller can
+/// offer it to paste instead, as the guide does.
+pub fn web_uploader_url(item: &Item) -> (String, bool) {
+    const LONGEST: usize = 1500;
+    let m = item.metadata();
+    let mut subjects: Vec<&str> = Vec::new();
+    let mut parts = vec![format!("identifier={}", percent_encode(item.identifier.trim()))];
+    let mut description_left_out = false;
+    for (k, v) in &m {
+        match k.as_str() {
+            "subject" => subjects.push(v),
+            "mediatype" | "collection" | "runtime" => {}
+            _ => {
+                let enc = percent_encode(v);
+                if enc.len() > LONGEST {
+                    description_left_out |= k == "description";
+                    continue;
+                }
+                parts.push(format!("{k}={enc}"));
+            }
+        }
+    }
+    if !subjects.is_empty() {
+        parts.push(format!("subject={}", percent_encode(&subjects.join(","))));
+    }
+    (format!("https://archive.org/upload/?{}", parts.join("&")), description_left_out)
+}
+
 /// The usual LMA identifier: `abbrdate.source.taper.format`, e.g.
 /// `gd1977-05-08.sbd.miller.flac16`. Empty parts are left out.
 pub fn suggest_identifier(abbr: &str, date: Option<ShowDate>, parts: &[&str]) -> String {
@@ -1731,6 +1767,20 @@ mod tests {
         assert_eq!(page.unwrap(), "https://archive.org/details/kings-x-2024-09-20");
         assert!(later.unwrap().contains("no such item yet"));
         server.join().unwrap();
+    }
+
+    #[test]
+    fn opens_the_web_uploader_with_the_details() {
+        let (url, left_out) = web_uploader_url(&ts_item());
+        assert!(url.starts_with("https://archive.org/upload/?identifier=kings-x-2024-09-20&"), "{url}");
+        assert!(url.contains("&title=King%27s%20X%20Live%20at%20The%20Vault%20on%202024-09-20"), "{url}");
+        assert!(url.contains("&creator=King%27s%20X") && url.contains("&date=2024-09-20"), "{url}");
+        assert!(url.ends_with("&subject=taperssection%2CLive%20concert"), "{url}");
+        assert!(url.contains("&description=King%27s%20X%0A2024-09-20"), "{url}");
+        assert!(!url.contains("collection") && !url.contains("mediatype"), "{url}");
+        assert!(!left_out);
+        let (url, left_out) = web_uploader_url(&Item { info_text: long_info(), ..ts_item() });
+        assert!(left_out && !url.contains("description="), "{url}");
     }
 
     #[test]

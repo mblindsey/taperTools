@@ -76,6 +76,8 @@ pub(crate) struct UploadState {
     scan: Option<Scan>,
     /// The folder's info file, from that look.
     info_txt: Option<String>,
+    /// What to do in archive.org's web uploader, once opened.
+    web_note: String,
     /// Copy: where to, and whether to replace files already there.
     dest: Option<PathBuf>,
     overwrite: bool,
@@ -658,8 +660,12 @@ impl App {
                 Err(e) => problems.push(e.clone()),
             }
         }
+        // archive.org's own web uploader (Taper's Section) needs no keys:
+        // every other check applies to it.
+        let web_ready = problems.is_empty() && folder.is_some();
+        const NO_KEYS: &str = "Enter your archive.org access and secret keys.";
         if !self.upload.keys.complete() {
-            problems.push("Enter your archive.org access and secret keys.".into());
+            problems.push(NO_KEYS.into());
         }
         if folder.is_none() {
             problems.push("Choose the show folder.".into());
@@ -693,6 +699,29 @@ impl App {
             if ui.add_enabled(ready, egui::Button::new("Upload to archive.org")).help("upload.lma_run").clicked() {
                 self.start_lma_upload(ctx);
             }
+            if ts {
+                let web_ready = web_ready && problems.iter().all(|p| p == NO_KEYS) && all_confirmed && !self.busy();
+                if ui
+                    .add_enabled(web_ready, egui::Button::new("Open archive.org's uploader"))
+                    .help("upload.web_uploader")
+                    .clicked()
+                {
+                    let (url, description_left_out) = lma::web_uploader_url(&item);
+                    ctx.open_url(egui::OpenUrl::new_tab(url));
+                    self.upload.confirmed.clear();
+                    self.upload.web_note = if description_left_out {
+                        ctx.copy_text(item.info_text.clone());
+                        "archive.org's uploader is open with the details filled in. Drop the folder's files on it, \
+                         paste the info file (copied to the clipboard) into Description, check the details and \
+                         click Upload and Create Your Item."
+                            .into()
+                    } else {
+                        "archive.org's uploader is open with the details filled in. Drop the folder's files on it, \
+                         check the details and click Upload and Create Your Item."
+                            .into()
+                    };
+                }
+            }
             // Changing an uploaded item's details goes through the same
             // checks and confirmations as uploading it.
             if ui
@@ -712,6 +741,9 @@ impl App {
                 }
             }
         });
+        if ts && !self.upload.web_note.is_empty() {
+            ui.weak(&self.upload.web_note);
+        }
     }
 
     fn start_lma_upload(&mut self, ctx: &egui::Context) {

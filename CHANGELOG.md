@@ -59,6 +59,11 @@ Section" (`tsupload.pdf` in archive.org's `lmaupload` item).
 - An item that went up without the `taperssection` subject can't be moved
   by the LMA's admins: **Update details on archive.org** now adds it,
   keeping the item's other subjects.
+- New: **Open archive.org's uploader** (Taper's Section only) opens
+  archive.org's own web uploader, the way the guide uploads, with the
+  identifier, title, creator, date, subjects and details filled in, so a
+  show can go up without S3 keys. A long info file is copied to the
+  clipboard to paste into Description.
 - The log and the user guide say where to write (`LMA@archive.org`) to
   have earlier Community Audio uploads moved, or with questions.
 

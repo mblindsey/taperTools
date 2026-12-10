@@ -228,6 +228,22 @@ The identifier (the end of the item's address) is checked and suggested as
 for the LMA. As there, it can't be changed after uploading, but the title
 can be, from your item's page on archive.org.
 
+#### Uploading in your browser instead {#web-uploader}
+
+The archive's guide uploads with archive.org's own web uploader (the green
+**Upload Files** button). **Open archive.org's uploader**, shown for the
+Taper's Section next to **Upload to archive.org**, does the same without S3
+keys: once the checks pass and the boxes are ticked, it opens
+archive.org's uploader in your browser with the identifier (the page URL),
+title, creator, date, subjects (`taperssection` and `Live concert`) and the
+show's details already filled in, as archive.org lets uploaders preset
+them ([archive.org's blog](https://blog.archive.org/2013/02/08/presetting-metadata-with-the-new-beta-uploader/)).
+The collection is left at the uploader's own choice, Community Audio.
+Drop the folder's files on the page, check the details, and click
+**Upload and Create Your Item**. An info file too long to fit in the
+page's address is copied to the clipboard instead: paste it into
+**Description**, as the guide says.
+
 If an item went up without the `taperssection` subject, the admins can't
 find it: click [Update details on archive.org](#update-details), which
 adds it. To have shows you uploaded to Community Audio earlier moved into
@@ -235,7 +251,7 @@ the Taper's Section, or for any other question, write to
 `LMA@archive.org` with your archive.org username and account email (and
 the item's address, for a question about one item).
 
-![The Upload tab set to the Taper's Section: the band checked as not on the Live Music Archive, the link to its taping policy, the identifier, and the four statements to confirm](images/upload-tapers-section.png)
+![The Upload tab set to the Taper's Section: the band checked as not on the Live Music Archive, the link to its taping policy, the identifier, reminders about untagged tracks and fingerprints, the four statements to confirm, and the buttons to upload with your keys or open archive.org's own uploader](images/upload-tapers-section.png)
 
 ### Your archive.org keys {#archive-keys}
 
