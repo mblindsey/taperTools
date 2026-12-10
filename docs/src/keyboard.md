@@ -13,7 +13,7 @@ These work when you're not typing in a box.
 
 | Key | Does |
 | --- | --- |
-| Space | Play / pause |
+| Space | Play / stop (with **Return on stop** on, the playhead goes back to where you started playing) |
 | S (or M) | Add a split at the playhead, also while playing |
 | P | Play from just before the selected split (or the suggested split you're on) |
 | Enter | Accept the suggested split you're on (Find gaps) |
@@ -24,8 +24,10 @@ These work when you're not typing in a box.
 | Delete or Backspace | Delete the selected split |
 | [ / ] | Trim the show's start / end at the playhead |
 | Left / Right arrow | Move the playhead, or nudge the selected split by one CD frame (Shift: one second) |
-| Home / End | Go to the start / end |
+| Option+Left / Right (Alt+Left / Right off a Mac) | Go to the previous / next split, and select it; also while playing |
+| Home / End, or Cmd+Left / Right (Ctrl+Left / Right off a Mac) | Go to the start / end of the show (the trims, when it's trimmed); press again for the start / end of the recording |
 | + or = | Zoom in |
 | - | Zoom out |
 | Mouse wheel | Zoom in and out |
+| Drag the playhead | Scrub: hear the audio follow the drag, at its speed and in its direction (with **Scrub** on) |
 | Double-click the waveform | Add a split (on a trim bracket or fade square: clear it) |

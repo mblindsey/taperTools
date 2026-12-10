@@ -38,11 +38,26 @@ pub(crate) struct RenderState {
     pub overwrite: bool,
     /// Keep recorder metadata in WAV output too (Broadcast WAV).
     pub bwf_wav: bool,
+    /// Render only the tracks in `picked`, not all of them. Not saved in
+    /// projects: a project always renders the whole show.
+    pub pick: bool,
+    /// The tracks picked, by where they start (the split's frame), so a
+    /// pick follows its track when splits are added or removed elsewhere.
+    pub picked: std::collections::BTreeSet<u64>,
 }
 
 /// The bit depths offered, as kept in settings and projects ("32" is
 /// integer, "32f" floating point).
 pub(crate) const BIT_DEPTHS: [&str; 4] = ["16", "24", "32", "32f"];
+
+/// A bit depth from `BIT_DEPTHS` as (bits, float), as
+/// `OutputFormat::bit_depths` lists them.
+fn bits_of(b: &str) -> (u16, bool) {
+    match b.strip_suffix('f') {
+        Some(n) => (n.parse().unwrap_or(0), true),
+        None => (b.parse().unwrap_or(0), false),
+    }
+}
 
 /// How a bit depth setting reads in a list: "16-bit", "32-bit integer",
 /// "32-bit float", or "as recorded" for "same". 32-bit is spelled out
@@ -176,6 +191,7 @@ impl App {
                 if tracks.len() == 1 { "" } else { "s" },
                 self.processing_summary()
             ));
+            self.pick_tracks(ui, &tracks);
 
             ui.separator();
             help::section(ui, "File format", "render.format");
@@ -215,37 +231,59 @@ impl App {
                     }
                     _ => {}
                 }
-                ui.label("Bit depth").help("render.bits");
-                egui::ComboBox::from_id_salt("render-bits")
-                    .selected_text(bits_label(&r.bits))
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut r.bits, "same".to_string(), bits_label("same"));
-                        for b in BIT_DEPTHS {
-                            ui.selectable_value(&mut r.bits, b.to_string(), bits_label(b));
-                        }
-                    })
-                    .response
-                    .help("render.bits");
-                ui.end_row();
-                ui.label("Sample rate").help("render.rate");
-                rate_combo(ui, "render-rate", &mut r.rate, true).help("render.rate");
-                ui.end_row();
-                ui.label("Dither").help("render.dither");
-                egui::ComboBox::from_id_salt("render-dither")
-                    .selected_text(r.dither.name())
-                    .show_ui(ui, |ui| {
-                        for d in Dither::ALL {
-                            ui.selectable_value(&mut r.dither, d, d.name());
-                        }
-                    })
-                    .response
-                    .help("render.dither");
-                ui.end_row();
+                // Only the settings that apply to the format are shown. The
+                // rest keep their values for going back to a format they
+                // apply to, and take no effect meanwhile (see
+                // `RenderSettings::sample`, `rate` and `dither`): lossy
+                // encoders take the audio as float, so they have no bit depth
+                // or dither, and Opus always runs at 48 kHz.
+                let depths = r.format.bit_depths();
+                if !depths.is_empty() {
+                    ui.label("Bit depth").help("render.bits");
+                    egui::ComboBox::from_id_salt("render-bits")
+                        .selected_text(bits_label(&r.bits))
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut r.bits, "same".to_string(), bits_label("same"));
+                            for b in BIT_DEPTHS.into_iter().filter(|b| depths.contains(&bits_of(b))) {
+                                ui.selectable_value(&mut r.bits, b.to_string(), bits_label(b));
+                            }
+                        })
+                        .response
+                        .help("render.bits");
+                    ui.end_row();
+                }
+                if r.format.has_rate_choice() {
+                    ui.label("Sample rate").help("render.rate");
+                    rate_combo(ui, "render-rate", &mut r.rate, true).help("render.rate");
+                    ui.end_row();
+                }
+                if !depths.is_empty() {
+                    ui.label("Dither").help("render.dither");
+                    egui::ComboBox::from_id_salt("render-dither")
+                        .selected_text(r.dither.name())
+                        .show_ui(ui, |ui| {
+                            for d in Dither::ALL {
+                                ui.selectable_value(&mut r.dither, d, d.name());
+                            }
+                        })
+                        .response
+                        .help("render.dither");
+                    ui.end_row();
+                }
             });
-            ui.weak(
-                "16-bit / 44.1 kHz is CD audio: splits land on CD sector boundaries. Dither applies when going to \
-                 fewer bits; \"shaped\" pushes its noise above 15 kHz.",
-            );
+            if r.format.is_lossy() {
+                ui.weak(format!(
+                    "{} is lossy, for listening copies: the encoder takes the audio at full precision, so there's no \
+                     bit depth or dither to choose{}.",
+                    r.format.label(),
+                    if r.format.has_rate_choice() { "" } else { ", and Opus always runs at 48 kHz" }
+                ));
+            } else {
+                ui.weak(
+                    "16-bit / 44.1 kHz is CD audio: splits land on CD sector boundaries. Dither applies when going to \
+                     fewer bits; \"shaped\" pushes its noise above 15 kHz.",
+                );
+            }
 
             ui.separator();
             help::section(ui, "Where and what", "render.output");
@@ -365,9 +403,14 @@ impl App {
             }
             let r = &mut self.render;
             ui.horizontal_wrapped(|ui| {
-                ui.checkbox(&mut r.tags, "Write tags from Show info").help("render.tags");
-                ui.add_enabled(r.format == OutputFormat::Flac, egui::Checkbox::new(&mut r.ffp, ".ffp"))
-                    .help("render.ffp");
+                // Like the format's settings above, a box that doesn't apply
+                // is hidden, keeping its tick for a format it applies to.
+                if r.format.holds_tags() {
+                    ui.checkbox(&mut r.tags, "Write tags from Show info").help("render.tags");
+                }
+                if r.format == OutputFormat::Flac {
+                    ui.checkbox(&mut r.ffp, ".ffp").help("render.ffp");
+                }
                 ui.checkbox(&mut r.md5, ".md5").help("render.md5");
                 ui.checkbox(&mut r.info, "Info file").help("render.info");
                 ui.checkbox(&mut r.cue, "Cue sheet").help("render.cue");
@@ -379,6 +422,66 @@ impl App {
                 }
             });
         });
+    }
+
+    /// "All tracks" or "Only the tracks I pick", and with the latter, the
+    /// show's tracks to tick: number, title, length, set and file name.
+    fn pick_tracks(&mut self, ui: &mut egui::Ui, tracks: &[shared::PlannedTrack]) {
+        let n = tracks.len();
+        ui.horizontal(|ui| {
+            ui.label("Render").help("render.pick");
+            let all = if n == 1 { "The track".to_string() } else { format!("All {n} tracks") };
+            ui.radio_value(&mut self.render.pick, false, all).help("render.pick");
+            ui.radio_value(&mut self.render.pick, true, "Only the tracks I pick").help("render.pick");
+        });
+        if !self.render.pick {
+            return;
+        }
+        // A pick whose split was moved or deleted is dropped.
+        let starts: Vec<u64> = self.editor.marks.iter().map(|m| m.frame).collect();
+        self.render.picked.retain(|f| starts.contains(f));
+        let dests = self.render_folder().map(|f| self.planned_dests(&f)).unwrap_or_default();
+        let picked = &mut self.render.picked;
+        ui.horizontal(|ui| {
+            if ui.button("All").help("render.pick").clicked() {
+                picked.extend(starts.iter().copied());
+            }
+            if ui.button("None").help("render.pick").clicked() {
+                picked.clear();
+            }
+            ui.weak(format!("{} of {n} picked", picked.len()));
+        });
+        let mut last_set = None;
+        egui::ScrollArea::vertical().id_salt("render-pick-list").max_height(260.0).show(ui, |ui| {
+            egui::Grid::new("render-pick").num_columns(4).striped(true).spacing([16.0, 4.0]).show(ui, |ui| {
+                for (i, (t, start)) in tracks.iter().zip(&starts).enumerate() {
+                    let mut on = picked.contains(start);
+                    let title = if t.title.trim().is_empty() { "(no title)" } else { t.title.trim() };
+                    if ui.checkbox(&mut on, format!("{:02}  {title}", i + 1)).help("render.pick").changed() {
+                        if on {
+                            picked.insert(*start);
+                        } else {
+                            picked.remove(start);
+                        }
+                    }
+                    ui.monospace(taper_core::infofile::length(t.seconds));
+                    // The set, where it changes.
+                    let set = t.set.trim();
+                    ui.weak(if last_set != Some(set) { set } else { "" });
+                    last_set = Some(set);
+                    let file = dests.get(i).and_then(|d| d.file_name()).map(|f| f.to_string_lossy().into_owned());
+                    ui.weak(file.unwrap_or_default());
+                    ui.end_row();
+                }
+            });
+        });
+    }
+
+    /// The tracks to write, by their place in the show (`None` for all).
+    fn picked_tracks(&self, marks: &[shared::Mark]) -> Option<Vec<usize>> {
+        self.render.pick.then(|| {
+            marks.iter().enumerate().filter(|(_, m)| self.render.picked.contains(&m.frame)).map(|(i, _)| i).collect()
+        })
     }
 
     fn processing_summary(&self) -> String {
@@ -422,13 +525,13 @@ impl App {
     /// The track files Render will write into `folder`, from the name
     /// patterns, the show's sets and discs and the splits' titles.
     fn planned_dests(&self, folder: &std::path::Path) -> Vec<PathBuf> {
-        let info = self.show.info(self.current_profile(), &self.editor.planned_tracks(), None, None);
+        let info = self.show.info(self.current_profile(), &self.editor.planned_tracks(), Default::default());
         let tracks = shared::track_parts(&self.render.naming, &info);
         shared::track_paths(folder, &self.render.naming, &self.name_parts(), &tracks, self.render.format)
     }
 
     /// Why Render can't run now, if it can't.
-    fn render_problem(&self) -> Option<String> {
+    pub(crate) fn render_problem(&self) -> Option<String> {
         if let Err(e) = self.process_options() {
             return Some(format!("Editor: {e}"));
         }
@@ -439,14 +542,14 @@ impl App {
             return Some("The recording isn't open in the Editor (see the Editor tab for why).".into());
         }
         let fmt = self.planned_output_format()?;
-        if fmt.float && !self.render.format.holds_float() {
-            return Some(format!("{} can't hold 32-bit float audio: pick 16 or 24 bits", self.render.format.label()));
+        if let Some(e) = SavedRender::from(&self.render).depth_problem(fmt) {
+            return Some(e);
         }
         if self.editor.planned_tracks().len() > 99 && fmt.is_cd_quality() {
             return Some("A CD holds at most 99 tracks.".into());
         }
         if self.render.info && self.show.style.discs && !self.show.allow_overfull {
-            let info = self.show.info(self.current_profile(), &self.editor.planned_tracks(), None, None);
+            let info = self.show.info(self.current_profile(), &self.editor.planned_tracks(), Default::default());
             if let Some((d, f)) = info.overfull_discs().first() {
                 return Some(format!(
                     "Disc {d} runs {} and won't fit on a {}-minute CD-R: move a disc break on Show info, or tick \"Allow discs that are too long\" there.",
@@ -460,9 +563,15 @@ impl App {
                 return Some(e.clone());
             }
         }
+        let only = self.picked_tracks(&self.editor.marks);
+        if only.as_ref().is_some_and(Vec::is_empty) {
+            return Some("No tracks picked: tick the ones to render, or choose all of them.".into());
+        }
         if !self.render.overwrite {
             let folder = self.render_folder()?;
-            if let Some(there) = self.planned_dests(&folder).iter().find(|d| d.exists()) {
+            let dests = self.planned_dests(&folder);
+            let mut writes = dests.iter().enumerate().filter(|(i, _)| only.as_ref().map_or(true, |o| o.contains(i)));
+            if let Some((_, there)) = writes.find(|(_, d)| d.exists()) {
                 return Some(format!(
                     "{} is already in the output folder: tick \"Replace files already there\" or choose another folder.",
                     there.file_name().unwrap_or_default().to_string_lossy()
@@ -481,6 +590,7 @@ impl App {
         }
         self.capture_plugin_states();
         let project = self.project(None);
+        let only = self.picked_tracks(&project.marks());
         let profile = self.current_profile().cloned();
         self.start(ctx, "Render", move |r| {
             // Progress counts frames at the output rate: the window shows
@@ -492,9 +602,10 @@ impl App {
                 .map_or(0, |f| f.sample_rate);
             let tracks = project.marks().len();
             let mut last = None;
-            let res = shared::render(
+            let res = shared::render_tracks(
                 &project,
                 profile.as_ref(),
+                only.as_deref(),
                 |n| match n {
                     Note::Step(m) => r.line(m),
                     Note::Done(m) => r.line(format!("OK      {m}")),
@@ -510,6 +621,7 @@ impl App {
                         r.stage(match phase {
                             Phase::Measuring => "Measuring levels (pass 1 of 2)".to_string(),
                             Phase::Writing(i) => format!("Writing track {} of {tracks}", i + 1),
+                            Phase::Passing(i) => format!("Passing track {} of {tracks} (not picked)", i + 1),
                         });
                     }
                     if rate > 0 {

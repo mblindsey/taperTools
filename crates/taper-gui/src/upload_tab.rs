@@ -163,7 +163,7 @@ impl App {
 
     /// The archive.org item these details make.
     pub(crate) fn lma_item(&self) -> lma::Item {
-        let info = self.show.info(self.current_profile(), &[], None, None);
+        let info = self.show.info(self.current_profile(), &[], Default::default());
         let runtime = self.upload.scan.as_ref().map(|s| s.3.clone()).unwrap_or_default();
         // The LMA check holds only for the artist it was made for.
         let lma_check = match &self.upload.lma_check {
@@ -209,7 +209,7 @@ impl App {
 
     /// The identifier the show's details suggest.
     fn suggested_identifier(&self) -> String {
-        let info = self.show.info(self.current_profile(), &[], None, None);
+        let info = self.show.info(self.current_profile(), &[], Default::default());
         let abbr = if self.upload.abbr.trim().is_empty() {
             let band = info.artist.clone().unwrap_or_default();
             taper_core::bands::resolve_offline(&self.store, &band)
@@ -348,7 +348,7 @@ impl App {
         if *checked_for != band {
             return None;
         }
-        let date = self.show.info(self.current_profile(), &[], None, None).date?;
+        let date = self.show.info(self.current_profile(), &[], Default::default()).date?;
         let collection = match (self.upload.destination, check) {
             (Destination::Lma, LmaCheck::OnLma(c)) if *c == self.upload.collection => c.clone(),
             (Destination::TapersSection, LmaCheck::NotOnLma) => String::new(),

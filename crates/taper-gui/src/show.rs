@@ -8,8 +8,9 @@ use std::sync::mpsc::{channel, Receiver};
 
 use super::*;
 use taper_core::infofile::{self, HeaderStyle, InfoStyle, Numbering, ShowInfo, TimePrecision, TimeStyle, TrackLabel};
+use taper_core::infolines::Source;
 use taper_core::online::Setlist;
-use taper_core::project::{PlannedTrack, Show as SavedShow};
+use taper_core::project::{Generated, PlannedTrack, Recording, Show as SavedShow};
 
 /// A setlist found online, or why not.
 type Lookup = Result<Setlist, String>;
@@ -97,8 +98,8 @@ pub(crate) struct ShowState {
     pub info_base: String,
     /// Render even when a disc is over-full.
     pub allow_overfull: bool,
-    /// The recording's format line, read once per file.
-    recorded: Option<(PathBuf, Option<String>)>,
+    /// How the recording was recorded, read from its files once.
+    recorded_from: Option<(Recording, Option<Source>)>,
     /// "Edit by hand" was unticked: asking before the edits go.
     pub confirm_drop: bool,
     rx: Option<Receiver<Lookup>>,
@@ -133,11 +134,6 @@ fn recorder_note(m: &taper_core::bwf::RecorderMeta) -> Option<String> {
         c.make_ascii_uppercase();
     }
     Some(s)
-}
-
-fn opt(v: &str) -> Option<String> {
-    let t = v.trim();
-    (!t.is_empty()).then(|| t.to_string())
 }
 
 impl ShowState {
@@ -181,14 +177,13 @@ impl ShowState {
         out.join("\n")
     }
 
-    /// The recording's format line ("WAV, 32-bit float / 48 kHz, 6
-    /// channels (polyphonic)"), read from its header once.
-    pub fn recorded_format(&mut self, first: Option<&Path>) -> Option<String> {
-        let first = first?;
-        if self.recorded.as_ref().map(|(p, _)| p.as_path()) != Some(first) {
-            self.recorded = Some((first.to_path_buf(), infofile::recorded_format(first)));
+    /// How the recording was recorded (the poly WAV and ISO tracks used,
+    /// see [`Source::read`]), read from its files once.
+    pub fn recorded_from(&mut self, rec: &Recording) -> Option<Source> {
+        if self.recorded_from.as_ref().map(|(r, _)| r) != Some(rec) {
+            self.recorded_from = Some((rec.clone(), Source::read(rec)));
         }
-        self.recorded.as_ref().and_then(|(_, f)| f.clone())
+        self.recorded_from.as_ref().and_then(|(_, s)| s.clone())
     }
 
     /// Turn segue marks on or off in a setlist that hasn't been edited.
@@ -454,10 +449,9 @@ impl ShowState {
         &self,
         profile: Option<&taper_core::profile::Profile>,
         tracks: &[PlannedTrack],
-        recorded: Option<String>,
-        seeded: Option<String>,
+        generated: Generated,
     ) -> ShowInfo {
-        SavedShow::from(self).info(profile, tracks, recorded, seeded)
+        SavedShow::from(self).info(profile, tracks, generated)
     }
 }
 
@@ -491,9 +485,7 @@ impl App {
              Empty fields are left out, so fill in what you know.",
         );
         self.show.poll_setlist();
-        let first = self.editor.recording().first().cloned();
-        let recorded = self.show.recorded_format(first.as_deref());
-        let seeded = self.render.format_line(self.planned_output_format());
+        let generated = self.generated_lines();
         egui::ScrollArea::vertical().id_salt("show").auto_shrink(false).show(ui, |ui| {
             help::section(ui, "Taper profile", "show.profile");
             ui.horizontal(|ui| {
@@ -610,7 +602,32 @@ impl App {
                     .help("show.date");
                 ui.end_row();
                 field(ui, "Venue", "show.venue", &mut s.venue);
-                field(ui, "City", "show.city", &mut s.city);
+                // archive.org's `coverage`: "City, ST" in the US and Canada,
+                // "City, Country" elsewhere (see taper_core::place).
+                ui.label("City").help("show.city");
+                ui.vertical(|ui| {
+                    let r = ui.add(
+                        egui::TextEdit::singleline(&mut s.city)
+                            .hint_text("City, ST (US, Canada) or City, Country")
+                            .desired_width(f32::INFINITY),
+                    );
+                    // Not while it's being typed in, so "Ithaca, " isn't
+                    // taken for a finished entry.
+                    let typing = r.has_focus();
+                    r.help("show.city");
+                    let better = if typing { None } else { taper_core::place::suggest(&s.city) };
+                    if let Some(better) = better {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.weak("archive.org writes it");
+                            if ui.button(format!("Use “{better}”")).help("show.city").clicked() {
+                                s.city = better;
+                            }
+                        });
+                    } else if !typing && taper_core::place::lacks_region(&s.city) {
+                        ui.weak("Add the state or province (US, Canada) or the country: Ithaca, NY or London, England");
+                    }
+                });
+                ui.end_row();
                 ui.label("Album title").help("show.album");
                 let album_hint = format!("{} {}", s.date.trim(), s.venue.trim());
                 ui.add(
@@ -637,8 +654,8 @@ impl App {
                     (location_label.as_str(), "show.location", &mut s.mic_location, Some("SBD cage, FOB 20 ft...".into())),
                     (taper_label.as_str(), "show.taper", &mut s.taper, p.map(|p| hint(&p.taper))),
                     (transfer_label.as_str(), "show.transfer", &mut s.transfer, p.map(|p| hint(&p.transfer))),
-                    (recorded_label.as_str(), "show.recorded", &mut s.format_recorded, recorded.clone()),
-                    (seeded_label.as_str(), "show.seeded", &mut s.format_seeded, seeded.clone()),
+                    (recorded_label.as_str(), "show.recorded", &mut s.format_recorded, generated.recorded.clone()),
+                    (seeded_label.as_str(), "show.seeded", &mut s.format_seeded, generated.seeded.clone()),
                 ] {
                     ui.label(label).help(key);
                     ui.add(egui::TextEdit::singleline(v).hint_text(h.unwrap_or_default()).desired_width(f32::INFINITY))
@@ -819,13 +836,13 @@ impl App {
             }
 
             ui.separator();
-            self.tracks_section(ui, recorded.clone(), seeded.clone());
+            self.tracks_section(ui, generated.clone());
 
             ui.separator();
             self.style_section(ui);
 
             ui.separator();
-            self.preview_section(ui, recorded, seeded);
+            self.preview_section(ui, generated);
         });
     }
 
@@ -834,7 +851,7 @@ impl App {
     fn cursor_note(&self) -> Option<String> {
         let (i, secs) = self.editor.cursor_in_track()?;
         let tracks = self.editor.planned_tracks();
-        let info = self.show.info(self.current_profile(), &tracks, None, None);
+        let info = self.show.info(self.current_profile(), &tracks, Default::default());
         let discs = info.discs();
         let n = match discs.get(i).copied().flatten() {
             Some(d) => {
@@ -851,11 +868,11 @@ impl App {
 
     /// The track list: each split's set and disc break, and the discs'
     /// lengths.
-    fn tracks_section(&mut self, ui: &mut egui::Ui, recorded: Option<String>, seeded: Option<String>) {
+    fn tracks_section(&mut self, ui: &mut egui::Ui, generated: Generated) {
         help::section(ui, "Tracks", "show.tracks");
         ui.weak("One line per split in the Editor, as the info file lists them. Titles are edited in the Editor's split list.");
         let planned = self.editor.planned_tracks();
-        let info = self.show.info(self.current_profile(), &planned, recorded, seeded);
+        let info = self.show.info(self.current_profile(), &planned, generated);
         ui.horizontal_wrapped(|ui| {
             ui.checkbox(&mut self.show.style.discs, "Lay the show out on discs").help("show.discs");
             if self.show.style.discs {
@@ -1072,9 +1089,17 @@ impl App {
     }
 
     /// The info file, as Render would write it, or as edited by hand.
-    fn preview_section(&mut self, ui: &mut egui::Ui, recorded: Option<String>, seeded: Option<String>) {
+    fn preview_section(&mut self, ui: &mut egui::Ui, lines: Generated) {
         help::section(ui, "Info file preview", "show.preview");
-        let generated = self.info_preview_with(recorded, seeded);
+        let generated = self.info_preview_with(lines);
+        // Generated lines (Recorded @, Seeded @) the taper
+        // hasn't changed follow the settings; changed ones stay as typed.
+        if self.show.info_text.is_some() {
+            let mut saved = SavedShow::from(&self.show);
+            saved.catch_up_generated(&generated);
+            self.show.info_text = saved.info_text;
+            self.show.info_base = saved.info_base;
+        }
         let mut by_hand = self.show.info_text.is_some();
         ui.horizontal(|ui| {
             if ui.checkbox(&mut by_hand, "Edit by hand").help("show.edit_by_hand").changed() {
@@ -1167,15 +1192,26 @@ impl App {
 
     /// The info file as Render would make it now (hand edits aside).
     pub(crate) fn info_preview(&mut self) -> String {
-        let first = self.editor.recording().first().cloned();
-        let recorded = self.show.recorded_format(first.as_deref());
-        let seeded = self.render.format_line(self.planned_output_format());
-        self.info_preview_with(recorded, seeded)
+        let lines = self.generated_lines();
+        self.info_preview_with(lines)
     }
 
-    fn info_preview_with(&self, recorded: Option<String>, seeded: Option<String>) -> String {
+    /// The info file's Recorded @ and Seeded @ lines, made from
+    /// the recording, the Editor and Render's settings as they are now.
+    pub(crate) fn generated_lines(&mut self) -> Generated {
+        let rec = self.editor.recording().clone();
+        let source = self.show.recorded_from(&rec);
+        let out = self.planned_output_format();
+        let p = self.project(None);
+        Generated {
+            recorded: source.as_ref().map(|s| s.recorded_line(&p.processing)),
+            seeded: self.render.format_line(out),
+        }
+    }
+
+    fn info_preview_with(&self, lines: Generated) -> String {
         let tracks = self.editor.planned_tracks();
-        let mut info = self.show.info(self.current_profile(), &tracks, recorded, seeded);
+        let mut info = self.show.info(self.current_profile(), &tracks, lines);
         if self.show.style.seed_notes {
             info.seed_notes = self.project(None).seed_notes(self.planned_output_format());
             info.seed_notes.push("Sector boundaries: checked when Render writes the files".into());
@@ -1202,41 +1238,38 @@ impl App {
             }
         });
         let p = &mut self.profile_edit;
-        let o = |v: &mut Option<String>| v.get_or_insert_with(String::new).clone();
-        let mut taper = o(&mut p.taper);
-        let mut email = o(&mut p.email);
-        let mut source = o(&mut p.source);
-        let mut lineage = o(&mut p.lineage);
-        let mut transfer = o(&mut p.transfer);
-        let mut notes = o(&mut p.notes);
-        let mut extra = o(&mut p.extra_lines);
-        let mut key = o(&mut p.setlistfm_key);
-        let mut pnet_key = o(&mut p.phishnet_key);
-        let mut folder_tags = p.folder_tags.join(",");
+        // The boxes edit the profile's own text, untidied, so a space or
+        // comma typed at the end stays put; "Save profile" tidies it.
+        fn o(v: &mut Option<String>) -> &mut String {
+            v.get_or_insert_with(String::new)
+        }
         egui::Grid::new("prof").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
             field(ui, "Profile name", "profiles.name", &mut p.name);
-            field(ui, "Taper (name or handle)", "profiles.taper", &mut taper);
-            field(ui, "Email (optional)", "profiles.email", &mut email);
-            field(ui, "Source (recording chain)", "profiles.source", &mut source);
-            field(ui, "Lineage (transfer chain)", "profiles.lineage", &mut lineage);
-            field(ui, "Transfer by", "profiles.transfer", &mut transfer);
-            field(ui, "Notes", "profiles.notes", &mut notes);
+            field(ui, "Taper (name or handle)", "profiles.taper", o(&mut p.taper));
+            field(ui, "Email (optional)", "profiles.email", o(&mut p.email));
+            field(ui, "Source (recording chain)", "profiles.source", o(&mut p.source));
+            field(ui, "Lineage (transfer chain)", "profiles.lineage", o(&mut p.lineage));
+            field(ui, "Transfer by", "profiles.transfer", o(&mut p.transfer));
+            field(ui, "Notes", "profiles.notes", o(&mut p.notes));
             ui.label("Extra lines").help("profiles.extra_lines");
             ui.add(
-                egui::TextEdit::multiline(&mut extra)
+                egui::TextEdit::multiline(o(&mut p.extra_lines))
                     .hint_text("Lines under every info file's header: a team name, or Key: value")
                     .desired_rows(2)
                     .desired_width(f32::INFINITY),
             )
             .help("profiles.extra_lines");
             ui.end_row();
-            field(ui, "Folder tags (e.g. aud,schoeps)", "profiles.folder_tags", &mut folder_tags);
+            ui.label("Folder tags (e.g. aud,schoeps)").help("profiles.folder_tags");
+            crate::list_edit(ui, "profile-folder-tags", &mut p.folder_tags, ",", "aud,schoeps", f32::INFINITY)
+                .help("profiles.folder_tags");
+            ui.end_row();
             ui.label("setlist.fm API key").help("profiles.setlistfm_key");
-            ui.add(egui::TextEdit::singleline(&mut key).password(true).desired_width(f32::INFINITY))
+            ui.add(egui::TextEdit::singleline(o(&mut p.setlistfm_key)).password(true).desired_width(f32::INFINITY))
                 .help("profiles.setlistfm_key");
             ui.end_row();
             ui.label("phish.net API key").help("profiles.phishnet_key");
-            ui.add(egui::TextEdit::singleline(&mut pnet_key).password(true).desired_width(f32::INFINITY))
+            ui.add(egui::TextEdit::singleline(o(&mut p.phishnet_key)).password(true).desired_width(f32::INFINITY))
                 .help("profiles.phishnet_key");
             ui.end_row();
         });
@@ -1244,18 +1277,9 @@ impl App {
             ui.hyperlink_to("Get a free setlist.fm API key", "https://api.setlist.fm");
             ui.hyperlink_to("Get a free phish.net API key", "https://api.phish.net/keys");
         });
-        p.taper = opt(&taper);
-        p.email = opt(&email);
-        p.source = opt(&source);
-        p.lineage = opt(&lineage);
-        p.transfer = opt(&transfer);
-        p.notes = opt(&notes);
-        p.extra_lines = (!extra.trim().is_empty()).then(|| extra.trim_end().to_string());
-        p.setlistfm_key = opt(&key);
-        p.phishnet_key = opt(&pnet_key);
-        p.folder_tags = folder_tags.split(',').map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect();
         ui.horizontal(|ui| {
             if ui.button("Save profile").help("profiles.save").clicked() && !self.profile_edit.name.trim().is_empty() {
+                self.profile_edit = self.profile_edit.tidied();
                 self.store.upsert(self.profile_edit.clone());
                 if self.store.profiles.len() == 1 {
                     self.store.default = Some(self.profile_edit.name.clone());

@@ -275,16 +275,11 @@ fn source_ui(ui: &mut egui::Ui, s: &mut UserSource, i: usize) -> bool {
             c
         }
         changed |= line(ui, "Name", "show.sources_add", &mut s.name, "Everyday Companion");
-        let mut artists = s.artists.join(", ");
         ui.label("Artists").help("show.sources_artists");
-        if ui
-            .add(egui::TextEdit::singleline(&mut artists).hint_text("empty: any artist").desired_width(420.0))
-            .help("show.sources_artists")
-            .changed()
-        {
-            s.artists = artists.split([',', ';']).map(str::trim).filter(|a| !a.is_empty()).map(String::from).collect();
-            changed = true;
-        }
+        let before = s.artists.clone();
+        crate::list_edit(ui, &format!("user-source-artists-{i}"), &mut s.artists, ", ", "empty: any artist", 420.0)
+            .help("show.sources_artists");
+        changed |= s.artists != before;
         ui.end_row();
         ui.label("Kind").help("show.sources_kind");
         egui::ComboBox::from_id_salt(("user-source-kind", i)).selected_text(kind_label(s.kind)).show_ui(ui, |ui| {

@@ -24,6 +24,9 @@ pub enum Phase {
     Measuring,
     /// Writing output track `n` (0-based).
     Writing(usize),
+    /// Going through track `n` (0-based), which isn't one of the tracks
+    /// picked to write (see [`Edit::only`]).
+    Passing(usize),
 }
 
 /// One track written.
@@ -62,6 +65,12 @@ pub struct Edit {
     /// track past the end of the list has none). These are on top of the
     /// show's fades, and use the same curve.
     pub fades: Vec<(f64, f64)>,
+    /// Write only these tracks (0-based, in any order); `None` writes them
+    /// all. The tracks before the last picked one are still read and
+    /// processed, not written, so each picked track comes out exactly as
+    /// it does from a whole render: the same gain, the same plugin and EQ
+    /// state, the same dither.
+    pub only: Option<Vec<usize>>,
 }
 
 impl Edit {
@@ -72,6 +81,11 @@ impl Edit {
 
     fn has_fades(&self) -> bool {
         self.fades.iter().any(|&(a, b)| a > 0.0 || b > 0.0)
+    }
+
+    /// Whether track `i` is written.
+    pub fn writes(&self, i: usize) -> bool {
+        self.only.as_ref().map_or(true, |o| o.contains(&i))
     }
 }
 
@@ -243,6 +257,7 @@ fn render_copy(
     to_eof: bool,
     spec: &OutputSpec,
     dests: &[PathBuf],
+    writes: &dyn Fn(usize) -> bool,
     meta: &dyn Fn(usize, bool) -> Option<RecorderMeta>,
     mut progress: impl FnMut(Phase, u64, u64) -> Result<()>,
 ) -> Result<Vec<RenderedTrack>> {
@@ -281,10 +296,25 @@ fn render_copy(
         skip -= n;
     }
     let mut written = Vec::new();
-    for (i, dest) in dests.iter().enumerate() {
+    let last = (0..dests.len()).rev().find(|&i| writes(i)).unwrap_or(0);
+    for (i, dest) in dests.iter().enumerate().take(last + 1) {
         let open_end = to_eof && i + 1 == dests.len();
         let len = bounds[i + 1] - bounds[i];
         let mut frames = 0u64;
+        if !writes(i) {
+            // Not picked: read past it. (Never the open-ended last track:
+            // nothing after the last picked one is read.)
+            while frames < len {
+                let want = (CHUNK as u64).min(len - frames);
+                let n = read(&mut buf[..(want * align) as usize])? as u64 / align;
+                if n == 0 {
+                    return Err(Error::msg("the recording ended before the last split"));
+                }
+                frames += n;
+                progress(Phase::Passing(i), (bounds[i] + frames).min(total), total)?;
+            }
+            continue;
+        }
         let meta = meta(i, true);
         ops::write_audio_meta(dest, spec, out, Some(len * align), meta.as_ref(), |w| {
             loop {
@@ -445,15 +475,22 @@ pub fn render_edit(
     // Never write over a source file, or two tracks to one file.
     let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
     let inputs: Vec<PathBuf> = layout.iter().flatten().map(|p| real(p)).collect();
+    if let Some(bad) = edit.only.iter().flatten().find(|&&i| i >= n) {
+        return Err(Error::msg(format!("there's no track {}: the show has {n}", bad + 1)));
+    }
+    if edit.only.as_ref().is_some_and(|o| o.is_empty()) {
+        return Err(Error::msg("no tracks picked to render"));
+    }
+    let writes = |i: usize| edit.writes(i);
     let dests: Vec<PathBuf> = (0..n).map(&dest).collect();
-    for (i, d) in dests.iter().enumerate() {
+    for (i, d) in dests.iter().enumerate().filter(|(i, _)| writes(*i)) {
         if inputs.contains(&real(d)) {
             return Err(Error::msg(format!(
                 "{} would overwrite a source file; pick another output folder",
                 d.display()
             )));
         }
-        if dests[..i].contains(d) {
+        if dests[..i].iter().enumerate().any(|(j, e)| writes(j) && e == d) {
             return Err(Error::msg(format!(
                 "two tracks would both be written to {}; check the file name pattern",
                 d.display()
@@ -489,7 +526,7 @@ pub fn render_edit(
     // 8-24-bit audio and 32-bit float, but not for 32-bit integer or 64-bit
     // float sources.
     if opts.is_noop() && !edit.has_fades() && layout.len() == 1 && out == staged {
-        return render_copy(&layout[0], out, &bounds, to_eof, spec, &dests, &meta, progress);
+        return render_copy(&layout[0], out, &bounds, to_eof, spec, &dests, &writes, &meta, progress);
     }
 
     // How many frames of track `i` to ask for next, `done` of `len` written.
@@ -554,35 +591,55 @@ pub fn render_edit(
     let align = out.block_align() as u64;
     let mut written = Vec::new();
     let mut bytes = Vec::new();
-    for i in 0..n {
+    let last = (0..n).rev().find(|&i| writes(i)).unwrap_or(0);
+    // Track `i`, processed and quantized exactly as it is written, into
+    // `sink`; returns the frames done.
+    let mut pump = |i: usize,
+                    sink: &mut dyn FnMut(&[u8]) -> Result<()>,
+                    progress: &mut dyn FnMut(Phase, u64, u64) -> Result<()>|
+     -> Result<u64> {
         let open_end = to_eof && i + 1 == n;
         let len = bounds[i + 1] - bounds[i];
         let gain = 10f64.powf(gains[i] / 20.0);
+        let phase = if writes(i) { Phase::Writing(i) } else { Phase::Passing(i) };
+        let mut frames = 0u64;
+        loop {
+            let want = want(i, frames, len);
+            if want == 0 {
+                break;
+            }
+            let got = feed.take(want, &mut buf)?;
+            if got == 0 {
+                break;
+            }
+            envelope.apply(bounds[i] + frames, &mut buf, out.channels as usize);
+            if gain != 1.0 {
+                buf.iter_mut().for_each(|s| *s = (*s as f64 * gain) as f32);
+            }
+            bytes.clear();
+            // Quantized even when it isn't written, so the dither (and
+            // its noise shaping) runs on into the next track as in a
+            // whole render.
+            q.quantize(&buf, &mut bytes);
+            sink(&bytes)?;
+            frames += got as u64;
+            progress(phase, (bounds[i] + frames).min(total), total)?;
+        }
+        if !open_end && frames < len {
+            return Err(Error::msg("the recording ended before the last split"));
+        }
+        Ok(frames)
+    };
+    for i in 0..=last {
+        let len = bounds[i + 1] - bounds[i];
+        if !writes(i) {
+            pump(i, &mut |_| Ok(()), &mut progress)?;
+            continue;
+        }
         let mut frames = 0u64;
         let meta = meta(i, false);
         ops::write_audio_meta(&dests[i], spec, out, Some(len * align), meta.as_ref(), |w| {
-            loop {
-                let want = want(i, frames, len);
-                if want == 0 {
-                    break;
-                }
-                let got = feed.take(want, &mut buf)?;
-                if got == 0 {
-                    break;
-                }
-                envelope.apply(bounds[i] + frames, &mut buf, out.channels as usize);
-                if gain != 1.0 {
-                    buf.iter_mut().for_each(|s| *s = (*s as f64 * gain) as f32);
-                }
-                bytes.clear();
-                q.quantize(&buf, &mut bytes);
-                w.write(&bytes)?;
-                frames += got as u64;
-                progress(Phase::Writing(i), (bounds[i] + frames).min(total), total)?;
-            }
-            if !open_end && frames < len {
-                return Err(Error::msg("the recording ended before the last split"));
-            }
+            frames = pump(i, &mut |b| w.write(b), &mut progress)?;
             Ok(())
         })?;
         let (lufs, true_peak_db) = match measured.get(i) {
@@ -835,7 +892,7 @@ mod tests {
         let out = dir.path().join("out");
         // A head trim that isn't on a sector: the tracks still are whole
         // sectors long, counted from it.
-        let edit = Edit { cuts: vec![1000 + 588 * 30], start: 1000, end: Some(45_000), fades: Vec::new() };
+        let edit = Edit { cuts: vec![1000 + 588 * 30], start: 1000, end: Some(45_000), ..Default::default() };
         let made = render_edit(
             &[vec![a.clone()]],
             &plain(),
@@ -852,6 +909,84 @@ mod tests {
     }
 
     #[test]
+    fn picked_tracks_come_out_as_in_a_whole_render() {
+        // Both paths: a straight copy, and processing with normalization
+        // (one gain for the whole show), a 48 kHz to 44.1 kHz resample
+        // (filter state across splits), 16-bit with shaped dither (state
+        // that runs on from track to track) and fades.
+        let dir = tempfile::tempdir().unwrap();
+        let a = dir.path().join("show.wav");
+        wav(&a, PcmFormat { sample_rate: 48000, ..fmt(2) }, 0, 60_000, 60);
+        let processed = ProcessOptions {
+            normalize: Some(Normalize::Peak(-1.0)),
+            rate: Some(44100),
+            sample: Some(crate::ops::SampleFormat { bits: 16, float: false }),
+            dither: Dither::Shaped,
+            fade_in: 0.05,
+            ..Default::default()
+        };
+        for (name, opts) in [("copy", plain()), ("processed", processed)] {
+            let edit = Edit {
+                cuts: vec![10_000, 25_000, 40_000],
+                start: 500,
+                end: None,
+                fades: vec![(0.0, 0.0), (0.0, 0.1)],
+                only: None,
+            };
+            let whole = dir.path().join(format!("{name}-whole"));
+            let made = render_edit(
+                &[vec![a.clone()]],
+                &opts,
+                &edit,
+                &spec(&whole, OutputFormat::Flac),
+                |i| whole.join(format!("t{i}.flac")),
+                |_, _, _| Ok(()),
+            )
+            .unwrap();
+            assert_eq!(made.len(), 4);
+            let some = dir.path().join(format!("{name}-some"));
+            let mut passed = Vec::new();
+            let picked = render_edit(
+                &[vec![a.clone()]],
+                &opts,
+                &Edit { only: Some(vec![2, 1]), ..edit.clone() },
+                &spec(&some, OutputFormat::Flac),
+                |i| some.join(format!("t{i}.flac")),
+                |phase, _, _| {
+                    if let Phase::Passing(i) = phase {
+                        passed.push(i);
+                    }
+                    Ok(())
+                },
+            )
+            .unwrap();
+            assert_eq!(picked.len(), 2, "{name}");
+            for (t, i) in picked.iter().zip([1, 2]) {
+                assert_eq!(t.path, some.join(format!("t{i}.flac")), "{name}");
+                assert_eq!(read(&t.path), read(&made[i].path), "{name}: track {i}");
+                assert_eq!(t.gain_db, made[i].gain_db, "{name}");
+            }
+            // Track 0 was gone through, not written; nothing after track 2 was read.
+            assert!(passed.iter().all(|&i| i == 0) && !passed.is_empty(), "{name}: {passed:?}");
+            assert!(!some.join("t0.flac").exists() && !some.join("t3.flac").exists());
+        }
+        // A track the show doesn't have, or none at all, is refused.
+        for (only, msg) in [(vec![4], "no track 5"), (vec![], "no tracks picked")] {
+            let e = render_edit(
+                &[vec![a.clone()]],
+                &plain(),
+                &Edit { cuts: vec![10_000, 25_000, 40_000], only: Some(only), ..Default::default() },
+                &spec(dir.path(), OutputFormat::Flac),
+                |i| dir.path().join(format!("x{i}.flac")),
+                |_, _, _| Ok(()),
+            )
+            .unwrap_err()
+            .to_string();
+            assert!(e.contains(msg), "{e}");
+        }
+    }
+
+    #[test]
     fn trims_through_the_processing_too() {
         let dir = tempfile::tempdir().unwrap();
         let a = dir.path().join("show.wav");
@@ -859,7 +994,7 @@ mod tests {
         // Gain of 0 dB through the float path (a 48 kHz output isn't CD
         // audio, so nothing snaps): exactly the samples between the trims.
         let opts = ProcessOptions { true_peak_ceiling: None, gain_db: 1e-9, ..plain() };
-        let edit = Edit { cuts: vec![5000], start: 777, end: Some(19_001), fades: Vec::new() };
+        let edit = Edit { cuts: vec![5000], start: 777, end: Some(19_001), ..Default::default() };
         let out = dir.path().join("out");
         let made = render_edit(
             &[vec![a.clone()]],
@@ -898,7 +1033,8 @@ mod tests {
         // The show runs 1 s to 9 s with a 0.5 s fade at each end; track 1
         // fades out over its last 0.2 s and track 2 in over its first 0.1 s.
         let opts = ProcessOptions { fade_in: 0.5, fade_out: 0.5, fade_curve: FadeCurve::Linear, ..plain() };
-        let edit = Edit { cuts: vec![4000], start: 1000, end: Some(9000), fades: vec![(0.0, 0.2), (0.1, 0.0)] };
+        let edit =
+            Edit { cuts: vec![4000], start: 1000, end: Some(9000), fades: vec![(0.0, 0.2), (0.1, 0.0)], only: None };
         let out = dir.path().join("out");
         let made = render_edit(
             &[vec![a.clone()]],
@@ -955,7 +1091,7 @@ mod tests {
     #[test]
     fn splits_outside_the_trims_are_refused() {
         let out = fmt(2);
-        let edit = |cuts: &[u64], start, end| Edit { cuts: cuts.to_vec(), start, end, fades: Vec::new() };
+        let edit = |cuts: &[u64], start, end| Edit { cuts: cuts.to_vec(), start, end, fades: Vec::new(), only: None };
         let e = bounds(&edit(&[500], 1000, None), 44100, out, 100_000).unwrap_err();
         assert!(e.to_string().contains("before the start of the show"), "{e}");
         let e = bounds(&edit(&[90_000], 0, Some(80_000)), 44100, out, 100_000).unwrap_err();
