@@ -3,7 +3,6 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use crate::pick::FilterExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -50,6 +49,7 @@ mod shntool;
 mod show;
 mod theme;
 mod upload_tab;
+mod verify;
 use help::HelpExt;
 use processing::{PolyChannel, PolyState, ProcessState};
 use render_tab::RenderState;
@@ -154,6 +154,8 @@ enum Msg {
     ImportScan(taper_core::discimport::DiscScan),
     /// A rip's log that lists problem spots (for Repair problem spots).
     RipProblems(PathBuf),
+    /// One checksum file's results, for Tools › Checksums and checks.
+    Checked(verify::ChecksumCheck),
 }
 
 struct Job {
@@ -412,6 +414,8 @@ struct App {
     job: Option<Job>,
     convert: ConvertState,
     checksum_kind: ChecksumKind,
+    /// Tools › Checksums and checks: the last check's results.
+    verify: verify::VerifyState,
     fix_shift: BreakShift,
     fix_dir: Option<PathBuf>,
     tags: TagState,
@@ -498,6 +502,7 @@ impl App {
                 overwrite: false,
             },
             checksum_kind: ChecksumKind::Ffp,
+            verify: Default::default(),
             fix_shift: BreakShift::Backward,
             fix_dir: None,
             tags: TagState {
@@ -709,6 +714,7 @@ impl App {
                     self.dimport.scan = Some(scan);
                 }
                 Msg::RipProblems(log) => self.cd.last_problems = Some(log),
+                Msg::Checked(c) => self.verify.results.push(c),
                 Msg::Done { ok } => finished = Some(ok),
             }
         }
@@ -761,6 +767,16 @@ impl eframe::App for App {
         });
         if !photos.is_empty() {
             self.add_upload_photos(photos);
+        }
+        // Dropped checksum files are checked at once, with the results in
+        // Tools › Checksums and checks.
+        let (sums, dropped): (Vec<PathBuf>, Vec<PathBuf>) = dropped
+            .into_iter()
+            .partition(|p| p.is_file() && taper_core::util::has_ext(p, taper_core::integrate::CHECKSUM_EXTENSIONS));
+        if !sums.is_empty() {
+            self.tab = Tab::Tools;
+            self.open_section = Some("tools.verify");
+            self.start_verify(&ctx, "Verify checksums", sums);
         }
         let (pictures, dropped): (Vec<PathBuf>, Vec<PathBuf>) = dropped.into_iter().partition(|p| art::is_image(p));
         if let Some(p) = pictures.first() {
@@ -1326,13 +1342,17 @@ impl App {
             }
         });
         ui.separator();
-        ui.horizontal(|ui| {
-            ui.label("Create checksum file per folder:").help("verify.kind");
+        // Making checksum files and checking against them are separate
+        // rows: the kind chosen here is only for Create (checking reads the
+        // kind from each file's extension).
+        ui.label(egui::RichText::new("Make checksum files").strong()).help("verify.create");
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Kind:").help("verify.kind");
             for k in [ChecksumKind::Ffp, ChecksumKind::Md5, ChecksumKind::St5, ChecksumKind::Sfv] {
                 ui.selectable_value(&mut self.checksum_kind, k, format!("{k:?}").to_lowercase()).help("verify.kind");
             }
             if ui
-                .add_enabled(!self.busy() && !files.is_empty(), egui::Button::new("Create"))
+                .add_enabled(!self.busy() && !files.is_empty(), egui::Button::new("Create, one per folder"))
                 .help("verify.create")
                 .clicked()
             {
@@ -1340,15 +1360,8 @@ impl App {
                 self.start(ctx, "Checksums", move |r| write_folder_checksums_kind(&r, &files, kind));
             }
         });
-        if ui
-            .add_enabled(!self.busy(), egui::Button::new("Verify checksum files…"))
-            .help("verify.verify_files")
-            .clicked()
-        {
-            if let Some(list) = rfd::FileDialog::new().filter("Checksums", &["md5", "ffp", "st5", "sfv"]).pick_files() {
-                self.start(ctx, "Verify checksums", move |r| rightclick::verify_checksum_files(&r, &list));
-            }
-        }
+        ui.separator();
+        self.verify_files_ui(ui, ctx, &files);
     }
 
     fn fix_section(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {

@@ -14,7 +14,7 @@ until you ask for it.
 | **Open in TaperTools** | audio files, folders | Adds the files (or the audio files in the folders) to the [Files](files.md) tab |
 | **Show lengths and problems** | audio files, folders | Lengths, [SBEs](glossary.md#sbe) and other problems, like `shntool len` |
 | **Test audio files** | audio files, folders | Decodes every file in full and checks the MD5 stored in it ([more](verify.md)) |
-| **Verify checksums** | `.md5`, `.ffp`, `.st5`, `.sfv` files, folders | Checks every file the checksum files list. On a folder, every checksum file in it |
+| **Verify checksums** | `.md5`, `.ffp`, `.st5`, `.sfv` files, folders | Checks every file the checksum files list. On a folder, every checksum file in it. The results show in [Tools › Checksums and checks](verify.md#verify-checksum-files), a line for each file |
 | **Encode to FLAC (with .ffp)** | audio files, folders | Writes a FLAC copy next to each file that isn't FLAC already, and an `.ffp` per folder. Existing files are never replaced |
 | **Make .ffp and .md5** | audio files, folders | Writes `FOLDER.ffp` (FLAC files only) and `FOLDER.md5` in each folder, replacing ones of the same name |
 | **Import from disc** | folders, discs | Opens [Import from disc](import.md) with the disc or folder chosen, ready to copy its shows (it doesn't start copying until you click Import) |

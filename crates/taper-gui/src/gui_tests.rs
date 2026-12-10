@@ -457,13 +457,110 @@ fn checksums_and_tests_from_the_tools_tab() {
     click(&mut h, "Tools");
     click(&mut h, "Checksums and checks");
     click(&mut h, "md5");
-    click(&mut h, "Create");
+    click(&mut h, "Create, one per folder");
     let log = finish_job(&mut h);
     let md5 = dir.path().join(format!("{}.md5", dir.path().file_name().unwrap().to_string_lossy()));
     assert!(md5.exists(), "{log}");
     click(&mut h, "Test files (decode + MD5)");
     let log = finish_job(&mut h);
     assert!(!log.contains("FAILED"), "{log}");
+    // Checking the .md5 the files' folder holds: it passes, and says so in
+    // the section as well as the log.
+    click(&mut h, "These files' folders");
+    let log = finish_job(&mut h);
+    assert!(log.contains("1 file listed in"), "{log}");
+    assert!(log.contains(": all match."), "{log}");
+    assert_eq!(crate::verify::summary(&h.state().verify.results), (1, 1, 0), "{log}");
+    h.run();
+    h.get_by_label("1 file checked: all match their checksums");
+    // A damaged copy fails, with the file named in the list.
+    let mut bytes = std::fs::read(&f).unwrap();
+    let last = bytes.len() - 1;
+    bytes[last] ^= 1;
+    std::fs::write(&f, bytes).unwrap();
+    click(&mut h, "These files' folders");
+    let log = finish_job(&mut h);
+    assert!(log.contains("FAILED  one.wav: doesn't match"), "{log}");
+    h.run();
+    h.get_by_label("1 file checked: 1 failed");
+    h.get_by_label("FAILED");
+}
+
+/// A checksum file dropped on the window is checked at once, with the
+/// results in Tools › Checksums and checks.
+#[test]
+fn dropped_checksum_file_is_checked() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("one.wav");
+    cd_wav(&f, 44100, 3);
+    let sums = dir.path().join("show.md5");
+    let text = taper_core::checksum::create(taper_core::checksum::ChecksumKind::Md5, &[f], &sums, |_| {}).unwrap();
+    std::fs::write(&sums, text).unwrap();
+    /// A file dropped from the desktop, as the windowing layer hands it over.
+    #[derive(Debug)]
+    struct Dropped(PathBuf);
+    impl egui::DroppedFile for Dropped {
+        fn path(&self) -> &Path {
+            &self.0
+        }
+        fn bytes(&self) -> Result<Vec<u8>, String> {
+            std::fs::read(&self.0).map_err(|e| e.to_string())
+        }
+    }
+    let mut h = app();
+    h.input_mut().dropped_files.push(std::sync::Arc::new(Dropped(sums)));
+    h.step();
+    assert!(h.state().tab == Tab::Tools);
+    let log = finish_job(&mut h);
+    assert!(log.contains("1 file listed in show.md5: all match."), "{log}");
+    h.get_by_label("show.md5: 1 of 1 OK");
+}
+
+/// Makes the guide's picture of a checksum check
+/// (`docs/src/images/tools-verify-checksums.png`): a show's .ffp with one
+/// damaged and one missing track. Run by hand on Linux, then look at it:
+/// `cargo test -p taper-gui docs_verify_picture -- --ignored`.
+#[test]
+#[ignore]
+fn docs_verify_picture() {
+    use taper_core::checksum::{self, ChecksumKind};
+    let dir = tempfile::tempdir().unwrap();
+    let show = dir.path().join("eb1987-11-20.flac16");
+    std::fs::create_dir_all(&show).unwrap();
+    let spec = OutputSpec { format: OutputFormat::Flac, ..Default::default() };
+    let mut flacs = Vec::new();
+    for i in 1..=6 {
+        let wav = dir.path().join(format!("t{i}.wav"));
+        cd_wav(&wav, 44100 * 2, i);
+        let flac = show.join(format!("eb1987-11-20d1t0{i}.flac"));
+        ops::convert(&wav, &flac, &spec).unwrap();
+        flacs.push(flac);
+    }
+    let ffp = show.join("eb1987-11-20.flac16.ffp");
+    std::fs::write(&ffp, checksum::create(ChecksumKind::Ffp, &flacs, &ffp, |_| {}).unwrap()).unwrap();
+    let md5 = show.join("eb1987-11-20.flac16.md5");
+    std::fs::write(&md5, checksum::create(ChecksumKind::Md5, &flacs, &md5, |_| {}).unwrap()).unwrap();
+    // Track 4 is a different take; track 6 never finished downloading.
+    std::fs::copy(&flacs[0], &flacs[3]).unwrap();
+    std::fs::remove_file(&flacs[5]).unwrap();
+    let mut h = app();
+    add_files(&mut h, &flacs[..5]);
+    click(&mut h, "Tools");
+    click(&mut h, "Checksums and checks");
+    click(&mut h, "These files' folders");
+    finish_job(&mut h);
+    // Both lists open, for the picture.
+    for name in ["eb1987-11-20.flac16.ffp: 4 of 6 OK", "eb1987-11-20.flac16.md5: 4 of 6 OK"] {
+        let _ = h.get_by_label(name);
+    }
+    // Park the pointer where it highlights nothing.
+    h.hover_at(egui::pos2(1300.0, 500.0));
+    h.run();
+    let img = h.render().unwrap();
+    // The section, from its header to the end of the second list.
+    let crop = image::imageops::crop_imm(&img, 0, 100, 700, 508).to_image();
+    let images = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/src/images");
+    crop.save(images.join("tools-verify-checksums.png")).unwrap();
 }
 
 /// Tools › Burn a CD: the Files tab's files burned through the demo burner
