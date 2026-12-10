@@ -175,6 +175,35 @@ impl OutputFormat {
     pub fn is_lossy(&self) -> bool {
         matches!(self, OutputFormat::Mp3 | OutputFormat::Ogg | OutputFormat::Opus)
     }
+
+    /// The sample formats Render offers for this format, as (bits, float),
+    /// from the depths it has (16, 24, 32 and 32-bit float). Empty for the
+    /// lossy formats: their encoders take the audio as floating point and
+    /// store no bit depth, so there is no depth (and no dither) to choose.
+    pub fn bit_depths(&self) -> &'static [(u16, bool)] {
+        match self {
+            OutputFormat::Wav | OutputFormat::Aiff | OutputFormat::WavPack => {
+                &[(16, false), (24, false), (32, false), (32, true)]
+            }
+            OutputFormat::Flac | OutputFormat::Alac => &[(16, false), (24, false), (32, false)],
+            OutputFormat::Ape | OutputFormat::Tta => &[(16, false), (24, false)],
+            // Shorten also holds 8-bit, which Render doesn't offer.
+            OutputFormat::Shn => &[(16, false)],
+            OutputFormat::Mp3 | OutputFormat::Ogg | OutputFormat::Opus => &[],
+        }
+    }
+
+    /// Whether the sample rate can be chosen: not for Opus, which always
+    /// encodes at 48 kHz (any other rate would be resampled twice).
+    pub fn has_rate_choice(&self) -> bool {
+        *self != OutputFormat::Opus
+    }
+
+    /// Whether TaperTools writes tags in this format: all but SHN and TTA,
+    /// which have no tags it can write (see [`crate::tags`]).
+    pub fn holds_tags(&self) -> bool {
+        !matches!(self, OutputFormat::Shn | OutputFormat::Tta)
+    }
 }
 
 impl FromStr for OutputFormat {

@@ -1174,8 +1174,10 @@ impl App {
             }
             ui.label("Checksums").help("convert.md5");
             ui.horizontal(|ui| {
-                ui.add_enabled(c.format == OutputFormat::Flac, egui::Checkbox::new(&mut c.ffp, ".ffp"))
-                    .help("convert.ffp");
+                // .ffp is FLAC's own: hidden for other formats, keeping its tick.
+                if c.format == OutputFormat::Flac {
+                    ui.checkbox(&mut c.ffp, ".ffp").help("convert.ffp");
+                }
                 ui.checkbox(&mut c.md5, ".md5").help("convert.md5");
             });
             ui.end_row();

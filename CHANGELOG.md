@@ -1,5 +1,26 @@
 # Changes
 
+## Unreleased
+
+### Render: only the settings that apply to the format
+- The Render tab shows only what applies to the format being rendered.
+  Rendering a show to FLAC and then to MP3 left **.ffp** greyed out but
+  still ticked; now it's shown only for FLAC. Bit depth and dither are
+  shown only for the lossless formats, and each format lists only the
+  depths it can hold (SHN 16-bit, APE and TTA 16 or 24, FLAC and ALAC no
+  float). Sample rate isn't shown for Opus, which always runs at 48 kHz,
+  and **Write tags from Show info** isn't shown for SHN and TTA. A hidden
+  setting keeps its value for when you switch back.
+- Hidden settings take no effect: MP3, Ogg and Opus now get the processed
+  audio at full precision, with nothing rounded off or dithered before
+  the encoder (before, a 16-bit choice left over from a FLAC render added
+  dither noise to the MP3s), and the info file no longer mentions a bit
+  depth for them. `taper render` does the same, and warns when it's given
+  an option that doesn't apply (`-b` with `-f mp3`, say).
+- A bit depth the format can't hold (a 24-bit recording as SHN) is caught
+  before anything is written, with a line saying which depths fit.
+- Tools › Convert shows **.ffp** only for FLAC too.
+
 ## 0.1.14
 
 Fixes from a code review of what 0.1.13 added. Large downloads from

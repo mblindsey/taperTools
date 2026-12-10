@@ -262,7 +262,11 @@ Each comes with tags, an `.ffp` and a
 project file to open in the app; `--md5`, `--write-cue`, `--no-info`,
 `--no-tags` and `--no-project` change what goes with them, and `--force`
 replaces tracks already there. `--start` and `--end` trim the head and tail
-off the show.
+off the show. Settings that don't apply to the format take no effect, as on
+the app's Render tab: MP3, Ogg and Opus get the audio at full precision (no
+`-b` or `--dither`), Opus always runs at 48 kHz (no `-r`), the `.ffp` is
+FLAC's alone, and SHN and TTA get no tags; `taper render` warns when one is
+given.
 
 ### Splitting a show into tracks (desktop app)
 

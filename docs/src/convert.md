@@ -95,7 +95,8 @@ converted:
 
 - **.ffp**: a FLAC fingerprint. Lists a fingerprint of each file's
   *audio*, so anyone can check the music is unchanged even if the tags are
-  edited. This is what etree and the Live Music Archive expect. FLAC only.
+  edited. This is what etree and the Live Music Archive expect. FLAC only:
+  the box is shown only when the output format is FLAC.
 - **.md5**: a checksum of each *whole file*. Lets people check their download
   is complete and undamaged.
 

@@ -832,16 +832,19 @@ doc = "render.md#format"
 
 [render.bits]
 tip = """Bits per sample. 16-bit is CD quality, 24-bit is what most recorders use, 32-bit float is floating point
-and 32-bit integer is whole numbers. \"as recorded\" keeps the recording's own."""
+and 32-bit integer is whole numbers. \"as recorded\" keeps the recording's own. Only the depths the format can
+hold are listed; MP3, Ogg and Opus have none."""
 doc = "render.md#bit-depth"
 
 [render.rate]
-tip = "Samples per second. 44100 Hz is CD, 48000 Hz is video and most recorders. \"same\" keeps the recording's own."
+tip = """Samples per second. 44100 Hz is CD, 48000 Hz is video and most recorders. \"same\" keeps the recording's own.
+Not for Opus, which always runs at 48 kHz."""
 doc = "render.md#sample-rate"
 
 [render.dither]
 tip = """A tiny amount of noise added when reducing bit depth (24 to 16) so quiet passages fade smoothly instead of
-getting grainy. tpdf is the safe default; shaped pushes the noise to where ears are less sensitive."""
+getting grainy. tpdf is the safe default; shaped pushes the noise to where ears are less sensitive. Lossless
+formats only."""
 doc = "render.md#dither"
 
 [render.output]

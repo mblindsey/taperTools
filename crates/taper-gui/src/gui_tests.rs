@@ -518,6 +518,55 @@ fn editor_opens_a_recording() {
     assert!(h.state().tab == Tab::Editor);
 }
 
+/// The Render tab shows only the settings that apply to the format: FLAC
+/// then MP3 for the same show hides .ffp, bit depth and dither (they don't
+/// show ticked or take effect), and going back to FLAC brings them back as
+/// they were.
+#[test]
+fn render_shows_only_what_applies_to_the_format() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("show.wav");
+    cd_wav(&f, 44100 * 5, 7);
+    let mut h = app();
+    add_files(&mut h, std::slice::from_ref(&f));
+    click(&mut h, "Editor");
+    run_until(&mut h, "the recording to open", |a| a.editor.source_format().is_some());
+    {
+        let r = &mut h.state_mut().render;
+        r.bits = "16".into();
+        r.dither = taper_core::dsp::Dither::Shaped;
+        r.ffp = true;
+    }
+    click(&mut h, "Render");
+    let shown = |h: &Harness<'static, App>, label: &str| h.query_by_label(label).is_some();
+    for l in [".ffp", "Bit depth", "Dither", "Sample rate", "FLAC level", "Write tags from Show info"] {
+        assert!(shown(&h, l), "FLAC: {l} missing");
+    }
+    assert!(!shown(&h, "MP3 mode"));
+    let formats = [(OutputFormat::Mp3, true), (OutputFormat::Opus, false), (OutputFormat::Shn, true)];
+    for (format, rate) in formats {
+        h.state_mut().render.format = format;
+        h.run();
+        assert!(!shown(&h, ".ffp"), "{format:?}");
+        assert_eq!(shown(&h, "Sample rate"), rate, "{format:?}");
+        let lossy = format.is_lossy();
+        assert_eq!(shown(&h, "Bit depth"), !lossy, "{format:?}");
+        assert_eq!(shown(&h, "Dither"), !lossy, "{format:?}");
+        assert_eq!(shown(&h, "Write tags from Show info"), format.holds_tags(), "{format:?}");
+        if lossy {
+            // Nothing is rounded off before the encoder.
+            let saved = taper_core::project::RenderSettings::from(&h.state().render);
+            assert_eq!(saved.dither(), taper_core::dsp::Dither::None);
+            assert!(saved.sample().unwrap().is_some_and(|s| s.float));
+        }
+    }
+    h.state_mut().render.format = OutputFormat::Flac;
+    h.run();
+    assert!(shown(&h, ".ffp") && shown(&h, "Bit depth") && shown(&h, "Dither"));
+    let r = &h.state().render;
+    assert!(r.ffp && r.bits == "16" && r.dither == taper_core::dsp::Dither::Shaped);
+}
+
 /// The PCM of an audio file, read with taper-core.
 fn read_pcm(p: &Path) -> Vec<u8> {
     let mut r = taper_core::audio::open(p).unwrap();
@@ -668,6 +717,13 @@ fn docs_show_info_pictures() {
     let log = top(&h, "Clear log") - 10;
     let img = h.render().unwrap();
     image::imageops::crop_imm(&img, 0, 0, 1280, log).to_image().save(images.join("render-tab.png")).unwrap();
+
+    // The same show as MP3: no bit depth, dither or .ffp.
+    h.state_mut().render.format = taper_core::OutputFormat::Mp3;
+    h.run();
+    let log = top(&h, "Clear log") - 10;
+    let img = h.render().unwrap();
+    image::imageops::crop_imm(&img, 0, 0, 1280, log).to_image().save(images.join("render-tab-mp3.png")).unwrap();
 }
 
 /// A sources file with a made-up fan site for the made-up show's band.

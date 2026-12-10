@@ -2935,6 +2935,34 @@ fn render_project(a: &RenderArgs) -> Result<taper_core::project::Project> {
     if let Some(name) = &a.profile {
         p.profile = Some(name.clone());
     }
+    // Options that don't apply to the format are kept in the project (for
+    // rendering it again in a format they apply to) but take no effect:
+    // say so when they were given here.
+    let format = p.render.output_format();
+    let mut unused = Vec::new();
+    if format.is_lossy() && a.bits.is_some() {
+        unused.push("-b");
+    }
+    if format.is_lossy() && a.dither.is_some() {
+        unused.push("--dither");
+    }
+    if !format.has_rate_choice() && a.rate.is_some() {
+        unused.push("-r (Opus always runs at 48 kHz)");
+    }
+    if format != OutputFormat::Flac && a.flac_level.is_some() {
+        unused.push("-l");
+    }
+    if format != OutputFormat::Mp3 && a.mp3.is_some() {
+        unused.push("--mp3");
+    }
+    if !unused.is_empty() {
+        eprintln!(
+            "warning: {} {} not apply to {}",
+            unused.join(", "),
+            if unused.len() == 1 { "does" } else { "do" },
+            format.label()
+        );
+    }
     Ok(p)
 }
 
@@ -2991,7 +3019,7 @@ fn render_cmd(a: RenderArgs) -> Result<bool> {
         let r = &p.render;
         let mut also = Vec::new();
         for (on, what) in [
-            (r.tags, "tags"),
+            (r.tags && r.output_format().holds_tags(), "tags"),
             (r.ffp && r.output_format() == OutputFormat::Flac, ".ffp"),
             (r.md5, ".md5"),
             (r.cue, "cue sheet"),

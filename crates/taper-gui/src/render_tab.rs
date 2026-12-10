@@ -44,6 +44,15 @@ pub(crate) struct RenderState {
 /// integer, "32f" floating point).
 pub(crate) const BIT_DEPTHS: [&str; 4] = ["16", "24", "32", "32f"];
 
+/// A bit depth from `BIT_DEPTHS` as (bits, float), as
+/// `OutputFormat::bit_depths` lists them.
+fn bits_of(b: &str) -> (u16, bool) {
+    match b.strip_suffix('f') {
+        Some(n) => (n.parse().unwrap_or(0), true),
+        None => (b.parse().unwrap_or(0), false),
+    }
+}
+
 /// How a bit depth setting reads in a list: "16-bit", "32-bit integer",
 /// "32-bit float", or "as recorded" for "same". 32-bit is spelled out
 /// because both kinds exist and plain "32" next to "32f" puzzled people.
@@ -215,37 +224,59 @@ impl App {
                     }
                     _ => {}
                 }
-                ui.label("Bit depth").help("render.bits");
-                egui::ComboBox::from_id_salt("render-bits")
-                    .selected_text(bits_label(&r.bits))
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut r.bits, "same".to_string(), bits_label("same"));
-                        for b in BIT_DEPTHS {
-                            ui.selectable_value(&mut r.bits, b.to_string(), bits_label(b));
-                        }
-                    })
-                    .response
-                    .help("render.bits");
-                ui.end_row();
-                ui.label("Sample rate").help("render.rate");
-                rate_combo(ui, "render-rate", &mut r.rate, true).help("render.rate");
-                ui.end_row();
-                ui.label("Dither").help("render.dither");
-                egui::ComboBox::from_id_salt("render-dither")
-                    .selected_text(r.dither.name())
-                    .show_ui(ui, |ui| {
-                        for d in Dither::ALL {
-                            ui.selectable_value(&mut r.dither, d, d.name());
-                        }
-                    })
-                    .response
-                    .help("render.dither");
-                ui.end_row();
+                // Only the settings that apply to the format are shown. The
+                // rest keep their values for going back to a format they
+                // apply to, and take no effect meanwhile (see
+                // `RenderSettings::sample`, `rate` and `dither`): lossy
+                // encoders take the audio as float, so they have no bit depth
+                // or dither, and Opus always runs at 48 kHz.
+                let depths = r.format.bit_depths();
+                if !depths.is_empty() {
+                    ui.label("Bit depth").help("render.bits");
+                    egui::ComboBox::from_id_salt("render-bits")
+                        .selected_text(bits_label(&r.bits))
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut r.bits, "same".to_string(), bits_label("same"));
+                            for b in BIT_DEPTHS.into_iter().filter(|b| depths.contains(&bits_of(b))) {
+                                ui.selectable_value(&mut r.bits, b.to_string(), bits_label(b));
+                            }
+                        })
+                        .response
+                        .help("render.bits");
+                    ui.end_row();
+                }
+                if r.format.has_rate_choice() {
+                    ui.label("Sample rate").help("render.rate");
+                    rate_combo(ui, "render-rate", &mut r.rate, true).help("render.rate");
+                    ui.end_row();
+                }
+                if !depths.is_empty() {
+                    ui.label("Dither").help("render.dither");
+                    egui::ComboBox::from_id_salt("render-dither")
+                        .selected_text(r.dither.name())
+                        .show_ui(ui, |ui| {
+                            for d in Dither::ALL {
+                                ui.selectable_value(&mut r.dither, d, d.name());
+                            }
+                        })
+                        .response
+                        .help("render.dither");
+                    ui.end_row();
+                }
             });
-            ui.weak(
-                "16-bit / 44.1 kHz is CD audio: splits land on CD sector boundaries. Dither applies when going to \
-                 fewer bits; \"shaped\" pushes its noise above 15 kHz.",
-            );
+            if r.format.is_lossy() {
+                ui.weak(format!(
+                    "{} is lossy, for listening copies: the encoder takes the audio at full precision, so there's no \
+                     bit depth or dither to choose{}.",
+                    r.format.label(),
+                    if r.format.has_rate_choice() { "" } else { ", and Opus always runs at 48 kHz" }
+                ));
+            } else {
+                ui.weak(
+                    "16-bit / 44.1 kHz is CD audio: splits land on CD sector boundaries. Dither applies when going to \
+                     fewer bits; \"shaped\" pushes its noise above 15 kHz.",
+                );
+            }
 
             ui.separator();
             help::section(ui, "Where and what", "render.output");
@@ -365,9 +396,14 @@ impl App {
             }
             let r = &mut self.render;
             ui.horizontal_wrapped(|ui| {
-                ui.checkbox(&mut r.tags, "Write tags from Show info").help("render.tags");
-                ui.add_enabled(r.format == OutputFormat::Flac, egui::Checkbox::new(&mut r.ffp, ".ffp"))
-                    .help("render.ffp");
+                // Like the format's settings above, a box that doesn't apply
+                // is hidden, keeping its tick for a format it applies to.
+                if r.format.holds_tags() {
+                    ui.checkbox(&mut r.tags, "Write tags from Show info").help("render.tags");
+                }
+                if r.format == OutputFormat::Flac {
+                    ui.checkbox(&mut r.ffp, ".ffp").help("render.ffp");
+                }
                 ui.checkbox(&mut r.md5, ".md5").help("render.md5");
                 ui.checkbox(&mut r.info, "Info file").help("render.info");
                 ui.checkbox(&mut r.cue, "Cue sheet").help("render.cue");
@@ -439,8 +475,8 @@ impl App {
             return Some("The recording isn't open in the Editor (see the Editor tab for why).".into());
         }
         let fmt = self.planned_output_format()?;
-        if fmt.float && !self.render.format.holds_float() {
-            return Some(format!("{} can't hold 32-bit float audio: pick 16 or 24 bits", self.render.format.label()));
+        if let Some(e) = SavedRender::from(&self.render).depth_problem(fmt) {
+            return Some(e);
         }
         if self.editor.planned_tracks().len() > 99 && fmt.is_cd_quality() {
             return Some("A CD holds at most 99 tracks.".into());
