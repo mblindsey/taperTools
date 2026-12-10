@@ -291,6 +291,7 @@ impl App {
             let dests = folder.as_ref().map(|f| self.planned_dests(f)).unwrap_or_default();
             let (errors, warnings) = shared::name_problems(&self.render.naming, &dests);
             let first = self.editor.recording().first().and_then(|f| f.parent()).map(Path::to_path_buf);
+            let parts = self.name_parts();
             let r = &mut self.render;
             egui::Grid::new("render-where").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
                 if let Some(d) = r.out_dir.clone() {
@@ -324,11 +325,15 @@ impl App {
                         egui::ComboBox::from_id_salt("render-folder-preset")
                             .selected_text("Presets")
                             .show_ui(ui, |ui| {
-                                for (pat, label) in [
-                                    (naming::DEFAULT_FOLDER_NAMES, "goose2026-11-04"),
-                                    (naming::FORMAT_FOLDER_NAMES, "goose2026-11-04.flac24 (etree)"),
-                                ] {
-                                    ui.selectable_value(&mut r.naming.folder_names, pat.to_string(), label);
+                                for (pat, etree) in
+                                    [(naming::DEFAULT_FOLDER_NAMES, false), (naming::FORMAT_FOLDER_NAMES, true)]
+                                {
+                                    let mut label = preset_preview(&r.naming, pat, &parts);
+                                    if etree {
+                                        label.push_str(" (etree)");
+                                    }
+                                    ui.selectable_value(&mut r.naming.folder_names, pat.to_string(), label)
+                                        .on_hover_text(pat);
                                 }
                             })
                             .response
@@ -657,4 +662,40 @@ pub(crate) fn mp3_combo(ui: &mut egui::Ui, id: &str, v: &mut String) {
         })
         .response
         .help("convert.mp3");
+}
+
+/// What a folder preset names this show's folder, for the Presets list:
+/// `wgb2026-12-09` for a show with an abbreviation and a date on Show info.
+/// Until both are filled in, the pattern itself (`{abbr}{date}{extra}`), so
+/// the list never shows another band's name as if it were this show's.
+fn preset_preview(current: &naming::Naming, pattern: &str, parts: &NameParts) -> String {
+    if parts.abbr.trim().is_empty() || parts.date.is_none() {
+        return pattern.to_string();
+    }
+    let preset = naming::Naming { folder_names: pattern.to_string(), ..current.clone() };
+    preset.folder(parts)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use taper_core::naming::{Naming, ShowDate};
+
+    #[test]
+    fn presets_preview_this_show_or_their_pattern() {
+        let n = Naming::default();
+        let wgb = NameParts {
+            abbr: "wgb".into(),
+            date: ShowDate::parse("2026-12-09"),
+            format: "flac24".into(),
+            ..NameParts::default()
+        };
+        assert_eq!(preset_preview(&n, naming::DEFAULT_FOLDER_NAMES, &wgb), "wgb2026-12-09");
+        assert_eq!(preset_preview(&n, naming::FORMAT_FOLDER_NAMES, &wgb), "wgb2026-12-09.flac24");
+        // No band or no date yet: the pattern, not someone else's show.
+        let no_date = NameParts { date: None, ..wgb.clone() };
+        assert_eq!(preset_preview(&n, naming::DEFAULT_FOLDER_NAMES, &no_date), "{abbr}{date}{extra}");
+        let no_band = NameParts { abbr: String::new(), ..wgb };
+        assert_eq!(preset_preview(&n, naming::FORMAT_FOLDER_NAMES, &no_band), "{abbr}{date}{extra}.{format}");
+    }
 }

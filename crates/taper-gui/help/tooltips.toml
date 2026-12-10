@@ -879,11 +879,11 @@ tip = "Where the show's folder is made. By default next to the recording."
 doc = "render.md#output-folder"
 
 [render.folder_names]
-tip = "The show folder's name, as wildcards. The default gives goose2026-11-04; the etree preset adds the format (goose2026-11-04.flac24). The info file, ffp and md5 take this name, without the format."
+tip = "The show folder's name, as wildcards: {abbr}, {date} and {extra} come from Show info's Abbreviation, Date and Name extra (empty for most shows). The default gives goose2026-11-04; the etree preset adds the format (goose2026-11-04.flac24). Hover a wildcard below to see where its value comes from. The info file, ffp and md5 take this name, without the format."
 doc = "render.md#folder-name"
 
 [render.file_names]
-tip = "How the track files are named, as wildcards. The default gives goose2026-11-04t01, with d1 and s1 added when discs or set numbers are on. Song titles stay out of file names unless you add {title}."
+tip = "How the track files are named, as wildcards, filled in from Show info (hover a wildcard below to see where each comes from). The default gives goose2026-11-04t01, with d1 and s1 added when discs or set numbers are on. Song titles stay out of file names unless you add {title}."
 doc = "render.md#file-names"
 
 [render.set_numbers]
@@ -1373,7 +1373,7 @@ tip = "The band's abbreviation that starts file and folder names (goose, gd, ph)
 doc = "show-info.md#abbreviation"
 
 [show.name_extra]
-tip = "Something to add after the date in file and folder names, such as early, late or a mic name, and what goes before and after it (none, -, . or _)."
+tip = "Something to add after the date in file and folder names, such as early, late or a mic name, and what goes before and after it (none, -, . or _). Render's {extra} wildcard writes it. Leave it empty for most shows."
 doc = "show-info.md#name-extra"
 
 [show.date]
