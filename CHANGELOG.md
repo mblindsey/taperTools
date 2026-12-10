@@ -1,5 +1,27 @@
 # Changes
 
+## Unreleased
+
+### Upload: photos from the show
+- **Show photos**, a new section at the top of the Upload tab, adds a
+  taper's pictures from the show (the stage, the band, the ticket) to the
+  show folder, so the archive.org upload, a copy and a torrent carry them.
+  Pick them with **Add photos…** or drop them on the window.
+- Phones' HEIC photos become JPEGs (archive.org shows only JPEG, PNG and
+  GIF), decoded by TaperTools itself; photos are turned upright, and
+  shrunk to 1000 pixels as the Live Music Archive asks unless you untick
+  it. Your originals aren't changed.
+- **Remove where each photo was taken** (on by default) takes the GPS
+  position out of each photo and changes nothing else.
+- archive.org shows the first picture by name next to its player and
+  makes the item's thumbnail from it: the photo you pick for the player
+  is named `…_cover.jpg` so it comes first, the others `…_photo01.jpg`
+  and on. The tab names the picture archive.org will show.
+- Upload checks the folder's pictures: a `.jpg` that is really HEIC (which
+  stops archive.org making the MP3s) stops the upload; HEIC, WebP or TIFF
+  pictures, pictures over 500 kB and pictures with a GPS position get a
+  warning.
+
 ## 0.1.14
 
 Fixes from a code review of what 0.1.13 added. Large downloads from

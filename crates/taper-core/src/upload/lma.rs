@@ -390,6 +390,9 @@ pub struct Files {
     pub problems: Vec<String>,
     /// Advice that doesn't stop it.
     pub warnings: Vec<String>,
+    /// The picture archive.org will show next to the player (and make the
+    /// item's thumbnail from): the first JPEG, PNG or GIF by name.
+    pub player_picture: Option<PathBuf>,
 }
 
 /// Lossless formats the Taper's Section takes: FLAC (preferred), WAV and AIFF.
@@ -401,6 +404,12 @@ const TAPERS_SECTION_AUDIO: &[&str] = &["flac", "wav", "wave", "aif", "aiff", "a
 /// refuses MP3s next to lossless files). The Taper's Section also takes
 /// only FLAC, WAV and AIFF, expects an info file (.txt), and asks for FLAC
 /// fingerprints (.ffp) where it can have them.
+///
+/// Pictures go too (see [`super::photos`] for what archive.org does with
+/// them). A picture whose contents don't match its name (a `.jpg` that is
+/// really HEIC) stops the upload, as it stops archive.org making the MP3s;
+/// pictures archive.org can't show (HEIC, WebP, TIFF), ones over the LMA's
+/// 500 kB and ones that hold where they were taken get a warning.
 ///
 /// WAV files get a warning for either place: archive.org doesn't carry a
 /// WAV file's tags over to its MP3 and Ogg copies, so they come out
@@ -415,6 +424,7 @@ pub fn files(folder: &Path, destination: Destination) -> Result<Files> {
     let mut odd_names = Vec::new();
     let mut other_lossless = Vec::new();
     let mut wav = 0;
+    let (mut not_shown, mut large, mut located) = (Vec::new(), Vec::new(), Vec::new());
     for f in super::folder_files(folder)? {
         let ext = f.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
         let name = f.to_string_lossy().to_string();
@@ -455,6 +465,28 @@ pub fn files(folder: &Path, destination: Destination) -> Result<Files> {
             "ffp" => ffp = true,
             _ => {}
         }
+        if super::photos::SHOWN_EXTENSIONS.contains(&ext.as_str()) {
+            let path = folder.join(&f);
+            match super::photos::Kind::of_file(&path) {
+                Ok(k) if k.matches_ext(&ext) => {
+                    if std::fs::metadata(&path).is_ok_and(|m| m.len() > super::photos::LARGE_BYTES) {
+                        large.push(name.clone());
+                    }
+                    if super::photos::file_has_location(&path) {
+                        located.push(name.clone());
+                    }
+                }
+                Ok(k) => out.problems.push(format!(
+                    "{name} is named .{ext} but is {}{}: archive.org stops making the MP3s at a picture like \
+                     that. Add the photo with Show photos above, which converts it, and remove this file.",
+                    if k == super::photos::Kind::Other { "" } else { "a " },
+                    k.name()
+                )),
+                Err(e) => out.problems.push(e.to_string()),
+            }
+        } else if super::photos::OTHER_PICTURE_EXTENSIONS.contains(&ext.as_str()) {
+            not_shown.push(name.clone());
+        }
         if name.chars().any(|c| !(c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '/' | '\\'))) {
             odd_names.push(name);
         }
@@ -470,6 +502,35 @@ pub fn files(folder: &Path, destination: Destination) -> Result<Files> {
             odd_names.join(", ")
         ));
     }
+    if !not_shown.is_empty() {
+        out.warnings.push(format!(
+            "archive.org shows only JPEG, PNG and GIF pictures, not {}. Add {} with Show photos above, which makes \
+             JPEGs, then remove {}.",
+            not_shown.join(", "),
+            if not_shown.len() == 1 { "it" } else { "them" },
+            if not_shown.len() == 1 { "it" } else { "them" },
+        ));
+    }
+    if !large.is_empty() {
+        out.warnings.push(format!(
+            "The Live Music Archive asks for pictures under 500 kB: {} {} larger. Show photos above can shrink \
+             photos to {} pixels.",
+            large.join(", "),
+            if large.len() == 1 { "is" } else { "are" },
+            super::photos::MAX_SIDE
+        ));
+    }
+    if !located.is_empty() {
+        out.warnings.push(format!(
+            "{} {} where {} taken (GPS position), which anyone can read once {} online. Show photos above can \
+             remove it.",
+            located.join(", "),
+            if located.len() == 1 { "holds" } else { "hold" },
+            if located.len() == 1 { "it was" } else { "they were" },
+            if located.len() == 1 { "it's" } else { "they're" },
+        ));
+    }
+    out.player_picture = super::photos::player_picture(&out.upload).cloned();
     if wav > 0 {
         out.warnings.push(format!(
             "{wav} WAV file{}: archive.org's MP3 and Ogg copies of WAV files come out without track titles or \

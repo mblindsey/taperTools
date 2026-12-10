@@ -56,7 +56,7 @@ cargo test --all
 | Kind | Where | What it checks |
 | --- | --- | --- |
 | Unit tests | `#[cfg(test)]` modules in `crates/*/src` | One function or module at a time |
-| Library tests | `crates/taper-core/tests/*.rs` | Formats, tags, BWF, effects, plugins, Shorten, disc import, fuzzed input |
+| Library tests | `crates/taper-core/tests/*.rs` | Formats, tags, BWF, effects, plugins, Shorten, disc import, show photos (HEIC, GPS removal, names), fuzzed input |
 | Command tests | `crates/taper-cli/tests/cli.rs` | Each `taper` command and its options |
 | **Feature tests** | `crates/taper-cli/tests/features.rs` | Whole taper workflows through the real `taper` program, bit for bit (below) |
 | **Same bytes everywhere** | `crates/taper-cli/tests/golden.rs` | Every encoder and audio process makes identical files on every platform (below) |
@@ -171,6 +171,9 @@ renders its frames with wgpu. It checks that:
   statement is ticked, stops a soundboard for a `NoSBD` band and a nugs
   source, and takes only the band's own LMA collection (or the closest
   one, when you say it's the same band).
+- **Upload › Show photos** puts a JPEG and a HEIC photo in the show
+  folder, shrunk, upright and named after it, the one picked for the
+  player as `…_cover.jpg`, and the archive.org section names it.
 - a job's progress window shows sizes, speed and time left, hides and
   comes back, and Stop stops it, with a summary in the log; while stopping
   would do harm (a burn writing), Stop asks first.
@@ -195,7 +198,8 @@ these tests show when the app changed, which is the reminder to update
 them. The Show info, Render, Editor, retro theme, Upload (archive.org)
 and progress window pictures come from ignored tests,
 `docs_show_info_pictures`, `docs_editor_pictures`, `docs_theme_pictures`,
-`docs_upload_pictures` and `docs_progress_picture`, run by hand.
+`docs_upload_pictures`, `docs_upload_photos_picture` and
+`docs_progress_picture`, run by hand.
 
 ### Disc image {#disc-image}
 

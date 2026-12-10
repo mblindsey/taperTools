@@ -7,6 +7,10 @@
 //! The archive.org keys live in the system keychain (see `secrets`), never
 //! in a project or settings file, and never in the log.
 //!
+//! Show photos (a taper's phone pictures from the show) go into the show
+//! folder first, converted and named as archive.org needs them
+//! (`taper_core::upload::photos`), so every way of sharing carries them.
+//!
 //! archive.org doesn't screen uploads, so this tab keeps uploaders to the
 //! Live Music Archive's rules (`taper_core::upload::policy`): the rules
 //! must be read once (again when they change), the band's policy notes are
@@ -18,7 +22,7 @@ use std::sync::mpsc::{channel, Receiver};
 use super::*;
 use taper_core::online::{LmaBand, Recording};
 use taper_core::upload::lma::{Destination, LmaCheck};
-use taper_core::upload::{self, lma, policy, CloudFolder};
+use taper_core::upload::{self, lma, photos, policy, CloudFolder};
 
 type BandLookup = Result<Option<LmaBand>, String>;
 /// What a look for other recordings of the show was for: destination,
@@ -76,6 +80,17 @@ pub(crate) struct UploadState {
     dest: Option<PathBuf>,
     overwrite: bool,
     clouds: Option<Vec<CloudFolder>>,
+    /// Show photos waiting to go into the show folder, and the one to show
+    /// next to archive.org's player.
+    pub(crate) photos: Vec<PathBuf>,
+    pub(crate) photo_cover: Option<usize>,
+    /// Keep a photo's location and full size (off: removed and shrunk).
+    keep_location: bool,
+    full_size: bool,
+    /// Look at the folder again once the photos job ends.
+    photos_rescan: bool,
+    /// Open the Show photos section (photos were just added).
+    open_photos: bool,
 }
 
 impl App {
@@ -108,7 +123,11 @@ impl App {
             }
         });
         let Some(folder) = folder else { return };
-        self.scan_upload_folder(&folder, false);
+        let rescan = self.upload.photos_rescan && !self.busy();
+        if rescan {
+            self.upload.photos_rescan = false;
+        }
+        self.scan_upload_folder(&folder, rescan);
         if let Some((_, _, Ok(files), runtime, _)) = &self.upload.scan {
             ui.weak(format!(
                 "{} files, {}, running time {runtime}",
@@ -118,15 +137,20 @@ impl App {
         }
         ui.add_space(4.0);
         egui::ScrollArea::vertical().id_salt("upload").auto_shrink(false).show(ui, |ui| {
-            let sections: [(&str, &str, ToolSection); 3] = [
+            let sections: [(&str, &str, ToolSection); 4] = [
+                ("Show photos", "upload.photos", App::photos_section),
                 ("archive.org: Live Music Archive or Taper's Section", "upload.lma", App::lma_section),
                 ("Copy to a folder, drive or cloud folder", "upload.copy", App::copy_section),
                 ("Torrent", "upload.torrent", App::upload_torrent_section),
             ];
+            let open_photos = std::mem::take(&mut self.upload.open_photos);
             for (i, (title, key, f)) in sections.into_iter().enumerate() {
                 egui::CollapsingHeader::new(egui::RichText::new(title).strong())
                     .id_salt(key)
-                    .default_open(i == 0)
+                    // archive.org's section starts open; Show photos opens
+                    // when photos are added.
+                    .default_open(i == 1)
+                    .open((i == 0 && open_photos).then_some(true))
                     .show(ui, |ui| f(self, ui, ctx))
                     .header_response
                     .help(key);
@@ -972,6 +996,151 @@ impl App {
                 true
             }
         });
+    }
+
+    /// Add photos waiting to go into the show folder (from the file dialog
+    /// or dropped on the window), leaving out ones already listed.
+    pub(crate) fn add_upload_photos(&mut self, paths: Vec<PathBuf>) {
+        for p in paths {
+            if !self.upload.photos.contains(&p) {
+                self.upload.photos.push(p);
+            }
+        }
+        if self.upload.photo_cover.is_none() && !self.upload.photos.is_empty() {
+            self.upload.photo_cover = Some(0);
+        }
+        self.upload.open_photos = true;
+    }
+
+    /// Photos from the show: picked or dropped, then converted and put in
+    /// the show folder with names archive.org shows well.
+    fn photos_section(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        ui.label(
+            "Photos from the show (the stage, the band, the ticket), straight from your phone: JPEG and HEIC are \
+             both fine. They go into the show folder as JPEGs, so the archive.org upload, a copy and a torrent all \
+             carry them, and archive.org shows one next to its player.",
+        );
+        ui.horizontal(|ui| {
+            if ui.button("Add photos…").help("upload.photos").clicked() {
+                if let Some(picked) = rfd::FileDialog::new()
+                    .add_filter("Photos (JPEG, HEIC, PNG, GIF)", photos::PHOTO_EXTENSIONS)
+                    .pick_files()
+                {
+                    self.add_upload_photos(picked);
+                }
+            }
+            ui.weak("or drop them on this window");
+        });
+        let mut remove = None;
+        if !self.upload.photos.is_empty() {
+            egui::Grid::new("upload-photos").num_columns(3).spacing([12.0, 4.0]).show(ui, |ui| {
+                for (i, p) in self.upload.photos.iter().enumerate() {
+                    if ui.radio(self.upload.photo_cover == Some(i), "Next to the player").help("upload.cover").clicked()
+                    {
+                        self.upload.photo_cover = Some(i);
+                    }
+                    let size = std::fs::metadata(p).map(|m| human_size(m.len())).unwrap_or_default();
+                    ui.horizontal(|ui| {
+                        ui.label(p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default())
+                            .on_hover_text(p.display().to_string());
+                        ui.weak(size);
+                    });
+                    if ui.small_button("Remove").clicked() {
+                        remove = Some(i);
+                    }
+                    ui.end_row();
+                }
+            });
+        }
+        if let Some(i) = remove {
+            self.upload.photos.remove(i);
+            self.upload.photo_cover = match self.upload.photo_cover {
+                Some(c) if c == i => (!self.upload.photos.is_empty()).then_some(0),
+                Some(c) if c > i => Some(c - 1),
+                c => c,
+            };
+        }
+        let mut remove_location = !self.upload.keep_location;
+        if ui
+            .checkbox(&mut remove_location, "Remove where each photo was taken (its GPS position)")
+            .help("upload.photo_location")
+            .changed()
+        {
+            self.upload.keep_location = !remove_location;
+        }
+        let mut shrink = !self.upload.full_size;
+        if ui
+            .checkbox(
+                &mut shrink,
+                format!("Shrink large photos to {} pixels, as the Live Music Archive asks", photos::MAX_SIDE),
+            )
+            .help("upload.photo_shrink")
+            .changed()
+        {
+            self.upload.full_size = !shrink;
+        }
+        let folder = self.upload_folder();
+        let base = folder
+            .as_ref()
+            .and_then(|f| f.file_name())
+            .map(|n| photos::safe_base(&n.to_string_lossy()))
+            .unwrap_or_else(|| "show".into());
+        ui.weak(format!(
+            "They're named {base}_cover.jpg (the one next to the player) and {base}_photo01.jpg, {base}_photo02.jpg \
+             and on."
+        ));
+        let ready = folder.is_some() && !self.upload.photos.is_empty() && !self.busy();
+        if ui
+            .add_enabled(ready, egui::Button::new("Put the photos in the show folder"))
+            .help("upload.photos_run")
+            .clicked()
+        {
+            let folder = folder.clone().unwrap();
+            let list = std::mem::take(&mut self.upload.photos);
+            let cover = self.upload.photo_cover.take();
+            let options =
+                photos::Options { remove_location: !self.upload.keep_location, shrink: !self.upload.full_size };
+            self.upload.photos_rescan = true;
+            self.start(ctx, "Show photos", move |r| {
+                match photos::add(&folder, &base, &list, cover, options, |d, t| r.files(d, t), || !r.cancelled()) {
+                    Ok(added) => {
+                        for a in added {
+                            let mut note = format!("{} × {}, {}", a.width, a.height, human_size(a.bytes));
+                            if a.location_removed {
+                                note.push_str(", location removed");
+                            } else if a.location_kept {
+                                note.push_str(", location kept");
+                            }
+                            r.line(format!(
+                                "OK      {} ← {} ({note})",
+                                a.name,
+                                a.from.file_name().map(|n| n.to_string_lossy()).unwrap_or_default()
+                            ));
+                        }
+                        true
+                    }
+                    Err(e) => {
+                        r.line(format!("FAILED  {e}"));
+                        false
+                    }
+                }
+            });
+        }
+        if let Some((_, _, Ok(f), ..)) = &self.upload.scan {
+            match &f.player_picture {
+                Some(p) => {
+                    ui.label(format!(
+                        "archive.org will show {} next to its player (the first picture by name) and make the \
+                         item's thumbnail from it.",
+                        p.display()
+                    ))
+                    .help("upload.cover");
+                }
+                None => {
+                    ui.weak("No pictures in the show folder yet.");
+                }
+            }
+        }
     }
 
     fn copy_section(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {

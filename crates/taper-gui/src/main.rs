@@ -746,6 +746,14 @@ impl eframe::App for App {
         });
         let (projects, dropped): (Vec<PathBuf>, Vec<PathBuf>) =
             dropped.into_iter().partition(|p| taper_core::util::has_ext(p, &[project::EXT]));
+        // On the Upload tab, dropped pictures (phones' HEIC photos too) are
+        // show photos; elsewhere, album art.
+        let (photos, dropped): (Vec<PathBuf>, Vec<PathBuf>) = dropped.into_iter().partition(|p| {
+            self.tab == Tab::Upload && taper_core::util::has_ext(p, taper_core::upload::photos::PHOTO_EXTENSIONS)
+        });
+        if !photos.is_empty() {
+            self.add_upload_photos(photos);
+        }
         let (pictures, dropped): (Vec<PathBuf>, Vec<PathBuf>) = dropped.into_iter().partition(|p| art::is_image(p));
         if let Some(p) = pictures.first() {
             self.drop_cover(p, &ctx);
