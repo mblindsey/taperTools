@@ -79,8 +79,16 @@ TaperTools also checks, for both:
   venue or source you don't know.
 - **No banned sources.** If the source or lineage on Show info mentions
   nugs, livedownloads, Bandcamp, YouTube, Facebook Live, a webcast or
-  livestream, SiriusXM, Spotify, or MP3, AAC, Ogg or Opus, the upload
-  stops: those are commercial, stream rips, or lossy.
+  livestream, SiriusXM or Spotify, the upload stops: those are commercial
+  or stream rips. So does MP3, AAC, Ogg or Opus as a step of the chain
+  (`mp3 > Audacity > flac`): a source made from lossy files isn't
+  lossless.
+- **Words that may or may not mean a banned source** are asked about
+  instead of stopping the upload: iTunes or Apple Music (which also rip
+  CDs without loss, to AIFF, WAV or Apple Lossless, as many tapers did with
+  their CD-R masters), and a lossy format in a step that says it isn't
+  there (`FLAC, no MP3 anywhere`). You confirm which it is under
+  [Before uploading](#before-uploading).
 
 **Upload to** picks where the show goes: **Live Music Archive** (the
 band's own collection) or **Taper's Section** (below). Everything else on
@@ -185,7 +193,7 @@ TaperTools spells each flag out above the notes, and acts on them:
 
 | Flag | Meaning | What TaperTools does |
 |---|---|---|
-| `NoSBD`, `NoMatrix`, `NoAUD`, `NoFM`, `NoFOB` | no soundboards, matrixes, audience tapes, FM broadcasts or front-of-board tapes | stops the upload when the source on Show info is that kind (a matrix counts as a soundboard); when the source doesn't say, asks you to confirm it isn't |
+| `NoSBD`, `NoMatrix`, `NoAUD`, `NoFM`, `NoFOB` | no soundboards, matrixes, audience tapes, FM broadcasts or front-of-board tapes | stops the upload when the source on Show info is that kind (a matrix counts as a soundboard); when the source doesn't say, asks you to confirm it isn't. Microphones placed by the board ("front of board", "FOB", "behind the board") make an audience tape, not a soundboard, and Radio Shack microphones aren't a radio broadcast. A pre-FM tape counts as FM, and for a `NoSBD` band you confirm it isn't a soundboard, as pre-FM feeds come off the broadcast's board |
 | `LimSBD`, `LimMatrix`, `LimFM` | that kind of source only in some cases | asks you to confirm the notes allow this one |
 | `LimShows`, `LimDates`, `LimRange`, `LimSongs`, `LimSpecial`, `PhishPol` | some shows, dates or songs are off limits | asks you to confirm this show is allowed and not commercially released |
 | `LimUp` | only some people may upload | asks you to confirm you are one of them |
@@ -242,6 +250,9 @@ confirm** lists what TaperTools can't check for you, to tick one by one:
 
 - it's a live recording, not a commercial release or a copy of one;
 - it isn't a webstream or satellite radio rip, or made from lossy files;
+- when the source or lineage mentions iTunes, Apple Music or a lossy
+  format that isn't a step of the chain: what it means (see
+  [the checks above](#rules));
 - for the LMA: you've read the band's policy notes and the show follows
   them, plus whatever the notes' flags add (above);
 - for the Taper's Section: it isn't studio material, and the band's

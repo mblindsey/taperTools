@@ -135,19 +135,37 @@ pub struct SourceKind {
     pub aud_stated: bool,
 }
 
+/// Words before "board" that say where the microphones were ("front of
+/// the board", "behind the board", "next to the board"), not that the
+/// recording came off it.
+const NEAR_THE_BOARD: &[&str] = &["of", "behind", "near", "beside", "by", "to"];
+
 impl SourceKind {
     /// Read the kind from the source (and lineage) text.
     pub fn of(source: &str) -> SourceKind {
         let s = source.to_ascii_lowercase();
         let words: Vec<&str> = s.split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()).collect();
         let has = |w: &str| words.contains(&w);
+        let joined = format!(" {} ", words.join(" "));
+        // "Board" and "soundboard" mean a board feed, unless they say where
+        // the mics stood: a front-of-board tape is an audience tape.
+        let board_feed = words.iter().enumerate().any(|(i, w)| {
+            matches!(*w, "board" | "boards" | "soundboard" | "soundboards")
+                && !words[..i]
+                    .iter()
+                    .rev()
+                    .find(|p| !matches!(**p, "the" | "a" | "sound" | "mixing" | "mix" | "house"))
+                    .is_some_and(|p| NEAR_THE_BOARD.contains(p))
+        });
         let matrix = has("matrix") || has("mtx") || has("mx");
-        let sbd = matrix || has("sbd") || s.contains("soundboard") || has("board") || has("dsbd");
-        let fm = has("fm") || s.contains("broadcast") || has("radio");
-        let fob = has("fob") || s.contains("front of board") || s.contains("front-of-board");
+        let sbd = matrix || has("sbd") || has("dsbd") || board_feed;
+        // "Radio Shack" made microphones, not broadcasts.
+        let radio = words.iter().enumerate().any(|(i, w)| *w == "radio" && words.get(i + 1) != Some(&"shack"));
+        let fm = has("fm") || has("prefm") || s.contains("broadcast") || radio;
+        let fob = has("fob") || joined.contains(" front of board ") || joined.contains(" front of the board ");
         let mics = has("aud") || s.contains("audience") || has("mics") || has("mic");
         let aud = matrix || fob || mics || (!sbd && !fm && !s.trim().is_empty());
-        SourceKind { sbd, aud, matrix, fm, fob, aud_stated: mics && !sbd && !fm }
+        SourceKind { sbd, aud, matrix, fm, fob, aud_stated: (mics || fob) && !sbd && !fm }
     }
 }
 
@@ -159,27 +177,102 @@ const BANNED: &[(&[&str], &str)] = &[
     (&["youtube", "youtu.be", "facebook live", "twitch"], "webstream rips aren't allowed"),
     (&["webcast", "webstream", "livestream", "live stream", "stream rip"], "webstream rips aren't allowed"),
     (&["siriusxm", "sirius", "xm"], "XM / Sirius satellite radio can't be hosted"),
-    (&["spotify", "apple music", "itunes"], "commercial streams and downloads aren't allowed"),
-    (&["mp3", "aac", "ogg", "opus"], "a source made from lossy files isn't lossless"),
+    (&["spotify"], "commercial streams and downloads aren't allowed"),
 ];
 
-/// Sources the Live Music Archive and the Taper's Section don't take, found
-/// in the source and lineage: each is the word and why.
-pub fn banned_sources(source: &str, lineage: &str) -> Vec<String> {
-    let text = format!("{source}\n{lineage}").to_ascii_lowercase();
-    // Words, with "." and spaces kept as single separators, so "nugs.net"
-    // and "facebook live" match as phrases and "xm" only as a word.
+/// Lossy formats: a recording made from them isn't lossless.
+const LOSSY: &[&str] = &["mp3", "aac", "ogg", "opus"];
+
+/// Apps that sell and stream music but also rip CDs without loss (to AIFF,
+/// WAV or Apple Lossless), as many tapers did with their CD-R masters.
+const STORES: &[&str] = &["itunes", "apple music"];
+
+/// Words that say a step of the chain is *not* something ("no MP3s").
+const NOT: &[&str] = &["no", "not", "never", "without", "non", "nor"];
+
+/// The words of a piece of source or lineage text, with "." kept inside
+/// them, and the same words joined by single spaces.
+fn words_of(text: &str) -> (Vec<&str>, String) {
     let words: Vec<&str> =
         text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '.')).filter(|w| !w.is_empty()).collect();
     let joined = format!(" {} ", words.join(" "));
+    (words, joined)
+}
+
+/// Whether `n` (a word, or a phrase such as "facebook live") is in the text,
+/// so "nugs.net" and "facebook live" match as phrases and "xm" only as a
+/// word.
+fn mentions(words: &[&str], joined: &str, n: &str) -> bool {
+    joined.contains(&format!(" {n} ")) || words.iter().any(|w| w.trim_matches('.') == n || w.split('.').any(|p| p == n))
+}
+
+/// The steps of the source and lineage ("SBD > DAT > CD"), lower case.
+fn steps(source: &str, lineage: &str) -> Vec<String> {
+    format!("{source}\n{lineage}")
+        .to_ascii_lowercase()
+        .split(['>', '\n', '→'])
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+/// Sources the Live Music Archive and the Taper's Section don't take, found
+/// in the source and lineage: each is the word and why. A lossy format
+/// counts only as a step of the chain ("mp3 > Audacity > flac"), not where
+/// the step says it isn't one ("FLAC, no MP3 anywhere"): those are asked
+/// about instead (see [`source_questions`]).
+pub fn banned_sources(source: &str, lineage: &str) -> Vec<String> {
+    let text = format!("{source}\n{lineage}").to_ascii_lowercase();
+    let (words, joined) = words_of(&text);
     let mut out = Vec::new();
     for (names, why) in BANNED {
-        if let Some(n) = names.iter().find(|n| {
-            joined.contains(&format!(" {n} "))
-                || words.iter().any(|w| w.trim_matches('.') == **n || w.split('.').any(|p| p == **n))
-        }) {
+        if let Some(n) = names.iter().find(|n| mentions(&words, &joined, n)) {
             out.push(format!("The source or lineage mentions \"{n}\": {why}."));
         }
+    }
+    let lossy_step = steps(source, lineage).iter().find_map(|step| {
+        let (words, joined) = words_of(step);
+        let n = LOSSY.iter().find(|n| mentions(&words, &joined, n))?;
+        (!words.iter().any(|w| NOT.contains(w))).then_some(*n)
+    });
+    if let Some(n) = lossy_step {
+        out.push(format!("The source or lineage mentions \"{n}\": a source made from lossy files isn't lossless."));
+    }
+    out
+}
+
+/// Words in the source and lineage that may or may not mean a source
+/// neither collection takes, as statements for the uploader to confirm: a
+/// CD ripped with iTunes or Apple Music, or a lossy format the chain says
+/// it doesn't have.
+pub fn source_questions(source: &str, lineage: &str) -> Vec<String> {
+    let text = format!("{source}\n{lineage}").to_ascii_lowercase();
+    let (words, joined) = words_of(&text);
+    let mut out = Vec::new();
+    if let Some(n) = STORES.iter().find(|n| mentions(&words, &joined, n)) {
+        out.push(format!(
+            "The source or lineage mentions \"{n}\": it was only used to rip or convert without loss (AIFF, WAV or \
+             Apple Lossless), not to buy, download or stream the show."
+        ));
+    }
+    // A lossy format named in a step that says it isn't there; one named
+    // as a step stops the upload instead (see `banned_sources`).
+    let mut lossy = None;
+    for step in steps(source, lineage) {
+        let (words, joined) = words_of(&step);
+        if let Some(n) = LOSSY.iter().find(|n| mentions(&words, &joined, n)) {
+            if !words.iter().any(|w| NOT.contains(w)) {
+                return out;
+            }
+            lossy.get_or_insert(*n);
+        }
+    }
+    if let Some(n) = lossy {
+        out.push(format!(
+            "The source or lineage mentions \"{n}\": no step of this recording's chain was ever {} or another lossy \
+             format.",
+            n.to_ascii_uppercase()
+        ));
     }
     out
 }
@@ -281,14 +374,16 @@ pub fn assess(band: &str, rights: &str, source: &str, date: Option<ShowDate>) ->
     if has("NoSides") {
         confirm(format!("This is {band} itself, not a side project."));
     }
-    // Sources the words don't settle.
-    if (has("NoSBD") || has("NoMatrix") || has("NoFM")) && !kind.sbd && !kind.fm && !kind.aud_stated {
-        let what = [("NoSBD", "a soundboard"), ("NoMatrix", "a matrix"), ("NoFM", "an FM broadcast")]
-            .iter()
-            .filter(|(x, _)| has(x))
-            .map(|(_, w)| *w)
-            .collect::<Vec<_>>()
-            .join(" or ");
+    // Sources the words don't settle. An FM source doesn't settle NoSBD: a
+    // pre-FM tape comes off the broadcast's board.
+    let unsettled = [
+        ("NoSBD", "a soundboard", !kind.sbd && !kind.aud_stated),
+        ("NoMatrix", "a matrix", !kind.sbd && !kind.fm && !kind.aud_stated),
+        ("NoFM", "an FM broadcast", !kind.sbd && !kind.fm && !kind.aud_stated),
+    ];
+    let what =
+        unsettled.iter().filter(|(x, _, open)| has(x) && *open).map(|(_, w, _)| *w).collect::<Vec<_>>().join(" or ");
+    if !what.is_empty() {
         confirm(format!("This recording is not {what}, or made from one."));
     }
     if let Some(d) = date {
@@ -398,5 +493,62 @@ mod tests {
         // Words, not pieces of words.
         assert!(b("Schoeps CMC6xm", "Saxman").is_empty());
         assert!(b("Pre-FM SBD > DAT", "Audiophile transfer").is_empty());
+    }
+
+    #[test]
+    fn microphones_near_the_board_are_an_audience_tape() {
+        for aud in [
+            "AUD: Schoeps MK4 (front of board) > MixPre-6",
+            "Neumann KM184, front-of-board, 7 ft up > Zoom F6",
+            "DPA 4061 taped from behind the soundboard > Tascam DR-680",
+            "AKG C480, in front of the mixing board > Sony PCM-M10",
+            "Realistic Radio Shack PZM > Sony D6C",
+        ] {
+            let k = SourceKind::of(aud);
+            assert!(!k.sbd && !k.fm && k.aud, "{aud}: {k:?}");
+            let a = assess("Dispatch", DISPATCH, aud, None);
+            assert!(a.problems.is_empty(), "{aud}: {a:?}");
+            // Said to be an audience tape: nothing to ask. Otherwise the
+            // uploader confirms it, rather than being stopped.
+            let asked = a.confirm.iter().any(|c| c.contains("not a soundboard"));
+            assert_eq!(asked, !k.aud_stated, "{aud}: {a:?}");
+        }
+        assert!(SourceKind::of("FOB").aud_stated);
+        // A feed off the board is still a soundboard.
+        for sbd in ["Board > DAT", "Soundboard > Nakamichi DR-1", "taped from the board > CD-R"] {
+            assert!(SourceKind::of(sbd).sbd, "{sbd}");
+        }
+    }
+
+    #[test]
+    fn a_pre_fm_tape_is_asked_about_for_nosbd_bands() {
+        for src in ["Pre-FM > DAT > CD", "PreFM > DAT"] {
+            assert!(SourceKind::of(src).fm, "{src}");
+            let a = assess("Dispatch", "Limited Flag: NoSBD", src, None);
+            assert!(a.problems.is_empty(), "{a:?}");
+            assert!(a.confirm.iter().any(|c| c.contains("not a soundboard")), "{src}: {a:?}");
+            // A band that takes no FM stops it.
+            assert!(!assess("X", "NoFM", src, None).problems.is_empty());
+        }
+    }
+
+    #[test]
+    fn lossless_rips_and_lossy_mentions_are_asked_about() {
+        let q = |s: &str, l: &str| source_questions(s, l);
+        // iTunes and Apple Music rip CDs without loss, too.
+        let itunes = ("SBD > DAT > CD-R", "CD-R > iTunes (AIFF) > xACT > FLAC");
+        assert!(banned_sources(itunes.0, itunes.1).is_empty());
+        let asked = q(itunes.0, itunes.1);
+        assert_eq!(asked.len(), 1, "{asked:?}");
+        assert!(asked[0].contains("\"itunes\"") && asked[0].contains("without loss"));
+        // A lossy format the chain says it doesn't have.
+        let none = ("AUD > MixPre-6", "WAV > TaperTools > FLAC (no mp3 anywhere)");
+        assert!(banned_sources(none.0, none.1).is_empty());
+        assert!(q(none.0, none.1)[0].contains("was ever MP3"), "{:?}", q(none.0, none.1));
+        // One that is a step of the chain stops the upload, and isn't asked.
+        let lossy = ("AUD", "no mp3 in the source chain > mp3 > Audacity > flac");
+        assert_eq!(banned_sources(lossy.0, lossy.1).len(), 1);
+        assert!(q(lossy.0, lossy.1).is_empty());
+        assert!(q("Schoeps MK4 > Sound Devices MixPre-6", "WAV > TaperTools > FLAC").is_empty());
     }
 }
