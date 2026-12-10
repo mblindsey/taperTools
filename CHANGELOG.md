@@ -14,6 +14,33 @@
   wildcard table: `{extra}` is Show info's **Name extra**, `{abbr}` its
   **Abbreviation**, `{date}` its **Date**, and so on.
 
+### Dither explained for 24-bit renders
+- The Render tab's Dither tooltip and hint, the guide's
+  [Dither](docs/src/render.md#dither) section, the glossary, the Resample
+  tool's page and the README now say when dither matters: going to
+  16-bit (CDs), keep it on. Going to 24-bit (a 32-bit float recording to
+  24-bit FLAC, say) it's optional: the rounding is about 140 dB down, far
+  under the hiss every real recording already has, so tpdf and none sound
+  the same. tpdf stays the default, since it's harmless at 24-bit. The
+  guide also notes that a 32-bit float recording peaking above 0 dBFS
+  clips in a 16- or 24-bit file, with or without dither.
+
+### Checking checksum files
+- **Tools › Checksums and checks** now shows a check's results in the
+  section itself, not only in the log: a summary line (how many files were
+  checked, and how many failed), then a list for each checksum file with
+  every file marked **OK** or **FAILED** and why (doesn't match, missing).
+- Making and checking checksum files are now separate rows. The ffp, md5,
+  st5 and sfv choice is under **Make checksum files**, beside **Create, one
+  per folder**, since it only applies there.
+- New ways to start a check: **Choose a show folder…** finds every
+  checksum file in a folder and its disc folders, **These files' folders**
+  checks the ones beside the Files tab's files, and checksum files dropped
+  on the window are checked at once. The right-click menus' Verify
+  checksums shows its results in the same list.
+- The log names each checksum file as it's checked and ends each with a
+  summary line.
+
 ### Fixed: uploads to the Taper's Section
 Checked step by step against the archive's guide, "Uploading to Taper's
 Section" (`tsupload.pdf` in archive.org's `lmaupload` item).

@@ -280,8 +280,8 @@ impl App {
                 ));
             } else {
                 ui.weak(
-                    "16-bit / 44.1 kHz is CD audio: splits land on CD sector boundaries. Dither applies when going to \
-                     fewer bits; \"shaped\" pushes its noise above 15 kHz.",
+                    "16-bit / 44.1 kHz is CD audio: splits land on CD sector boundaries. Dither matters going to 16-bit; \
+                     going to 24-bit it's optional (inaudible either way).",
                 );
             }
 

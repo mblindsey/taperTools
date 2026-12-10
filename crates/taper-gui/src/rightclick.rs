@@ -9,9 +9,9 @@
 use std::path::PathBuf;
 
 use eframe::egui;
-use taper_core::checksum::{self, ChecksumKind, Status};
+use taper_core::checksum::ChecksumKind;
 use taper_core::flac::VerifyOutcome;
-use taper_core::integrate::{self, CHECKSUM_EXTENSIONS};
+use taper_core::integrate;
 use taper_core::ops::{self, OutputSpec};
 use taper_core::util::expand_inputs;
 use taper_core::{audio, tags, OutputFormat};
@@ -99,40 +99,6 @@ pub(crate) fn test_files(r: &Reporter, files: &[PathBuf]) -> bool {
     })
 }
 
-/// Checks every file listed in each checksum file (Tools › Verify checksum
-/// files).
-pub(crate) fn verify_checksum_files(r: &Reporter, list: &[PathBuf]) -> bool {
-    let mut ok = true;
-    for (i, c) in list.iter().enumerate() {
-        if r.cancelled() {
-            r.line("Stopped.");
-            return false;
-        }
-        match checksum::verify(c, |_| {}) {
-            Ok(lines) => {
-                for l in lines {
-                    let st = match l.status {
-                        Status::Ok => "OK     ",
-                        Status::Mismatch { .. } => "FAILED ",
-                        Status::Missing => "FAILED  missing",
-                        Status::Error(_) => "FAILED  error",
-                    };
-                    if l.status != Status::Ok {
-                        ok = false;
-                    }
-                    r.line(format!("{st} {}", l.name));
-                }
-            }
-            Err(e) => {
-                ok = false;
-                r.line(format!("FAILED  {}: {e}", c.display()));
-            }
-        }
-        r.files(i + 1, list.len());
-    }
-    ok
-}
-
 impl App {
     /// Runs a right-click menu item: the files go into the Files list, and
     /// the job starts with its log showing.
@@ -150,14 +116,11 @@ impl App {
                 }
             }
             "verify" => {
-                let mut list = expand_inputs(&paths, CHECKSUM_EXTENSIONS, false).unwrap_or_default();
-                list.retain(|p| ChecksumKind::from_extension(p).is_some());
+                // Files as given; folders to the checksum files in them.
+                let list = crate::verify::checksum_files_in(&paths, false);
                 self.tab = Tab::Tools;
-                if list.is_empty() {
-                    self.status = "No .md5, .ffp, .st5 or .sfv files there".into();
-                    return;
-                }
-                self.start(ctx, action.label, move |r| verify_checksum_files(&r, &list));
+                self.open_section = Some("tools.verify");
+                self.start_verify(ctx, action.label, list);
             }
             _ => {
                 self.add_paths(paths.clone());
