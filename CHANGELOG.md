@@ -1,43 +1,56 @@
 # Changes
 
-## Unreleased
+## 0.1.15
 
-### Info file: Recorded @, Seeded @ and seed notes say what happened
-- **Recorded @** names the recorder's file properly. A pair of ISO tracks
-  from a Sound Devices MixPre-6 II poly WAV reads `WAV (BWF), 32-bit float
-  / 48 kHz, 4-track poly WAV, ISO tracks 3 (Ch1) and 4 (Ch2) as L/R`
-  instead of `WAV, 32-bit float / 48 kHz, 1 channel`, both when the
-  channels were picked from the poly WAV and when ISO files exported from
-  it were opened (the poly WAV beside them is matched by name, channels,
-  rate and length). Channels read `mono` and `stereo`, and `(BWF)` says
-  the recorder wrote Broadcast WAV metadata.
-- **Seeded @** gives the encoder settings, following the Render tab:
-  `MP3 (LAME V0 VBR, ~245 kbps), 48 kHz, stereo`, `FLAC (level 8), 16-bit
-  / 44.1 kHz, stereo`, `Ogg Vorbis (q6, ~192 kbps)`.
-- **Seed notes** are on by default (a profile saved with them off keeps
-  them off) and also list EQ, track levels and polarity in the mixer,
-  recentering, stereo width, gain, external plugins named only by their
-  kind (`External VST3 plugin processing`) and the format change
-  (`Converted from WAV to FLAC (level 8)`), besides fades, normalizing,
-  dither, resampling and sector boundaries.
-- In a hand-edited info file, Recorded @, Seeded @ and the seed notes
-  keep following the settings, at Render too, until you change them; a
-  line you changed stays as you typed it.
+Print case inserts and J-cards for CDs, DVDs, cassettes and DATs as a
+PDF, and add your photos from the show to the upload, with phone HEIC
+photos turned into JPEG and their GPS position removed. In the Editor,
+Space stops and goes back to where you started, dragging the playhead
+scrubs like a reel to reel, new keys go from split to split, a split is
+named by clicking its name and then a song, and names stay in order after
+deleting splits. The mixer and toolbars no longer draw over each other in
+a small window. Render shows only the settings that apply to the format
+and can render just the tracks you pick. The info file's Recorded @ and
+Seeded @ lines are right, and Show info keeps the spaces you type.
 
-### Show info: fixes
-- Spaces typed in **Edit profiles** (Taper, Source, Lineage, Transfer by,
-  Notes and the rest) no longer vanish: each box trimmed its text after
-  every key, so "Sam Okafor" came out "SamOkafor". The same went for a
-  profile's folder tags and the Artists of your own setlist sources. The
-  text is now kept as typed, and tidied when the profile is saved.
-- **City** follows archive.org's Live Music Archive form: `City, ST` in
-  the US and Canada (`Ithaca, NY`, `Toronto, ON`), `City, Country`
-  elsewhere (`London, England`). Typed another way (`Ithaca, New York`,
-  `Toronto, Ontario, Canada`), a button under the box offers that form,
-  and a city with no state or country gets a reminder.
-- The album art picker (Show info and Edit tags) takes `.jpeg` pictures
-  on macOS, and every file picker now finds files whose extension is in
-  capitals (`COVER.JPG`, `SHOW.CUE`) on Linux.
+### Print case inserts and J-cards
+- New: **Tools › Print case inserts** (and `taper insert`) makes
+  inserts for a show's cases: a CD jewel case's front insert and tray
+  card, a DVD case's wrap, and cassette and DAT J-cards. Each has the
+  band, date, venue and setlist (from Show info, the Editor's tracks or a
+  finished show's info file) and up to two pictures, at their real sizes
+  on plain Letter or A4 paper with cut and fold lines, as a PDF. Long
+  setlists are set smaller and in columns to fit.
+
+### Upload: photos from the show
+- **Show photos**, a new section at the top of the Upload tab, adds a
+  taper's pictures from the show (the stage, the band, the ticket) to the
+  show folder, so the archive.org upload, a copy and a torrent carry them.
+  Pick them with **Add photos…** or drop them on the window.
+- Phones' HEIC photos become JPEGs (archive.org shows only JPEG, PNG and
+  GIF), decoded by TaperTools itself; photos are turned upright, and
+  shrunk to 1000 pixels as the Live Music Archive asks unless you untick
+  it. Your originals aren't changed.
+- **Remove where each photo was taken** (on by default) takes the GPS
+  position out of each photo and changes nothing else.
+- archive.org shows the first picture by name next to its player and
+  makes the item's thumbnail from it: the photo you pick for the player
+  is named `…_cover.jpg` so it comes first, the others `…_photo01.jpg`
+  and on. The tab names the picture archive.org will show.
+- Upload checks the folder's pictures: a `.jpg` that is really HEIC (which
+  stops archive.org making the MP3s) stops the upload; HEIC, WebP or TIFF
+  pictures, pictures over 500 kB and pictures with a GPS position get a
+  warning.
+
+### Editor: Space goes back to where you started
+- The Space bar is now play / stop, as in most recording programs: stopping
+  puts the playhead back where you started playing, so the next Space plays
+  the same passage again. Before, Space paused, and the next Space carried
+  on from there.
+- A new **Return on stop** checkbox beside the transport turns that off,
+  for the playhead to stay where the audio stopped; it is on to begin with
+  and kept between sessions. The Stop button follows it too, and the
+  **Play / Pause** button still pauses where you are.
 
 ### Editor: scrub like a reel to reel
 - Dragging the playhead now plays the audio under it, the way rocking a
@@ -50,16 +63,6 @@
 - A new **Scrub** checkbox beside the transport turns it off, for the
   playhead to move silently; it is on to begin with and kept between
   sessions.
-
-### Editor: Space goes back to where you started
-- The Space bar is now play / stop, as in most recording programs: stopping
-  puts the playhead back where you started playing, so the next Space plays
-  the same passage again. Before, Space paused, and the next Space carried
-  on from there.
-- A new **Return on stop** checkbox beside the transport turns that off,
-  for the playhead to stay where the audio stopped; it is on to begin with
-  and kept between sessions. The Stop button follows it too, and the
-  **Play / Pause** button still pauses where you are.
 
 ### Editor: keys to go from split to split
 - **Option+Left / Right** on a Mac (**Alt+Left / Right** on Windows and
@@ -104,16 +107,6 @@
   stripe rather than buttons cut in half.
 - Mixer buttons (M, S, Ø, Mono, FX) now have names for screen readers.
 
-### Render: only the tracks you pick
-- **Render** now offers **All tracks** or **Only the tracks I pick**. The
-  second lists the show's tracks (number, title, length, set, file name)
-  to tick, with **All** and **None**: render one fixed song again
-  without rendering the whole show.
-- A picked track comes out exactly as from a whole render, with the same
-  name, number, tags, level, processing and dither. The checksum files,
-  cue sheet and info file list every track of the show in the folder.
-- `taper render --tracks 3,7` does the same.
-
 ### Render: only the settings that apply to the format
 - The Render tab shows only what applies to the format being rendered.
   Rendering a show to FLAC and then to MP3 left **.ffp** greyed out but
@@ -133,34 +126,52 @@
   before anything is written, with a line saying which depths fit.
 - Tools › Convert shows **.ffp** only for FLAC too.
 
-### Print case inserts and J-cards
-- New: **Tools › Print case inserts** (and `taper insert`) makes
-  inserts for a show's cases: a CD jewel case's front insert and tray
-  card, a DVD case's wrap, and cassette and DAT J-cards. Each has the
-  band, date, venue and setlist (from Show info, the Editor's tracks or a
-  finished show's info file) and up to two pictures, at their real sizes
-  on plain Letter or A4 paper with cut and fold lines, as a PDF. Long
-  setlists are set smaller and in columns to fit.
+### Render: only the tracks you pick
+- **Render** now offers **All tracks** or **Only the tracks I pick**. The
+  second lists the show's tracks (number, title, length, set, file name)
+  to tick, with **All** and **None**: render one fixed song again
+  without rendering the whole show.
+- A picked track comes out exactly as from a whole render, with the same
+  name, number, tags, level, processing and dither. The checksum files,
+  cue sheet and info file list every track of the show in the folder.
+- `taper render --tracks 3,7` does the same.
 
-### Upload: photos from the show
-- **Show photos**, a new section at the top of the Upload tab, adds a
-  taper's pictures from the show (the stage, the band, the ticket) to the
-  show folder, so the archive.org upload, a copy and a torrent carry them.
-  Pick them with **Add photos…** or drop them on the window.
-- Phones' HEIC photos become JPEGs (archive.org shows only JPEG, PNG and
-  GIF), decoded by TaperTools itself; photos are turned upright, and
-  shrunk to 1000 pixels as the Live Music Archive asks unless you untick
-  it. Your originals aren't changed.
-- **Remove where each photo was taken** (on by default) takes the GPS
-  position out of each photo and changes nothing else.
-- archive.org shows the first picture by name next to its player and
-  makes the item's thumbnail from it: the photo you pick for the player
-  is named `…_cover.jpg` so it comes first, the others `…_photo01.jpg`
-  and on. The tab names the picture archive.org will show.
-- Upload checks the folder's pictures: a `.jpg` that is really HEIC (which
-  stops archive.org making the MP3s) stops the upload; HEIC, WebP or TIFF
-  pictures, pictures over 500 kB and pictures with a GPS position get a
-  warning.
+### Info file: Recorded @, Seeded @ and seed notes say what happened
+- **Recorded @** names the recorder's file properly. A pair of ISO tracks
+  from a Sound Devices MixPre-6 II poly WAV reads `WAV (BWF), 32-bit float
+  / 48 kHz, 4-track poly WAV, ISO tracks 3 (Ch1) and 4 (Ch2) as L/R`
+  instead of `WAV, 32-bit float / 48 kHz, 1 channel`, both when the
+  channels were picked from the poly WAV and when ISO files exported from
+  it were opened (the poly WAV beside them is matched by name, channels,
+  rate and length). Channels read `mono` and `stereo`, and `(BWF)` says
+  the recorder wrote Broadcast WAV metadata.
+- **Seeded @** gives the encoder settings, following the Render tab:
+  `MP3 (LAME V0 VBR, ~245 kbps), 48 kHz, stereo`, `FLAC (level 8), 16-bit
+  / 44.1 kHz, stereo`, `Ogg Vorbis (q6, ~192 kbps)`.
+- **Seed notes** are on by default (a profile saved with them off keeps
+  them off) and also list EQ, track levels and polarity in the mixer,
+  recentering, stereo width, gain, external plugins named only by their
+  kind (`External VST3 plugin processing`) and the format change
+  (`Converted from WAV to FLAC (level 8)`), besides fades, normalizing,
+  dither, resampling and sector boundaries.
+- In a hand-edited info file, Recorded @, Seeded @ and the seed notes
+  keep following the settings, at Render too, until you change them; a
+  line you changed stays as you typed it.
+
+### Show info: fixes
+- Spaces typed in **Edit profiles** (Taper, Source, Lineage, Transfer by,
+  Notes and the rest) no longer vanish: each box trimmed its text after
+  every key, so "Sam Okafor" came out "SamOkafor". The same went for a
+  profile's folder tags and the Artists of your own setlist sources. The
+  text is now kept as typed, and tidied when the profile is saved.
+- **City** follows archive.org's Live Music Archive form: `City, ST` in
+  the US and Canada (`Ithaca, NY`, `Toronto, ON`), `City, Country`
+  elsewhere (`London, England`). Typed another way (`Ithaca, New York`,
+  `Toronto, Ontario, Canada`), a button under the box offers that form,
+  and a city with no state or country gets a reminder.
+- The album art picker (Show info and Edit tags) takes `.jpeg` pictures
+  on macOS, and every file picker now finds files whose extension is in
+  capitals (`COVER.JPG`, `SHOW.CUE`) on Linux.
 
 ## 0.1.14
 
