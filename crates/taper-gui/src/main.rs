@@ -3,6 +3,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use crate::pick::FilterExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -36,6 +37,7 @@ mod icons;
 mod meta;
 mod mixer;
 mod panes;
+mod pick;
 mod processing;
 mod progress;
 mod project;
@@ -447,6 +449,8 @@ struct App {
     layout: panes::Layout,
     /// Light, dark or the system's setting (see [`theme`]).
     appearance: theme::Appearance,
+    /// The editor's own settings, such as Return on stop (see [`editor::Prefs`]).
+    editor_prefs: editor::Prefs,
     /// Hides the mouse from egui while another app is in front, so no
     /// tooltips pop up behind it.
     background_pointer: help::BackgroundPointer,
@@ -541,6 +545,7 @@ impl App {
             open_section: None,
             layout: Default::default(),
             appearance: theme::Appearance::load(),
+            editor_prefs: editor::Prefs::load(),
             background_pointer: Default::default(),
             about: Default::default(),
         };
@@ -769,6 +774,16 @@ impl eframe::App for App {
                 ] {
                     ui.selectable_value(&mut self.tab, t, name).help(t.help_key());
                 }
+                // The project buttons, Theme and Help sit at the right end.
+                // In a window too narrow for them beside the tabs they wrap
+                // to a row of their own, as a toolbar does, rather than
+                // being drawn over the last tabs. Their width is last
+                // frame's, kept in egui's memory.
+                let right_id = ui.scope_id().with("tab-bar-right");
+                let right_w = ui.data(|d| d.get_temp::<f32>(right_id)).unwrap_or(0.0);
+                if ui.available_size_before_wrap().x < right_w {
+                    ui.end_row();
+                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.menu_button("Help", |ui| {
                         let guide = if cfg!(target_os = "macos") { "Cmd+?" } else { "F1" };
@@ -804,6 +819,8 @@ impl eframe::App for App {
                         ui.weak(p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
                             .on_hover_text(p.display().to_string());
                     }
+                    let w = ui.min_rect().width() + ui.spacing().item_spacing.x;
+                    ui.data_mut(|d| d.insert_temp(right_id, w));
                 });
             });
         });
@@ -917,6 +934,39 @@ fn field(ui: &mut egui::Ui, label: &str, key: &str, v: &mut String) {
     ui.label(label).help(key);
     ui.add(egui::TextEdit::singleline(v).desired_width(f32::INFINITY)).help(key);
     ui.end_row();
+}
+
+/// A one-line box for a list, shown joined with `sep` and split on commas
+/// and semicolons. While it's being typed in, the text is kept as typed
+/// (in egui's memory), so a space or comma at the end isn't tidied away
+/// before the next word; the list follows each change.
+fn list_edit(
+    ui: &mut egui::Ui,
+    id: &str,
+    items: &mut Vec<String>,
+    sep: &str,
+    hint: &str,
+    width: f32,
+) -> egui::Response {
+    let id = ui.make_persistent_id(id);
+    let joined = items.join(sep);
+    let typing = ui.memory(|m| m.has_focus(id));
+    let mut text = if typing { ui.data(|d| d.get_temp::<String>(id)).unwrap_or(joined) } else { joined };
+    let r = ui.add(egui::TextEdit::singleline(&mut text).id(id).hint_text(hint).desired_width(width));
+    if r.changed() {
+        *items = split_list(&text);
+    }
+    if r.has_focus() {
+        ui.data_mut(|d| d.insert_temp(id, text));
+    } else {
+        ui.data_mut(|d| d.remove::<String>(id));
+    }
+    r
+}
+
+/// The items of a comma- or semicolon-separated list, trimmed, empty ones left out.
+fn split_list(text: &str) -> Vec<String> {
+    text.split([',', ';']).map(str::trim).filter(|t| !t.is_empty()).map(String::from).collect()
 }
 
 fn opt(v: &str) -> Option<String> {
@@ -1284,9 +1334,7 @@ impl App {
             .help("verify.verify_files")
             .clicked()
         {
-            if let Some(list) =
-                rfd::FileDialog::new().add_filter("Checksums", &["md5", "ffp", "st5", "sfv"]).pick_files()
-            {
+            if let Some(list) = rfd::FileDialog::new().filter("Checksums", &["md5", "ffp", "st5", "sfv"]).pick_files() {
                 self.start(ctx, "Verify checksums", move |r| rightclick::verify_checksum_files(&r, &list));
             }
         }

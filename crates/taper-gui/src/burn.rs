@@ -10,6 +10,7 @@ use taper_core::burn::{self, BurnOptions, BurnerInfo, Plan, WriteOptions};
 use taper_core::rip::{Progress, MAX_OFFSET};
 
 use crate::help::HelpExt;
+use crate::pick::FilterExt;
 use crate::{App, Msg, Reporter};
 
 /// The Burn a CD section's state.
@@ -121,7 +122,7 @@ impl App {
             if ui.add_enabled(!busy, egui::Button::new("Cue sheet or files…")).help("burn.source").clicked() {
                 let mut exts = vec!["cue"];
                 exts.extend(taper_core::audio::AUDIO_EXTENSIONS);
-                if let Some(files) = rfd::FileDialog::new().add_filter("Cue sheet or audio", &exts).pick_files() {
+                if let Some(files) = rfd::FileDialog::new().filter("Cue sheet or audio", &exts).pick_files() {
                     self.burn_inputs(files);
                 }
             }

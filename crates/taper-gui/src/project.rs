@@ -6,6 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use super::*;
+use crate::pick::FilterExt;
 use crate::processing::ProcessState;
 use crate::render_tab::RenderState;
 use crate::show::ShowState;
@@ -256,8 +257,7 @@ impl App {
     }
 
     pub(crate) fn save_project_as(&mut self) {
-        let mut d =
-            rfd::FileDialog::new().add_filter("TaperTools project", &[EXT]).set_file_name(self.project_file_name());
+        let mut d = rfd::FileDialog::new().filter("TaperTools project", &[EXT]).set_file_name(self.project_file_name());
         if let Some(dir) = self.editor.recording().first().and_then(|p| p.parent()) {
             d = d.set_directory(dir);
         }
@@ -268,7 +268,7 @@ impl App {
     }
 
     pub(crate) fn open_project_dialog(&mut self, ctx: &egui::Context) {
-        if let Some(p) = rfd::FileDialog::new().add_filter("TaperTools project", &[EXT]).pick_file() {
+        if let Some(p) = rfd::FileDialog::new().filter("TaperTools project", &[EXT]).pick_file() {
             self.open_project(&p, ctx);
         }
     }

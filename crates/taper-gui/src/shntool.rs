@@ -4,6 +4,7 @@
 //! commands of those names.
 
 use super::*;
+use crate::pick::FilterExt;
 use taper_core::cue;
 use taper_core::ops::{CmpResult, JoinPad, LenReport, SplitNames};
 use taper_core::timefmt::{format_length, parse_split_point};
@@ -171,7 +172,7 @@ impl App {
                     let text = st.split_cue.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "none".into());
                     ui.monospace(text);
                     if ui.button("Choose…").help("shntool.split_cue").clicked() {
-                        if let Some(p) = rfd::FileDialog::new().add_filter("Cue sheet", &["cue"]).pick_file() {
+                        if let Some(p) = rfd::FileDialog::new().filter("Cue sheet", &["cue"]).pick_file() {
                             st.split_cue = Some(p);
                         }
                     }

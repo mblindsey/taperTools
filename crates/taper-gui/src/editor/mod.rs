@@ -17,8 +17,11 @@ mod levels;
 pub(crate) mod meter;
 mod peaks;
 mod player;
+mod prefs;
+mod scrub;
 mod source;
 
+use crate::pick::FilterExt;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{channel, Receiver};
 
@@ -29,6 +32,7 @@ use levels::LevelJob;
 use meter::{Meter, CLIP_RED};
 use peaks::PeakJob;
 use player::Player;
+pub use prefs::Prefs;
 use source::SeekSource;
 use taper_core::cue::{self, CueSheet, CueTrack};
 use taper_core::effects::ProcessOptions;
@@ -132,6 +136,56 @@ fn remove_title(marks: &mut [Mark], at: usize) {
     }
     if let Some(m) = marks.get_mut(at.max(marks.len().saturating_sub(1))) {
         m.title.clear();
+    }
+}
+
+/// Put `titles` on the splits from `at` on, in order, moving the names
+/// already there down to make room. Returns the names pushed off the last
+/// split (empty ones left out).
+fn shift_in_titles(marks: &mut [Mark], at: usize, titles: &[String]) -> Vec<String> {
+    if at >= marks.len() {
+        return titles.iter().filter(|t| !t.trim().is_empty()).cloned().collect();
+    }
+    let mut names: Vec<String> = titles.to_vec();
+    names.extend(marks[at..].iter_mut().map(|m| std::mem::take(&mut m.title)));
+    let mut names = names.into_iter();
+    for m in &mut marks[at..] {
+        m.title = names.next().unwrap_or_default();
+    }
+    names.filter(|t| !t.trim().is_empty()).collect()
+}
+
+/// After a named split is deleted, its name has gone with it, and the
+/// names after it no longer line up with the setlist. This is the offer
+/// to put it back in order (see [`EditorState::keep_names_in_order`]).
+/// Deleting splits next to each other adds to one offer, so deleting two
+/// false splits in a row is set right with one click.
+#[derive(Clone, Debug)]
+struct NameOffer {
+    /// The split the names go back on (0-based).
+    at: usize,
+    /// The deleted splits' names, in their order in the show.
+    titles: Vec<String>,
+    /// The splits as the last delete left them: any other change to them
+    /// (Undo, a typed name, a moved split) takes the offer away.
+    after: Vec<Mark>,
+}
+
+/// A song under Not on a split yet was clicked: it becomes the selected
+/// split's name (the name it replaces goes back under Not on a split yet),
+/// and the next split is selected, so clicking the songs in order names the
+/// splits in order, as a CD ripper's track list does.
+fn name_split(ed: &mut EditorState, song: String) {
+    let Some(i) = ed.selected.filter(|&i| i < ed.marks.len()) else {
+        ed.message = "Click a split's name (or its number) first, then the song".into();
+        return;
+    };
+    ed.checkpoint();
+    ed.marks[i].title = song;
+    ed.message = format!("Named split {:02} \"{}\"", i + 1, ed.marks[i].title);
+    if i + 1 < ed.marks.len() {
+        ed.selected = Some(i + 1);
+        ed.message += &format!("; the next song you click goes on split {:02}", i + 2);
     }
 }
 
@@ -272,6 +326,9 @@ pub(crate) struct EditorState {
     pub(crate) snap: bool,
     audition: bool,
     player: Option<Player>,
+    /// Scrubbing (the playhead is being dragged, with Scrub on), and
+    /// whether it was playing when grabbed, to play on when let go.
+    scrub_resume: Option<bool>,
     meter: Meter,
     options_key: String,
     detail: Option<Detail>,
@@ -279,6 +336,8 @@ pub(crate) struct EditorState {
     detail_want: Option<(u64, u64)>,
     message: String,
     last_width: f32,
+    /// Where the waveform was drawn last frame (for the guide's pictures).
+    wave_rect: Rect,
     undo: Vec<Snapshot>,
     redo: Vec<Snapshot>,
     /// Find gaps: sensitivity (1-10), shortest gap and shortest track
@@ -301,6 +360,8 @@ pub(crate) struct EditorState {
     pub(crate) tracks_for: Option<Recording>,
     /// The split the setlist fills from (0-based).
     fill_from: usize,
+    /// After deleting a named split: the offer to keep the names in order.
+    name_offer: Option<NameOffer>,
     /// Stereo recentering: on/off, and its settings (amount in percent).
     pub(crate) recenter_on: bool,
     pub(crate) rc_amount: f64,
@@ -332,12 +393,14 @@ impl Default for EditorState {
             player: None,
             meter: Meter::default(),
             options_key: String::new(),
+            scrub_resume: None,
             detail: None,
             detail_rx: None,
             detail_want: None,
             opening: None,
             message: String::new(),
             last_width: 800.0,
+            wave_rect: Rect::NOTHING,
             undo: Vec::new(),
             redo: Vec::new(),
             gap_sens: silence::DEFAULT_SENSITIVITY,
@@ -351,6 +414,7 @@ impl Default for EditorState {
             track_meters: Vec::new(),
             tracks_for: None,
             fill_from: 0,
+            name_offer: None,
             recenter_on: rc.on,
             rc_amount: rc.amount,
             rc_response: rc.response,
@@ -644,8 +708,81 @@ impl EditorState {
                 // track runs on, and fades out where this one did.
                 let gone = self.marks.remove(i);
                 self.marks[i - 1].fade_out = gone.fade_out;
+                self.offer_names_in_order(i, gone.title);
             }
         }
+    }
+
+    /// After deleting split `at` (0-based), named `title`: say so, and
+    /// offer to keep the names in order (DAWs keep a marker's name with
+    /// it, which is the default here too; a setlist runs in order, so the
+    /// offer is one click away rather than a question asked every time).
+    fn offer_names_in_order(&mut self, at: usize, title: String) {
+        // The last delete's offer, if nothing has changed since.
+        let prior = self.name_offer.take().filter(|o| o.after == self.marks_before_last_delete());
+        let has_name = !title.trim().is_empty();
+        let mut offer = match prior {
+            // The split right where the names would go back: its name
+            // comes after the ones already waiting.
+            Some(mut o) if o.at == at => {
+                if has_name {
+                    o.titles.push(title.clone());
+                }
+                o
+            }
+            // The split just before it: its name comes first.
+            Some(mut o) if o.at == at + 1 => {
+                if has_name {
+                    o.titles.insert(0, title.clone());
+                }
+                o.at = at;
+                o
+            }
+            _ if has_name => NameOffer { at, titles: vec![title.clone()], after: Vec::new() },
+            _ => {
+                self.message = format!("Deleted split {:02}", at + 1);
+                return;
+            }
+        };
+        offer.after = self.marks.clone();
+        self.message = if has_name {
+            format!("Deleted split {:02} and its name \"{}\"", at + 1, title.trim())
+        } else {
+            format!("Deleted split {:02}", at + 1)
+        };
+        self.name_offer = (!offer.titles.is_empty() && at < self.marks.len()).then_some(offer);
+    }
+
+    /// The splits as they were before the last change: the top of the
+    /// undo list (each delete checkpoints first).
+    fn marks_before_last_delete(&self) -> Vec<Mark> {
+        self.undo.last().map(|s| s.marks.clone()).unwrap_or_default()
+    }
+
+    /// The offer to keep the names in order, while it still applies.
+    fn name_offer(&self) -> Option<&NameOffer> {
+        self.name_offer.as_ref().filter(|o| o.after == self.marks)
+    }
+
+    /// Put the deleted splits' names back on the split after them, moving
+    /// the later names down, so the names keep the setlist's order.
+    fn keep_names_in_order(&mut self) {
+        let Some(o) = self.name_offer().cloned() else { return };
+        self.name_offer = None;
+        self.checkpoint();
+        let lost = shift_in_titles(&mut self.marks, o.at, &o.titles);
+        self.message = match lost.as_slice() {
+            [] => format!("Moved the names down from split {:02}", o.at + 1),
+            [one] => format!(
+                "Moved the names down from split {:02}; \"{one}\" fell off the last split: add a split for it",
+                o.at + 1
+            ),
+            many => format!(
+                "Moved the names down from split {:02}; {} names fell off the last split: add splits for them",
+                o.at + 1,
+                many.len()
+            ),
+        };
     }
 
     /// The recording the editor shows (or will, once it opens).
@@ -760,6 +897,20 @@ impl EditorState {
             f.peaks.finished.load(std::sync::atomic::Ordering::Relaxed)
                 && f.clips.result.lock().unwrap_or_else(|e| e.into_inner()).is_some()
         }) && !self.finding
+    }
+
+    /// Where the playhead is, in frames (for the tests).
+    #[cfg(test)]
+    pub(crate) fn playhead(&self) -> u64 {
+        self.position()
+    }
+
+    /// The middle of a track's fade-in square, for a fade that ends at
+    /// `frame` (for the guide's pictures).
+    #[cfg(test)]
+    pub(crate) fn fade_in_square(&self, frame: u64) -> Pos2 {
+        let x = self.wave_rect.left() + ((frame as f64 - self.view_start) / self.fpp) as f32;
+        handle_rect(Handle::TrackIn(0), x, self.wave_rect).map_or(Pos2::ZERO, |r| r.center())
     }
 
     /// How many suggested splits are waiting (for the guide's pictures).
@@ -1077,6 +1228,64 @@ impl EditorState {
         self.clamp_view(self.last_width);
     }
 
+    /// How close (frames) the playhead must be to a split or the show's
+    /// edge to count as on it: a second while playing, as on a CD player,
+    /// so a press after a few seconds of listening goes back to the start
+    /// of what you're hearing and a quick second press goes further.
+    fn near(&self, rate: u32) -> u64 {
+        if self.player.as_ref().is_some_and(|p| p.is_playing()) {
+            rate as u64
+        } else {
+            0
+        }
+    }
+
+    /// Move the playhead to the previous or next split (Alt/Option+Left
+    /// and Right), the first track's start being the start trim. It keeps
+    /// playing if it was, and the split is selected, so the arrow keys
+    /// nudge it, P hears it again and Delete removes it.
+    fn jump_to_split(&mut self, forward: bool, rate: u32) {
+        if self.file.is_none() || self.marks.is_empty() {
+            return;
+        }
+        let pos = self.position();
+        let near = self.near(rate);
+        let starts: Vec<u64> = (0..self.marks.len()).map(|i| self.track_span(i).0).collect();
+        let to = if forward {
+            starts.iter().position(|&s| s > pos)
+        } else {
+            starts.iter().rposition(|&s| s + near < pos).or_else(|| (starts[0] < pos).then_some(0))
+        };
+        let Some(i) = to else { return };
+        self.selected = (i > 0).then_some(i);
+        self.seek(starts[i]);
+        self.reveal(starts[i]);
+    }
+
+    /// Move the playhead to the show's start or end (Home / End, or
+    /// Cmd+Left / Right on a Mac and Ctrl+Left / Right elsewhere): the
+    /// trims when the show is trimmed. Pressed again there, it goes on to
+    /// the recording's own start or end, to hear what's trimmed off.
+    fn go_to_edge(&mut self, end: bool, rate: u32) {
+        let Some(total) = self.file.as_ref().map(|f| f.frames) else { return };
+        let pos = self.position();
+        let near = self.near(rate);
+        let (show, file) = if end { (self.show_end(), total) } else { (self.trim.start, 0) };
+        let to = if pos.abs_diff(show) <= near { file } else { show };
+        self.seek(to);
+        self.reveal(to);
+    }
+
+    /// Scroll the waveform to `frame` if it's out of view, centring it.
+    fn reveal(&mut self, frame: u64) {
+        let span = self.fpp * self.last_width as f64;
+        let f = frame as f64;
+        if f < self.view_start || f > self.view_start + span {
+            self.view_start = f - span / 2.0;
+            self.clamp_view(self.last_width);
+        }
+    }
+
     /// Ask for samples around the view when zoomed in past the overview's detail.
     fn want_detail(&mut self, width: f32) {
         let Some(f) = &self.file else { return };
@@ -1184,6 +1393,7 @@ impl App {
         let mix = &mut self.process;
         let show = &mut self.show;
         let layout = &mut self.layout;
+        let prefs = &mut self.editor_prefs;
         // The show's fades are the panel's; dragging them on the waveform
         // (or undoing) changes this copy, which goes back at the end.
         ed.show_fades = ShowFades::of(mix);
@@ -1259,7 +1469,7 @@ impl App {
                 }
             }
             if ui.button("Open…").help("editor.open").clicked() {
-                if let Some(v) = rfd::FileDialog::new().add_filter("Audio", AUDIO_EXTENSIONS).pick_files() {
+                if let Some(v) = rfd::FileDialog::new().filter("Audio", AUDIO_EXTENSIONS).pick_files() {
                     let mut v = v;
                     natural_sort_paths(&mut v);
                     new_rec = Some(Recording { layout: taper_core::layout::group_parts(&v), channels: None });
@@ -1392,7 +1602,7 @@ impl App {
             if dismiss {
                 ed.answer_suggestion(false);
             }
-            let (space, m, del, left, right, home, end, plus, minus, shift, next_clip) = ctx.input(|i| {
+            let (space, m, del, left, right, home, end, plus, minus, shift, next_clip, alt, cmd) = ctx.input(|i| {
                 (
                     i.key_pressed(egui::Key::Space),
                     // S (as in most audio editors) or M adds a split.
@@ -1406,13 +1616,21 @@ impl App {
                     i.key_pressed(egui::Key::Minus),
                     i.modifiers.shift,
                     i.key_pressed(egui::Key::C),
+                    i.modifiers.alt,
+                    i.modifiers.command,
                 )
             });
             if next_clip {
                 ed.jump_to_clip(!shift);
             }
             if space {
-                toggle_play(ed, &popts, &key, ctx);
+                // Space is play / stop, as in most recording programs; the
+                // Pause button is there to pause where you are.
+                if ed.player.as_ref().is_some_and(|p| p.is_playing()) {
+                    stop(ed, prefs.return_on_stop);
+                } else {
+                    toggle_play(ed, &popts, &key, ctx);
+                }
             }
             if m {
                 let at = ed.position();
@@ -1421,6 +1639,15 @@ impl App {
             if del {
                 ed.delete_selected();
             }
+            // Alt/Option+arrows go from split to split; Cmd+arrows (Ctrl
+            // off a Mac) to the show's start and end, for keyboards without
+            // Home and End. Ctrl+arrows on a Mac switch Spaces, so they're
+            // left alone.
+            if (left || right) && alt && !cmd {
+                ed.jump_to_split(right, rate);
+            }
+            let (home, end) = (home || (left && cmd && !alt), end || (right && cmd && !alt));
+            let (left, right) = (left && !alt && !cmd, right && !alt && !cmd);
             let step = if shift { rate as f64 } else { cd_frame(rate) };
             if left || right {
                 let d = if left { -step } else { step };
@@ -1437,12 +1664,8 @@ impl App {
                     }
                 }
             }
-            if home {
-                ed.seek(0);
-                ed.view_start = 0.0;
-            }
-            if end {
-                ed.seek(total);
+            if home || end {
+                ed.go_to_edge(end, rate);
             }
             let w = ed.last_width;
             if plus {
@@ -1457,17 +1680,13 @@ impl App {
         ui.horizontal_wrapped(|ui| {
             let playing = ed.player.as_ref().is_some_and(|p| p.is_playing());
             if ui.button("Start").help("editor.start").clicked() {
-                ed.seek(0);
-                ed.view_start = 0.0;
+                ed.go_to_edge(false, rate);
             }
             if ui.button(if playing { "Pause" } else { "Play" }).help("editor.play").clicked() {
                 toggle_play(ed, &popts, &key, ctx);
             }
             if ui.button("Stop").help("editor.stop").clicked() {
-                if let Some(p) = &ed.player {
-                    p.pause();
-                    p.seek(ed.cursor);
-                }
+                stop(ed, prefs.return_on_stop);
             }
             ui.monospace(format!("{} / {}", clock(ed.position(), rate), clock(total, rate)));
             ui.separator();
@@ -1483,6 +1702,14 @@ impl App {
             }
             ui.separator();
             ui.checkbox(&mut ed.audition, "Hear the processing").help("editor.audition");
+            let mut back = prefs.return_on_stop;
+            if ui.checkbox(&mut back, "Return on stop").help("editor.return_on_stop").changed() {
+                prefs.set_return_on_stop(back);
+            }
+            let mut scrub = prefs.scrub;
+            if ui.checkbox(&mut scrub, "Scrub").help("editor.scrub").changed() {
+                prefs.set_scrub(scrub);
+            }
             if let Some(p) = &ed.player {
                 ui.weak(&p.device);
                 if let Some(w) = p.warning() {
@@ -1629,7 +1856,7 @@ impl App {
             ui.separator();
             if ui.button("Import cue…").help("editor.import_cue").clicked() {
                 let dir = ed.rec.first().and_then(|p| p.parent().map(Path::to_path_buf));
-                let mut d = rfd::FileDialog::new().add_filter("Cue sheet", &["cue"]);
+                let mut d = rfd::FileDialog::new().filter("Cue sheet", &["cue"]);
                 if let Some(dir) = dir {
                     d = d.set_directory(dir);
                 }
@@ -1645,7 +1872,7 @@ impl App {
                 .clicked()
             {
                 if let Some((sheet, name)) = ed.cue_sheet(&show.album_title().unwrap_or_default(), &show.artist) {
-                    let mut d = rfd::FileDialog::new().add_filter("Cue sheet", &["cue"]).set_file_name(format!(
+                    let mut d = rfd::FileDialog::new().filter("Cue sheet", &["cue"]).set_file_name(format!(
                         "{}.cue",
                         Path::new(&name).file_stem().unwrap_or_default().to_string_lossy()
                     ));
@@ -1759,22 +1986,28 @@ impl App {
         let mut name_op: Option<(usize, NameOp)> = None;
         let mut jump = None;
         let mut delete = None;
+        let mut title_focus = None;
         let mut open_fx = None;
         let mut mix_changed = false;
         {
             layout.show(ui, &panes::MIXER, |ui| {
                 // Dark in both themes, like a mixing desk (see theme.rs).
                 crate::theme::dark_inside(ui);
-                ui.horizontal_wrapped(|ui| {
+                // One row, whatever the width: the note is shortened with
+                // "…" (whole on hover) so the strips keep their height.
+                ui.horizontal(|ui| {
                     ui.strong("Mixer").help("mixer.show");
-                    ui.weak(if mix.mixer_on {
+                    let note = if mix.mixer_on {
                         "what you set here is written when you render"
                     } else {
                         "touch a control to turn the mixer on (as recorded until then)"
-                    });
+                    };
+                    ui.add(egui::Label::new(egui::RichText::new(note).weak()).truncate());
                 });
-                // The strips fit the dock's height, down to the smallest they can be.
-                let h = ui.available_height().max(150.0);
+                // The strips fit the dock's height, down to the shortest
+                // they can be with nothing covering anything; below that
+                // they keep that height and the dock scrolls.
+                let h = ui.available_height().max(crate::mixer::STRIP_MIN_H);
                 egui::ScrollArea::both().id_salt("mixer-strips").show(ui, |ui| {
                     ui.horizontal_top(|ui| {
                         ui.spacing_mut().item_spacing.x = 4.0;
@@ -1875,6 +2108,7 @@ impl App {
                             .help("editor.fill_names");
                     });
                     let left = unplaced(&songs, &ed.marks);
+                    let mut name_song = None;
                     if !left.is_empty() {
                         // Kept to about two rows so the track list keeps its room.
                         egui::ScrollArea::vertical().id_salt("unplaced-songs").max_height(54.0).show(ui, |ui| {
@@ -1883,16 +2117,32 @@ impl App {
                                 for song in left {
                                     let r = ui.small_button(&song).help("editor.unplaced");
                                     if r.clicked() {
-                                        if let Some(i) = ed.selected {
-                                            ed.checkpoint();
-                                            ed.marks[i].title = song.clone();
-                                        } else {
-                                            ed.message = "Select a split (its number in the list) first".into();
-                                        }
+                                        name_song = Some(song.clone());
                                     }
                                 }
                             });
                         });
+                    }
+                    if let Some(song) = name_song {
+                        name_split(ed, song);
+                    }
+                }
+                // After deleting named splits: their names, and the offer to
+                // put them back in order, right above the names they affect.
+                if let Some(o) = ed.name_offer() {
+                    let names = o.titles.iter().map(|t| format!("\"{}\"", t.trim())).collect::<Vec<_>>().join(", ");
+                    let what = if o.titles.len() == 1 {
+                        format!("Went with the deleted split: {names}")
+                    } else {
+                        format!("Went with the deleted splits: {names}")
+                    };
+                    let mut keep = false;
+                    ui.horizontal_wrapped(|ui| {
+                        keep = ui.button("Keep names in order").help("editor.keep_names_in_order").clicked();
+                        ui.weak(what);
+                    });
+                    if keep {
+                        ed.keep_names_in_order();
                     }
                 }
                 ui.horizontal_wrapped(|ui| {
@@ -1964,11 +2214,17 @@ impl App {
                             }
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = 2.0;
-                                ui.add_sized(
-                                    [title_w, 18.0],
-                                    egui::TextEdit::singleline(&mut m.title).hint_text("name"),
-                                )
-                                .help("editor.split_name");
+                                let r = ui
+                                    .add_sized(
+                                        [title_w, 18.0],
+                                        egui::TextEdit::singleline(&mut m.title).hint_text("name"),
+                                    )
+                                    .help("editor.split_name");
+                                // Clicking in a name selects its split, so a
+                                // song under Not on a split yet goes there.
+                                if r.has_focus() && !sel {
+                                    title_focus = Some(i);
+                                }
                                 ui.menu_button("…", |ui| {
                                     if ui
                                         .button("Insert a name here (the rest move down)")
@@ -2042,6 +2298,7 @@ impl App {
         let lanes_h = (ui.available_height() - 2.0).max(40.0);
         let (lanes, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), lanes_h), Sense::hover());
         let rect = Rect::from_min_max(Pos2::new(lanes.left() + header_w, lanes.top()), lanes.max);
+        ed.wave_rect = rect;
         let resp = ui.interact(rect, ui.scope_id().with("wave"), Sense::click_and_drag());
         let headers = Rect::from_min_max(lanes.min, Pos2::new(rect.left() - 2.0, lanes.bottom()));
         // The lines, after the waveform so they're what the pointer finds:
@@ -2144,6 +2401,9 @@ impl App {
                             ed.selected = None;
                             let f = frame_at(ed, p.x).clamp(0.0, total as f64) as u64;
                             ed.seek(f);
+                            if prefs.scrub {
+                                scrub_start(ed, f, &popts, &key, ctx);
+                            }
                         }
                     }
                 }
@@ -2159,8 +2419,15 @@ impl App {
                         ed.marks[i].frame = ed.snap_frame(f.clamp(lo, hi), rate);
                     }
                     _ => {
-                        // Scrub: move the playhead (the seek happens on release).
-                        ed.cursor = f.clamp(0.0, total as f64) as u64;
+                        // Move the playhead (the seek happens on release),
+                        // and with Scrub on, the sound follows.
+                        let f = f.clamp(0.0, total as f64);
+                        ed.cursor = f as u64;
+                        if ed.scrub_resume.is_some() {
+                            if let Some(p) = &ed.player {
+                                p.scrub_to(f);
+                            }
+                        }
                     }
                 }
             }
@@ -2174,7 +2441,13 @@ impl App {
                 }
             } else {
                 let c = ed.cursor;
+                let resume = scrub_end(ed);
                 ed.seek(c);
+                if resume {
+                    if let Some(p) = &ed.player {
+                        p.play();
+                    }
+                }
             }
         }
         let on_fade = resp.interact_pointer_pos().and_then(|p| fade_square(ed, p));
@@ -2243,13 +2516,17 @@ impl App {
                 2.0,
                 crate::theme::desk().gray(30),
             );
-            hp.text(
-                Pos2::new(ov_row.left() + 8.0, ov_row.center().y),
-                Align2::LEFT_CENTER,
-                format!("{} track{}", n_ch, if n_ch == 1 { "" } else { "s" }),
-                FontId::proportional(12.0),
-                crate::theme::desk().gray(170),
-            );
+            // The track count only where the overview row has room for it,
+            // so it's never drawn under the ruler of a squeezed editor.
+            if ov_row.height() >= 14.0 {
+                ui.painter_at(Rect::from_min_max(ov_row.min, Pos2::new(headers.right(), ov_row.bottom()))).text(
+                    Pos2::new(ov_row.left() + 8.0, ov_row.center().y),
+                    Align2::LEFT_CENTER,
+                    format!("{} track{}", n_ch, if n_ch == 1 { "" } else { "s" }),
+                    FontId::proportional(12.0),
+                    crate::theme::desk().gray(170),
+                );
+            }
             hp.rect_filled(
                 Rect::from_min_size(headers.min, Vec2::new(headers.width(), ruler_h)),
                 0.0,
@@ -2324,6 +2601,9 @@ impl App {
             ed.selected = Some(i);
             ed.delete_selected();
         }
+        if let Some(i) = title_focus {
+            ed.selected = Some(i);
+        }
         if ShowFades::of(mix) != ed.show_fades {
             ed.show_fades.put(mix);
         }
@@ -2331,18 +2611,8 @@ impl App {
 }
 
 fn toggle_play(ed: &mut EditorState, opts: &ProcessOptions, key: &str, ctx: &egui::Context) {
-    if ed.player.is_none() {
-        let Some(f) = &ed.file else { return };
-        match Player::new(&f.rec, f.format.sample_rate, f.frames, opts.clone(), ctx.clone()) {
-            Ok(p) => {
-                ed.options_key = key.to_string();
-                ed.player = Some(p);
-            }
-            Err(e) => {
-                ed.message = format!("Can't play: {e}");
-                return;
-            }
-        }
+    if !ensure_player(ed, opts, key, ctx) {
+        return;
     }
     let p = ed.player.as_ref().unwrap();
     if p.is_playing() {
@@ -2360,10 +2630,10 @@ fn toggle_play(ed: &mut EditorState, opts: &ProcessOptions, key: &str, ctx: &egu
     }
 }
 
-/// Start playing from `frame`.
-fn play_from(ed: &mut EditorState, frame: u64, opts: &ProcessOptions, key: &str, ctx: &egui::Context) {
+/// The player, made if there isn't one yet. `false` if it can't be.
+fn ensure_player(ed: &mut EditorState, opts: &ProcessOptions, key: &str, ctx: &egui::Context) -> bool {
     if ed.player.is_none() {
-        let Some(f) = &ed.file else { return };
+        let Some(f) = &ed.file else { return false };
         match Player::new(&f.rec, f.format.sample_rate, f.frames, opts.clone(), ctx.clone()) {
             Ok(p) => {
                 ed.options_key = key.to_string();
@@ -2371,9 +2641,56 @@ fn play_from(ed: &mut EditorState, frame: u64, opts: &ProcessOptions, key: &str,
             }
             Err(e) => {
                 ed.message = format!("Can't play: {e}");
-                return;
+                return false;
             }
         }
+    }
+    true
+}
+
+/// The playhead was grabbed at `frame` with Scrub on: pause if playing and
+/// let the sound follow the drag (see [`scrub`]).
+fn scrub_start(ed: &mut EditorState, frame: u64, opts: &ProcessOptions, key: &str, ctx: &egui::Context) {
+    if !ensure_player(ed, opts, key, ctx) {
+        return;
+    }
+    let p = ed.player.as_ref().unwrap();
+    let was_playing = p.is_playing();
+    p.pause();
+    p.scrub_start(frame);
+    ed.scrub_resume = Some(was_playing);
+}
+
+/// The playhead was let go: stop scrubbing. `true` if it was playing when
+/// grabbed, to play on from where it was dropped (seek there first).
+fn scrub_end(ed: &mut EditorState) -> bool {
+    let Some(resume) = ed.scrub_resume.take() else { return false };
+    if let Some(p) = &ed.player {
+        p.scrub_end();
+    }
+    resume
+}
+
+/// Stop playing (the Space bar while playing, or the Stop button). With
+/// `back`, the playhead goes back to where playing started (the playhead
+/// isn't moved while it plays, so it still holds that point), so the next
+/// Space plays the same passage again; without, it stays where the audio
+/// stopped.
+fn stop(ed: &mut EditorState, back: bool) {
+    let Some(p) = &ed.player else { return };
+    let was_playing = p.is_playing();
+    p.pause();
+    if back {
+        p.seek(ed.cursor);
+    } else if was_playing {
+        ed.cursor = p.position();
+    }
+}
+
+/// Start playing from `frame`.
+fn play_from(ed: &mut EditorState, frame: u64, opts: &ProcessOptions, key: &str, ctx: &egui::Context) {
+    if !ensure_player(ed, opts, key, ctx) {
+        return;
     }
     ed.cursor = frame;
     let p = ed.player.as_ref().unwrap();
@@ -3065,6 +3382,57 @@ mod tests {
     }
 
     #[test]
+    fn keys_go_from_split_to_split_and_to_the_trims() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut ed = opened(dir.path());
+        let s = 44100;
+        ed.marks.push(Mark::at(10 * s));
+        ed.marks.push(Mark::at(20 * s));
+        ed.trim.start = 2 * s;
+        ed.trim.end = Some(50 * s);
+        // Next split, from before the first track.
+        ed.seek(0);
+        ed.jump_to_split(true, 44100);
+        assert_eq!((ed.cursor, ed.selected), (2 * s, None), "the first track starts at the trim");
+        ed.jump_to_split(true, 44100);
+        assert_eq!((ed.cursor, ed.selected), (10 * s, Some(1)));
+        ed.jump_to_split(true, 44100);
+        assert_eq!((ed.cursor, ed.selected), (20 * s, Some(2)));
+        // No split after the last: it stays.
+        ed.jump_to_split(true, 44100);
+        assert_eq!(ed.cursor, 20 * s);
+        // Back, from inside a track: that track's start, then the one before.
+        ed.seek(15 * s);
+        ed.jump_to_split(false, 44100);
+        assert_eq!((ed.cursor, ed.selected), (10 * s, Some(1)));
+        ed.jump_to_split(false, 44100);
+        assert_eq!((ed.cursor, ed.selected), (2 * s, None));
+        ed.jump_to_split(false, 44100);
+        assert_eq!(ed.cursor, 2 * s);
+        // Start and end are the trims; again there, the recording's own.
+        ed.seek(30 * s);
+        ed.go_to_edge(false, 44100);
+        assert_eq!(ed.cursor, 2 * s);
+        ed.go_to_edge(false, 44100);
+        assert_eq!(ed.cursor, 0);
+        ed.go_to_edge(true, 44100);
+        assert_eq!(ed.cursor, 50 * s);
+        ed.go_to_edge(true, 44100);
+        assert_eq!(ed.cursor, 60 * s);
+        // Untrimmed, the start is the recording's.
+        ed.trim = Trim::default();
+        ed.seek(30 * s);
+        ed.go_to_edge(false, 44100);
+        assert_eq!(ed.cursor, 0);
+        // A split far out of view is scrolled to.
+        ed.fpp = 100.0;
+        ed.last_width = 800.0;
+        ed.view_start = 0.0;
+        ed.jump_to_split(true, 44100);
+        assert!(ed.view_start > 0.0 && (ed.view_start..ed.view_start + 80_000.0).contains(&(10.0 * s as f64)));
+    }
+
+    #[test]
     fn clock_formats() {
         assert_eq!(clock(44100 * 61 + 22050, 44100), "1:01.50");
         assert_eq!(clock(48000 * 3725, 48000), "1:02:05.00");
@@ -3130,6 +3498,56 @@ mod tests {
         assert_eq!(titles(&marks), ["A", "C", "D", ""]);
         remove_title(&mut marks, 9);
         assert_eq!(titles(&marks), ["A", "C", "D", ""]);
+    }
+
+    #[test]
+    fn shifting_names_in_moves_the_rest_down() {
+        let mut marks = named(&["A", "D", "E", "F"]);
+        let lost = shift_in_titles(&mut marks, 1, &strings(&["B", "C"]));
+        assert_eq!(titles(&marks), ["A", "B", "C", "D"]);
+        assert_eq!(lost, ["E", "F"]);
+        // Empty names that fall off aren't lost names.
+        let mut marks = named(&["A", "C", ""]);
+        assert!(shift_in_titles(&mut marks, 1, &strings(&["B"])).is_empty());
+        assert_eq!(titles(&marks), ["A", "B", "C"]);
+        // Past the end: the names have nowhere to go.
+        assert_eq!(shift_in_titles(&mut marks, 9, &strings(&["X", ""])), ["X"]);
+    }
+
+    #[test]
+    fn deleting_named_splits_offers_to_keep_the_order() {
+        // Delete split 3 (B), then split 2 (A): one offer, A then B.
+        let mut ed =
+            EditorState { marks: named(&["Banter", "A", "B", "C", "D"]), selected: Some(2), ..Default::default() };
+        ed.delete_selected();
+        ed.selected = Some(1);
+        ed.delete_selected();
+        assert_eq!(titles(&ed.marks), ["Banter", "C", "D"]);
+        ed.keep_names_in_order();
+        assert_eq!(titles(&ed.marks), ["Banter", "A", "B"]);
+        assert!(ed.name_offer().is_none());
+        // A delete after another change starts a new offer.
+        ed.undo();
+        ed.marks[2].title = "typed".into();
+        ed.selected = Some(1);
+        ed.delete_selected();
+        assert_eq!(ed.name_offer().map(|o| o.titles.clone()), Some(strings(&["C"])));
+        // An unnamed split, or the last one, has nothing to offer.
+        ed.marks = named(&["A", "", "B"]);
+        ed.name_offer = None;
+        ed.selected = Some(1);
+        ed.delete_selected();
+        assert!(ed.name_offer().is_none());
+        ed.selected = Some(1);
+        ed.delete_selected();
+        assert!(ed.name_offer().is_none());
+        // Any change to the splits takes the offer away.
+        ed.marks = named(&["A", "B", "C"]);
+        ed.selected = Some(1);
+        ed.delete_selected();
+        assert!(ed.name_offer().is_some());
+        ed.marks[1].frame += 1;
+        assert!(ed.name_offer().is_none());
     }
 
     #[test]

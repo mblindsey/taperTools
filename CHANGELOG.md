@@ -2,6 +2,86 @@
 
 ## Unreleased
 
+### Show info: fixes
+- Spaces typed in **Edit profiles** (Taper, Source, Lineage, Transfer by,
+  Notes and the rest) no longer vanish: each box trimmed its text after
+  every key, so "Sam Okafor" came out "SamOkafor". The same went for a
+  profile's folder tags and the Artists of your own setlist sources. The
+  text is now kept as typed, and tidied when the profile is saved.
+- **City** follows archive.org's Live Music Archive form: `City, ST` in
+  the US and Canada (`Ithaca, NY`, `Toronto, ON`), `City, Country`
+  elsewhere (`London, England`). Typed another way (`Ithaca, New York`,
+  `Toronto, Ontario, Canada`), a button under the box offers that form,
+  and a city with no state or country gets a reminder.
+- The album art picker (Show info and Edit tags) takes `.jpeg` pictures
+  on macOS, and every file picker now finds files whose extension is in
+  capitals (`COVER.JPG`, `SHOW.CUE`) on Linux.
+
+### Editor: scrub like a reel to reel
+- Dragging the playhead now plays the audio under it, the way rocking a
+  tape machine's reels by hand does: slow drags sound slow and low, fast
+  ones fast and high, and dragging back plays it backwards. Hold still and
+  it coasts to a stop and goes quiet. The sound eases between speeds so a
+  jerky hand doesn't crackle, and a long jump fades out and back in.
+- If it was playing when you grabbed the playhead, it plays on from where
+  you let go.
+- A new **Scrub** checkbox beside the transport turns it off, for the
+  playhead to move silently; it is on to begin with and kept between
+  sessions.
+
+### Editor: Space goes back to where you started
+- The Space bar is now play / stop, as in most recording programs: stopping
+  puts the playhead back where you started playing, so the next Space plays
+  the same passage again. Before, Space paused, and the next Space carried
+  on from there.
+- A new **Return on stop** checkbox beside the transport turns that off,
+  for the playhead to stay where the audio stopped; it is on to begin with
+  and kept between sessions. The Stop button follows it too, and the
+  **Play / Pause** button still pauses where you are.
+
+### Editor: keys to go from split to split
+- **Option+Left / Right** on a Mac (**Alt+Left / Right** on Windows and
+  Linux) go to the previous / next split and select it, also while
+  playing, which keeps on from there: play, then press it again and again
+  to hear the first few seconds of each track. Back goes to the start of
+  the track you're hearing, or within its first second to the split
+  before, as on a CD player.
+- **Home / End** and the **Start** button now go to the trims when the
+  show is trimmed; pressed again, to the recording's own start or end.
+  **Cmd+Left / Right** (Ctrl+Left / Right off a Mac) do the same, for
+  keyboards without Home and End.
+
+### Editor: putting the names right after deleting splits
+- Clicking a split's name and then a song under **Not on a split yet** now
+  names that split. Before, it did nothing unless you had clicked the
+  split's number first. The song replaces any name the split had (that
+  name goes back under **Not on a split yet**), the next split is
+  selected so you can click the songs in order, and Undo takes each one
+  back.
+- Deleting a split takes its name with it, so the names after it end up
+  one split early. A **Keep names in order** button now appears above the
+  split list, with the name that went, and puts that name back on the
+  next split and moves the later names down. Deleting several splits in a
+  row adds them to the same button, so two false splits are put right
+  with one click; Undo takes it back.
+
+### Nothing drawn over anything else in a small window
+- Mixer strips keep their buttons and names in place however short the
+  dock is: pan and FX stay at the top, the level readout, M/S/Ø and the
+  track's name stay at the foot, and only the fader and meter get shorter,
+  as on a mixing desk. Before, a shorter dock pushed M/S/Ø over the names.
+  The dock can no longer be dragged shorter than the shortest strip; in a
+  window too small for that, the strips scroll. A name too long for its
+  strip is shortened with "…" (point at it for all of it) instead of
+  spilling into the next strip. The master strip works the same way.
+- In a narrow window, **Open project…**, **Save project**, **Theme** and
+  **Help** move to a row of their own under the tabs instead of covering
+  the Upload and Tools tabs.
+- The Editor's "4 tracks" label is no longer drawn under the ruler when the
+  lanes are squeezed, and a lane too short for its buttons shows its colour
+  stripe rather than buttons cut in half.
+- Mixer buttons (M, S, Ø, Mono, FX) now have names for screen readers.
+
 ### Render: only the tracks you pick
 - **Render** now offers **All tracks** or **Only the tracks I pick**. The
   second lists the show's tracks (number, title, length, set, file name)
