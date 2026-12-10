@@ -379,6 +379,9 @@ pub fn meta_headers(metadata: &[(String, String)]) -> Vec<(String, String)> {
     out
 }
 
+/// An item's metadata: (field, value) pairs, in order, fields repeating.
+pub type Metadata = Vec<(String, String)>;
+
 /// The longest value TaperTools sends in an `x-archive-meta…` header. A
 /// Taper's Section item's description is the whole info file, which in
 /// archive.org's `uri(...)` form easily runs past the 8 kB a header line
@@ -391,7 +394,7 @@ pub const HEADER_VALUE_LIMIT: usize = 2048;
 /// written after the files, with the Metadata Write API: values whose
 /// header would be longer than [`HEADER_VALUE_LIMIT`] (in practice the
 /// description, and long notes). A repeated field stays together.
-pub fn split_metadata(metadata: &[(String, String)]) -> (Vec<(String, String)>, Vec<(String, String)>) {
+pub fn split_metadata(metadata: &[(String, String)]) -> (Metadata, Metadata) {
     let long: Vec<&str> = metadata
         .iter()
         .filter(|(k, v)| header_value(v).len() > HEADER_VALUE_LIMIT && EDITABLE.contains(&k.as_str()))

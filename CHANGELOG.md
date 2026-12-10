@@ -14,6 +14,27 @@
   wildcard table: `{extra}` is Show info's **Name extra**, `{abbr}` its
   **Abbreviation**, `{date}` its **Date**, and so on.
 
+### Fixed: uploads to the Taper's Section
+Checked step by step against the archive's guide, "Uploading to Taper's
+Section" (`tsupload.pdf` in archive.org's `lmaupload` item).
+- The description is the whole info file, which is too long to send in
+  the headers that go with each file: archive.org could refuse the
+  upload outright. Long details (the description, and long notes) are now
+  written to the item with archive.org's Metadata Write API once the
+  files are in, trying again for about ten minutes while archive.org
+  makes the item. If it still can't, the upload stands and the log says
+  to click **Update details on archive.org** later.
+- The info file used as the description is the one named after the show
+  folder, as Render writes it, not just the first `.txt` (which could be
+  a checksum or fingerprint list).
+- The guide calls tagging essential: tracks missing the artist, title,
+  date or venue tag get a reminder, for the LMA too.
+- An item that went up without the `taperssection` subject can't be moved
+  by the LMA's admins: **Update details on archive.org** now adds it,
+  keeping the item's other subjects.
+- The log and the user guide say where to write (`LMA@archive.org`) to
+  have earlier Community Audio uploads moved, or with questions.
+
 ## 0.1.15
 
 Print case inserts and J-cards for CDs, DVDs, cassettes and DATs as a
