@@ -187,7 +187,11 @@ The show folder is named the etree way, from wildcards (see
 `{abbr}{date}{extra}`, gives `goose2026-11-04`, which is also the
 show's archive.org identifier. The **etree** preset adds the format,
 `{abbr}{date}{extra}.{format}`, for `goose2026-11-04.flac24`, as etree's
-naming standards suggest.
+naming standards suggest. The **Presets** list shows what each one names
+this show's folder (with Show info's band and date, `wgb2026-12-09` and
+`wgb2026-12-09.flac24 (etree)`); until both are filled in, it shows the
+pattern itself, such as `{abbr}{date}{extra}`. Hover over a preset to see
+its pattern.
 
 The info file, `.ffp` and `.md5` are named after the folder, without the
 format: `goose2026-11-04.txt` in `goose2026-11-04.flac24`.
@@ -219,19 +223,20 @@ An encore counts as part of the set before it, so Goose's encore is
 `s2t06`. **Two-digit years** gives the older `goose26-11-04t01`; folders
 always get four.
 
-The wildcards, which work in both boxes:
+The wildcards, which work in both boxes, and where each one's value is
+set (hover a wildcard under the boxes to see the same):
 
-| Wildcard | Writes |
-| --- | --- |
-| `{abbr}` | the band's abbreviation, lower case: `goose`. One with a digit gets a hyphen before the date (`sts9-2026-11-04`) |
-| `{date}` | the show date: `2026-11-04` |
-| `{extra}` | the Name extra with its separators: `gefell_` |
-| `{disc}` | `d1`, `d2`... when discs are on |
-| `{set}` | `s1`, `s2`... when set numbers are on |
-| `{track}` | the track number: `01` |
-| `{title}` | the split's title, made safe for a file name |
-| `{artist}` | the artist, made safe for a file name |
-| `{format}` | the format and bit depth: `flac16`, `flac24`, `wav24` |
+| Wildcard | Writes | Set in |
+| --- | --- | --- |
+| `{abbr}` | the band's abbreviation, lower case: `goose`. One with a digit gets a hyphen before the date (`sts9-2026-11-04`) | Show info › [Abbreviation](show-info.md#abbreviation) (worked out from the Artist when empty) |
+| `{date}` | the show date: `2026-11-04` | Show info › Date |
+| `{extra}` | the Name extra with its separators: `gefell_`. Empty for most shows | Show info › [Name extra](show-info.md#name-extra) and the boxes beside it |
+| `{disc}` | `d1`, `d2`... when discs are on | Show info › [Lay the show out on discs](show-info.md#discs) |
+| `{set}` | `s1`, `s2`... when set numbers are on | Render › **Set numbers in file names** |
+| `{track}` | the track number: `01` | the order of the splits |
+| `{title}` | the split's title, made safe for a file name | the Editor's split names, or Show info's tracks |
+| `{artist}` | the artist, made safe for a file name | Show info › Artist |
+| `{format}` | the format and bit depth: `flac16`, `flac24`, `wav24` | Render › Format and Bit depth |
 
 A wildcard whose part is off or empty writes nothing. Anything else in a
 pattern is kept, with spaces written `_`; characters other than letters,

@@ -332,17 +332,22 @@ pub const DEFAULT_FOLDER_NAMES: &str = "{abbr}{date}{extra}";
 /// The etree folder preset, with the format at the end: `goose2026-11-04.flac24`.
 pub const FORMAT_FOLDER_NAMES: &str = "{abbr}{date}{extra}.{format}";
 
-/// The wildcards file and folder patterns take, with what each writes.
+/// The wildcards file and folder patterns take, with what each writes and
+/// where in the app its value is set (shown when hovering one on Render).
 pub const WILDCARDS: [(&str, &str); 9] = [
-    ("{abbr}", "band abbreviation (goose; sts9- when it has a digit)"),
-    ("{date}", "show date (2026-11-04)"),
-    ("{extra}", "Name extra with its separators"),
-    ("{disc}", "d1, d2... when discs are on"),
-    ("{set}", "s1, s2... when set numbers are on"),
+    ("{abbr}", "band abbreviation (goose; sts9- when it has a digit), from Show info › Abbreviation"),
+    ("{date}", "show date (2026-11-04), from Show info › Date"),
+    (
+        "{extra}",
+        "Show info › Name extra (early, gefell) with the separators beside it; empty for most shows, and then \
+         nothing is written",
+    ),
+    ("{disc}", "d1, d2... when Show info › Lay the show out on discs is on"),
+    ("{set}", "s1, s2... when Set numbers in file names is on"),
     ("{track}", "track number (01)"),
-    ("{title}", "the split's Title (loose_ends-butter_rum)"),
-    ("{artist}", "the artist (goose)"),
-    ("{format}", "flac16, flac24, wav16..."),
+    ("{title}", "the split's Title, from the Editor (loose_ends-butter_rum)"),
+    ("{artist}", "the artist (goose), from Show info › Artist"),
+    ("{format}", "flac16, flac24, wav16..., from File format and Bit depth"),
 ];
 
 /// How Render names the show folder and its tracks.
