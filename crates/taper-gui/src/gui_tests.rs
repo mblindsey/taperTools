@@ -683,6 +683,17 @@ fn docs_show_info_pictures() {
     crop("show-info-tracks.png", 0, tracks, 900, tracks_end - tracks);
     crop("show-info-preview.png", 0, preview, 900, 715);
 
+    // City typed another way, with archive.org's form offered under it.
+    h.state_mut().show.city = "Millbrook, Vermont".into();
+    h.run();
+    let (venue, album) = (top(&h, "Venue") - 6, top(&h, "Album title") - 6);
+    let img = h.render().unwrap();
+    image::imageops::crop_imm(&img, 0, venue, 900, album - venue)
+        .to_image()
+        .save(images.join("show-info-city.png"))
+        .unwrap();
+    h.state_mut().show.city = "Millbrook, VT".into();
+
     // The Render tab, with the show's etree names and set numbers.
     let s = h.state_mut();
     s.render.save_in = Some(PathBuf::from("/home/sam/Music/Shows"));
@@ -1579,4 +1590,43 @@ fn docs_progress_picture() {
         .unwrap();
     let _ = tx.send(());
     finish_job(&mut h);
+}
+
+/// Types `text` into the box to the right of `label`, one key at a time,
+/// as the keyboard sends it (a space is a Space key press and its text).
+fn type_beside(h: &mut Harness<'static, App>, label: &str, text: &str) {
+    let r = h.get_by_label(label).rect();
+    let at = egui::pos2(r.right() + 120.0, r.center().y);
+    h.drag_at(at);
+    h.run();
+    h.drop_at(at);
+    h.run();
+    for c in text.chars() {
+        if c == ' ' {
+            h.key_press(egui::Key::Space);
+        }
+        h.event(egui::Event::Text(c.to_string()));
+        h.run();
+    }
+}
+
+/// Spaces typed in Show info's boxes stay put, in the show's fields and in
+/// Edit profiles, where the text used to be trimmed after every key so a
+/// space at the end of a word vanished before the next word.
+#[test]
+fn show_info_boxes_take_spaces() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = app();
+    made_up_show(&mut h, dir.path());
+    h.state_mut().show.format_recorded.clear();
+    h.run();
+    type_beside(&mut h, "Recorded @", "WAV 24-bit 48 kHz");
+    assert_eq!(h.state().show.format_recorded, "WAV 24-bit 48 kHz");
+
+    click(&mut h, "Edit profiles");
+    type_beside(&mut h, "Taper (name or handle)", "Sam Okafor ");
+    assert_eq!(h.state().profile_edit.taper.as_deref(), Some("Sam Okafor "), "kept as typed");
+    type_beside(&mut h, "Folder tags (e.g. aud,schoeps)", "aud, schoeps");
+    assert_eq!(h.state().profile_edit.folder_tags, ["aud", "schoeps"]);
+    assert_eq!(h.state().profile_edit.tidied().taper.as_deref(), Some("Sam Okafor"), "tidied when saved");
 }

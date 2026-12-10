@@ -99,6 +99,7 @@ pub mod lossy;
 pub mod naming;
 pub mod online;
 pub mod ops;
+pub mod place;
 pub mod plugins;
 pub mod polywav;
 pub mod preview;

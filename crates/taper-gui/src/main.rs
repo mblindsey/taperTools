@@ -3,6 +3,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use crate::pick::FilterExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -36,6 +37,7 @@ mod icons;
 mod meta;
 mod mixer;
 mod panes;
+mod pick;
 mod processing;
 mod progress;
 mod project;
@@ -919,6 +921,39 @@ fn field(ui: &mut egui::Ui, label: &str, key: &str, v: &mut String) {
     ui.end_row();
 }
 
+/// A one-line box for a list, shown joined with `sep` and split on commas
+/// and semicolons. While it's being typed in, the text is kept as typed
+/// (in egui's memory), so a space or comma at the end isn't tidied away
+/// before the next word; the list follows each change.
+fn list_edit(
+    ui: &mut egui::Ui,
+    id: &str,
+    items: &mut Vec<String>,
+    sep: &str,
+    hint: &str,
+    width: f32,
+) -> egui::Response {
+    let id = ui.make_persistent_id(id);
+    let joined = items.join(sep);
+    let typing = ui.memory(|m| m.has_focus(id));
+    let mut text = if typing { ui.data(|d| d.get_temp::<String>(id)).unwrap_or(joined) } else { joined };
+    let r = ui.add(egui::TextEdit::singleline(&mut text).id(id).hint_text(hint).desired_width(width));
+    if r.changed() {
+        *items = split_list(&text);
+    }
+    if r.has_focus() {
+        ui.data_mut(|d| d.insert_temp(id, text));
+    } else {
+        ui.data_mut(|d| d.remove::<String>(id));
+    }
+    r
+}
+
+/// The items of a comma- or semicolon-separated list, trimmed, empty ones left out.
+fn split_list(text: &str) -> Vec<String> {
+    text.split([',', ';']).map(str::trim).filter(|t| !t.is_empty()).map(String::from).collect()
+}
+
 fn opt(v: &str) -> Option<String> {
     let t = v.trim();
     (!t.is_empty()).then(|| t.to_string())
@@ -1282,9 +1317,7 @@ impl App {
             .help("verify.verify_files")
             .clicked()
         {
-            if let Some(list) =
-                rfd::FileDialog::new().add_filter("Checksums", &["md5", "ffp", "st5", "sfv"]).pick_files()
-            {
+            if let Some(list) = rfd::FileDialog::new().filter("Checksums", &["md5", "ffp", "st5", "sfv"]).pick_files() {
                 self.start(ctx, "Verify checksums", move |r| rightclick::verify_checksum_files(&r, &list));
             }
         }

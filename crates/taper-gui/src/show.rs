@@ -136,11 +136,6 @@ fn recorder_note(m: &taper_core::bwf::RecorderMeta) -> Option<String> {
     Some(s)
 }
 
-fn opt(v: &str) -> Option<String> {
-    let t = v.trim();
-    (!t.is_empty()).then(|| t.to_string())
-}
-
 impl ShowState {
     /// Fill empty fields from a recording's tags, or the date from a
     /// taper-style file or folder name or the date the recorder wrote.
@@ -607,7 +602,32 @@ impl App {
                     .help("show.date");
                 ui.end_row();
                 field(ui, "Venue", "show.venue", &mut s.venue);
-                field(ui, "City", "show.city", &mut s.city);
+                // archive.org's `coverage`: "City, ST" in the US and Canada,
+                // "City, Country" elsewhere (see taper_core::place).
+                ui.label("City").help("show.city");
+                ui.vertical(|ui| {
+                    let r = ui.add(
+                        egui::TextEdit::singleline(&mut s.city)
+                            .hint_text("City, ST (US, Canada) or City, Country")
+                            .desired_width(f32::INFINITY),
+                    );
+                    // Not while it's being typed in, so "Ithaca, " isn't
+                    // taken for a finished entry.
+                    let typing = r.has_focus();
+                    r.help("show.city");
+                    let better = if typing { None } else { taper_core::place::suggest(&s.city) };
+                    if let Some(better) = better {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.weak("archive.org writes it");
+                            if ui.button(format!("Use “{better}”")).help("show.city").clicked() {
+                                s.city = better;
+                            }
+                        });
+                    } else if !typing && taper_core::place::lacks_region(&s.city) {
+                        ui.weak("Add the state or province (US, Canada) or the country: Ithaca, NY or London, England");
+                    }
+                });
+                ui.end_row();
                 ui.label("Album title").help("show.album");
                 let album_hint = format!("{} {}", s.date.trim(), s.venue.trim());
                 ui.add(
@@ -1218,41 +1238,38 @@ impl App {
             }
         });
         let p = &mut self.profile_edit;
-        let o = |v: &mut Option<String>| v.get_or_insert_with(String::new).clone();
-        let mut taper = o(&mut p.taper);
-        let mut email = o(&mut p.email);
-        let mut source = o(&mut p.source);
-        let mut lineage = o(&mut p.lineage);
-        let mut transfer = o(&mut p.transfer);
-        let mut notes = o(&mut p.notes);
-        let mut extra = o(&mut p.extra_lines);
-        let mut key = o(&mut p.setlistfm_key);
-        let mut pnet_key = o(&mut p.phishnet_key);
-        let mut folder_tags = p.folder_tags.join(",");
+        // The boxes edit the profile's own text, untidied, so a space or
+        // comma typed at the end stays put; "Save profile" tidies it.
+        fn o(v: &mut Option<String>) -> &mut String {
+            v.get_or_insert_with(String::new)
+        }
         egui::Grid::new("prof").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
             field(ui, "Profile name", "profiles.name", &mut p.name);
-            field(ui, "Taper (name or handle)", "profiles.taper", &mut taper);
-            field(ui, "Email (optional)", "profiles.email", &mut email);
-            field(ui, "Source (recording chain)", "profiles.source", &mut source);
-            field(ui, "Lineage (transfer chain)", "profiles.lineage", &mut lineage);
-            field(ui, "Transfer by", "profiles.transfer", &mut transfer);
-            field(ui, "Notes", "profiles.notes", &mut notes);
+            field(ui, "Taper (name or handle)", "profiles.taper", o(&mut p.taper));
+            field(ui, "Email (optional)", "profiles.email", o(&mut p.email));
+            field(ui, "Source (recording chain)", "profiles.source", o(&mut p.source));
+            field(ui, "Lineage (transfer chain)", "profiles.lineage", o(&mut p.lineage));
+            field(ui, "Transfer by", "profiles.transfer", o(&mut p.transfer));
+            field(ui, "Notes", "profiles.notes", o(&mut p.notes));
             ui.label("Extra lines").help("profiles.extra_lines");
             ui.add(
-                egui::TextEdit::multiline(&mut extra)
+                egui::TextEdit::multiline(o(&mut p.extra_lines))
                     .hint_text("Lines under every info file's header: a team name, or Key: value")
                     .desired_rows(2)
                     .desired_width(f32::INFINITY),
             )
             .help("profiles.extra_lines");
             ui.end_row();
-            field(ui, "Folder tags (e.g. aud,schoeps)", "profiles.folder_tags", &mut folder_tags);
+            ui.label("Folder tags (e.g. aud,schoeps)").help("profiles.folder_tags");
+            crate::list_edit(ui, "profile-folder-tags", &mut p.folder_tags, ",", "aud,schoeps", f32::INFINITY)
+                .help("profiles.folder_tags");
+            ui.end_row();
             ui.label("setlist.fm API key").help("profiles.setlistfm_key");
-            ui.add(egui::TextEdit::singleline(&mut key).password(true).desired_width(f32::INFINITY))
+            ui.add(egui::TextEdit::singleline(o(&mut p.setlistfm_key)).password(true).desired_width(f32::INFINITY))
                 .help("profiles.setlistfm_key");
             ui.end_row();
             ui.label("phish.net API key").help("profiles.phishnet_key");
-            ui.add(egui::TextEdit::singleline(&mut pnet_key).password(true).desired_width(f32::INFINITY))
+            ui.add(egui::TextEdit::singleline(o(&mut p.phishnet_key)).password(true).desired_width(f32::INFINITY))
                 .help("profiles.phishnet_key");
             ui.end_row();
         });
@@ -1260,18 +1277,9 @@ impl App {
             ui.hyperlink_to("Get a free setlist.fm API key", "https://api.setlist.fm");
             ui.hyperlink_to("Get a free phish.net API key", "https://api.phish.net/keys");
         });
-        p.taper = opt(&taper);
-        p.email = opt(&email);
-        p.source = opt(&source);
-        p.lineage = opt(&lineage);
-        p.transfer = opt(&transfer);
-        p.notes = opt(&notes);
-        p.extra_lines = (!extra.trim().is_empty()).then(|| extra.trim_end().to_string());
-        p.setlistfm_key = opt(&key);
-        p.phishnet_key = opt(&pnet_key);
-        p.folder_tags = folder_tags.split(',').map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect();
         ui.horizontal(|ui| {
             if ui.button("Save profile").help("profiles.save").clicked() && !self.profile_edit.name.trim().is_empty() {
+                self.profile_edit = self.profile_edit.tidied();
                 self.store.upsert(self.profile_edit.clone());
                 if self.store.profiles.len() == 1 {
                     self.store.default = Some(self.profile_edit.name.clone());

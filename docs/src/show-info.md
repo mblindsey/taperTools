@@ -30,7 +30,19 @@ them here: see [Taper profiles](profiles.md).
 - **Artist** and **Date** (`YYYY-MM-DD`) are needed to look up the setlist.
 - **Abbreviation** and **Name extra** start the show's file and folder
   names: see [below](#abbreviation).
-- **Venue** and **City** go at the top of the info file and into the tags.
+- **Venue** and **City** go at the top of the info file and into the tags,
+  and City is archive.org's *coverage* field. Write City the way the Live
+  Music Archive does: `City, ST` in the US and Canada, with the state's or
+  province's two-letter code (`Ithaca, NY`, `Toronto, ON`), and
+  `City, Country` everywhere else (`London, England`,
+  `Amsterdam, Netherlands`), or `City, Region, Country` where the region
+  helps (`Byron Bay, NSW, Australia`). When you've typed it another way
+  (`Ithaca, New York`, `Ithaca NY`, `Toronto, Ontario, Canada`), a
+  **Use "Ithaca, NY"** button under the box offers that form; it changes
+  nothing until you click it. A city with no state or country gets a
+  reminder to add one.
+
+  ![City typed as "Millbrook, Vermont", with a button under it offering archive.org's form, "Millbrook, VT"](images/show-info-city.png)
 - **Album title** is the tags' album. Left empty, it's the date and venue
   (`2024-05-04 The Hall`).
 - **Genre** goes into the tags.
@@ -126,7 +138,8 @@ make.
 
 A picture (JPEG, PNG or GIF) for every track's tags, such as a ticket stub
 or poster. Players show it as the cover. **Drop it onto the Album art
-square** or click the square to choose a file; a preview shows what you
+square** or click the square to choose a file (any `.jpg`, `.jpeg`,
+`.png` or `.gif`, in capitals or not); a preview shows what you
 picked, and the **✕** takes it off (the file stays on your disk). A picture dropped anywhere on the
 window, except on the Tools tab, lands here.
 
