@@ -2,6 +2,43 @@
 
 ## Unreleased
 
+### Show info: fixes
+- Spaces typed in **Edit profiles** (Taper, Source, Lineage, Transfer by,
+  Notes and the rest) no longer vanish: each box trimmed its text after
+  every key, so "Sam Okafor" came out "SamOkafor". The same went for a
+  profile's folder tags and the Artists of your own setlist sources. The
+  text is now kept as typed, and tidied when the profile is saved.
+- **City** follows archive.org's Live Music Archive form: `City, ST` in
+  the US and Canada (`Ithaca, NY`, `Toronto, ON`), `City, Country`
+  elsewhere (`London, England`). Typed another way (`Ithaca, New York`,
+  `Toronto, Ontario, Canada`), a button under the box offers that form,
+  and a city with no state or country gets a reminder.
+- The album art picker (Show info and Edit tags) takes `.jpeg` pictures
+  on macOS, and every file picker now finds files whose extension is in
+  capitals (`COVER.JPG`, `SHOW.CUE`) on Linux.
+
+### Editor: scrub like a reel to reel
+- Dragging the playhead now plays the audio under it, the way rocking a
+  tape machine's reels by hand does: slow drags sound slow and low, fast
+  ones fast and high, and dragging back plays it backwards. Hold still and
+  it coasts to a stop and goes quiet. The sound eases between speeds so a
+  jerky hand doesn't crackle, and a long jump fades out and back in.
+- If it was playing when you grabbed the playhead, it plays on from where
+  you let go.
+- A new **Scrub** checkbox beside the transport turns it off, for the
+  playhead to move silently; it is on to begin with and kept between
+  sessions.
+
+### Editor: Space goes back to where you started
+- The Space bar is now play / stop, as in most recording programs: stopping
+  puts the playhead back where you started playing, so the next Space plays
+  the same passage again. Before, Space paused, and the next Space carried
+  on from there.
+- A new **Return on stop** checkbox beside the transport turns that off,
+  for the playhead to stay where the audio stopped; it is on to begin with
+  and kept between sessions. The Stop button follows it too, and the
+  **Play / Pause** button still pauses where you are.
+
 ### Editor: keys to go from split to split
 - **Option+Left / Right** on a Mac (**Alt+Left / Right** on Windows and
   Linux) go to the previous / next split and select it, also while
