@@ -1,6 +1,50 @@
 # Changes
 
-## Unreleased
+## 0.1.16
+
+Uploads to archive.org's Taper's Section follow the archive's own guide:
+long descriptions are written after the files go in, so archive.org no
+longer refuses the upload. Checking files against checksum files shows
+every file's result in Tools › Checksums and checks, and can start from a
+show folder or a dropped checksum file. Render's folder presets show this
+show's own name, and the guide explains when dither matters.
+
+### Fixed: uploads to the Taper's Section
+Checked step by step against the archive's guide, "Uploading to Taper's
+Section" (`tsupload.pdf` in archive.org's `lmaupload` item).
+- The description is the whole info file, which is too long to send in
+  the headers that go with each file: archive.org could refuse the
+  upload outright. Long details (the description, and long notes) are now
+  written to the item with archive.org's Metadata Write API once the
+  files are in, trying again for about ten minutes while archive.org
+  makes the item. If it still can't, the upload stands and the log says
+  to click **Update details on archive.org** later.
+- The info file used as the description is the one named after the show
+  folder, as Render writes it, not just the first `.txt` (which could be
+  a checksum or fingerprint list).
+- The guide calls tagging essential: tracks missing the artist, title,
+  date or venue tag get a reminder, for the LMA too.
+- An item that went up without the `taperssection` subject can't be moved
+  by the LMA's admins: **Update details on archive.org** now adds it,
+  keeping the item's other subjects.
+- The log and the user guide say where to write (`LMA@archive.org`) to
+  have earlier Community Audio uploads moved, or with questions.
+
+### Checking checksum files
+- **Tools › Checksums and checks** now shows a check's results in the
+  section itself, not only in the log: a summary line (how many files were
+  checked, and how many failed), then a list for each checksum file with
+  every file marked **OK** or **FAILED** and why (doesn't match, missing).
+- Making and checking checksum files are now separate rows. The ffp, md5,
+  st5 and sfv choice is under **Make checksum files**, beside **Create, one
+  per folder**, since it only applies there.
+- New ways to start a check: **Choose a show folder…** finds every
+  checksum file in a folder and its disc folders, **These files' folders**
+  checks the ones beside the Files tab's files, and checksum files dropped
+  on the window are checked at once. The right-click menus' Verify
+  checksums shows its results in the same list.
+- The log names each checksum file as it's checked and ends each with a
+  summary line.
 
 ### Render: folder presets show this show's name
 - Render's folder name **Presets** list showed `goose2026-11-04` and
@@ -24,43 +68,6 @@
   the same. tpdf stays the default, since it's harmless at 24-bit. The
   guide also notes that a 32-bit float recording peaking above 0 dBFS
   clips in a 16- or 24-bit file, with or without dither.
-
-### Checking checksum files
-- **Tools › Checksums and checks** now shows a check's results in the
-  section itself, not only in the log: a summary line (how many files were
-  checked, and how many failed), then a list for each checksum file with
-  every file marked **OK** or **FAILED** and why (doesn't match, missing).
-- Making and checking checksum files are now separate rows. The ffp, md5,
-  st5 and sfv choice is under **Make checksum files**, beside **Create, one
-  per folder**, since it only applies there.
-- New ways to start a check: **Choose a show folder…** finds every
-  checksum file in a folder and its disc folders, **These files' folders**
-  checks the ones beside the Files tab's files, and checksum files dropped
-  on the window are checked at once. The right-click menus' Verify
-  checksums shows its results in the same list.
-- The log names each checksum file as it's checked and ends each with a
-  summary line.
-
-### Fixed: uploads to the Taper's Section
-Checked step by step against the archive's guide, "Uploading to Taper's
-Section" (`tsupload.pdf` in archive.org's `lmaupload` item).
-- The description is the whole info file, which is too long to send in
-  the headers that go with each file: archive.org could refuse the
-  upload outright. Long details (the description, and long notes) are now
-  written to the item with archive.org's Metadata Write API once the
-  files are in, trying again for about ten minutes while archive.org
-  makes the item. If it still can't, the upload stands and the log says
-  to click **Update details on archive.org** later.
-- The info file used as the description is the one named after the show
-  folder, as Render writes it, not just the first `.txt` (which could be
-  a checksum or fingerprint list).
-- The guide calls tagging essential: tracks missing the artist, title,
-  date or venue tag get a reminder, for the LMA too.
-- An item that went up without the `taperssection` subject can't be moved
-  by the LMA's admins: **Update details on archive.org** now adds it,
-  keeping the item's other subjects.
-- The log and the user guide say where to write (`LMA@archive.org`) to
-  have earlier Community Audio uploads moved, or with questions.
 
 ## 0.1.15
 
