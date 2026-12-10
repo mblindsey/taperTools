@@ -422,7 +422,7 @@ impl App {
     /// The track files Render will write into `folder`, from the name
     /// patterns, the show's sets and discs and the splits' titles.
     fn planned_dests(&self, folder: &std::path::Path) -> Vec<PathBuf> {
-        let info = self.show.info(self.current_profile(), &self.editor.planned_tracks(), None, None);
+        let info = self.show.info(self.current_profile(), &self.editor.planned_tracks(), Default::default());
         let tracks = shared::track_parts(&self.render.naming, &info);
         shared::track_paths(folder, &self.render.naming, &self.name_parts(), &tracks, self.render.format)
     }
@@ -446,7 +446,7 @@ impl App {
             return Some("A CD holds at most 99 tracks.".into());
         }
         if self.render.info && self.show.style.discs && !self.show.allow_overfull {
-            let info = self.show.info(self.current_profile(), &self.editor.planned_tracks(), None, None);
+            let info = self.show.info(self.current_profile(), &self.editor.planned_tracks(), Default::default());
             if let Some((d, f)) = info.overfull_discs().first() {
                 return Some(format!(
                     "Disc {d} runs {} and won't fit on a {}-minute CD-R: move a disc break on Show info, or tick \"Allow discs that are too long\" there.",

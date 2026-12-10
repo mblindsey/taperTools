@@ -53,3 +53,11 @@ Mix them with the [track mixer](process.md#track-mixer), process them and
 [render](render.md) the show from them. If the recorder split the polywav at
 the 2 GB limit, its other parts come along, joined end to end. Nothing is
 written until you render, and the polywav itself is never changed.
+
+This is the quicker way to work on a pair of ISO tracks: there's no
+export to wait for and no extra files to clear up afterwards. Either way,
+the info file's **Recorded @** line names the poly WAV and the ISO tracks
+you used, for example `WAV (BWF), 32-bit float / 48 kHz, 4-track poly
+WAV, ISO tracks 3 (Ch1) and 4 (Ch2) as L/R` (see
+[Show details](show-info.md#show-details)). For exported ISO files that
+needs the poly WAV left beside them.

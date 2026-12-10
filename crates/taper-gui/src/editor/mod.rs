@@ -1907,8 +1907,12 @@ impl App {
                 });
                 // Each track's set as the info file shows it: picked by hand
                 // or from the setlist (the same as Show info's Sets column).
-                let shown_sets: Vec<Option<String>> =
-                    show.info(profile, &ed.planned_tracks(), None, None).tracks.into_iter().map(|t| t.set).collect();
+                let shown_sets: Vec<Option<String>> = show
+                    .info(profile, &ed.planned_tracks(), Default::default())
+                    .tracks
+                    .into_iter()
+                    .map(|t| t.set)
+                    .collect();
                 let mut set_pick: Option<(usize, String)> = None;
                 // Scroll bars beside the list, not floating over it, so one
                 // never covers the trash cans at the right end of the rows.

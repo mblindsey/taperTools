@@ -320,6 +320,16 @@ fn opt(v: &str) -> Option<String> {
     (!t.is_empty()).then(|| t.to_string())
 }
 
+/// The info file lines TaperTools makes from the recording and the
+/// settings (see [`crate::infolines`]), for [`Show::info`].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Generated {
+    /// Recorded @: the recorder's format and what was used of it.
+    pub recorded: Option<String>,
+    /// Seeded @: the format Render writes.
+    pub seeded: Option<String>,
+}
+
 /// The show's details, for the tags and the info file.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -493,9 +503,9 @@ impl Show {
     }
 
     /// The show's info: these details, a profile filling the gaps, and the
-    /// tracks Render will write. `recorded` and `seeded` are the formats
-    /// read from the recording and Render's settings, used when the show's
-    /// own are empty.
+    /// tracks Render will write. `generated` holds the lines made from the
+    /// recording and the settings (see [`crate::infolines`]), used when the
+    /// show's own are empty.
     ///
     /// Each track is matched to the setlist's songs in order: a title of
     /// several songs ("Loose Ends > Butter Rum") uses one entry per song.
@@ -503,13 +513,7 @@ impl Show {
     /// names are often filled in before "mark segues" is ticked, so the
     /// setlist's marks count too); an unmatched one stays in the set before
     /// it, and a set picked by hand wins.
-    pub fn info(
-        &self,
-        profile: Option<&Profile>,
-        tracks: &[PlannedTrack],
-        recorded: Option<String>,
-        seeded: Option<String>,
-    ) -> ShowInfo {
+    pub fn info(&self, profile: Option<&Profile>, tracks: &[PlannedTrack], generated: Generated) -> ShowInfo {
         let mut info = ShowInfo {
             artist: opt(&self.artist),
             date: ShowDate::parse(self.date.trim()),
@@ -520,8 +524,8 @@ impl Show {
             mic_location: opt(&self.mic_location),
             taper: opt(&self.taper),
             transfer: opt(&self.transfer),
-            format_recorded: opt(&self.format_recorded).or(recorded),
-            format_seeded: opt(&self.format_seeded).or(seeded),
+            format_recorded: opt(&self.format_recorded).or(generated.recorded),
+            format_seeded: opt(&self.format_seeded).or(generated.seeded),
             extra_lines: self.extra_lines.lines().map(|l| l.trim_end().to_string()).collect(),
             notes: self.notes.lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_string).collect(),
             setlist_url: opt(&self.setlist_page),
@@ -585,6 +589,19 @@ impl Show {
             t.set = s.or_else(|| first_known.clone());
         }
         info
+    }
+
+    /// Bring a hand-edited info file's generated lines up to date with
+    /// `generated` (the info file as TaperTools makes it now): those the
+    /// taper left as they were follow it, the ones they changed stay (see
+    /// [`infofile::refresh_lines`]).
+    pub fn catch_up_generated(&mut self, generated: &str) {
+        if let Some(t) = &self.info_text {
+            let prefixes = infofile::generated_labels(&self.style);
+            let (text, base) = infofile::refresh_lines(t, &self.info_base, generated, &prefixes);
+            self.info_text = Some(text);
+            self.info_base = base;
+        }
     }
 
     /// The info file Render writes: the hand-edited text when there is one,
@@ -741,23 +758,10 @@ impl RenderSettings {
         spec
     }
 
-    /// The info file's format line for audio written as `fmt`.
+    /// The info file's Seeded @ line for audio written as `fmt` (see
+    /// [`crate::infolines::seeded_line`]).
     pub fn format_line(&self, fmt: Option<PcmFormat>) -> Option<String> {
-        let f = fmt?;
-        let format = self.output_format();
-        let rate = f.sample_rate as f64 / 1000.0;
-        let rate = if rate.fract() == 0.0 { format!("{rate:.0}") } else { format!("{rate:.1}") };
-        let depth = if format.is_lossy() {
-            String::new()
-        } else {
-            format!("{}-bit{} / ", f.bits_per_sample, if f.float { " float" } else { "" })
-        };
-        Some(format!(
-            "{}, {depth}{rate} kHz, {} channel{}",
-            format.label(),
-            f.channels,
-            if f.channels == 1 { "" } else { "s" }
-        ))
+        fmt.map(|f| crate::infolines::seeded_line(self, f))
     }
 }
 
@@ -1083,9 +1087,12 @@ impl Project {
             .collect()
     }
 
-    /// What the info file's seed notes say about how Render makes the
-    /// files: fades, normalizing, bit depth and dither, resampling. `out`
-    /// is the format written (when known).
+    /// What the info file's seed notes say about how TaperTools made the
+    /// files, briefly: fades, the mix, EQ, recentering, width, external
+    /// plugins (named only by their kind, "External VST3 plugin
+    /// processing"), normalizing and gain, bit depth and dither,
+    /// resampling and the format change. `out` is the format written (when
+    /// known).
     pub fn seed_notes(&self, out: Option<PcmFormat>) -> Vec<String> {
         let mut notes = Vec::new();
         let pr = &self.processing;
@@ -1105,11 +1112,49 @@ impl Project {
         if edges > 0 {
             notes.push(format!("{edges} fade{} at track edges", if edges == 1 { "" } else { "s" }));
         }
+        // The mix: only what is heard (unmuted, and soloed when any is).
+        let mixing = pr.mixer_on && !pr.tracks.is_empty();
+        let solo = pr.tracks.iter().any(|t| t.solo);
+        let heard: Vec<&crate::effects::Track> =
+            pr.tracks.iter().filter(|t| mixing && !t.mute && (!solo || t.solo)).collect();
+        if heard.iter().any(|t| t.gain_db.abs() > 0.05) {
+            notes.push("Track levels set in the mixer".into());
+        }
+        if heard.iter().any(|t| t.invert) {
+            notes.push("Polarity flipped on a track".into());
+        }
+        if !pr.eq.is_empty() || heard.iter().any(|t| !t.eq.is_empty()) {
+            notes.push("EQ".into());
+        }
+        if let Some(r) = self.recenter.settings() {
+            notes.push(match r.mono_bass {
+                Some(hz) => format!("Stereo image recentered, bass below {hz} Hz in mono"),
+                None => "Stereo image recentered".into(),
+            });
+        }
+        if pr.width_on && (pr.width - 1.0).abs() > 1e-6 {
+            notes.push(format!("Stereo width {}%", (pr.width * 100.0).round()));
+        }
+        // External plugins, named only by their kind ("VST3").
+        let mut kinds: Vec<&'static str> = Vec::new();
+        let master = pr.plugins.iter().filter(|p| pr.master_fx_on && !p.bypass);
+        let on_tracks = heard.iter().filter(|t| !t.fx_bypass).flat_map(|t| t.plugins.iter().filter(|p| !p.bypass));
+        for k in master.chain(on_tracks).map(|p| p.plugin.format.name()) {
+            if !kinds.contains(&k) {
+                kinds.push(k);
+            }
+        }
+        if !kinds.is_empty() {
+            notes.push(format!("External {} plugin processing", kinds.join("/")));
+        }
         match pr.normalize {
             NormKind::Off => {}
             NormKind::Lufs => notes.push(format!("Normalized to {} LUFS", pr.lufs)),
             NormKind::Peak => notes.push(format!("Normalized to a {} dBFS peak", pr.peak)),
             NormKind::TruePeak => notes.push(format!("Normalized to a {} dBTP true peak", pr.peak)),
+        }
+        if pr.gain.abs() > 0.05 {
+            notes.push(format!("Gain {}{} dB", if pr.gain > 0.0 { "+" } else { "" }, (pr.gain * 10.0).round() / 10.0));
         }
         let source = self.recording.first().and_then(|f| audio::info(f).ok()).map(|a| a.format);
         if let (Some(src), Ok(Some(to))) = (source, self.render.sample()) {
@@ -1136,6 +1181,14 @@ impl Project {
                     }
                 };
                 notes.push(format!("Resampled from {} to {}", k(src.sample_rate), k(rate)));
+            }
+        }
+        // The format change ("WAV to FLAC (level 8)").
+        let kind = self.recording.first().and_then(|f| audio::info(f).ok()).map(|a| a.kind.name().to_uppercase());
+        if let Some(kind) = kind {
+            let to = crate::infolines::format_name(&self.render);
+            if !to.to_uppercase().starts_with(&kind) {
+                notes.push(format!("Converted from {kind} to {to}"));
             }
         }
         notes
@@ -1199,7 +1252,7 @@ impl Project {
 
     /// Each track's disc, set and number as Render names it.
     pub fn track_parts(&self) -> Vec<TrackParts> {
-        track_parts(&self.render.naming, &self.show.info(None, &self.planned_tracks(), None, None))
+        track_parts(&self.render.naming, &self.show.info(None, &self.planned_tracks(), Generated::default()))
     }
 
     /// The track files Render will write into `folder`.
@@ -1357,7 +1410,7 @@ pub fn render(
     if p.render.info && p.show.style.discs && !p.show.allow_overfull {
         // A disc that won't fit is caught before anything is written.
         let planned = p.planned_tracks();
-        let info = p.show.info(profile, &planned, None, None);
+        let info = p.show.info(profile, &planned, Generated::default());
         if let Some((d, f)) = info.overfull_discs().first() {
             return Err(Error::msg(format!(
                 "disc {d} runs {} and won't fit on a {}-minute CD-R: move a disc break on Show info, \
@@ -1485,9 +1538,13 @@ pub fn render(
                 PlannedTrack { title: m.title, seconds: secs, set: m.set, new_disc: m.new_disc }
             })
             .collect();
-        let seeded = p.render.format_line(made.first().map(|t| t.format));
-        let recorded = p.recording.first().and_then(|f| infofile::recorded_format(f));
-        let mut info = p.show.info(profile, &tracks, recorded, seeded);
+        let out = made.first().map(|t| t.format);
+        let source = crate::infolines::Source::read(&p.recording);
+        let generated = Generated {
+            recorded: source.as_ref().map(|s| s.recorded_line(&p.processing)),
+            seeded: p.render.format_line(out),
+        };
+        let mut info = p.show.info(profile, &tracks, generated);
         for t in &mut info.tracks {
             if let Some(m) = made.get(t.track as usize - 1) {
                 t.path = m.path.clone();
@@ -1515,7 +1572,10 @@ pub fn render(
         if p.show.style.len_table {
             info.len_table = Some(len_table(&written));
         }
-        write(side_path(&folder, &stem, "txt"), p.show.info_file_text(&info), "info file", &mut note);
+        // Hand edits keep up with the generated lines they left alone.
+        let mut show = p.show.clone();
+        show.catch_up_generated(&info.render());
+        write(side_path(&folder, &stem, "txt"), show.info_file_text(&info), "info file", &mut note);
     }
     if p.render.save_project {
         // Always brought up to date: it's how this render is done again.
@@ -1625,7 +1685,7 @@ mod tests {
             .iter()
             .map(|t| PlannedTrack::new(t, 60.0))
             .collect();
-        let info = show.info(None, &tracks, None, None);
+        let info = show.info(None, &tracks, Generated::default());
         let got: Vec<(Option<&str>, bool)> = info.tracks.iter().map(|t| (t.title.as_deref(), t.segue)).collect();
         assert_eq!(
             got,
@@ -1693,8 +1753,12 @@ mod tests {
             .info(
                 None,
                 &tracks,
-                Some("WAV, 32-bit float / 48 kHz, 6 channels (polyphonic)".into()),
-                Some("FLAC, 24-bit / 48 kHz, 2 channels".into()),
+                Generated {
+                    recorded: Some(
+                        "WAV (BWF), 32-bit float / 48 kHz, 6-track poly WAV, ISO tracks 3 and 4 as L/R".into(),
+                    ),
+                    seeded: Some("FLAC (level 8), 24-bit / 48 kHz, stereo".into()),
+                },
             )
             .render();
         let want = "Goose\n2026-11-04\nThe Midland Theater\nKansas City, MO\n\n\
@@ -1703,8 +1767,8 @@ mod tests {
             Location: SBD cage\n\
             Recorded by: Robin Q Taper\n\
             Transferred by: Robin Q Taper\n\
-            Recorded @ WAV, 32-bit float / 48 kHz, 6 channels (polyphonic)\n\
-            Seeded @ FLAC, 24-bit / 48 kHz, 2 channels\n\n\
+            Recorded @ WAV (BWF), 32-bit float / 48 kHz, 6-track poly WAV, ISO tracks 3 and 4 as L/R\n\
+            Seeded @ FLAC (level 8), 24-bit / 48 kHz, stereo\n\n\
             TEAM KANSASOURI\n\n\
             Set 1\n01. Intro_Banter [0:51]\n02. Animal [12:59]\n03. Silver Rising [10:54]\n04. Butter Rum > [8:45]\n\
             05. Loose Ends > Butter Rum [7:04]\n06. Mr. Action [9:15]\n07. Elizabeth [11:14]\n\
@@ -1730,7 +1794,7 @@ mod tests {
         show.style.time = infofile::TimeStyle::Parens;
         // Set 2 starts disc 2; the encore stays with it.
         let plan: Vec<(f64, Option<String>, bool)> = {
-            let info = show.info(None, &tracks, None, None);
+            let info = show.info(None, &tracks, Generated::default());
             info.tracks.iter().map(|t| (t.seconds, t.set.clone(), t.segue)).collect()
         };
         let input: Vec<(f64, Option<&str>, bool)> = plan.iter().map(|(s, set, g)| (*s, set.as_deref(), *g)).collect();
@@ -1751,7 +1815,7 @@ mod tests {
         for (t, b) in tracks.iter_mut().zip(&breaks) {
             t.new_disc = *b;
         }
-        let info = show.info(None, &tracks, None, None);
+        let info = show.info(None, &tracks, Generated::default());
         assert!(info.overfull_discs().is_empty(), "{:?}", info.disc_lengths());
         let text = info.render();
         assert!(text.contains("Disc 1 ("), "{text}");
@@ -1764,11 +1828,11 @@ mod tests {
             t.new_disc = false;
         }
         tracks[13].new_disc = true;
-        let info = show.info(None, &tracks, None, None);
+        let info = show.info(None, &tracks, Generated::default());
         assert_eq!(info.overfull_discs().len(), 1);
         // A set picked by hand wins over the setlist's.
         tracks[0].set = "Soundcheck".into();
-        let info = show.info(None, &tracks, None, None);
+        let info = show.info(None, &tracks, Generated::default());
         assert_eq!(info.tracks[0].set.as_deref(), Some("Soundcheck"));
         assert_eq!(info.tracks[1].set.as_deref(), Some("Set 1"));
     }
@@ -1837,14 +1901,14 @@ mod tests {
     #[test]
     fn hand_edits_keep_footnotes_when_tracks_change() {
         let (show, mut tracks) = goose();
-        let text = show.info(None, &tracks, None, None).render();
+        let text = show.info(None, &tracks, Generated::default()).render();
         let edited = text.replace("02. Animal [12:59]", "02. Animal ** [12:59]").replace("TEAM KANSASOURI", "TEAM K");
         assert_eq!(infofile::track_titles(&edited)[1], "Animal **");
         assert_eq!(infofile::track_titles(&edited).len(), 14);
         // The tracks change under the hand edits: the track list follows,
         // the footnote stays, and the rest is as typed.
         tracks[1].seconds = 780.0;
-        let fresh = show.info(None, &tracks, None, None).render();
+        let fresh = show.info(None, &tracks, Generated::default()).render();
         let merged = infofile::replace_tracks(&edited, &fresh);
         assert!(merged.contains("02. Animal ** [13:00]"), "{merged}");
         assert!(merged.contains("TEAM K\n"), "{merged}");
@@ -1866,7 +1930,7 @@ mod tests {
     fn goose_names_by_set_and_disc() {
         let (mut show, tracks) = goose();
         show.abbr = "goose".into();
-        let info = show.info(None, &tracks, None, None);
+        let info = show.info(None, &tracks, Generated::default());
         let mut naming = Naming::default();
         let parts = show.name_parts("flac24".into());
         let names = |n: &Naming| -> Vec<String> {
@@ -1918,6 +1982,46 @@ mod tests {
         }
         w.write(&bytes).unwrap();
         w.finish().unwrap();
+    }
+
+    #[test]
+    fn seed_notes_say_briefly_what_was_done() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("show.wav");
+        wav(&f, 4410, 1);
+        let mut p = Project { recording: Recording::file(&f), ..Default::default() };
+        // Nothing done: nothing said, a WAV seeded as FLAC aside.
+        assert_eq!(p.seed_notes(None), ["Converted from WAV to FLAC (level 8)"]);
+        p.processing.eq.push(crate::effects::EqBand::new(crate::effects::EqKind::HighPass, 40.0, 0.0));
+        p.processing.gain = 2.0;
+        p.processing.normalize = NormKind::Lufs;
+        p.recenter.on = true;
+        let vst = crate::plugins::PluginInfo {
+            format: crate::plugins::Format::Vst3,
+            path: PathBuf::from("Ozone 11.vst3"),
+            id: "0".into(),
+            name: "Ozone 11".into(),
+            vendor: "iZotope".into(),
+            category: String::new(),
+        };
+        p.processing.plugins.push(crate::plugins::PluginSlot::new(vst));
+        p.render.format = "mp3".into();
+        let notes = p.seed_notes(None);
+        assert_eq!(
+            notes,
+            [
+                "EQ",
+                "Stereo image recentered",
+                "External VST3 plugin processing",
+                "Normalized to -16 LUFS",
+                "Gain +2 dB",
+                "Converted from WAV to MP3 (LAME V0 VBR, ~245 kbps)",
+            ]
+        );
+        assert!(!notes.iter().any(|n| n.contains("Ozone")), "plugins are named only by their kind");
+        // A bypassed plugin did nothing.
+        p.processing.plugins[0].bypass = true;
+        assert!(!p.seed_notes(None).iter().any(|n| n.contains("plugin")));
     }
 
     #[test]

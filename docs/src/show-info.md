@@ -46,9 +46,17 @@ them here: see [Taper profiles](profiles.md).
   [Info file style](#style).
 - **Recorded @**: the format the show was recorded in. Left
   empty, it's read from the recording, for example
-  `WAV, 32-bit float / 48 kHz, 6 channels (polyphonic)`.
-- **Seeded @**: the format of the files Render writes. Left empty, it's
-  taken from the Render tab, for example `FLAC, 24-bit / 48 kHz, 2 channels`.
+  `WAV (BWF), 24-bit / 48 kHz, stereo`. For a multitrack recorder's poly
+  WAV it says which ISO tracks you used and how they reach the left and
+  right: `WAV (BWF), 32-bit float / 48 kHz, 4-track poly WAV, ISO tracks 3
+  (Ch1) and 4 (Ch2) as L/R`. That works both when you picked the channels
+  under [Polywav channels](polywav.md#processing-channels) and when you exported ISO
+  files first and opened those, as long as the poly WAV is still beside
+  them (TaperTools matches the name, channel count, rate and length).
+- **Seeded @**: the format of the files Render writes, with the encoder
+  settings, kept up to date from the Render tab: for example
+  `FLAC (level 8), 16-bit / 44.1 kHz, stereo` or
+  `MP3 (LAME V0 VBR, ~245 kbps), 48 kHz, stereo`.
   Type in either box to say it your way.
 - **Extra lines**: lines of your own under the header, such
   as a team name (`TEAM KANSASOURI`) or `Key: value` lines
@@ -430,9 +438,14 @@ the same way; **Reset to the standard style** goes back to the defaults.
 - **On discs**: numbers restart on each disc, or run on.
 - **Header**: venue and city on their own lines (the default, the Live
   Music Archive's fields in order), or `Venue - City, ST` on one line.
-- **Seed notes**: notes on what Render did, written from its
-  settings: fades, normalizing, bit depth and dither, resampling, and for
-  CD-quality files whether every track ends on a CD sector boundary.
+- **Seed notes** (on unless you turn it off): short notes on what
+  TaperTools did to the audio, written from the Editor's and Render's
+  settings: fades, track levels and polarity in the mixer, EQ,
+  recentering, stereo width, external plugins (named only by their kind,
+  as `External VST3 plugin processing`), normalizing and gain, bit depth
+  and dither, resampling, the format change (`Converted from WAV to FLAC
+  (level 8)`), and for CD-quality files whether every track ends on a CD
+  sector boundary. A profile saved with seed notes off keeps them off.
 - **Include checksums**: adds the `.ffp` and `.md5` files' contents at the
   end. They're written as their own files either way, which is what most
   traders expect now, so this is off.
@@ -462,8 +475,8 @@ Lineage: SD card > TaperTools (edits, tracking, FLAC 8)
 Location: FOB, DFC, 7 ft high
 Recorded by: Sam Okafor
 Transferred by: Sam Okafor
-Recorded @ WAV, 24-bit / 48 kHz, 2 channels
-Seeded @ FLAC, 16-bit / 44.1 kHz, 2 channels
+Recorded @ WAV (BWF), 24-bit / 48 kHz, stereo
+Seeded @ FLAC (level 8), 16-bit / 44.1 kHz, stereo
 
 TEAM NAME
 
@@ -481,10 +494,17 @@ Total time: 1:00:00
 Notes:
 * with a fiddler from the opening band
 
+Seed notes:
+- EQ
+- 24-bit to 16-bit, TPDF dither
+- Resampled from 48 kHz to 44.1 kHz
+- Converted from WAV to FLAC (level 8)
+- Sector boundaries checked: every track ends on a CD sector boundary
+
 Band Site: https://fieldstone.example/shows/2024-08-17
 ```
 
-![The info file preview on Show info: the made-up show above laid out on two discs, with set headings, times and the total](images/show-info-preview.png)
+![The info file preview on Show info: the made-up show above laid out on two discs, with set headings, times, the total and the seed notes](images/show-info-preview.png)
 
 An untitled track is listed as `?`, so someone can fill it in later. You
 can select text in the preview and copy it to another app.
@@ -500,6 +520,12 @@ Render writes it exactly as it is. This is where footnotes go: add `*`,
 `^` or `#` (and `**`, `^^`, `##` for more) after a track's title and the
 matching note under Notes, as many or as few as you like. Your edits are
 saved with the project.
+
+The **Recorded @** and **Seeded @** lines and the **Seed notes** keep
+following the recording and the Editor's and Render's settings for as
+long as you leave them as they were: pick MP3 instead of FLAC on the
+Render tab and they change in your text too. Once you change one of
+them, it's yours and stays as you typed it, as does everything else.
 
 If the splits or details change while you're editing, a bar above the text
 says so (for example "15 splits, 14 tracks in your text") and offers:

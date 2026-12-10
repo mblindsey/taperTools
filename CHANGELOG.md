@@ -1,5 +1,29 @@
 # Changes
 
+## Unreleased
+
+### Info file: Recorded @, Seeded @ and seed notes say what happened
+- **Recorded @** names the recorder's file properly. A pair of ISO tracks
+  from a Sound Devices MixPre-6 II poly WAV reads `WAV (BWF), 32-bit float
+  / 48 kHz, 4-track poly WAV, ISO tracks 3 (Ch1) and 4 (Ch2) as L/R`
+  instead of `WAV, 32-bit float / 48 kHz, 1 channel`, both when the
+  channels were picked from the poly WAV and when ISO files exported from
+  it were opened (the poly WAV beside them is matched by name, channels,
+  rate and length). Channels read `mono` and `stereo`, and `(BWF)` says
+  the recorder wrote Broadcast WAV metadata.
+- **Seeded @** gives the encoder settings, following the Render tab:
+  `MP3 (LAME V0 VBR, ~245 kbps), 48 kHz, stereo`, `FLAC (level 8), 16-bit
+  / 44.1 kHz, stereo`, `Ogg Vorbis (q6, ~192 kbps)`.
+- **Seed notes** are on by default (a profile saved with them off keeps
+  them off) and also list EQ, track levels and polarity in the mixer,
+  recentering, stereo width, gain, external plugins named only by their
+  kind (`External VST3 plugin processing`) and the format change
+  (`Converted from WAV to FLAC (level 8)`), besides fades, normalizing,
+  dither, resampling and sector boundaries.
+- In a hand-edited info file, Recorded @, Seeded @ and the seed notes
+  keep following the settings, at Render too, until you change them; a
+  line you changed stays as you typed it.
+
 ## 0.1.14
 
 Fixes from a code review of what 0.1.13 added. Large downloads from

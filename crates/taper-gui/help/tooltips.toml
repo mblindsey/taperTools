@@ -1367,11 +1367,11 @@ tip = "Where your microphones were, such as \"SBD cage\" or \"FOB, 20 ft\". An i
 doc = "show-info.md#show-details"
 
 [show.recorded]
-tip = "The format the show was recorded in. Empty reads it from the recording (shown in grey)."
+tip = "The format the show was recorded in. Empty reads it from the recording (shown in grey), naming the poly WAV and the ISO tracks used, if any."
 doc = "show-info.md#show-details"
 
 [show.seeded]
-tip = "The format of the files Render writes. Empty takes it from the Render tab (shown in grey)."
+tip = "The format of the files Render writes, with the encoder settings (FLAC level, LAME V0 VBR...). Empty follows the Render tab (shown in grey)."
 doc = "show-info.md#show-details"
 
 [show.extra_lines]
@@ -1483,7 +1483,7 @@ tip = "The info file Render will write, from these details, your profile, the sp
 doc = "show-info.md#preview"
 
 [show.edit_by_hand]
-tip = "Make the info file yours: type in it freely (footnotes and all) and Render writes it as it is. You're told when the splits change under it."
+tip = "Make the info file yours: type in it freely (footnotes and all) and Render writes it as it is. Recorded @, Seeded @ and the seed notes follow the settings until you change them. You're told when the splits change under it."
 doc = "show-info.md#edit-by-hand"
 
 [show.use_titles]
@@ -1544,7 +1544,7 @@ tip = "Venue and city on their own lines (the Live Music Archive's order), or Ve
 doc = "show-info.md#style"
 
 [show.seed_notes]
-tip = "Add notes on what Render did: fades, normalizing, bit depth and dither, resampling and CD sector boundaries."
+tip = "Add short notes on what TaperTools did: fades, mixer, EQ, recentering, width, external plugins (by kind only), normalizing and gain, dither, resampling, the format change and CD sector boundaries."
 doc = "show-info.md#style"
 
 [show.include_checksums]

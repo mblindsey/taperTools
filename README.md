@@ -340,7 +340,9 @@ taper torrent create flac16 -t https://tracker.example/announce --private
    choice, under Theme) plus five retro themes after old taping gear and
    screens, and projects (`.ttproj`) that save the whole show. Files joins a
    recorder's 2 GB parts and handles polywavs; Render writes tracks, tags,
-   checksums, cue sheet and info file in one pass (also `taper render`);
+   checksums, cue sheet and info file in one pass (also `taper render`),
+   the info file saying what the show was recorded in (down to the poly
+   WAV's ISO tracks), the encoder settings and briefly what was done;
    Show info holds the tags, album art (drag and drop), profile and setlist;
    Tools has Convert, checksums, Fix SBEs, Edit tags, ReplayGain, resample,
    rename, torrents, CD ripping and burning, import from disc and the shntool functions, and

@@ -599,8 +599,8 @@ fn made_up_show(h: &mut Harness<'static, App>, dir: &Path) {
     show.taper = "Sam Okafor".into();
     show.transfer = "Sam Okafor".into();
     show.mic_location = "FOB, DFC, 7 ft high".into();
-    show.format_recorded = "WAV 24-bit 48 kHz".into();
-    show.format_seeded = "FLAC 16-bit 44.1 kHz".into();
+    show.format_recorded = "WAV (BWF), 24-bit / 48 kHz, stereo".into();
+    show.format_seeded = "FLAC (level 8), 16-bit / 44.1 kHz, stereo".into();
     show.notes = "Rain on the roof during Saltwater.".into();
     show.style.discs = true;
     click(h, "Show info");
@@ -629,6 +629,33 @@ fn show_info_lays_out_discs() {
     assert!(text.contains("01. Ridgeline [11:00]"), "{text}");
 }
 
+/// A hand-edited info file keeps the lines the taper changed, while the
+/// Recorded @ and Seeded @ lines they left alone follow the settings.
+#[test]
+fn hand_edits_keep_up_with_the_render_format() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = app();
+    made_up_show(&mut h, dir.path());
+    let s = h.state_mut();
+    s.show.format_seeded.clear();
+    s.show.format_recorded.clear();
+    let text = s.info_preview();
+    let seeded = text.lines().find(|l| l.starts_with("Seeded @ FLAC (level 8)")).expect("seeded line").to_string();
+    let recorded = text.lines().find(|l| l.starts_with("Recorded @ ")).expect("recorded line").to_string();
+    s.show.info_base = text.clone();
+    s.show.info_text = Some(text.replace(&recorded, "Recorded @ my own words"));
+    s.render.format = taper_core::format::OutputFormat::Mp3;
+    h.run();
+    let s = h.state_mut();
+    let edited = s.show.info_text.clone().unwrap();
+    assert!(edited.contains("Recorded @ my own words"), "{edited}");
+    assert!(!edited.contains(&seeded), "{edited}");
+    assert!(edited.contains("Seeded @ MP3 (LAME V0 VBR, ~245 kbps)"), "{edited}");
+    assert!(edited.contains("- Converted from WAV to MP3"), "the seed notes follow too: {edited}");
+    let now = s.info_preview();
+    assert_eq!(s.show.info_base, now, "nothing else looks changed under the edits");
+}
+
 /// Makes the guide's Show info and Render pictures from a made-up show, into
 /// `docs/src/images/`. Run by hand on Linux, then look at them:
 /// `cargo test -p taper-gui docs_show_info_pictures -- --ignored`.
@@ -654,7 +681,7 @@ fn docs_show_info_pictures() {
     };
     crop("show-info.png", 0, 0, 1280, details_end);
     crop("show-info-tracks.png", 0, tracks, 900, tracks_end - tracks);
-    crop("show-info-preview.png", 0, preview, 900, 665);
+    crop("show-info-preview.png", 0, preview, 900, 715);
 
     // The Render tab, with the show's etree names and set numbers.
     let s = h.state_mut();
@@ -1002,7 +1029,7 @@ fn docs_editor_pictures() {
     let shown: Vec<Option<String>> = {
         let a = h.state();
         let planned = a.editor.planned_tracks();
-        a.show.info(None, &planned, None, None).tracks.into_iter().map(|t| t.set).collect()
+        a.show.info(None, &planned, Default::default()).tracks.into_iter().map(|t| t.set).collect()
     };
     taper_core::project::pick_set(&mut h.state_mut().editor.marks, &shown, 5, "Set 2");
     h.run();

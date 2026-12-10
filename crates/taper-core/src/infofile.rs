@@ -135,8 +135,9 @@ pub struct InfoStyle {
     pub checksums: bool,
     /// Add an `shntool len` table of the files at the end.
     pub len_table: bool,
-    /// Add notes on what Render did: dither, resampling, fades, sector
-    /// boundaries.
+    /// Add notes on what TaperTools did: fades, EQ, external plugins,
+    /// normalizing, dither, resampling, the format change, sector
+    /// boundaries. On unless the taper turns it off.
     pub seed_notes: bool,
     /// Tags in plain ASCII, for old players.
     pub ascii_tags: bool,
@@ -159,7 +160,7 @@ impl Default for InfoStyle {
             disc_minutes: 80,
             checksums: false,
             len_table: false,
-            seed_notes: false,
+            seed_notes: true,
             ascii_tags: false,
         }
     }
@@ -277,7 +278,7 @@ pub struct ShowInfo {
     pub transfer: Option<String>,
     /// The format the show was recorded in.
     pub format_recorded: Option<String>,
-    /// The format of these files, e.g. "FLAC, 24-bit / 48 kHz, 2 channels".
+    /// The format of these files, e.g. "FLAC (level 8), 24-bit / 48 kHz, stereo".
     pub format_seeded: Option<String>,
     /// Lines of the taper's own under the header: "Key: value" or free text.
     pub extra_lines: Vec<String>,
@@ -322,12 +323,6 @@ pub fn format_line(kind: &str, fmt: crate::format::PcmFormat) -> String {
         fmt.channels,
         if fmt.channels == 1 { "" } else { "s" }
     )
-}
-
-/// The format line for a recording file, read from its header.
-pub fn recorded_format(path: &Path) -> Option<String> {
-    let a = crate::audio::info(path).ok()?;
-    Some(format_line(a.kind.name(), a.format))
 }
 
 /// Read what the files themselves say: tags, taper names and lengths.
@@ -625,7 +620,7 @@ impl ShowInfo {
             out.push(String::new());
         }
         if !self.seed_notes.is_empty() {
-            out.push("Seed notes:".into());
+            out.push(SEED_NOTES.into());
             out.extend(self.seed_notes.iter().map(|n| format!("- {n}")));
             out.push(String::new());
         }
@@ -918,6 +913,113 @@ pub fn replace_tracks(edited: &str, generated: &str) -> String {
     text
 }
 
+/// The Seed notes block's heading.
+const SEED_NOTES: &str = "Seed notes:";
+
+/// The labels of the lines TaperTools fills in by itself (Recorded @ and
+/// Seeded @): the ones [`refresh_lines`] keeps up to date.
+pub fn generated_labels(st: &InfoStyle) -> Vec<String> {
+    [&st.recorded_label, &st.seeded_label].into_iter().filter_map(|l| labeled(l, "")).collect()
+}
+
+/// Bring the generated lines (those starting with one of `prefixes`, see
+/// [`generated_labels`]) of a hand-edited info file up to date, and its
+/// `base` with it. `base` is the info file as TaperTools made it when the
+/// hand edits started (or last caught up) and `generated` as it makes it
+/// now. A line still as it was in `base` takes its new value (or goes, or
+/// comes, after the line it follows in `generated`); a line the taper
+/// changed stays as they typed it. The Seed notes block is kept up to date
+/// the same way, as a whole. Returns the new text and base.
+pub fn refresh_lines(edited: &str, base: &str, generated: &str, prefixes: &[String]) -> (String, String) {
+    let line_of = |text: &str, prefix: &str| text.lines().find(|l| l.starts_with(prefix)).map(str::to_string);
+    let mut text: Vec<String> = edited.lines().map(str::to_string).collect();
+    let mut new_base: Vec<String> = base.lines().map(str::to_string).collect();
+    let gen: Vec<&str> = generated.lines().collect();
+    for prefix in prefixes {
+        let old = line_of(base, prefix);
+        let new = line_of(generated, prefix);
+        if old == new {
+            continue;
+        }
+        match (old, new) {
+            (Some(old), new) => {
+                for lines in [&mut text, &mut new_base] {
+                    if let Some(i) = lines.iter().position(|l| *l == old) {
+                        match &new {
+                            Some(n) => lines[i] = n.clone(),
+                            None => {
+                                lines.remove(i);
+                            }
+                        }
+                    }
+                }
+            }
+            (None, Some(new)) => {
+                // A new line goes after the line it follows in `generated`,
+                // when that line is still there.
+                let Some(at) = gen.iter().position(|l| *l == new) else { continue };
+                let Some(before) = at.checked_sub(1).map(|i| gen[i]) else { continue };
+                for lines in [&mut text, &mut new_base] {
+                    if let Some(i) = lines.iter().position(|l| l == before) {
+                        lines.insert(i + 1, new.clone());
+                    }
+                }
+            }
+            (None, None) => {}
+        }
+    }
+    // The Seed notes block, the same way: as a whole.
+    let block = |lines: &[String]| -> Option<(usize, usize)> {
+        let start = lines.iter().position(|l| l == SEED_NOTES)?;
+        let len = lines[start..].iter().position(|l| l.trim().is_empty()).unwrap_or(lines.len() - start);
+        Some((start, start + len))
+    };
+    let gen_lines: Vec<String> = gen.iter().map(|l| l.to_string()).collect();
+    let old = block(&new_base).map(|(a, b)| new_base[a..b].to_vec());
+    let new = block(&gen_lines).map(|(a, b)| gen_lines[a..b].to_vec());
+    if old != new {
+        for lines in [&mut text, &mut new_base] {
+            match (&old, &new) {
+                (Some(o), new) => {
+                    let Some(at) = (0..lines.len()).find(|&i| lines[i..].starts_with(o)) else { continue };
+                    match new {
+                        Some(n) => {
+                            lines.splice(at..at + o.len(), n.iter().cloned());
+                        }
+                        None => {
+                            let end = (at + o.len() + 1).min(lines.len());
+                            let end = if lines.get(at + o.len()).is_some_and(|l| l.trim().is_empty()) {
+                                end
+                            } else {
+                                at + o.len()
+                            };
+                            lines.drain(at..end);
+                        }
+                    }
+                }
+                (None, Some(n)) => {
+                    // Before the line that follows it in `generated`.
+                    let (_, b) = block(&gen_lines).unwrap_or_default();
+                    let Some(next) = gen_lines[b..].iter().find(|l| !l.trim().is_empty()) else { continue };
+                    let Some(at) = lines.iter().position(|l| l == next) else { continue };
+                    let mut add = n.clone();
+                    add.push(String::new());
+                    lines.splice(at..at, add);
+                }
+                (None, None) => {}
+            }
+        }
+    }
+    let join = |lines: Vec<String>, like: &str| {
+        let mut t = lines.join("\n");
+        if like.ends_with('\n') {
+            t.push('\n');
+        }
+        t
+    };
+    (join(text, edited), join(new_base, base))
+}
+
 /// Note lines from a setlist: the show's notes, then each song note (sites
 /// often give several songs the same footnote, so songs sharing one are
 /// listed together), guests and covers.
@@ -1128,5 +1230,39 @@ mod tests {
     fn lengths() {
         assert_eq!(length(59.6), "1:00");
         assert_eq!(length(3725.0), "1:02:05");
+    }
+
+    #[test]
+    fn hand_edits_keep_up_with_untouched_generated_lines() {
+        let st = InfoStyle::default();
+        let prefixes = generated_labels(&st);
+        let base = "Band\n\nSource: mics\nRecorded @ WAV, mono\nSeeded @ MP3, 48 kHz, 2 channels\n\nNotes:\n";
+        // The taper fixed the Recorded @ line and added a note.
+        let edited =
+            "Band\n\nSource: mics\nRecorded @ 4-track poly, my words\nSeeded @ MP3, 48 kHz, 2 channels\n\nNotes:\nhi\n";
+        let generated = "Band\n\nSource: mics\nRecorded @ WAV (BWF), 4-track poly WAV\nSeeded @ FLAC (level 8), 16-bit / 48 kHz, stereo\n\nNotes:\n";
+        let (text, new_base) = refresh_lines(edited, base, generated, &prefixes);
+        assert_eq!(
+            text,
+            "Band\n\nSource: mics\nRecorded @ 4-track poly, my words\nSeeded @ FLAC (level 8), 16-bit / 48 kHz, stereo\n\nNotes:\nhi\n"
+        );
+        assert_eq!(new_base, generated, "the base catches up, so nothing else looks changed");
+        // A line that comes (or goes) follows too.
+        let gone = "Band\n\nSource: mics\n\nNotes:\n";
+        let (text, _) = refresh_lines(base, base, gone, &prefixes);
+        assert_eq!(text, gone);
+        let (text, _) = refresh_lines(gone, gone, base, &prefixes);
+        assert_eq!(text, base);
+        // The Seed notes follow as a block, unless the taper changed them.
+        let base = "Band\n\nNotes:\nx\n\nSeed notes:\n- Converted from WAV to FLAC (level 8)\n\nInfo file made with TaperTools\n";
+        let gen =
+            "Band\n\nNotes:\nx\n\nSeed notes:\n- EQ\n- Converted from WAV to MP3\n\nInfo file made with TaperTools\n";
+        let edited = base.replace("Notes:\nx", "Notes:\nx\ny");
+        assert_eq!(refresh_lines(&edited, base, gen, &prefixes).0, gen.replace("Notes:\nx", "Notes:\nx\ny"));
+        let mine = base.replace("level 8)", "level 8), by me");
+        assert_eq!(refresh_lines(&mine, base, gen, &prefixes).0, mine);
+        let none = "Band\n\nNotes:\nx\n\nInfo file made with TaperTools\n";
+        assert_eq!(refresh_lines(base, base, none, &prefixes).0, none);
+        assert_eq!(refresh_lines(none, none, gen, &prefixes).0, gen);
     }
 }
