@@ -17,6 +17,7 @@ mod levels;
 pub(crate) mod meter;
 mod peaks;
 mod player;
+mod prefs;
 mod source;
 
 use std::sync::atomic::Ordering;
@@ -29,6 +30,7 @@ use levels::LevelJob;
 use meter::{Meter, CLIP_RED};
 use peaks::PeakJob;
 use player::Player;
+pub use prefs::Prefs;
 use source::SeekSource;
 use taper_core::cue::{self, CueSheet, CueTrack};
 use taper_core::effects::ProcessOptions;
@@ -279,6 +281,8 @@ pub(crate) struct EditorState {
     detail_want: Option<(u64, u64)>,
     message: String,
     last_width: f32,
+    /// Where the waveform was drawn last frame (for the guide's pictures).
+    wave_rect: Rect,
     undo: Vec<Snapshot>,
     redo: Vec<Snapshot>,
     /// Find gaps: sensitivity (1-10), shortest gap and shortest track
@@ -338,6 +342,7 @@ impl Default for EditorState {
             opening: None,
             message: String::new(),
             last_width: 800.0,
+            wave_rect: Rect::NOTHING,
             undo: Vec::new(),
             redo: Vec::new(),
             gap_sens: silence::DEFAULT_SENSITIVITY,
@@ -762,6 +767,14 @@ impl EditorState {
         }) && !self.finding
     }
 
+    /// The middle of a track's fade-in square, for a fade that ends at
+    /// `frame` (for the guide's pictures).
+    #[cfg(test)]
+    pub(crate) fn fade_in_square(&self, frame: u64) -> Pos2 {
+        let x = self.wave_rect.left() + ((frame as f64 - self.view_start) / self.fpp) as f32;
+        handle_rect(Handle::TrackIn(0), x, self.wave_rect).map_or(Pos2::ZERO, |r| r.center())
+    }
+
     /// How many suggested splits are waiting (for the guide's pictures).
     #[cfg(test)]
     pub(crate) fn suggestion_count(&self) -> usize {
@@ -1184,6 +1197,7 @@ impl App {
         let mix = &mut self.process;
         let show = &mut self.show;
         let layout = &mut self.layout;
+        let prefs = &mut self.editor_prefs;
         // The show's fades are the panel's; dragging them on the waveform
         // (or undoing) changes this copy, which goes back at the end.
         ed.show_fades = ShowFades::of(mix);
@@ -1412,7 +1426,13 @@ impl App {
                 ed.jump_to_clip(!shift);
             }
             if space {
-                toggle_play(ed, &popts, &key, ctx);
+                // Space is play / stop, as in most recording programs; the
+                // Pause button is there to pause where you are.
+                if ed.player.as_ref().is_some_and(|p| p.is_playing()) {
+                    stop(ed, prefs.return_on_stop);
+                } else {
+                    toggle_play(ed, &popts, &key, ctx);
+                }
             }
             if m {
                 let at = ed.position();
@@ -1464,10 +1484,7 @@ impl App {
                 toggle_play(ed, &popts, &key, ctx);
             }
             if ui.button("Stop").help("editor.stop").clicked() {
-                if let Some(p) = &ed.player {
-                    p.pause();
-                    p.seek(ed.cursor);
-                }
+                stop(ed, prefs.return_on_stop);
             }
             ui.monospace(format!("{} / {}", clock(ed.position(), rate), clock(total, rate)));
             ui.separator();
@@ -1483,6 +1500,10 @@ impl App {
             }
             ui.separator();
             ui.checkbox(&mut ed.audition, "Hear the processing").help("editor.audition");
+            let mut back = prefs.return_on_stop;
+            if ui.checkbox(&mut back, "Return on stop").help("editor.return_on_stop").changed() {
+                prefs.set_return_on_stop(back);
+            }
             if let Some(p) = &ed.player {
                 ui.weak(&p.device);
                 if let Some(w) = p.warning() {
@@ -2042,6 +2063,7 @@ impl App {
         let lanes_h = (ui.available_height() - 2.0).max(40.0);
         let (lanes, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), lanes_h), Sense::hover());
         let rect = Rect::from_min_max(Pos2::new(lanes.left() + header_w, lanes.top()), lanes.max);
+        ed.wave_rect = rect;
         let resp = ui.interact(rect, ui.scope_id().with("wave"), Sense::click_and_drag());
         let headers = Rect::from_min_max(lanes.min, Pos2::new(rect.left() - 2.0, lanes.bottom()));
         // The lines, after the waveform so they're what the pointer finds:
@@ -2357,6 +2379,22 @@ fn toggle_play(ed: &mut EditorState, opts: &ProcessOptions, key: &str, ctx: &egu
         }
         ed.cursor = from;
         p.play();
+    }
+}
+
+/// Stop playing (the Space bar while playing, or the Stop button). With
+/// `back`, the playhead goes back to where playing started (the playhead
+/// isn't moved while it plays, so it still holds that point), so the next
+/// Space plays the same passage again; without, it stays where the audio
+/// stopped.
+fn stop(ed: &mut EditorState, back: bool) {
+    let Some(p) = &ed.player else { return };
+    let was_playing = p.is_playing();
+    p.pause();
+    if back {
+        p.seek(ed.cursor);
+    } else if was_playing {
+        ed.cursor = p.position();
     }
 }
 

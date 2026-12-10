@@ -945,6 +945,40 @@ fn docs_editor_pictures() {
     park(&mut h);
     picture(&mut h, "editor-recorder-marks.png", None);
 
+    // Trims and fades: the head and tail trimmed, the show's fades and
+    // each track's own, with the pointer on track 2's fade-in square.
+    let songs = [11, 8, 11];
+    let f = dir.path().join("fades.wav");
+    songs_wav(&f, 2, &songs);
+    let mut h = app();
+    h.set_size(egui::vec2(1360.0, 768.0));
+    open_in_editor(&mut h, &f);
+    let s = h.state_mut();
+    s.layout.set_open(&crate::panes::SPLITS, false);
+    let mut m = marks(&songs, &["One", "Two", "Three"]);
+    m[0].fade_out = 0.8;
+    m[1].fade_in = 1.0;
+    m[1].fade_out = 0.3;
+    m[2].fade_in = 0.5;
+    let split2 = m[1].frame;
+    s.editor.marks = m;
+    s.editor.trim.start = 44100 * 6 / 5;
+    s.editor.trim.end = Some(44100 * 29);
+    s.process.fade_in_on = true;
+    s.process.fade_in = 2.5;
+    s.process.fade_out_on = true;
+    s.process.fade_out = 3.0;
+    h.run();
+    click(&mut h, "Fit");
+    let at = h.state().editor.fade_in_square(split2 + 44100);
+    h.hover_at(at);
+    h.run_steps(5);
+    picture(
+        &mut h,
+        "editor-fades-and-trims.png",
+        Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1360.0, 512.0))),
+    );
+
     // Names from the setlist, and the split list on its own: sets from
     // the setlist (grey) and one picked by hand.
     let songs = [6, 9, 9, 8, 9, 9, 9, 31];

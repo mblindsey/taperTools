@@ -42,8 +42,15 @@ how far along it is.
 
 ## Playback {#playback}
 
-- **Play / Pause** (Space bar) plays from the playhead.
-- **Stop** stops and jumps back to where you started playing.
+- **Space bar** plays from the playhead, and stops when it's playing.
+- **Play / Pause** plays from the playhead, or pauses where you are.
+- **Stop** stops playing.
+- **Return on stop** (on unless you turn it off): stopping, with the Space
+  bar or the Stop button, puts the playhead back where you started playing,
+  so the next Space plays the same passage again, as in most recording
+  programs. Click in the waveform while it plays to start from somewhere
+  new. Turn it off to have the playhead stay where the audio stopped. The
+  setting is kept for next time, whatever project you open.
 - **Start** (Home key) goes back to the beginning. End jumps to the end.
 - Click in the waveform to move the playhead; the Left and Right arrow keys
   nudge it.

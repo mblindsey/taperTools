@@ -1,5 +1,17 @@
 # Changes
 
+## Unreleased
+
+### Editor: Space goes back to where you started
+- The Space bar is now play / stop, as in most recording programs: stopping
+  puts the playhead back where you started playing, so the next Space plays
+  the same passage again. Before, Space paused, and the next Space carried
+  on from there.
+- A new **Return on stop** checkbox beside the transport turns that off,
+  for the playhead to stay where the audio stopped; it is on to begin with
+  and kept between sessions. The Stop button follows it too, and the
+  **Play / Pause** button still pauses where you are.
+
 ## 0.1.14
 
 Fixes from a code review of what 0.1.13 added. Large downloads from
