@@ -15,6 +15,7 @@ use taper_core::rip::{
 use taper_core::OutputFormat;
 
 use crate::help::HelpExt;
+use crate::pick::FilterExt;
 use crate::{App, Msg, Reporter};
 
 /// What "Read disc" found in a drive.
@@ -350,7 +351,7 @@ impl App {
                 let log = self.cd.last_problems.take().or_else(|| {
                     rfd::FileDialog::new()
                         .set_title("A rip log with problem spots")
-                        .add_filter("Rip logs", &["log"])
+                        .filter("Rip logs", &["log"])
                         .pick_file()
                 });
                 if let Some(log) = log {
@@ -358,7 +359,7 @@ impl App {
                 }
             }
             if ui.add_enabled(!busy, egui::Button::new("Check a rip log…")).help("rip.check_log").clicked() {
-                if let Some(files) = rfd::FileDialog::new().add_filter("Rip logs", &["log"]).pick_files() {
+                if let Some(files) = rfd::FileDialog::new().filter("Rip logs", &["log"]).pick_files() {
                     self.start(ctx, "Check rip logs", move |r| {
                         let mut all = true;
                         for f in files {

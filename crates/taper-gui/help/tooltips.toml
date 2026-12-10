@@ -600,7 +600,7 @@ tip = "Where the show was, for example \"Barton Hall, Cornell University\"."
 doc = "tags.md#taper-fields"
 
 [tags.location]
-tip = "The city and state or country, for example \"Ithaca, NY\"."
+tip = "The city with its state (US, Canada) or country, as archive.org writes it: \"Ithaca, NY\", \"London, England\"."
 doc = "tags.md#taper-fields"
 
 [tags.source]
@@ -1343,7 +1343,7 @@ tip = "Where the show was."
 doc = "show-info.md#show-details"
 
 [show.city]
-tip = "The city and state or country, for example \"Ithaca, NY\"."
+tip = "Where the show was, as archive.org writes it: \"City, ST\" in the US and Canada (\"Ithaca, NY\", \"Toronto, ON\"), \"City, Country\" elsewhere (\"London, England\")."
 doc = "show-info.md#show-details"
 
 [show.album]
