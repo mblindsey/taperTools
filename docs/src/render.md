@@ -153,7 +153,11 @@ The show folder is named the etree way, from wildcards (see
 `{abbr}{date}{extra}`, gives `goose2026-11-04`, which is also the
 show's archive.org identifier. The **etree** preset adds the format,
 `{abbr}{date}{extra}.{format}`, for `goose2026-11-04.flac24`, as etree's
-naming standards suggest.
+naming standards suggest. The **Presets** list shows what each one names
+this show's folder (with Show info's band and date, `wgb2026-12-09` and
+`wgb2026-12-09.flac24 (etree)`); until both are filled in, it shows the
+pattern itself, such as `{abbr}{date}{extra}`. Hover over a preset to see
+its pattern.
 
 The info file, `.ffp` and `.md5` are named after the folder, without the
 format: `goose2026-11-04.txt` in `goose2026-11-04.flac24`.
