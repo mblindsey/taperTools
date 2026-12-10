@@ -192,7 +192,8 @@ tip = "Show or hide the processing panel: fades, the track mixer, EQ, plugins an
 doc = "process.md#process-tab"
 
 [editor.start]
-tip = "Jump back to the beginning (Home key)."
+tip = """Go to the start of the show: the start trim when it's trimmed; pressed again, the very start of the recording
+(Home key, or Cmd+Left on a Mac and Ctrl+Left elsewhere). End, or Cmd/Ctrl+Right, goes to the end."""
 doc = "editor.md#playback"
 
 [editor.play]
@@ -351,7 +352,8 @@ track's old set moves with it, so one pick places a whole set. ↺ takes it from
 doc = "editor.md#sets"
 
 [editor.hear_split]
-tip = "Play from three seconds before the selected split, to check it lands in the right place (P key)."
+tip = """Play from three seconds before the selected split, to check it lands in the right place (P key).
+Option+Left / Right on a Mac (Alt elsewhere) go to the previous / next split, also while playing."""
 doc = "editor.md#splits"
 
 [editor.undo]

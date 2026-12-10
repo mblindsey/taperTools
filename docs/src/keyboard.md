@@ -24,7 +24,8 @@ These work when you're not typing in a box.
 | Delete or Backspace | Delete the selected split |
 | [ / ] | Trim the show's start / end at the playhead |
 | Left / Right arrow | Move the playhead, or nudge the selected split by one CD frame (Shift: one second) |
-| Home / End | Go to the start / end |
+| Option+Left / Right (Alt+Left / Right off a Mac) | Go to the previous / next split, and select it; also while playing |
+| Home / End, or Cmd+Left / Right (Ctrl+Left / Right off a Mac) | Go to the start / end of the show (the trims, when it's trimmed); press again for the start / end of the recording |
 | + or = | Zoom in |
 | - | Zoom out |
 | Mouse wheel | Zoom in and out |

@@ -782,6 +782,51 @@ fn split_list_deletes_with_the_trash_can() {
     assert_eq!(h.state().editor.marks.len(), 11);
 }
 
+/// Alt+arrows go from split to split, Cmd/Ctrl+arrows and Home/End to the
+/// show's start and end (the trims), and plain arrows still nudge.
+#[test]
+fn keys_jump_between_splits() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = app();
+    made_up_show(&mut h, dir.path());
+    h.set_size(egui::vec2(1360.0, 900.0));
+    click(&mut h, "Editor");
+    h.run();
+    let at = |h: &Harness<'static, App>| h.state().editor.cursor_in_track().map(|(i, s)| (i, s.round() as u64));
+    let press = |h: &mut Harness<'static, App>, m: egui::Modifiers, k: egui::Key| {
+        h.key_press_modifiers(m, k);
+        h.run_steps(2);
+    };
+    use egui::{Key, Modifiers};
+    assert_eq!(at(&h), Some((0, 0)));
+    press(&mut h, Modifiers::ALT, Key::ArrowRight);
+    assert_eq!(at(&h), Some((1, 0)), "Alt+Right goes to split 2");
+    press(&mut h, Modifiers::ALT, Key::ArrowRight);
+    assert_eq!(at(&h), Some((2, 0)));
+    press(&mut h, Modifiers::ALT, Key::ArrowLeft);
+    assert_eq!(at(&h), Some((1, 0)), "Alt+Left goes back one");
+    // Shift+Right still moves the selected split (the one jumped to) a second.
+    let before = h.state().editor.marks[1].frame;
+    press(&mut h, Modifiers::SHIFT, Key::ArrowRight);
+    assert_eq!(h.state().editor.marks[1].frame, before + 8000, "(the show is at 8 kHz)");
+    // Trimmed, the start is the trim, and the first stop.
+    let secs = |h: &Harness<'static, App>| h.state().editor.playhead() / 8000;
+    h.state_mut().editor.trim.start = 30 * 8000;
+    press(&mut h, Modifiers::COMMAND, Key::ArrowRight);
+    assert_eq!(secs(&h), 124 * 60, "Cmd+Right goes to the end");
+    press(&mut h, Modifiers::COMMAND, Key::ArrowLeft);
+    assert_eq!(secs(&h), 30, "Cmd+Left goes to the start trim");
+    press(&mut h, Modifiers::NONE, Key::End);
+    press(&mut h, Modifiers::NONE, Key::Home);
+    assert_eq!(secs(&h), 30, "Home goes to the start trim");
+    press(&mut h, Modifiers::NONE, Key::Home);
+    assert_eq!(secs(&h), 0, "Home again goes to the recording's start");
+    press(&mut h, Modifiers::ALT, Key::ArrowRight);
+    assert_eq!(secs(&h), 30, "the first track starts at the trim");
+    press(&mut h, Modifiers::ALT, Key::ArrowRight);
+    assert_eq!(at(&h), Some((1, 0)));
+}
+
 /// A WAV of songs (seconds each) at 44.1 kHz, 16-bit: noise that swells
 /// in and dies away at each end, so the waveform looks like music with
 /// quiet gaps between the songs.
