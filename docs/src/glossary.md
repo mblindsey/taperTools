@@ -59,7 +59,8 @@ under the maximum.
 
 A tiny amount of noise added when reducing [bit depth](#bit-depth), so the
 quietest sounds fade smoothly instead of breaking up into grainy distortion.
-See [Dither](render.md#dither).
+It matters going to 16-bit; going to 24-bit it's optional, because the
+recording's own hiss already does the job. See [Dither](render.md#dither).
 
 ## FLAC {#flac}
 

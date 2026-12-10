@@ -121,8 +121,9 @@ system warns you once:
 **32-bit float audio** (common from field recorders such as the Zoom F-series
 and Sound Devices MixPre in 32-bit float mode) is kept exactly in WAV, AIFF-C
 and WavPack, and can be encoded to MP3, Ogg Vorbis or Opus. FLAC, APE, SHN,
-TTA and ALAC can't store float, so convert with `taper resample -b 24` first (it
-dithers). `taper resample -b 32f` goes the other way. 64-bit float WAV is read
+TTA and ALAC can't store float, so convert with `taper resample -b 24` first (TPDF
+dither by default; at 24-bit it's optional, so `--dither none` is just as
+good, see the guide's [Dither](docs/src/render.md#dither-24-bit) page). `taper resample -b 32f` goes the other way. 64-bit float WAV is read
 and written too.
 
 Folders given as inputs are expanded to the audio files inside them, in the
@@ -168,7 +169,10 @@ one set, in order:
   file on its own. `--true-peak -1` lowers the gain if inter-sample peaks would
   go over -1 dBTP. `--gain DB` adds a fixed change. `-n` measures without writing.
 - **Dither**: `-b 16 --dither shaped` (or `none`, `rpdf`, `tpdf`). Noise shaping
-  moves the dither noise above 15 kHz at 44.1/48 kHz.
+  moves the dither noise above 15 kHz at 44.1/48 kHz. Dither matters going to
+  16-bit. Going to 24-bit (32-bit float to 24-bit FLAC, say) it's optional:
+  the rounding is about 140 dB down, far under any recording's own noise, so
+  `tpdf` (the default) and `none` sound the same.
 - **Tracks** (`-t`, repeatable): `-t CH[,pan=P][,gain=DB][,eq=BAND]...[,mute][,solo][,invert]`
   splits a recording into per-channel tracks, each with its own EQ, gain, pan
   (-1 to 1, or L, C, R, L30, R75), polarity, mute and solo, then mixes them back

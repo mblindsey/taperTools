@@ -116,19 +116,53 @@ encodes at 48 kHz, from the recording's own rate. See
 
 ## Dither {#dither}
 
-When you reduce bit depth (24 to 16), the quietest details are rounded off,
-which can make fade-outs and quiet passages sound grainy. Dither adds a tiny
-amount of noise first, which turns that graininess into a smooth, far quieter
-hiss you'll almost never notice.
+When you reduce bit depth, the finest detail is rounded off. Going to
+**16-bit**, that rounding is loud enough to matter: without dither, fade-outs
+and quiet passages can sound grainy. Dither adds a tiny amount of noise
+first, which turns that graininess into a smooth, far quieter hiss you'll
+almost never notice.
 
-- **tpdf**: the safe, standard choice.
+- **tpdf**: the safe, standard choice, and the default.
 - **shaped**: moves the noise up above 15 kHz, where ears are least
   sensitive (for 44.1 and 48 kHz).
 - **rpdf**: a lighter, older kind. Rarely the best choice.
-- **none**: plain rounding. Only for special cases.
+- **none**: plain rounding.
 
 Dither is only used when going to fewer bits (16 or 24), and only for the
-lossless formats: MP3, Ogg Vorbis and Opus round nothing off.
+lossless formats: MP3, Ogg Vorbis and Opus round nothing off. Samples that
+already fit the new bit depth (a 24-bit recording kept at 24-bit with no
+processing, say) are copied exactly, with no dither added.
+
+### Going to 24-bit: dither is optional {#dither-24-bit}
+
+Rendering to **24-bit** (a 32-bit float recording to 24-bit FLAC, or a
+24-bit recording after fades, EQ or level changes) doesn't need dither.
+The rounding at 24 bits is about 140 dB below full scale. Every real
+recording already has far louder noise in it: the hiss of the microphones,
+preamps and recorder, and the room itself, typically 90 to 120 dB below
+full scale (no converter gets much quieter than about 125 dB below). That
+noise does dither's job on its own, so the rounding error comes out as
+random hiss buried tens of dB under the recording's own, with
+no graininess to remove. Both choices are inaudible:
+
+- **tpdf** (the default) is harmless at 24-bit, and is what textbooks and
+  mastering tools recommend whenever bits are cut. It adds about 4 dB to
+  noise that is already far below anything you can hear.
+- **none** is just as good for listening, and keeps the result plain
+  rounding, the same as any other program that rounds without dither.
+
+The only place 24-bit rounding without dither could leave any distortion
+at all is in audio with no noise in it, such as the very end of a fade to
+digital silence, and even there it is more than 140 dB down.
+
+Dither matters at **16-bit**, for CDs and CD-quality copies: keep tpdf or
+shaped on there.
+
+Dither doesn't stop [clipping](glossary.md#clipping). A 32-bit float
+recording can go above 0 dBFS, and 16- or 24-bit files can't, so those
+peaks are cut off flat. If the recording peaks above 0 dBFS, lower the
+level first, for example with [Normalize](process.md#normalize) to a peak
+of -1 dBFS.
 
 ## CD audio {#cd-audio}
 

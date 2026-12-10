@@ -217,6 +217,12 @@ impl Deemphasis {
 // ---------------------------------------------------------------- quantizing
 
 /// How to dither when reducing to fewer integer bits.
+///
+/// Dither matters at 16 bits. At 24 bits the rounding error (about
+/// -149 dBFS RMS undithered, -145 with TPDF) sits far below the analog noise
+/// of any real recording (mics, preamps, converters and the room, -90 to
+/// -125 dBFS), which already decorrelates it, so there dither is harmless
+/// and optional; `Tpdf` stays the default because it is never wrong.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Dither {
     /// Plain rounding (truncation distortion on quiet passages).
