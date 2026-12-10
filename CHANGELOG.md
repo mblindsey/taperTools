@@ -1,5 +1,18 @@
 # Changes
 
+## Unreleased
+
+### Dither explained for 24-bit renders
+- The Render tab's Dither tooltip and hint, the guide's
+  [Dither](docs/src/render.md#dither) section, the glossary, the Resample
+  tool's page and the README now say when dither matters: going to
+  16-bit (CDs), keep it on. Going to 24-bit (a 32-bit float recording to
+  24-bit FLAC, say) it's optional: the rounding is about 140 dB down, far
+  under the hiss every real recording already has, so tpdf and none sound
+  the same. tpdf stays the default, since it's harmless at 24-bit. The
+  guide also notes that a 32-bit float recording peaking above 0 dBFS
+  clips in a 16- or 24-bit file, with or without dither.
+
 ## 0.1.15
 
 Print case inserts and J-cards for CDs, DVDs, cassettes and DATs as a

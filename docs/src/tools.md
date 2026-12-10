@@ -113,7 +113,8 @@ Change the [sample rate](glossary.md#sample-rate) and
 24-bit recording to CD's 44.1 kHz 16-bit. Pick the rate and bits and press
 **Resample**. Copies are written in each file's own format, with
 `-resampled` added to the names. Going down in bit depth adds
-[dither](glossary.md#dither) automatically.
+[dither](glossary.md#dither) automatically (it matters going to 16-bit;
+at 24-bit it's harmless and [optional](render.md#dither-24-bit)).
 
 **32-bit float** is floating point, the format of recorders that "can't
 clip"; **32-bit integer** is 32-bit whole numbers. FLAC can't store 32-bit
