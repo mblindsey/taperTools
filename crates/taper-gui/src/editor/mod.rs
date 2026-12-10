@@ -762,6 +762,12 @@ impl EditorState {
         }) && !self.finding
     }
 
+    /// Where the playhead is, in frames (for the tests).
+    #[cfg(test)]
+    pub(crate) fn playhead(&self) -> u64 {
+        self.position()
+    }
+
     /// How many suggested splits are waiting (for the guide's pictures).
     #[cfg(test)]
     pub(crate) fn suggestion_count(&self) -> usize {
@@ -1075,6 +1081,64 @@ impl EditorState {
         let span = self.fpp * self.last_width as f64;
         self.view_start = frame as f64 - span / 2.0;
         self.clamp_view(self.last_width);
+    }
+
+    /// How close (frames) the playhead must be to a split or the show's
+    /// edge to count as on it: a second while playing, as on a CD player,
+    /// so a press after a few seconds of listening goes back to the start
+    /// of what you're hearing and a quick second press goes further.
+    fn near(&self, rate: u32) -> u64 {
+        if self.player.as_ref().is_some_and(|p| p.is_playing()) {
+            rate as u64
+        } else {
+            0
+        }
+    }
+
+    /// Move the playhead to the previous or next split (Alt/Option+Left
+    /// and Right), the first track's start being the start trim. It keeps
+    /// playing if it was, and the split is selected, so the arrow keys
+    /// nudge it, P hears it again and Delete removes it.
+    fn jump_to_split(&mut self, forward: bool, rate: u32) {
+        if self.file.is_none() || self.marks.is_empty() {
+            return;
+        }
+        let pos = self.position();
+        let near = self.near(rate);
+        let starts: Vec<u64> = (0..self.marks.len()).map(|i| self.track_span(i).0).collect();
+        let to = if forward {
+            starts.iter().position(|&s| s > pos)
+        } else {
+            starts.iter().rposition(|&s| s + near < pos).or_else(|| (starts[0] < pos).then_some(0))
+        };
+        let Some(i) = to else { return };
+        self.selected = (i > 0).then_some(i);
+        self.seek(starts[i]);
+        self.reveal(starts[i]);
+    }
+
+    /// Move the playhead to the show's start or end (Home / End, or
+    /// Cmd+Left / Right on a Mac and Ctrl+Left / Right elsewhere): the
+    /// trims when the show is trimmed. Pressed again there, it goes on to
+    /// the recording's own start or end, to hear what's trimmed off.
+    fn go_to_edge(&mut self, end: bool, rate: u32) {
+        let Some(total) = self.file.as_ref().map(|f| f.frames) else { return };
+        let pos = self.position();
+        let near = self.near(rate);
+        let (show, file) = if end { (self.show_end(), total) } else { (self.trim.start, 0) };
+        let to = if pos.abs_diff(show) <= near { file } else { show };
+        self.seek(to);
+        self.reveal(to);
+    }
+
+    /// Scroll the waveform to `frame` if it's out of view, centring it.
+    fn reveal(&mut self, frame: u64) {
+        let span = self.fpp * self.last_width as f64;
+        let f = frame as f64;
+        if f < self.view_start || f > self.view_start + span {
+            self.view_start = f - span / 2.0;
+            self.clamp_view(self.last_width);
+        }
     }
 
     /// Ask for samples around the view when zoomed in past the overview's detail.
@@ -1392,7 +1456,7 @@ impl App {
             if dismiss {
                 ed.answer_suggestion(false);
             }
-            let (space, m, del, left, right, home, end, plus, minus, shift, next_clip) = ctx.input(|i| {
+            let (space, m, del, left, right, home, end, plus, minus, shift, next_clip, alt, cmd) = ctx.input(|i| {
                 (
                     i.key_pressed(egui::Key::Space),
                     // S (as in most audio editors) or M adds a split.
@@ -1406,6 +1470,8 @@ impl App {
                     i.key_pressed(egui::Key::Minus),
                     i.modifiers.shift,
                     i.key_pressed(egui::Key::C),
+                    i.modifiers.alt,
+                    i.modifiers.command,
                 )
             });
             if next_clip {
@@ -1421,6 +1487,15 @@ impl App {
             if del {
                 ed.delete_selected();
             }
+            // Alt/Option+arrows go from split to split; Cmd+arrows (Ctrl
+            // off a Mac) to the show's start and end, for keyboards without
+            // Home and End. Ctrl+arrows on a Mac switch Spaces, so they're
+            // left alone.
+            if (left || right) && alt && !cmd {
+                ed.jump_to_split(right, rate);
+            }
+            let (home, end) = (home || (left && cmd && !alt), end || (right && cmd && !alt));
+            let (left, right) = (left && !alt && !cmd, right && !alt && !cmd);
             let step = if shift { rate as f64 } else { cd_frame(rate) };
             if left || right {
                 let d = if left { -step } else { step };
@@ -1437,12 +1512,8 @@ impl App {
                     }
                 }
             }
-            if home {
-                ed.seek(0);
-                ed.view_start = 0.0;
-            }
-            if end {
-                ed.seek(total);
+            if home || end {
+                ed.go_to_edge(end, rate);
             }
             let w = ed.last_width;
             if plus {
@@ -1457,8 +1528,7 @@ impl App {
         ui.horizontal_wrapped(|ui| {
             let playing = ed.player.as_ref().is_some_and(|p| p.is_playing());
             if ui.button("Start").help("editor.start").clicked() {
-                ed.seek(0);
-                ed.view_start = 0.0;
+                ed.go_to_edge(false, rate);
             }
             if ui.button(if playing { "Pause" } else { "Play" }).help("editor.play").clicked() {
                 toggle_play(ed, &popts, &key, ctx);
@@ -3062,6 +3132,57 @@ mod tests {
         let h = ed.handles(44100);
         let out = h.iter().find(|(k, _, _)| *k == Handle::TrackOut(0)).unwrap();
         assert_eq!(out.1, 10.0 * s);
+    }
+
+    #[test]
+    fn keys_go_from_split_to_split_and_to_the_trims() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut ed = opened(dir.path());
+        let s = 44100;
+        ed.marks.push(Mark::at(10 * s));
+        ed.marks.push(Mark::at(20 * s));
+        ed.trim.start = 2 * s;
+        ed.trim.end = Some(50 * s);
+        // Next split, from before the first track.
+        ed.seek(0);
+        ed.jump_to_split(true, 44100);
+        assert_eq!((ed.cursor, ed.selected), (2 * s, None), "the first track starts at the trim");
+        ed.jump_to_split(true, 44100);
+        assert_eq!((ed.cursor, ed.selected), (10 * s, Some(1)));
+        ed.jump_to_split(true, 44100);
+        assert_eq!((ed.cursor, ed.selected), (20 * s, Some(2)));
+        // No split after the last: it stays.
+        ed.jump_to_split(true, 44100);
+        assert_eq!(ed.cursor, 20 * s);
+        // Back, from inside a track: that track's start, then the one before.
+        ed.seek(15 * s);
+        ed.jump_to_split(false, 44100);
+        assert_eq!((ed.cursor, ed.selected), (10 * s, Some(1)));
+        ed.jump_to_split(false, 44100);
+        assert_eq!((ed.cursor, ed.selected), (2 * s, None));
+        ed.jump_to_split(false, 44100);
+        assert_eq!(ed.cursor, 2 * s);
+        // Start and end are the trims; again there, the recording's own.
+        ed.seek(30 * s);
+        ed.go_to_edge(false, 44100);
+        assert_eq!(ed.cursor, 2 * s);
+        ed.go_to_edge(false, 44100);
+        assert_eq!(ed.cursor, 0);
+        ed.go_to_edge(true, 44100);
+        assert_eq!(ed.cursor, 50 * s);
+        ed.go_to_edge(true, 44100);
+        assert_eq!(ed.cursor, 60 * s);
+        // Untrimmed, the start is the recording's.
+        ed.trim = Trim::default();
+        ed.seek(30 * s);
+        ed.go_to_edge(false, 44100);
+        assert_eq!(ed.cursor, 0);
+        // A split far out of view is scrolled to.
+        ed.fpp = 100.0;
+        ed.last_width = 800.0;
+        ed.view_start = 0.0;
+        ed.jump_to_split(true, 44100);
+        assert!(ed.view_start > 0.0 && (ed.view_start..ed.view_start + 80_000.0).contains(&(10.0 * s as f64)));
     }
 
     #[test]

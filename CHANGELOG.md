@@ -1,5 +1,19 @@
 # Changes
 
+## Unreleased
+
+### Editor: keys to go from split to split
+- **Option+Left / Right** on a Mac (**Alt+Left / Right** on Windows and
+  Linux) go to the previous / next split and select it, also while
+  playing, which keeps on from there: play, then press it again and again
+  to hear the first few seconds of each track. Back goes to the start of
+  the track you're hearing, or within its first second to the split
+  before, as on a CD player.
+- **Home / End** and the **Start** button now go to the trims when the
+  show is trimmed; pressed again, to the recording's own start or end.
+  **Cmd+Left / Right** (Ctrl+Left / Right off a Mac) do the same, for
+  keyboards without Home and End.
+
 ## 0.1.14
 
 Fixes from a code review of what 0.1.13 added. Large downloads from

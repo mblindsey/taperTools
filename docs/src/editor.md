@@ -44,9 +44,18 @@ how far along it is.
 
 - **Play / Pause** (Space bar) plays from the playhead.
 - **Stop** stops and jumps back to where you started playing.
-- **Start** (Home key) goes back to the beginning. End jumps to the end.
+- **Start** (Home key) goes back to the beginning of the show; End jumps
+  to its end. When the show is [trimmed](#trims), those are the trims; press
+  the key again to go on to the very start or end of the recording, to hear
+  what's trimmed off. Mac keyboards without Home and End use **Cmd+Left**
+  and **Cmd+Right** (Ctrl+Left and Ctrl+Right on Windows and Linux).
 - Click in the waveform to move the playhead; the Left and Right arrow keys
   nudge it.
+- **Option+Left** and **Option+Right** (Alt+Left and Alt+Right on Windows
+  and Linux) go to the previous and next split: see
+  [Checking the splits](#checking-splits).
+- Moving the playhead while playing (clicking, or any of these keys) keeps
+  playing from the new spot, and Stop goes back to that spot.
 
 The small strip above the waveform is an overview of the whole file; click
 it to jump anywhere.
@@ -240,6 +249,20 @@ the beginning of the file.
   before, and Undo brings it back.
 - **Hear split** (P key) plays from three seconds before the selected
   split, so you can check it lands in the right place.
+
+### Checking the splits {#checking-splits}
+
+To check every split quickly, start playing and press **Option+Right**
+(**Alt+Right** on Windows and Linux) to go to the next split. Playing goes
+on from there, so you hear the first few seconds of each track; press it
+again for the next one. **Option+Left** (Alt+Left) goes back: within the
+first second of a track it goes to the split before, otherwise to the start
+of the track you're hearing, so you can hear it again. The first track
+starts at the start trim, if the show is trimmed.
+
+The split you go to is selected, so if it's in the wrong place the Left and
+Right arrow keys nudge it (Shift for a second at a time), P hears it again
+from just before, and Delete removes it.
 
 Good places to split are just before the first note of a song, or in the
 middle of the applause or tuning between songs.
