@@ -59,6 +59,8 @@
 //!   [`burn`]: burning shows to CD-R and CD-RW disc-at-once from a cue
 //!   sheet or tracks, with exact gaps, CD-Text and a verifying re-read.
 //!   [`cdimage`]: writing out the tracks of an audio CD image (BIN/CUE).
+//! - [`inserts`]: printable CD and DVD case inserts and cassette and DAT
+//!   J-cards, as PDF, from the show's details, setlist and pictures.
 //! - [`util`]: small helpers (natural sorting, safe file names, ...).
 //!
 //! # Untrusted input
@@ -90,6 +92,7 @@ pub mod flac;
 pub mod format;
 pub mod iadownload;
 pub mod infofile;
+pub mod inserts;
 pub mod integrate;
 pub mod layout;
 pub mod legacy;

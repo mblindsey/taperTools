@@ -844,7 +844,7 @@ fn strip_track_label(l: &str) -> Option<&str> {
 }
 
 /// `m:ss`, `h:mm:ss` or `m:ss.ff`.
-fn is_time(s: &str) -> bool {
+pub(crate) fn is_time(s: &str) -> bool {
     let s = s.trim();
     let (main, frac) = match s.split_once('.') {
         Some((m, f)) => (m, Some(f)),

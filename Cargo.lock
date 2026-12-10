@@ -4509,6 +4509,7 @@ dependencies = [
  "clap-sys",
  "crc32fast",
  "dirs",
+ "image",
  "libburn-sys",
  "libc",
  "libflac-sys",

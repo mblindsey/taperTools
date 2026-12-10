@@ -348,6 +348,10 @@ enum Cmd {
     /// Download a show from archive.org (an identifier or its link), checking every file against
     /// archive.org's MD5; files already there and matching are kept
     Download(DownloadArgs),
+    /// Make printable case inserts for a show as a PDF: CD front insert and tray card, DVD case
+    /// wrap, cassette and DAT J-cards, with the band, date, venue and setlist from an info file and
+    /// up to two pictures. Print at 100 % (actual size) and cut on the solid lines
+    Insert(InsertArgs),
     /// Show TaperTools' license and the notices of the code it includes
     Licenses,
 }
@@ -838,6 +842,41 @@ struct DownloadArgs {
     /// List the files and exit
     #[arg(long)]
     list: bool,
+}
+
+#[derive(Args)]
+struct InsertArgs {
+    /// The show's info file (.txt): its first lines are the band, date, venue and city, and its
+    /// track lines the setlist
+    info: PathBuf,
+    /// What to print, comma-separated: cd (front insert and tray card), cd-front, cd-tray, dvd,
+    /// cassette, dat
+    #[arg(short = 'k', long, value_delimiter = ',', default_value = "cd")]
+    kind: Vec<String>,
+    /// The front picture (album art or a show photo): JPEG, PNG or GIF
+    #[arg(long)]
+    picture: Option<PathBuf>,
+    /// A second picture, for the back (tray card, DVD back, J-card flap)
+    #[arg(long)]
+    picture2: Option<PathBuf>,
+    /// Paper size: letter or a4
+    #[arg(long, default_value = "letter")]
+    paper: String,
+    /// Use this band name instead of the info file's
+    #[arg(long)]
+    artist: Option<String>,
+    /// Use this date instead of the info file's
+    #[arg(long)]
+    date: Option<String>,
+    /// Use this venue instead of the info file's
+    #[arg(long)]
+    venue: Option<String>,
+    /// Use this city instead of the info file's
+    #[arg(long)]
+    city: Option<String>,
+    /// The PDF to write (default: the info file's name with -inserts.pdf)
+    #[arg(short = 'o', long)]
+    output: Option<PathBuf>,
 }
 
 #[derive(Args)]
@@ -1686,6 +1725,7 @@ fn run(cmd: Cmd) -> Result<bool> {
         Cmd::Burn(a) => burn_cmd(a),
         Cmd::Import(a) => import_cmd(a),
         Cmd::Download(a) => download_cmd(a),
+        Cmd::Insert(a) => insert_cmd(a),
     }
 }
 
@@ -1817,6 +1857,45 @@ fn download_cmd(a: DownloadArgs) -> Result<bool> {
         folder.display()
     );
     Ok(failed == 0)
+}
+
+fn insert_cmd(a: InsertArgs) -> Result<bool> {
+    use taper_core::inserts::{self, Content, Kind, Paper};
+    let mut kinds = Vec::new();
+    for k in &a.kind {
+        let Some(ks) = Kind::parse(k) else {
+            bail!("unknown insert {k:?}: use cd, cd-front, cd-tray, dvd, cassette or dat")
+        };
+        kinds.extend(ks);
+    }
+    let paper = match a.paper.trim().to_ascii_lowercase().as_str() {
+        "letter" | "us" => Paper::Letter,
+        "a4" => Paper::A4,
+        p => bail!("unknown paper {p:?}: use letter or a4"),
+    };
+    let text = std::fs::read(&a.info).map_err(|e| anyhow!("{}: {e}", a.info.display()))?;
+    let mut c = Content::from_info_file(&String::from_utf8_lossy(&text));
+    for (field, v) in [(&mut c.artist, a.artist), (&mut c.date, a.date), (&mut c.venue, a.venue), (&mut c.city, a.city)]
+    {
+        if let Some(v) = v {
+            *field = v;
+        }
+    }
+    if c.is_empty() {
+        bail!("{}: no band, date, venue or tracks found", a.info.display());
+    }
+    let load = |p: &Option<PathBuf>| p.as_deref().map(inserts::load_picture).transpose();
+    let (p1, p2) = (load(&a.picture)?, load(&a.picture2)?);
+    let pdf = inserts::make_pdf(&kinds, &c, [p1.as_ref(), p2.as_ref()], paper);
+    let out = a.output.unwrap_or_else(|| {
+        let stem = a.info.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "show".into());
+        a.info.with_file_name(format!("{stem}-inserts.pdf"))
+    });
+    std::fs::write(&out, pdf).map_err(|e| anyhow!("{}: {e}", out.display()))?;
+    let names: Vec<&str> = Kind::ALL.iter().filter(|k| kinds.contains(k)).map(|k| k.label()).collect();
+    println!("{}: {} ({} tracks)", out.display(), names.join(", "), c.tracks());
+    println!("Print at 100 % (actual size, not \"fit to page\"), cut on the solid lines, fold on the dashed ones.");
+    Ok(true)
 }
 
 fn integrate_cmd(c: IntegrateCmd) -> Result<bool> {

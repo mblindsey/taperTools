@@ -1846,3 +1846,38 @@ doc = "burn.md#burning"
 tip = """Burn the disc, then (if ticked) check it. The log below shows the layout, what was written and what the
 check found, and ends with a checksum that shows if it is edited later."""
 doc = "burn.md#burning"
+
+[tools.inserts]
+tip = """Make printable inserts for a show's cases: a CD jewel case's front insert and tray card, a DVD case's wrap,
+and J-cards for cassettes and DATs, with the band, date, venue, setlist and a picture or two. Saved as a PDF to print
+on plain paper and cut out."""
+doc = "inserts.md#print-case-inserts"
+
+[tools.inserts.kinds]
+tip = """What to print. The CD front insert and tray card share a page; the DVD wrap fills a page turned sideways; the
+cassette and DAT J-cards share one."""
+doc = "inserts.md#what-to-print"
+
+[tools.inserts.from]
+tip = """Where the band, date, venue and setlist come from: the Show info tab (with the Editor's tracks, their
+lengths and disc breaks when the show is split), or the info file of a show you finished earlier."""
+doc = "inserts.md#details"
+
+[tools.inserts.picture]
+tip = """The picture on the fronts: Show info's album art unless you choose another, such as a photo from the show.
+JPEG, PNG or GIF; a phone photo is turned upright as the phone took it."""
+doc = "inserts.md#pictures"
+
+[tools.inserts.picture2]
+tip = """A second picture, for the backs: beside the setlist on the CD tray card and the DVD's back, and on a
+J-card's flap."""
+doc = "inserts.md#pictures"
+
+[tools.inserts.paper]
+tip = """The paper you print on: Letter (8.5 × 11 in) or A4. The inserts are the same size on either."""
+doc = "inserts.md#printing"
+
+[tools.inserts.save]
+tip = """Save the inserts as a PDF. Print it at 100 % (actual size): \"fit to page\" shrinks the inserts so they no
+longer fit their cases."""
+doc = "inserts.md#printing"

@@ -819,3 +819,29 @@ fn download_refuses_what_isnt_an_archive_org_item() {
         assert!(out.contains("isn't an archive.org identifier or link"), "{bad}: {out}");
     }
 }
+
+/// `taper insert` makes a PDF of case inserts from an info file.
+#[test]
+fn insert_makes_a_pdf_from_an_info_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    std::fs::write(
+        d.join("show.txt"),
+        "The Example Band\n1987-11-20\nThe Old Hall\nLawrence, KS\n\nSource: AKG 451 > D8\n\n\
+         Set 1:\n01. Opening Jam [5:01]\n02. River Song > [7:12]\n03. Low Light [4:40]\n",
+    )
+    .unwrap();
+    let (ok, out) = taper(&["insert", "show.txt", "-k", "cd,cassette"], d);
+    assert!(ok, "{out}");
+    assert!(out.contains("CD front insert, CD tray card, Cassette J-card (3 tracks)"), "{out}");
+    let pdf = std::fs::read(d.join("show-inserts.pdf")).unwrap();
+    assert!(pdf.starts_with(b"%PDF-1.4") && pdf.ends_with(b"%%EOF\n"));
+    let text = String::from_utf8_lossy(&pdf);
+    assert_eq!(text.matches("/Type /Page ").count(), 2, "CD page, cassette page");
+    assert!(text.contains("(River Song >) Tj"));
+
+    let (ok, out) = taper(&["insert", "show.txt", "-k", "lp"], d);
+    assert!(!ok && out.contains("unknown insert"), "{out}");
+    let (ok, out) = taper(&["insert", "show.txt", "--picture", "show.txt"], d);
+    assert!(!ok && out.contains("not a picture"), "{out}");
+}

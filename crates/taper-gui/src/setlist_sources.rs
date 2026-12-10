@@ -41,7 +41,7 @@ fn modified(p: &Path) -> Option<SystemTime> {
 /// Open a file or folder with the system's own app: the default text editor
 /// for the sources file, the file manager for a folder. Windows' programs go
 /// by their full path (see `taper_core::util::windows_dir`).
-fn open_with_system(path: &Path, text_editor: bool) -> std::io::Result<()> {
+pub(crate) fn open_with_system(path: &Path, text_editor: bool) -> std::io::Result<()> {
     use std::process::Command;
     let mut c = if cfg!(target_os = "macos") {
         let mut c = Command::new("/usr/bin/open");

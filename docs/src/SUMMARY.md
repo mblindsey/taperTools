@@ -23,6 +23,7 @@
   - [Rip a CD](rip.md)
   - [Burn a CD](burn.md)
   - [Import from disc](import.md)
+  - [Print case inserts](inserts.md)
 
 ---
 

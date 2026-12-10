@@ -1,5 +1,16 @@
 # Changes
 
+## Unreleased
+
+### Print case inserts and J-cards
+- New: **Tools › Print case inserts** (and `taper insert`) makes
+  inserts for a show's cases: a CD jewel case's front insert and tray
+  card, a DVD case's wrap, and cassette and DAT J-cards. Each has the
+  band, date, venue and setlist (from Show info, the Editor's tracks or a
+  finished show's info file) and up to two pictures, at their real sizes
+  on plain Letter or A4 paper with cut and fold lines, as a PDF. Long
+  setlists are set smaller and in columns to fit.
+
 ## 0.1.14
 
 Fixes from a code review of what 0.1.13 added. Large downloads from
