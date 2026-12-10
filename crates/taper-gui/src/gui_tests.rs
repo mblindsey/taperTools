@@ -771,6 +771,74 @@ fn split_list_deletes_with_the_trash_can() {
     assert_eq!(h.state().editor.marks.len(), 11);
 }
 
+/// Deleting false splits leaves the names after them one split off:
+/// Keep names in order moves them back down, and deleting two splits in a
+/// row is put right with one click. Then clicking a split's name and a song
+/// under Not on a split yet names that split, even over a name it had.
+#[test]
+fn deleted_splits_keep_names_in_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = app();
+    made_up_show(&mut h, dir.path());
+    h.set_size(egui::vec2(1360.0, 900.0));
+    h.state_mut().show.setlist_text = [
+        "Lantern Road",
+        "Copper Kettle >",
+        "Night Ferry",
+        "Saltwater",
+        "Hollow Pines > Lantern Road (reprise)",
+        "Ridgeline",
+        "Barn Owl >",
+        "Long Division >",
+        "Night Ferry",
+        "Fieldstone",
+        "Last Bus Home",
+    ]
+    .join("\n");
+    click(&mut h, "Editor");
+    h.run();
+    let titles =
+        |h: &Harness<'static, App>| -> Vec<String> { h.state().editor.marks.iter().map(|m| m.title.clone()).collect() };
+    assert!(h.query_by_label("Keep names in order").is_none());
+    // Splits 2 and 3 were false starts, inside the first song.
+    for _ in 0..2 {
+        h.query_all_by_label("Delete this split").next().unwrap().click();
+        h.run_steps(3);
+    }
+    assert_eq!(titles(&h)[..3], ["Lantern Road", "Saltwater", "Hollow Pines > Lantern Road (reprise)"]);
+    click(&mut h, "Keep names in order");
+    let t = titles(&h);
+    assert_eq!(t.len(), 9);
+    assert_eq!(t[..4], ["Lantern Road", "Copper Kettle >", "Night Ferry", "Saltwater"]);
+    assert_eq!(t[8], "Night Ferry");
+    assert!(h.query_by_label_contains("2 names fell off").is_some());
+    // Done: the offer goes, and the two names that fell off are songs to
+    // place again.
+    assert!(h.query_by_label("Keep names in order").is_none());
+    assert!(h.query_by_label("Fieldstone").is_some());
+    // Undo takes it back.
+    h.state_mut().editor.undo();
+    h.run();
+    assert_eq!(titles(&h)[1], "Saltwater");
+
+    // Click split 2's name, then a song: split 2 gets it, the name it had
+    // goes back with the songs, and split 3 is next.
+    h.get_all_by_value("Saltwater")
+        .find(|n| n.accesskit_node().role() == egui::accesskit::Role::TextInput)
+        .unwrap()
+        .focus();
+    h.run_steps(3);
+    click(&mut h, "Copper Kettle >");
+    let t = titles(&h);
+    assert_eq!(t[1], "Copper Kettle >");
+    assert!(h.query_by_label("Saltwater").is_some(), "Saltwater is back under Not on a split yet");
+    click(&mut h, "Night Ferry");
+    assert_eq!(titles(&h)[2], "Night Ferry");
+    // Each is its own undo.
+    h.state_mut().editor.undo();
+    assert_eq!(titles(&h)[1..3], ["Copper Kettle >", "Hollow Pines > Lantern Road (reprise)"]);
+}
+
 /// A WAV of songs (seconds each) at 44.1 kHz, 16-bit: noise that swells
 /// in and dies away at each end, so the waveform looks like music with
 /// quiet gaps between the songs.
@@ -1016,6 +1084,37 @@ fn docs_editor_pictures() {
     picture(
         &mut h,
         "editor-split-list.png",
+        Some(egui::Rect::from_min_max(egui::pos2(left, top), egui::pos2(1360.0, bottom))),
+    );
+
+    // Two false splits deleted: the names after them are one split early,
+    // and Keep names in order is offered beside the message.
+    let s = h.state_mut();
+    s.editor.marks = marks(
+        &[6, 3, 3, 9, 9, 9, 9, 31],
+        &[
+            "Intro",
+            "Lantern Road",
+            "Cold Creek",
+            "Paper Moon >",
+            "Wildflower Reel",
+            "Harbor Lights",
+            "Old Mill Waltz",
+            "Ferryman >",
+        ],
+    );
+    h.run();
+    for _ in 0..2 {
+        h.get_all_by_label("Delete this split").nth(1).unwrap().click();
+        h.run_steps(3);
+    }
+    h.event(egui::Event::PointerGone);
+    h.run();
+    let top = h.get_by_label("Splits: the tracks Render will write").rect().top() - 6.0;
+    let bottom = h.get_all_by_label("Delete this split").last().unwrap().rect().bottom() + 8.0;
+    picture(
+        &mut h,
+        "editor-keep-names.png",
         Some(egui::Rect::from_min_max(egui::pos2(left, top), egui::pos2(1360.0, bottom))),
     );
 }

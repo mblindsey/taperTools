@@ -1,5 +1,21 @@
 # Changes
 
+## Unreleased
+
+### Editor: putting the names right after deleting splits
+- Clicking a split's name and then a song under **Not on a split yet** now
+  names that split. Before, it did nothing unless you had clicked the
+  split's number first. The song replaces any name the split had (that
+  name goes back under **Not on a split yet**), the next split is
+  selected so you can click the songs in order, and Undo takes each one
+  back.
+- Deleting a split takes its name with it, so the names after it end up
+  one split early. A **Keep names in order** button now appears above the
+  split list, with the name that went, and puts that name back on the
+  next split and moves the later names down. Deleting several splits in a
+  row adds them to the same button, so two false splits are put right
+  with one click; Undo takes it back.
+
 ## 0.1.14
 
 Fixes from a code review of what 0.1.13 added. Large downloads from

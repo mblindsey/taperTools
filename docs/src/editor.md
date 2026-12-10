@@ -237,7 +237,9 @@ the beginning of the file.
 - Select a split (click it, or its number in the track list) and press
   **Delete split** (Delete key) to remove it, or click the trash can at the
   end of its row in the split list. Either joins its track to the one
-  before, and Undo brings it back.
+  before, and Undo brings it back. A deleted split's name goes with it;
+  see [Names after deleting a split](#names-after-deleting) to keep the
+  names in setlist order.
 - **Hear split** (P key) plays from three seconds before the selected
   split, so you can check it lands in the right place.
 
@@ -538,8 +540,11 @@ you don't need to fill the names again after ticking it.
 A recording rarely has exactly one track per song on the setlist: there may
 be banter before the first song, a long story mid-show, tuning, or an
 encore break. Any songs no split is named after yet are listed under
-**Not on a split yet**: select a split (click its number) and click a song
-to give it that name.
+**Not on a split yet**: click in a split's name (or click its number), then
+click a song. The song replaces whatever name the split had, and that name
+goes back under **Not on a split yet**. The next split is then selected, so
+clicking the songs one after another names the splits in order, as in a CD
+ripper's track list. Undo takes back each one.
 
 ### Inserting and shifting names {#shifting-names}
 
@@ -558,6 +563,32 @@ Each name has a **…** menu:
 - **Setlist song** picks any song from the setlist.
 
 Undo (Cmd+Z / Ctrl+Z) takes back a fill, an insert or a removal.
+
+### Names after deleting a split {#names-after-deleting}
+
+![The split list after deleting two named splits: Keep names in order, with
+the two names that went, above the list](images/editor-keep-names.png)
+
+A name belongs to its split, as a marker's name does in a recording
+program: deleting a split deletes its name too, and every other split keeps
+its own. That's right when the split was a real song you don't want, but
+when the names came from the setlist and the split was a false one (a gap
+inside a song, or the sound check broken in two), the names after it are
+now one split early.
+
+So after deleting a named split, **Keep names in order** appears above the
+split list, with the name that went beside it. It puts that name back on the
+next split and moves every later name down one, so the names line up with
+the setlist again. Deleting more splits next to each other before pressing
+it adds their names too, in show order, so two false splits in a row are
+put right with one press. A name pushed off the last split goes back under
+**Not on a split yet**. The button goes away as soon as you change the
+splits some other way, and Undo takes it back.
+
+TaperTools doesn't ask every time you delete a split: most deletes don't
+need it, and a question each time gets in the way. If you'd rather fix the
+names by hand, click each split's name and then the song it should have
+(above), or use **Insert a name here** in the split's **…** menu.
 
 How the track files are named is set on [Render](render.md#file-names).
 
