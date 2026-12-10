@@ -728,18 +728,64 @@ impl RenderSettings {
         FORMATS.into_iter().find(|f| f.extension() == self.format).unwrap_or(OutputFormat::Flac)
     }
 
+    /// The sample format the tracks are written in (`None` for the
+    /// recording's own). The settings that don't apply to the format are
+    /// kept, for going back to a format they apply to, but take no effect:
+    /// the lossy formats always get the processed audio as 32-bit float,
+    /// with nothing rounded off before the encoder, whatever `bits` says.
     pub fn sample(&self) -> std::result::Result<Option<SampleFormat>, String> {
+        if self.output_format().is_lossy() {
+            return Ok(Some(SampleFormat { bits: 32, float: true }));
+        }
         match self.bits.trim() {
             "same" | "" => Ok(None),
             b => b.parse::<SampleFormat>().map(Some),
         }
     }
 
+    /// The sample rate the tracks are written at (`None` for the
+    /// recording's own). Opus has no choice: it always encodes at 48 kHz,
+    /// from the recording's own rate.
     pub fn rate(&self) -> std::result::Result<Option<u32>, String> {
+        if !self.output_format().has_rate_choice() {
+            return Ok(None);
+        }
         match self.rate.trim() {
             "" | "same" => Ok(None),
             r => r.parse::<u32>().map(Some).map_err(|_| format!("bad sample rate {r:?}")),
         }
+    }
+
+    /// The dither used: none for the lossy formats, which round nothing
+    /// off (see [`sample`](Self::sample)).
+    pub fn dither(&self) -> Dither {
+        if self.output_format().is_lossy() {
+            Dither::None
+        } else {
+            self.dither
+        }
+    }
+
+    /// The sample format `fmt` can't be written as in the chosen format, as
+    /// a message, or `None` when it can.
+    pub fn depth_problem(&self, fmt: PcmFormat) -> Option<String> {
+        let format = self.output_format();
+        let depths = format.bit_depths();
+        if depths.is_empty() || depths.contains(&(fmt.bits_per_sample, fmt.float)) {
+            return None;
+        }
+        let name = |bits: u16, float: bool| format!("{bits}-bit{}", if float { " float" } else { "" });
+        let names: Vec<String> = depths.iter().map(|&(b, f)| name(b, f)).collect();
+        let list = match names.as_slice() {
+            [one] => one.clone(),
+            [rest @ .., last] => format!("{} or {last}", rest.join(", ")),
+            [] => String::new(),
+        };
+        Some(format!(
+            "{} can't hold {} audio: pick {list} for the bit depth",
+            format.label(),
+            name(fmt.bits_per_sample, fmt.float)
+        ))
     }
 
     pub fn spec(&self, dir: Option<PathBuf>) -> OutputSpec {
@@ -1157,13 +1203,14 @@ impl Project {
             notes.push(format!("Gain {}{} dB", if pr.gain > 0.0 { "+" } else { "" }, (pr.gain * 10.0).round() / 10.0));
         }
         let source = self.recording.first().and_then(|f| audio::info(f).ok()).map(|a| a.format);
-        if let (Some(src), Ok(Some(to))) = (source, self.render.sample()) {
+        let lossless = !self.render.output_format().is_lossy();
+        if let (Some(src), Ok(Some(to)), true) = (source, self.render.sample(), lossless) {
             let name = |f: PcmFormat| format!("{}-bit{}", f.bits_per_sample, if f.float { " float" } else { "" });
             let target =
                 out.map(name).unwrap_or_else(|| format!("{}-bit{}", to.bits, if to.float { " float" } else { "" }));
             if target != name(src) {
-                let dither = self.render.dither.name();
-                notes.push(if self.render.dither == Dither::None {
+                let dither = self.render.dither().name();
+                notes.push(if self.render.dither() == Dither::None {
                     format!("{} to {target}, rounded without dither", name(src))
                 } else {
                     format!("{} to {target}, {} dither", name(src), dither.to_uppercase())
@@ -1203,6 +1250,7 @@ impl Project {
             start: self.trim.start,
             end: self.trim.end,
             fades: marks.iter().map(|m| (m.fade_in, m.fade_out)).collect(),
+            only: None,
         }
     }
 
@@ -1267,7 +1315,7 @@ impl Project {
         opts.channels = self.recording.channels.clone();
         opts.sample = self.render.sample()?;
         opts.rate = self.render.rate()?;
-        opts.dither = self.render.dither;
+        opts.dither = self.render.dither();
         Ok(opts)
     }
 }
@@ -1364,6 +1412,23 @@ fn len_table(files: &[PathBuf]) -> String {
 pub fn render(
     project: &Project,
     profile: Option<&Profile>,
+    note: impl FnMut(Note),
+    progress: impl FnMut(Phase, u64, u64) -> Result<()>,
+) -> Result<Report> {
+    render_tracks(project, profile, None, note, progress)
+}
+
+/// [`render`], writing only the tracks in `only` (0-based; `None` for all
+/// of them). Each picked track comes out exactly as from a whole render
+/// (see [`render::Edit::only`]), named, numbered and tagged as in the
+/// whole show. The checksum files, cue sheet and info file cover every
+/// track of the show that is in the folder once the picked ones are
+/// written: so rendering one fixed track again into the show's folder
+/// brings them up to date.
+pub fn render_tracks(
+    project: &Project,
+    profile: Option<&Profile>,
+    only: Option<&[usize]>,
     mut note: impl FnMut(Note),
     progress: impl FnMut(Phase, u64, u64) -> Result<()>,
 ) -> Result<Report> {
@@ -1374,7 +1439,8 @@ pub fn render(
     let folder = p.output_folder().ok_or_else(|| Error::msg("the project has no recording"))?;
     let opts = p.render_options().map_err(Error::msg)?;
     let marks = p.marks();
-    let edit = p.edit();
+    let mut edit = p.edit();
+    edit.only = only.map(<[usize]>::to_vec);
     let titles: Vec<Option<String>> = marks.iter().map(|m| opt(&m.title)).collect();
     let ascii = p.show.style.ascii_tags;
     let tag_titles: Vec<Option<String>> =
@@ -1403,7 +1469,8 @@ pub fn render(
         // so a folder's earlier tracks and side files are never replaced
         // without "Replace files already there".
         let sides = checksums.iter().map(|&k| checksum_path(k)).chain(cue_path.clone()).chain(info_path.clone());
-        if let Some(d) = dests.iter().cloned().chain(sides).find(|d| d.exists()) {
+        let tracks = dests.iter().enumerate().filter(|(i, _)| edit.writes(*i)).map(|(_, d)| d.clone());
+        if let Some(d) = tracks.chain(sides).find(|d| d.exists()) {
             return Err(Error::msg(format!("{} already exists", d.display())));
         }
     }
@@ -1419,6 +1486,11 @@ pub fn render(
                 p.show.style.disc_minutes
             )));
         }
+    }
+    // A bit depth the format can't hold (24-bit SHN) is refused before the
+    // folder is made, in the same words as the app's Render tab.
+    if let Some(e) = render::output_format(&p.recording.layout, &opts).ok().and_then(|f| p.render.depth_problem(f)) {
+        return Err(Error::msg(e));
     }
     std::fs::create_dir_all(&folder).at(&folder)?;
     note(Note::Step(format!("Rendering {} track(s) into {}", dests.len(), folder.display())));
@@ -1437,6 +1509,7 @@ pub fn render(
                 note(Note::Step(match phase {
                     Phase::Measuring => "Measuring levels…".to_string(),
                     Phase::Writing(i) => format!("Writing {}", dests[i].display()),
+                    Phase::Passing(i) => format!("Passing track {} (not picked)", i + 1),
                 }));
             }
             progress(phase, done, total)
@@ -1452,6 +1525,27 @@ pub fn render(
         }
         note(Note::Done(format!("{}  {}", t.path.display(), notes.join(", "))));
     }
+    // The tracks written, by their place in the show.
+    let picked: Vec<usize> = (0..dests.len()).filter(|&i| edit.writes(i)).collect();
+    // The show's tracks in the folder now, for the side files: the ones
+    // just written and, when only some were picked, the rest already there.
+    let in_folder: Vec<(usize, render::RenderedTrack)> = (0..dests.len())
+        .filter_map(|i| match picked.iter().position(|&j| j == i) {
+            Some(k) => made.get(k).map(|t| (i, t.clone())),
+            None => audio::info(&dests[i]).ok().map(|a| {
+                let frames = a.data_len / a.format.block_align().max(1) as u64;
+                let t = render::RenderedTrack {
+                    path: dests[i].clone(),
+                    frames,
+                    gain_db: 0.0,
+                    lufs: None,
+                    true_peak_db: None,
+                    format: a.format,
+                };
+                (i, t)
+            }),
+        })
+        .collect();
     let mut ok = true;
     let mut failed = |note: &mut dyn FnMut(Note), m: String| {
         ok = false;
@@ -1470,8 +1564,8 @@ pub fn render(
                 Err(e) => failed(&mut note, format!("album art: {e}")),
             }
         }
-        let n = made.len() as u32;
-        for (i, t) in made.iter().enumerate() {
+        let n = dests.len() as u32;
+        for (i, t) in picked.iter().copied().zip(&made) {
             if !tags::supported(&t.path) {
                 continue;
             }
@@ -1488,7 +1582,7 @@ pub fn render(
     }
 
     // Checksums, after the tags (an .md5 covers the whole file).
-    let written: Vec<PathBuf> = made.iter().map(|t| t.path.clone()).collect();
+    let written: Vec<PathBuf> = in_folder.iter().map(|(_, t)| t.path.clone()).collect();
     for &kind in &checksums {
         if !written.iter().any(|f| checksum::applies_to(kind, f)) {
             continue;
@@ -1512,10 +1606,10 @@ pub fn render(
     if p.render.cue {
         let title = p.show.album_title();
         let performer = opt(&p.show.artist);
-        let files: Vec<(String, String)> = made
+        let files: Vec<(String, String)> = in_folder
             .iter()
-            .enumerate()
             .map(|(i, t)| {
+                let i = *i;
                 (
                     t.path.file_name().unwrap_or_default().to_string_lossy().into_owned(),
                     tag_titles.get(i).cloned().flatten().unwrap_or_default(),
@@ -1527,10 +1621,10 @@ pub fn render(
     }
     if p.render.info {
         let marks = p.marks();
-        let tracks: Vec<PlannedTrack> = made
+        let tracks: Vec<PlannedTrack> = in_folder
             .iter()
-            .enumerate()
             .map(|(i, t)| {
+                let i = *i;
                 let secs = audio::info(&t.path)
                     .map(|a| a.data_len as f64 / a.format.bytes_per_sec() as f64)
                     .unwrap_or(t.frames as f64 / t.format.sample_rate.max(1) as f64);
@@ -1538,7 +1632,7 @@ pub fn render(
                 PlannedTrack { title: m.title, seconds: secs, set: m.set, new_disc: m.new_disc }
             })
             .collect();
-        let out = made.first().map(|t| t.format);
+        let out = in_folder.first().map(|(_, t)| t.format);
         let source = crate::infolines::Source::read(&p.recording);
         let generated = Generated {
             recorded: source.as_ref().map(|s| s.recorded_line(&p.processing)),
@@ -1546,13 +1640,12 @@ pub fn render(
         };
         let mut info = p.show.info(profile, &tracks, generated);
         for t in &mut info.tracks {
-            if let Some(m) = made.get(t.track as usize - 1) {
+            if let Some((_, m)) = in_folder.get(t.track as usize - 1) {
                 t.path = m.path.clone();
             }
         }
-        let written: Vec<PathBuf> = made.iter().map(|t| t.path.clone()).collect();
         if p.show.style.seed_notes {
-            info.seed_notes = p.seed_notes(made.first().map(|t| t.format));
+            info.seed_notes = p.seed_notes(in_folder.first().map(|(_, t)| t.format));
             if let Some(line) = sector_note(&written) {
                 info.seed_notes.push(line);
             }
@@ -1659,6 +1752,66 @@ mod tests {
         std::fs::write(&file, saved.to_text()).unwrap();
         let opened = Project::open(&file).unwrap();
         assert_eq!((opened.render.out_dir, opened.render.overwrite), (None, false));
+    }
+
+    #[test]
+    fn settings_that_dont_apply_to_the_format_take_no_effect() {
+        // Rendered as 16-bit FLAC with shaped dither at 44.1 kHz first, then
+        // the same show as MP3: the choices are kept for going back, but the
+        // encoder gets full-precision float, undithered.
+        let mut r =
+            RenderSettings { bits: "16".into(), rate: "44100".into(), dither: Dither::Shaped, ..Default::default() };
+        assert_eq!(r.sample().unwrap(), Some(SampleFormat { bits: 16, float: false }));
+        assert_eq!((r.rate().unwrap(), r.dither()), (Some(44100), Dither::Shaped));
+        for f in ["mp3", "ogg", "opus"] {
+            r.format = f.into();
+            assert_eq!(r.sample().unwrap(), Some(SampleFormat { bits: 32, float: true }), "{f}");
+            assert_eq!(r.dither(), Dither::None, "{f}");
+        }
+        // Opus always runs at 48 kHz; MP3 and Vorbis take the rate chosen.
+        assert_eq!(r.rate().unwrap(), None);
+        r.format = "mp3".into();
+        assert_eq!(r.rate().unwrap(), Some(44100));
+        r.format = "flac".into();
+        assert_eq!((r.bits.as_str(), r.dither()), ("16", Dither::Shaped));
+
+        // The info file says nothing about bit depth for a lossy render.
+        let p = Project { render: RenderSettings { format: "mp3".into(), ..r.clone() }, ..Default::default() };
+        let out = PcmFormat { sample_rate: 44100, channels: 2, bits_per_sample: 32, float: true };
+        assert!(p.seed_notes(Some(out)).iter().all(|n| !n.contains("bit")), "{:?}", p.seed_notes(Some(out)));
+    }
+
+    #[test]
+    fn depths_a_format_cant_hold_are_named() {
+        let f = |bits, float| PcmFormat { sample_rate: 44100, channels: 2, bits_per_sample: bits, float };
+        let r = |format: &str| RenderSettings { format: format.into(), ..Default::default() };
+        assert_eq!(r("flac").depth_problem(f(24, false)), None);
+        assert_eq!(r("wav").depth_problem(f(32, true)), None);
+        assert_eq!(r("mp3").depth_problem(f(32, true)), None);
+        assert_eq!(
+            r("shn").depth_problem(f(24, false)).unwrap(),
+            "SHN can't hold 24-bit audio: pick 16-bit for the bit depth"
+        );
+        assert_eq!(
+            r("flac").depth_problem(f(32, true)).unwrap(),
+            "FLAC can't hold 32-bit float audio: pick 16-bit, 24-bit or 32-bit for the bit depth"
+        );
+        // Every depth offered for a format is one its writer takes.
+        let dir = tempfile::tempdir().unwrap();
+        for format in FORMATS {
+            assert_eq!(format.bit_depths().is_empty(), format.is_lossy());
+            for &(bits, float) in format.bit_depths() {
+                let fmt = f(bits, float);
+                assert_eq!(r(format.extension()).depth_problem(fmt), None);
+                let path = dir.path().join(format!("{bits}{float}.{}", format.extension()));
+                let frames = 4410u64;
+                let mut w =
+                    audio::create(&path, format, fmt, Some(frames * fmt.block_align() as u64), &Default::default())
+                        .unwrap_or_else(|e| panic!("{format:?} {bits} {float}: {e}"));
+                w.write(&vec![0u8; (frames * fmt.block_align() as u64) as usize]).unwrap();
+                w.finish().unwrap_or_else(|e| panic!("{format:?} {bits} {float}: {e}"));
+            }
+        }
     }
 
     #[test]
@@ -2089,5 +2242,74 @@ mod tests {
         assert!(render(&again, None, |_| {}, |_, _, _| Ok(())).unwrap().ok);
         // The originals are untouched.
         assert_eq!(audio::info(&a).unwrap().data_len, 44100 * 3 * 4);
+    }
+
+    #[test]
+    fn picked_tracks_render_alone_and_side_files_cover_the_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = dir.path().join("show.wav");
+        wav(&a, 44100 * 6, 3);
+        let mut p = Project {
+            recording: Recording::joined(vec![a.clone()]),
+            splits: [(0, "Intro"), (2, "Scarlet Begonias >"), (4, "Fire on the Mountain")]
+                .iter()
+                .map(|&(s, t)| Mark { frame: s * 44100, title: t.into(), ..Default::default() })
+                .collect(),
+            ..Default::default()
+        };
+        p.processing.eq.push(EqBand::new(EqKind::HighPass, 40.0, 0.0));
+        p.show.artist = "The Band".into();
+        p.show.date = "2024-05-04".into();
+        p.render.md5 = true;
+        p.render.cue = true;
+        let whole = render(&p, None, |_| {}, |_, _, _| Ok(())).unwrap();
+        let folder = whole.folder.clone();
+        let read = |f: &str| std::fs::read_to_string(folder.join(f)).unwrap();
+        let (ffp, md5, cue) = (read("band2024-05-04.ffp"), read("band2024-05-04.md5"), read("2024-05-04.cue"));
+
+        // Track 2 again, into the same folder: only it is written, named,
+        // numbered and tagged as in the whole show, and the side files
+        // still list all three tracks.
+        let t2 = folder.join("band2024-05-04t02.flac");
+        let before = |f: &str| std::fs::metadata(folder.join(f)).unwrap().modified().unwrap();
+        let (t1_at, t3_at) = (before("band2024-05-04t01.flac"), before("band2024-05-04t03.flac"));
+        p.render.overwrite = true;
+        let mut notes = Vec::new();
+        let r = render_tracks(&p, None, Some(&[1]), |n| notes.push(n), |_, _, _| Ok(())).unwrap();
+        assert!(r.ok, "{notes:?}");
+        assert_eq!(r.tracks.len(), 1);
+        assert_eq!(r.tracks[0].path, t2);
+        assert_eq!(before("band2024-05-04t01.flac"), t1_at);
+        assert_eq!(before("band2024-05-04t03.flac"), t3_at);
+        let tags = tags::read(&t2).unwrap();
+        assert_eq!(
+            (tags.title.as_deref(), tags.track, tags.track_total),
+            (Some("Scarlet Begonias >"), Some(2), Some(3))
+        );
+        assert_eq!(read("band2024-05-04.ffp"), ffp);
+        assert_eq!(read("band2024-05-04.md5"), md5);
+        assert_eq!(read("2024-05-04.cue"), cue);
+        let info = read("band2024-05-04.txt");
+        assert!(info.contains("Intro") && info.contains("Fire on the Mountain"), "{info}");
+
+        // Into an empty folder: just the picked track and side files for it.
+        let mut fresh = p.clone();
+        fresh.render.out_dir = Some(dir.path().join("just-one"));
+        let r = render_tracks(&fresh, None, Some(&[2]), |_| {}, |_, _, _| Ok(())).unwrap();
+        assert!(r.ok);
+        let one = dir.path().join("just-one");
+        let names: Vec<String> = {
+            let mut v: Vec<String> = std::fs::read_dir(&one)
+                .unwrap()
+                .flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect();
+            v.sort();
+            v
+        };
+        assert!(names.contains(&"band2024-05-04t03.flac".to_string()), "{names:?}");
+        assert!(!names.iter().any(|n| n.ends_with("t01.flac") || n.ends_with("t02.flac")), "{names:?}");
+        let ffp = std::fs::read_to_string(one.join("just-one.ffp")).unwrap();
+        assert_eq!(ffp.lines().count(), 1, "{ffp}");
     }
 }

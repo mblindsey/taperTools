@@ -518,6 +518,104 @@ fn editor_opens_a_recording() {
     assert!(h.state().tab == Tab::Editor);
 }
 
+/// The Render tab shows only the settings that apply to the format: FLAC
+/// then MP3 for the same show hides .ffp, bit depth and dither (they don't
+/// show ticked or take effect), and going back to FLAC brings them back as
+/// they were.
+#[test]
+fn render_shows_only_what_applies_to_the_format() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("show.wav");
+    cd_wav(&f, 44100 * 5, 7);
+    let mut h = app();
+    add_files(&mut h, std::slice::from_ref(&f));
+    click(&mut h, "Editor");
+    run_until(&mut h, "the recording to open", |a| a.editor.source_format().is_some());
+    {
+        let r = &mut h.state_mut().render;
+        r.bits = "16".into();
+        r.dither = taper_core::dsp::Dither::Shaped;
+        r.ffp = true;
+    }
+    click(&mut h, "Render");
+    let shown = |h: &Harness<'static, App>, label: &str| h.query_by_label(label).is_some();
+    for l in [".ffp", "Bit depth", "Dither", "Sample rate", "FLAC level", "Write tags from Show info"] {
+        assert!(shown(&h, l), "FLAC: {l} missing");
+    }
+    assert!(!shown(&h, "MP3 mode"));
+    let formats = [(OutputFormat::Mp3, true), (OutputFormat::Opus, false), (OutputFormat::Shn, true)];
+    for (format, rate) in formats {
+        h.state_mut().render.format = format;
+        h.run();
+        assert!(!shown(&h, ".ffp"), "{format:?}");
+        assert_eq!(shown(&h, "Sample rate"), rate, "{format:?}");
+        let lossy = format.is_lossy();
+        assert_eq!(shown(&h, "Bit depth"), !lossy, "{format:?}");
+        assert_eq!(shown(&h, "Dither"), !lossy, "{format:?}");
+        assert_eq!(shown(&h, "Write tags from Show info"), format.holds_tags(), "{format:?}");
+        if lossy {
+            // Nothing is rounded off before the encoder.
+            let saved = taper_core::project::RenderSettings::from(&h.state().render);
+            assert_eq!(saved.dither(), taper_core::dsp::Dither::None);
+            assert!(saved.sample().unwrap().is_some_and(|s| s.float));
+        }
+    }
+    h.state_mut().render.format = OutputFormat::Flac;
+    h.run();
+    assert!(shown(&h, ".ffp") && shown(&h, "Bit depth") && shown(&h, "Dither"));
+    let r = &h.state().render;
+    assert!(r.ffp && r.bits == "16" && r.dither == taper_core::dsp::Dither::Shaped);
+}
+
+/// Render › Only the tracks I pick: ticking two of four tracks writes just
+/// those two, named and numbered as in the whole show.
+#[test]
+fn render_only_the_tracks_picked() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("show.wav");
+    cd_wav(&f, 44100 * 4, 9);
+    let mut h = app();
+    add_files(&mut h, std::slice::from_ref(&f));
+    click(&mut h, "Editor");
+    run_until(&mut h, "the recording to open", |a| a.editor.source_format().is_some());
+    {
+        let s = h.state_mut();
+        s.editor.marks = ["Tuning", "Bertha", "Jack Straw", "Loser"]
+            .iter()
+            .enumerate()
+            .map(|(i, t)| taper_core::project::Mark {
+                frame: i as u64 * 44100,
+                title: (*t).into(),
+                ..Default::default()
+            })
+            .collect();
+        s.show.artist = "The Band".into();
+        s.show.date = "2024-05-04".into();
+        s.render.out_dir = Some(dir.path().join("out"));
+    }
+    click(&mut h, "Render");
+    click(&mut h, "Only the tracks I pick");
+    assert!(h.query_by_label("0 of 4 picked").is_some());
+    // Nothing picked: Render can't start, and says why.
+    assert!(h.state().render_problem().is_some_and(|p| p.starts_with("No tracks picked")));
+    click(&mut h, "02  Bertha");
+    click(&mut h, "04  Loser");
+    assert!(h.query_by_label("2 of 4 picked").is_some());
+    click(&mut h, "Render to output files");
+    let log = finish_job(&mut h);
+    let mut made: Vec<String> = std::fs::read_dir(dir.path().join("out"))
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.ends_with(".flac"))
+        .collect();
+    made.sort();
+    assert_eq!(made, ["band2024-05-04t02.flac", "band2024-05-04t04.flac"], "{log}");
+    // All of them again with one click.
+    click(&mut h, "All");
+    assert!(h.query_by_label("4 of 4 picked").is_some());
+}
+
 /// The PCM of an audio file, read with taper-core.
 fn read_pcm(p: &Path) -> Vec<u8> {
     let mut r = taper_core::audio::open(p).unwrap();
@@ -706,6 +804,25 @@ fn docs_show_info_pictures() {
     let log = top(&h, "Clear log") - 10;
     let img = h.render().unwrap();
     image::imageops::crop_imm(&img, 0, 0, 1280, log).to_image().save(images.join("render-tab.png")).unwrap();
+
+    // The same show as MP3: no bit depth, dither or .ffp.
+    h.state_mut().render.format = taper_core::OutputFormat::Mp3;
+    h.run();
+    let log = top(&h, "Clear log") - 10;
+    let img = h.render().unwrap();
+    image::imageops::crop_imm(&img, 0, 0, 1280, log).to_image().save(images.join("render-tab-mp3.png")).unwrap();
+
+    // Only some tracks: Night Ferry and Barn Owl, again.
+    let s = h.state_mut();
+    s.render.format = taper_core::OutputFormat::Flac;
+    s.render.pick = true;
+    let starts: Vec<u64> = s.editor.marks.iter().map(|m| m.frame).collect();
+    s.render.picked.extend([starts[2], starts[6]]);
+    h.run();
+    let from = top(&h, "What gets rendered") - 4;
+    let to = top(&h, "File format") - 8;
+    let img = h.render().unwrap();
+    image::imageops::crop_imm(&img, 0, from, 900, to - from).to_image().save(images.join("render-pick.png")).unwrap();
 }
 
 /// A sources file with a made-up fan site for the made-up show's band.
@@ -807,6 +924,119 @@ fn split_list_deletes_with_the_trash_can() {
     // Undo brings it back.
     h.state_mut().editor.undo();
     assert_eq!(h.state().editor.marks.len(), 11);
+}
+
+/// Alt+arrows go from split to split, Cmd/Ctrl+arrows and Home/End to the
+/// show's start and end (the trims), and plain arrows still nudge.
+#[test]
+fn keys_jump_between_splits() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = app();
+    made_up_show(&mut h, dir.path());
+    h.set_size(egui::vec2(1360.0, 900.0));
+    click(&mut h, "Editor");
+    h.run();
+    let at = |h: &Harness<'static, App>| h.state().editor.cursor_in_track().map(|(i, s)| (i, s.round() as u64));
+    let press = |h: &mut Harness<'static, App>, m: egui::Modifiers, k: egui::Key| {
+        h.key_press_modifiers(m, k);
+        h.run_steps(2);
+    };
+    use egui::{Key, Modifiers};
+    assert_eq!(at(&h), Some((0, 0)));
+    press(&mut h, Modifiers::ALT, Key::ArrowRight);
+    assert_eq!(at(&h), Some((1, 0)), "Alt+Right goes to split 2");
+    press(&mut h, Modifiers::ALT, Key::ArrowRight);
+    assert_eq!(at(&h), Some((2, 0)));
+    press(&mut h, Modifiers::ALT, Key::ArrowLeft);
+    assert_eq!(at(&h), Some((1, 0)), "Alt+Left goes back one");
+    // Shift+Right still moves the selected split (the one jumped to) a second.
+    let before = h.state().editor.marks[1].frame;
+    press(&mut h, Modifiers::SHIFT, Key::ArrowRight);
+    assert_eq!(h.state().editor.marks[1].frame, before + 8000, "(the show is at 8 kHz)");
+    // Trimmed, the start is the trim, and the first stop.
+    let secs = |h: &Harness<'static, App>| h.state().editor.playhead() / 8000;
+    h.state_mut().editor.trim.start = 30 * 8000;
+    press(&mut h, Modifiers::COMMAND, Key::ArrowRight);
+    assert_eq!(secs(&h), 124 * 60, "Cmd+Right goes to the end");
+    press(&mut h, Modifiers::COMMAND, Key::ArrowLeft);
+    assert_eq!(secs(&h), 30, "Cmd+Left goes to the start trim");
+    press(&mut h, Modifiers::NONE, Key::End);
+    press(&mut h, Modifiers::NONE, Key::Home);
+    assert_eq!(secs(&h), 30, "Home goes to the start trim");
+    press(&mut h, Modifiers::NONE, Key::Home);
+    assert_eq!(secs(&h), 0, "Home again goes to the recording's start");
+    press(&mut h, Modifiers::ALT, Key::ArrowRight);
+    assert_eq!(secs(&h), 30, "the first track starts at the trim");
+    press(&mut h, Modifiers::ALT, Key::ArrowRight);
+    assert_eq!(at(&h), Some((1, 0)));
+}
+
+/// Deleting false splits leaves the names after them one split off:
+/// Keep names in order moves them back down, and deleting two splits in a
+/// row is put right with one click. Then clicking a split's name and a song
+/// under Not on a split yet names that split, even over a name it had.
+#[test]
+fn deleted_splits_keep_names_in_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = app();
+    made_up_show(&mut h, dir.path());
+    h.set_size(egui::vec2(1360.0, 900.0));
+    h.state_mut().show.setlist_text = [
+        "Lantern Road",
+        "Copper Kettle >",
+        "Night Ferry",
+        "Saltwater",
+        "Hollow Pines > Lantern Road (reprise)",
+        "Ridgeline",
+        "Barn Owl >",
+        "Long Division >",
+        "Night Ferry",
+        "Fieldstone",
+        "Last Bus Home",
+    ]
+    .join("\n");
+    click(&mut h, "Editor");
+    h.run();
+    let titles =
+        |h: &Harness<'static, App>| -> Vec<String> { h.state().editor.marks.iter().map(|m| m.title.clone()).collect() };
+    assert!(h.query_by_label("Keep names in order").is_none());
+    // Splits 2 and 3 were false starts, inside the first song.
+    for _ in 0..2 {
+        h.query_all_by_label("Delete this split").next().unwrap().click();
+        h.run_steps(3);
+    }
+    assert_eq!(titles(&h)[..3], ["Lantern Road", "Saltwater", "Hollow Pines > Lantern Road (reprise)"]);
+    click(&mut h, "Keep names in order");
+    let t = titles(&h);
+    assert_eq!(t.len(), 9);
+    assert_eq!(t[..4], ["Lantern Road", "Copper Kettle >", "Night Ferry", "Saltwater"]);
+    assert_eq!(t[8], "Night Ferry");
+    assert!(h.query_by_label_contains("2 names fell off").is_some());
+    // Done: the offer goes, and the two names that fell off are songs to
+    // place again.
+    assert!(h.query_by_label("Keep names in order").is_none());
+    assert!(h.query_by_label("Fieldstone").is_some());
+    // Undo takes it back.
+    h.state_mut().editor.undo();
+    h.run();
+    assert_eq!(titles(&h)[1], "Saltwater");
+
+    // Click split 2's name, then a song: split 2 gets it, the name it had
+    // goes back with the songs, and split 3 is next.
+    h.get_all_by_value("Saltwater")
+        .find(|n| n.accesskit_node().role() == egui::accesskit::Role::TextInput)
+        .unwrap()
+        .focus();
+    h.run_steps(3);
+    click(&mut h, "Copper Kettle >");
+    let t = titles(&h);
+    assert_eq!(t[1], "Copper Kettle >");
+    assert!(h.query_by_label("Saltwater").is_some(), "Saltwater is back under Not on a split yet");
+    click(&mut h, "Night Ferry");
+    assert_eq!(titles(&h)[2], "Night Ferry");
+    // Each is its own undo.
+    h.state_mut().editor.undo();
+    assert_eq!(titles(&h)[1..3], ["Copper Kettle >", "Hollow Pines > Lantern Road (reprise)"]);
 }
 
 /// A WAV of songs (seconds each) at 44.1 kHz, 16-bit: noise that swells
@@ -928,6 +1158,29 @@ fn docs_editor_pictures() {
     park(&mut h);
     picture(&mut h, "editor-lanes-and-mixer.png", None);
 
+    // The mixer dock dragged as short as it goes, with names too long for
+    // their strips: the buttons and names stay put, the faders shrink.
+    let s = h.state_mut();
+    s.process.labels = ["Schoeps MK4 left", "Schoeps MK4 right", "Soundboard L", "Soundboard R"]
+        .iter()
+        .map(|n| n.to_string())
+        .collect();
+    s.layout.saved.sizes.insert(crate::panes::MIXER.name.into(), 0.0);
+    h.run();
+    park(&mut h);
+    let top = h.query_all_by_label("Mixer").map(|n| n.rect().top()).fold(0.0, f32::max) - 10.0;
+    let right = h.get_by_label("4 Soundboard R").rect().right() + 12.0;
+    let bottom = h.get_by_label("MASTER").rect().bottom() + 8.0;
+    picture(
+        &mut h,
+        "editor-mixer-squeezed.png",
+        Some(egui::Rect::from_min_max(egui::pos2(0.0, top), egui::pos2(right, bottom))),
+    );
+    let s = h.state_mut();
+    s.process.labels = (1..=4).map(|i| format!("Ch {i}")).collect();
+    s.layout.saved.sizes.remove(crate::panes::MIXER.name);
+    h.run();
+
     // The line between the first two lanes, with its tooltip.
     h.state_mut().process.tracks[1].mute = false;
     let lanes_top = h.get_by_label("Ch 1").rect().top() - 8.0;
@@ -982,6 +1235,40 @@ fn docs_editor_pictures() {
     h.run();
     park(&mut h);
     picture(&mut h, "editor-recorder-marks.png", None);
+
+    // Trims and fades: the head and tail trimmed, the show's fades and
+    // each track's own, with the pointer on track 2's fade-in square.
+    let songs = [11, 8, 11];
+    let f = dir.path().join("fades.wav");
+    songs_wav(&f, 2, &songs);
+    let mut h = app();
+    h.set_size(egui::vec2(1360.0, 768.0));
+    open_in_editor(&mut h, &f);
+    let s = h.state_mut();
+    s.layout.set_open(&crate::panes::SPLITS, false);
+    let mut m = marks(&songs, &["One", "Two", "Three"]);
+    m[0].fade_out = 0.8;
+    m[1].fade_in = 1.0;
+    m[1].fade_out = 0.3;
+    m[2].fade_in = 0.5;
+    let split2 = m[1].frame;
+    s.editor.marks = m;
+    s.editor.trim.start = 44100 * 6 / 5;
+    s.editor.trim.end = Some(44100 * 29);
+    s.process.fade_in_on = true;
+    s.process.fade_in = 2.5;
+    s.process.fade_out_on = true;
+    s.process.fade_out = 3.0;
+    h.run();
+    click(&mut h, "Fit");
+    let at = h.state().editor.fade_in_square(split2 + 44100);
+    h.hover_at(at);
+    h.run_steps(5);
+    picture(
+        &mut h,
+        "editor-fades-and-trims.png",
+        Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1360.0, 512.0))),
+    );
 
     // Names from the setlist, and the split list on its own: sets from
     // the setlist (grey) and one picked by hand.
@@ -1054,6 +1341,37 @@ fn docs_editor_pictures() {
     picture(
         &mut h,
         "editor-split-list.png",
+        Some(egui::Rect::from_min_max(egui::pos2(left, top), egui::pos2(1360.0, bottom))),
+    );
+
+    // Two false splits deleted: the names after them are one split early,
+    // and Keep names in order is offered beside the message.
+    let s = h.state_mut();
+    s.editor.marks = marks(
+        &[6, 3, 3, 9, 9, 9, 9, 31],
+        &[
+            "Intro",
+            "Lantern Road",
+            "Cold Creek",
+            "Paper Moon >",
+            "Wildflower Reel",
+            "Harbor Lights",
+            "Old Mill Waltz",
+            "Ferryman >",
+        ],
+    );
+    h.run();
+    for _ in 0..2 {
+        h.get_all_by_label("Delete this split").nth(1).unwrap().click();
+        h.run_steps(3);
+    }
+    h.event(egui::Event::PointerGone);
+    h.run();
+    let top = h.get_by_label("Splits: the tracks Render will write").rect().top() - 6.0;
+    let bottom = h.get_all_by_label("Delete this split").last().unwrap().rect().bottom() + 8.0;
+    picture(
+        &mut h,
+        "editor-keep-names.png",
         Some(egui::Rect::from_min_max(egui::pos2(left, top), egui::pos2(1360.0, bottom))),
     );
 }
@@ -1629,4 +1947,104 @@ fn show_info_boxes_take_spaces() {
     type_beside(&mut h, "Folder tags (e.g. aud,schoeps)", "aud, schoeps");
     assert_eq!(h.state().profile_edit.folder_tags, ["aud", "schoeps"]);
     assert_eq!(h.state().profile_edit.tidied().taper.as_deref(), Some("Sam Okafor"), "tidied when saved");
+}
+
+/// However short the mixer dock is dragged, and however small the window,
+/// a strip's parts never cover each other: M/S/Ø stay above the track's
+/// name, the name stays inside its strip (shortened with "…"), and the
+/// fader and meter are what gets shorter. Below the shortest a strip can
+/// be, the dock scrolls instead.
+#[test]
+fn mixer_strips_never_overlap_when_squeezed() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("show-4ch.wav");
+    songs_wav(&f, 4, &[6, 6]);
+    let mut h = app();
+    open_in_editor(&mut h, &f);
+    let names = ["Schoeps MK4 left", "Schoeps MK4 right", "Soundboard L", "Soundboard R"];
+    let s = h.state_mut();
+    s.process.labels = names.iter().map(|n| n.to_string()).collect();
+    s.process.mixer_on = true;
+    for (w, hgt) in [(1360.0, 900.0), (1024.0, 640.0), (760.0, 480.0)] {
+        h.set_size(egui::vec2(w, hgt));
+        for dock in [40.0, 150.0, 180.0, 200.0, 260.0, 520.0] {
+            h.state_mut().layout.saved.sizes.insert(crate::panes::MIXER.name.into(), dock);
+            h.run();
+            let at = format!("window {w}x{hgt}, dock {dock}");
+            for (i, name) in names.iter().enumerate() {
+                let plate = h.get_by_label(&format!("{} {name}", i + 1)).rect();
+                assert!(
+                    plate.width() <= crate::mixer::STRIP_W,
+                    "{at}: name {name} is wider than its strip ({plate:?})"
+                );
+                for b in ["M", "S", "Ø"] {
+                    // This strip's button (the lane headers have them too).
+                    let btn = h
+                        .query_all_by_label(b)
+                        .map(|n| n.rect())
+                        .find(|r| {
+                            r.center().x > plate.left() && r.center().x < plate.right() && r.top() > plate.top() - 200.0
+                        })
+                        .unwrap_or_else(|| {
+                            let all: Vec<_> = h.query_all_by_label(b).map(|n| n.rect()).collect();
+                            panic!("{at}: no {b} on {name}'s strip {plate:?}: {all:?}")
+                        });
+                    assert!(btn.bottom() <= plate.top(), "{at}: {b} covers {name} ({btn:?} over {plate:?})");
+                }
+            }
+            let master = h.get_by_label("MASTER").rect();
+            let mono = h.get_by_label("Mono").rect();
+            assert!(mono.bottom() < master.top(), "{at}: Mono covers MASTER");
+            if w == 1360.0 {
+                // With room for the dock at its smallest, the whole strip
+                // shows, name and all, without scrolling.
+                assert!(master.bottom() <= hgt, "{at}: the strips' foot is cut off ({master:?})");
+            }
+        }
+    }
+}
+
+/// Pictures of every tab, and the Editor with its panes at their
+/// smallest, in the smallest window, for checking by eye that nothing
+/// covers anything: `cargo test -p taper-gui audit_small -- --ignored`,
+/// then look in `target/audit/`.
+#[test]
+#[ignore]
+fn audit_small() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("show-4ch.wav");
+    songs_wav(&f, 4, &[6, 6]);
+    let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/audit");
+    std::fs::create_dir_all(&out).unwrap();
+    let mut h = app();
+    open_in_editor(&mut h, &f);
+    let s = h.state_mut();
+    s.process.labels = ["Schoeps MK4 left", "Schoeps MK4 right", "Soundboard L", "Soundboard R"]
+        .iter()
+        .map(|n| n.to_string())
+        .collect();
+    s.process.mixer_on = true;
+    s.layout.set_open(&crate::panes::PROCESSING, true);
+    s.layout.set_open(&crate::panes::LOG, true);
+    for (w, hgt) in [(760.0, 480.0), (1024.0, 640.0)] {
+        h.set_size(egui::vec2(w, hgt));
+        for (tag, size) in [("min", 0.0), ("max", 2000.0)] {
+            let s = h.state_mut();
+            for p in [
+                &crate::panes::MIXER,
+                &crate::panes::PROCESSING,
+                &crate::panes::SPLITS,
+                &crate::panes::LOG,
+                &crate::panes::FILES_RECORDING,
+            ] {
+                s.layout.saved.sizes.insert(p.name.into(), size);
+            }
+            for label in ["Files", "Show info", "Editor", "Render", "Upload", "Tools"] {
+                click(&mut h, label);
+                h.run();
+                let img = h.render().unwrap();
+                img.save(out.join(format!("{}-{w}x{hgt}-{tag}.png", label.replace(' ', "_")))).unwrap();
+            }
+        }
+    }
 }

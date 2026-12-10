@@ -192,16 +192,25 @@ tip = "Show or hide the processing panel: fades, the track mixer, EQ, plugins an
 doc = "process.md#process-tab"
 
 [editor.start]
-tip = "Jump back to the beginning (Home key)."
+tip = """Go to the start of the show: the start trim when it's trimmed; pressed again, the very start of the recording
+(Home key, or Cmd+Left on a Mac and Ctrl+Left elsewhere). End, or Cmd/Ctrl+Right, goes to the end."""
 doc = "editor.md#playback"
 
 [editor.play]
-tip = "Play or pause from the playhead (Space bar)."
+tip = "Play from the playhead, or pause where you are. The Space bar plays and stops."
 doc = "editor.md#playback"
 
 [editor.stop]
-tip = "Stop and go back to where playing started."
+tip = "Stop playing (Space bar). With Return on stop on, the playhead goes back to where playing started."
 doc = "editor.md#playback"
+
+[editor.return_on_stop]
+tip = "When you stop (Space bar or Stop), put the playhead back where playing started, so the next Space plays the same passage again. Off, it stays where the audio stopped."
+doc = "editor.md#playback"
+
+[editor.scrub]
+tip = "Hear the audio while you drag the playhead, like rocking the reels of a tape machine by hand: drag slowly for low and slow, quickly for high and fast, and backwards to hear it backwards. Off, dragging moves the playhead silently."
+doc = "editor.md#scrubbing"
 
 [editor.zoom_in]
 tip = "Show less time across the window for a closer look (+ key, or scroll the mouse wheel)."
@@ -343,7 +352,8 @@ track's old set moves with it, so one pick places a whole set. ↺ takes it from
 doc = "editor.md#sets"
 
 [editor.hear_split]
-tip = "Play from three seconds before the selected split, to check it lands in the right place (P key)."
+tip = """Play from three seconds before the selected split, to check it lands in the right place (P key).
+Option+Left / Right on a Mac (Alt elsewhere) go to the previous / next split, also while playing."""
 doc = "editor.md#splits"
 
 [editor.undo]
@@ -456,12 +466,16 @@ tip = "Name the splits after the setlist songs, in order, starting at the split 
 doc = "editor.md#setlist"
 
 [editor.unplaced]
-tip = "Setlist songs that no split is named after yet. Select a split (its number in the list), then click a song to give it that name."
+tip = "Setlist songs that no split is named after yet. Click a split's name (or its number), then a song: the song replaces the split's name, and the next split is selected so you can click the songs in order. Undo takes it back."
 doc = "editor.md#setlist"
 
 [editor.split_name]
 tip = "This track's name. It becomes the TITLE tag and the track's line in the info file. It's in the file name only if the Render tab's File names pattern has {title}."
 doc = "editor.md#track-names"
+
+[editor.keep_names_in_order]
+tip = "The deleted split's name went with it, so the names after it are now one split early. This puts the name back on the next split and moves the later names down one, keeping the setlist's order. A name pushed off the last split goes back under Not on a split yet. Undo takes it back."
+doc = "editor.md#names-after-deleting"
 
 [editor.name_shift]
 tip = "Insert: this split gets an empty name and the names below it move down one (for a story or jam that isn't on the setlist). Remove: the names below move up one."
@@ -825,6 +839,11 @@ doc = "process.md#measuring-levels"
 tip = "What Render will write: the files that make up the recording, how many tracks your splits make, and what processing is on."
 doc = "render.md#render-summary"
 
+[render.pick]
+tip = """Render every track, or only the ones you tick: say one track again after fixing a split or a fade. Picked
+tracks keep their names, numbers and tags from the whole show, and come out exactly as in a whole render."""
+doc = "render.md#pick-tracks"
+
 [render.format]
 tip = """The kind of file to make. FLAC is the standard for trading: lossless (sounds identical to the original)
 and about half the size of WAV. MP3, Ogg and Opus are much smaller but lossy, for listening copies only."""
@@ -832,16 +851,19 @@ doc = "render.md#format"
 
 [render.bits]
 tip = """Bits per sample. 16-bit is CD quality, 24-bit is what most recorders use, 32-bit float is floating point
-and 32-bit integer is whole numbers. \"as recorded\" keeps the recording's own."""
+and 32-bit integer is whole numbers. \"as recorded\" keeps the recording's own. Only the depths the format can
+hold are listed; MP3, Ogg and Opus have none."""
 doc = "render.md#bit-depth"
 
 [render.rate]
-tip = "Samples per second. 44100 Hz is CD, 48000 Hz is video and most recorders. \"same\" keeps the recording's own."
+tip = """Samples per second. 44100 Hz is CD, 48000 Hz is video and most recorders. \"same\" keeps the recording's own.
+Not for Opus, which always runs at 48 kHz."""
 doc = "render.md#sample-rate"
 
 [render.dither]
 tip = """A tiny amount of noise added when reducing bit depth (24 to 16) so quiet passages fade smoothly instead of
-getting grainy. tpdf is the safe default; shaped pushes the noise to where ears are less sensitive."""
+getting grainy. tpdf is the safe default; shaped pushes the noise to where ears are less sensitive. Lossless
+formats only."""
 doc = "render.md#dither"
 
 [render.output]
