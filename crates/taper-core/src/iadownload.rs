@@ -132,9 +132,10 @@ pub enum Outcome {
 /// Download `files` of item `identifier` into `dest/<identifier>`. A file
 /// already there with the right MD5 is kept; the rest are written to a
 /// `.part` file, checked against archive.org's MD5 (and size), and only
-/// then given their name. A file that fails is tried again twice.
-/// `progress(done, total)` is in bytes. Returns the show folder and each
-/// file's outcome.
+/// then given their name. A file that arrives damaged, or whose connection
+/// stalls for [`STALL`], is tried again twice; one archive.org doesn't
+/// have or won't give out isn't. `progress(done, total)` is in bytes.
+/// Returns the show folder and each file's outcome.
 pub fn download(
     identifier: &str,
     files: &[RemoteFile],
@@ -143,7 +144,36 @@ pub fn download(
     mut progress: impl FnMut(u64, u64),
     cancel: impl Fn() -> bool,
 ) -> Result<(PathBuf, Vec<(String, Outcome)>)> {
-    download_from("https://archive.org", identifier, files, dest, &mut note, &mut progress, &cancel)
+    download_from("https://archive.org", identifier, files, dest, STALL, &mut note, &mut progress, &cancel)
+}
+
+/// How long a download may go without a byte before it's given up and
+/// tried again. Only a stall: a large file on a slow connection takes as
+/// long as it takes.
+pub const STALL: Duration = Duration::from_secs(120);
+
+/// Why one try at a file failed, and whether another try could help.
+struct Failed {
+    error: Error,
+    again: bool,
+}
+
+impl From<Error> for Failed {
+    fn from(error: Error) -> Failed {
+        Failed { error, again: true }
+    }
+}
+
+/// Wait `secs` seconds, a quarter second at a time; `false` when Stop was
+/// pressed meanwhile.
+fn pause(secs: u64, cancel: &dyn Fn() -> bool) -> bool {
+    for _ in 0..secs * 4 {
+        if cancel() {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    !cancel()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -152,6 +182,7 @@ fn download_from(
     identifier: &str,
     files: &[RemoteFile],
     dest: &Path,
+    stall: Duration,
     note: &mut dyn FnMut(&RemoteFile, &Outcome),
     progress: &mut dyn FnMut(u64, u64),
     cancel: &dyn Fn() -> bool,
@@ -164,7 +195,9 @@ fn download_from(
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_connect(Some(Duration::from_secs(30)))
         .timeout_recv_response(Some(Duration::from_secs(120)))
-        .timeout_recv_body(Some(Duration::from_secs(120)))
+        // A limit on each read, not on the whole body (`timeout_recv_body`
+        // would cut off every file that takes longer than it to arrive).
+        .timeout_per_read(Some(stall))
         .user_agent(concat!("TaperTools/", env!("CARGO_PKG_VERSION"), " (+https://github.com/mblindsey/taperTools)"))
         .http_status_as_error(false)
         .build()
@@ -197,14 +230,18 @@ fn download_from(
                                 got = Some(Outcome::Downloaded);
                                 break;
                             }
-                            Err(e) => {
-                                last = e.to_string();
+                            Err(Failed { error, again }) => {
+                                last = error.to_string();
                                 if last == "stopped" {
-                                    return Err(e);
+                                    return Err(error);
+                                }
+                                // A missing or restricted file stays so.
+                                if !again {
+                                    break;
                                 }
                                 // A pause before trying again (none against a test server).
-                                if base.starts_with("https://") {
-                                    std::thread::sleep(Duration::from_secs(5 * (attempt + 1)));
+                                if base.starts_with("https://") && !pause(5 * (attempt + 1), cancel) {
+                                    return Err(Error::msg("stopped"));
                                 }
                             }
                         }
@@ -232,18 +269,21 @@ fn fetch(
     total: u64,
     progress: &mut dyn FnMut(u64, u64),
     cancel: &dyn Fn() -> bool,
-) -> Result<()> {
+) -> std::result::Result<(), Failed> {
     let mut resp = agent.get(url).call().map_err(|e| net_err("archive.org", e))?;
+    let last = |msg: &str| Failed { error: Error::msg(msg), again: false };
     match resp.status().as_u16() {
         200 => {}
         429 | 503 => {
             let wait = crate::online::retry_after(&resp).min(120);
-            std::thread::sleep(Duration::from_secs(wait));
-            return Err(Error::msg("archive.org asked us to slow down"));
+            if !pause(wait, cancel) {
+                return Err(Error::msg("stopped").into());
+            }
+            return Err(Error::msg("archive.org asked us to slow down").into());
         }
-        403 => return Err(Error::msg("archive.org doesn't let this file be downloaded (it may be restricted)")),
-        404 => return Err(Error::msg("archive.org doesn't have this file any more")),
-        s => return Err(Error::msg(format!("archive.org answered {s}"))),
+        403 => return Err(last("archive.org doesn't let this file be downloaded (it may be restricted)")),
+        404 | 410 => return Err(last("archive.org doesn't have this file any more")),
+        s => return Err(Error::msg(format!("archive.org answered {s}")).into()),
     }
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).at(parent)?;
@@ -268,6 +308,10 @@ fn fetch(
             h.update(&buf[..n]);
             w.write_all(&buf[..n]).at(&part)?;
             got += n as u64;
+            // Longer than archive.org says the file is: not the file listed.
+            if f.size > 0 && got > f.size {
+                return Err(Error::msg(format!("got more than the {} bytes archive.org lists", f.size)));
+            }
             progress(done + got.min(f.size), total);
         }
         w.flush().at(&part)?;
@@ -283,7 +327,7 @@ fn fetch(
     if result.is_err() {
         let _ = fs::remove_file(&part);
     }
-    result
+    Ok(result?)
 }
 
 fn file_md5(p: &Path) -> std::io::Result<String> {
@@ -403,6 +447,7 @@ mod tests {
             id,
             &files,
             tmp.path(),
+            STALL,
             &mut |f, o| seen.push((f.name.clone(), o.clone())),
             &mut |_, _| {},
             &|| false,
@@ -421,6 +466,113 @@ mod tests {
         assert_eq!(requests.len(), 3);
     }
 
+    /// A fake archive.org that sends one answer slowly, a piece at a time.
+    fn slow(answer: Vec<u8>, pieces: usize, gap: Duration) -> (String, std::thread::JoinHandle<()>) {
+        use std::io::{BufRead, BufReader};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let handle = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut r = BufReader::new(stream.try_clone().unwrap());
+            loop {
+                let mut line = String::new();
+                r.read_line(&mut line).unwrap();
+                if line == "\r\n" || line.is_empty() {
+                    break;
+                }
+            }
+            let mut w = stream;
+            for piece in answer.chunks(answer.len().div_ceil(pieces)) {
+                if w.write_all(piece).and_then(|()| w.flush()).is_err() {
+                    return;
+                }
+                std::thread::sleep(gap);
+            }
+        });
+        (base, handle)
+    }
+
+    fn remote(name: &str, body: &[u8]) -> RemoteFile {
+        RemoteFile {
+            name: name.into(),
+            size: body.len() as u64,
+            md5: crate::util::hex(&Md5::digest(body)),
+            original: true,
+            format: String::new(),
+        }
+    }
+
+    #[test]
+    fn a_long_download_that_keeps_moving_finishes() {
+        // The whole file takes about 2 s; no single wait is longer than
+        // 0.2 s. Only a stall (here 1 s without a byte) may end it.
+        let tmp = tempfile::tempdir().unwrap();
+        let body = vec![7u8; 4000];
+        let (base, server) = slow(ok(&body), 10, Duration::from_millis(200));
+        let (folder, outcomes) = download_from(
+            &base,
+            "gd1977-05-08.sbd.x",
+            &[remote("t01.flac", &body)],
+            tmp.path(),
+            Duration::from_secs(1),
+            &mut |_, _| {},
+            &mut |_, _| {},
+            &|| false,
+        )
+        .unwrap();
+        assert_eq!(outcomes[0].1, Outcome::Downloaded);
+        assert_eq!(fs::read(folder.join("t01.flac")).unwrap(), body);
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn a_missing_file_is_not_asked_for_again() {
+        let tmp = tempfile::tempdir().unwrap();
+        let gone = b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n".to_vec();
+        let (base, server) = fake(vec![gone]);
+        let (_, outcomes) = download_from(
+            &base,
+            "gd1977-05-08.sbd.x",
+            &[remote("t01.flac", b"audio")],
+            tmp.path(),
+            STALL,
+            &mut |_, _| {},
+            &mut |_, _| {},
+            &|| false,
+        )
+        .unwrap();
+        // A second try would find the fake server gone and say so instead.
+        assert!(
+            matches!(&outcomes[0].1, Outcome::Failed(why) if why.contains("doesn't have this file")),
+            "{outcomes:?}"
+        );
+        assert_eq!(server.join().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn stop_ends_a_wait_archive_org_asked_for() {
+        let tmp = tempfile::tempdir().unwrap();
+        let busy =
+            b"HTTP/1.1 429 Too Many Requests\r\nretry-after: 100\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+                .to_vec();
+        let (base, server) = fake(vec![busy]);
+        let start = std::time::Instant::now();
+        let stop = move || start.elapsed() > Duration::from_millis(500);
+        let res = download_from(
+            &base,
+            "gd1977-05-08.sbd.x",
+            &[remote("t01.flac", b"audio")],
+            tmp.path(),
+            STALL,
+            &mut |_, _| {},
+            &mut |_, _| {},
+            &stop,
+        );
+        assert_eq!(res.unwrap_err().to_string(), "stopped");
+        assert!(start.elapsed() < Duration::from_secs(10), "{:?}", start.elapsed());
+        server.join().unwrap();
+    }
+
     #[test]
     fn refuses_names_outside_the_folder() {
         let tmp = tempfile::tempdir().unwrap();
@@ -436,6 +588,7 @@ mod tests {
             "gd77-05-08.x",
             &[evil],
             tmp.path(),
+            STALL,
             &mut |_, _| {},
             &mut |_, _| {},
             &|| false,

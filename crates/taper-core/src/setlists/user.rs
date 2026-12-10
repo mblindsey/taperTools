@@ -294,17 +294,15 @@ impl UserSource {
 }
 
 /// Whether a list of artists covers `artist` (an empty list: everyone).
-/// Case, punctuation, `&`/`and` and a leading "The" don't matter.
-pub(crate) fn covers<'a>(mut list: impl Iterator<Item = &'a str>, artist: &str) -> bool {
+/// Case, punctuation, `&`/`and` and a leading "The" don't matter. A band
+/// whose name has a comma ("Earth, Wind & Fire") comes out of a
+/// comma-separated list in pieces: the pieces, side by side, match it too.
+pub(crate) fn covers<'a>(list: impl Iterator<Item = &'a str>, artist: &str) -> bool {
     let a = norm(artist);
     let a = a.strip_prefix("the").filter(|r| !r.is_empty()).unwrap_or(&a).to_string();
-    let mut any = false;
-    let hit = list.any(|x| {
-        any = true;
-        let x = norm(x);
-        x == a || x.strip_prefix("the") == Some(a.as_str())
-    });
-    hit || !any
+    let list: Vec<String> = list.map(norm).collect();
+    let is = |x: &str| x == a || x.strip_prefix("the") == Some(a.as_str());
+    list.is_empty() || (0..list.len()).any(|i| (i..list.len()).any(|j| is(&list[i..=j].concat())))
 }
 
 /// Fill a link's blanks for a show.
@@ -616,7 +614,7 @@ pub fn set_folder(dir: Option<&Path>) -> Result<()> {
     }
     let text = toml::to_string(&Setting { folder: dir.map(Path::to_path_buf) })
         .map_err(|e| Error::msg(format!("couldn't save the folder: {e}")))?;
-    std::fs::write(&path, text).at(&path)
+    crate::util::write_file_replacing(&path, text.as_bytes())
 }
 
 /// The sources file's path.
@@ -628,8 +626,46 @@ pub fn path() -> Result<PathBuf> {
 /// when they have none yet.
 pub fn load_text() -> String {
     match path() {
-        Ok(p) if p.exists() => std::fs::read_to_string(&p).unwrap_or_default(),
+        Ok(p) if p.exists() => std::fs::read(&p).map(|b| decode(&b)).unwrap_or_default(),
         _ => STARTER.to_string(),
+    }
+}
+
+/// The sources file's text from its bytes, whatever editor saved it: UTF-8
+/// (with or without a byte-order mark), UTF-16 with a byte-order mark
+/// (Notepad's "Unicode"), or else Windows-1252, which older Windows editors
+/// save as "ANSI". Nothing typed is lost, and TaperTools saves it back as
+/// UTF-8.
+pub fn decode(bytes: &[u8]) -> String {
+    if let Some(rest) = bytes.strip_prefix(b"\xEF\xBB\xBF") {
+        return decode(rest);
+    }
+    let utf16 = |rest: &[u8], unit: fn([u8; 2]) -> u16| {
+        let units: Vec<u16> = rest.chunks_exact(2).map(|c| unit([c[0], c[1]])).collect();
+        String::from_utf16_lossy(&units)
+    };
+    if let Some(rest) = bytes.strip_prefix(b"\xFF\xFE") {
+        return utf16(rest, u16::from_le_bytes);
+    }
+    if let Some(rest) = bytes.strip_prefix(b"\xFE\xFF") {
+        return utf16(rest, u16::from_be_bytes);
+    }
+    match std::str::from_utf8(bytes) {
+        Ok(s) => s.to_string(),
+        Err(_) => bytes.iter().map(|&b| windows_1252(b)).collect(),
+    }
+}
+
+/// A Windows-1252 byte as a character: Latin-1, but for the curly quotes,
+/// dashes, € and the rest that Windows put at 0x80-0x9F.
+fn windows_1252(b: u8) -> char {
+    const HIGH: [char; 32] = [
+        '€', '\u{81}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{8D}', 'Ž', '\u{8F}', '\u{90}', '‘',
+        '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\u{9D}', 'ž', 'Ÿ',
+    ];
+    match b {
+        0x80..=0x9F => HIGH[(b - 0x80) as usize],
+        _ => b as char,
     }
 }
 
@@ -638,13 +674,15 @@ pub fn load() -> SourcesFile {
     parse(&load_text())
 }
 
-/// Write `text` as the sources file, creating its folder.
+/// Write `text` as the sources file, creating its folder. It's written to
+/// a temporary file first and then moved into place, so a crash or a full
+/// disk can't leave the user's file half written.
 pub fn save_text(text: &str) -> Result<PathBuf> {
     let p = path()?;
     if let Some(d) = p.parent() {
         std::fs::create_dir_all(d).at(d)?;
     }
-    std::fs::write(&p, text).at(&p)?;
+    crate::util::write_file_replacing(&p, text.as_bytes())?;
     Ok(p)
 }
 
@@ -798,6 +836,42 @@ setlistsnet
         );
         // No date yet: the site, not a link with blanks in it.
         assert_eq!(ec.open_link("", None).as_deref(), Some("https://www.everydaycompanion.com"));
+    }
+
+    #[test]
+    fn band_names_with_commas_are_matched_whole() {
+        let f = parse("[EWF]\nartists = Earth, Wind & Fire; Medeski, Martin & Wood\nsite = https://x.org\n");
+        let s = &f.sources[0];
+        assert!(s.covers("Earth, Wind & Fire"));
+        assert!(s.covers("Earth Wind and Fire"));
+        assert!(s.covers("Medeski, Martin & Wood"));
+        assert!(!s.covers("Fire, Wind & Earth"));
+        assert!(!s.covers("Phish"));
+    }
+
+    #[test]
+    fn files_from_any_editor_are_read() {
+        let text = "[Café Tacvba]\nartists = Café Tacvba\nsite = https://x.org\nnotes = “quoted” – dash\n";
+        let want = parse(text);
+        // UTF-8 with a byte-order mark: its first line is still a section.
+        let bom = [b"\xEF\xBB\xBF".as_slice(), text.as_bytes()].concat();
+        assert_eq!(parse(&decode(&bom)), want);
+        // Notepad's "Unicode" (UTF-16 little-endian, with a mark).
+        let utf16: Vec<u8> =
+            [0xFF, 0xFE].into_iter().chain(text.encode_utf16().flat_map(|u| u.to_le_bytes())).collect();
+        assert_eq!(parse(&decode(&utf16)), want);
+        // Windows "ANSI" (Windows-1252): nothing is lost.
+        let ansi: Vec<u8> = text
+            .chars()
+            .map(|c| match c {
+                'é' => 0xE9,
+                '“' => 0x93,
+                '”' => 0x94,
+                '–' => 0x96,
+                c => c as u8,
+            })
+            .collect();
+        assert_eq!(parse(&decode(&ansi)), want);
     }
 
     #[test]

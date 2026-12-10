@@ -5,7 +5,7 @@
 //! changes on disk.
 
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 
 use eframe::egui;
 use taper_core::naming::ShowDate;
@@ -27,6 +27,9 @@ pub(crate) struct SourcesState {
     /// The file and its modified time when last read, to notice edits made
     /// in another program.
     seen: Option<(PathBuf, Option<SystemTime>)>,
+    /// When the file was last looked at: at most once a second, not on
+    /// every frame (finding it reads TaperTools' settings from disk).
+    checked: Option<Instant>,
     /// What the last action did.
     pub status: String,
 }
@@ -36,20 +39,22 @@ fn modified(p: &Path) -> Option<SystemTime> {
 }
 
 /// Open a file or folder with the system's own app: the default text editor
-/// for the sources file, the file manager for a folder.
+/// for the sources file, the file manager for a folder. Windows' programs go
+/// by their full path (see `taper_core::util::windows_dir`).
 fn open_with_system(path: &Path, text_editor: bool) -> std::io::Result<()> {
     use std::process::Command;
     let mut c = if cfg!(target_os = "macos") {
-        let mut c = Command::new("open");
+        let mut c = Command::new("/usr/bin/open");
         if text_editor {
             c.arg("-t");
         }
         c
     } else if cfg!(windows) {
+        let windows = taper_core::util::windows_dir();
         if text_editor {
-            Command::new("notepad.exe")
+            Command::new(windows.join("System32").join("notepad.exe"))
         } else {
-            Command::new("explorer.exe")
+            Command::new(windows.join("explorer.exe"))
         }
     } else {
         Command::new("xdg-open")
@@ -61,6 +66,12 @@ impl SourcesState {
     /// Read the file again when it's new to us or changed on disk, unless
     /// there are unsaved edits here.
     pub fn refresh(&mut self) {
+        let now = Instant::now();
+        let recent = self.checked.is_some_and(|t| now.duration_since(t) < Duration::from_secs(1));
+        if (self.seen.is_some() && recent) || self.dirty {
+            return;
+        }
+        self.checked = Some(now);
         let Ok(path) = user::path() else { return };
         let m = modified(&path);
         let same = self.seen.as_ref().is_some_and(|(p, t)| *p == path && *t == m);
@@ -79,6 +90,7 @@ impl SourcesState {
     fn reload(&mut self) {
         self.dirty = false;
         self.seen = None;
+        self.checked = None;
         self.refresh();
     }
 
@@ -115,7 +127,7 @@ impl SourcesState {
     /// The "My setlist sources" panel.
     pub fn ui(&mut self, ui: &mut egui::Ui) {
         self.refresh();
-        let path = user::path().ok();
+        let path = self.seen.as_ref().map(|(p, _)| p.clone()).or_else(|| user::path().ok());
         ui.horizontal_wrapped(|ui| {
             ui.label("Kept in").help("show.sources_folder");
             match &path {

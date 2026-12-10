@@ -663,12 +663,9 @@ fn reg_import(bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-/// Windows' own reg.exe, by its full path. Run by name, Windows would look
-/// in TaperTools' own folder first (often Downloads), where a stray
-/// `reg.exe` could be waiting.
+/// Windows' own reg.exe, by its full path (see [`crate::util::windows_dir`]).
 fn reg_exe() -> PathBuf {
-    let root = std::env::var_os("SystemRoot").filter(|r| Path::new(r).is_absolute());
-    root.map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from).join("System32").join("reg.exe")
+    crate::util::windows_dir().join("System32").join("reg.exe")
 }
 
 /// The user's home folder.

@@ -301,6 +301,9 @@ impl Item {
                 .to_string(),
             "It isn't a webstream or satellite radio rip, and wasn't made from MP3s or other lossy files.".into(),
         ];
+        // Words in the source or lineage that may mean a source neither
+        // collection takes (iTunes, or "no MP3"): the uploader says which.
+        c.extend(super::policy::source_questions(&self.source, &self.lineage));
         match self.destination {
             Destination::Lma => {
                 c.push(format!(
@@ -1088,15 +1091,20 @@ fn put_files(
                     attempt += 1;
                     url = to;
                 }
-                503 if is_spam(&mut resp) => {
-                    // Retrying won't help: archive.org's spam filter stopped it.
-                    return Err(Error::msg(format!(
-                        "{}: archive.org's spam filter refused the upload. Write to info@archive.org (or \
-                         LMA@archive.org) and ask them to look at your account.",
-                        f.display()
-                    )));
-                }
-                503 | 500 | 502 | 504 if attempt < 6 => {
+                500 | 502 | 503 | 504 => {
+                    // Read once: the spam check and the final error both need it.
+                    let body = resp.body_mut().read_to_string().unwrap_or_default();
+                    if status == 503 && is_spam(&body) {
+                        // Retrying won't help: archive.org's spam filter stopped it.
+                        return Err(Error::msg(format!(
+                            "{}: archive.org's spam filter refused the upload. Write to info@archive.org (or \
+                             LMA@archive.org) and ask them to look at your account.",
+                            f.display()
+                        )));
+                    }
+                    if attempt >= 6 {
+                        return Err(Error::msg(explain(status, &body, f)));
+                    }
                     attempt += 1;
                     // SlowDown: the archive's queue is busy. Wait longer each time.
                     let wait = 30 * attempt as u64;
@@ -1140,9 +1148,10 @@ fn explain(status: u16, body: &str, file: &Path) -> String {
     format!("{}: {why}{detail}", file.display())
 }
 
-/// Whether a 503 is archive.org's spam filter rather than a busy queue.
-fn is_spam(resp: &mut ureq::http::Response<ureq::Body>) -> bool {
-    resp.body_mut().read_to_string().unwrap_or_default().contains("appears to be spam")
+/// Whether a 503's body is archive.org's spam filter rather than a busy
+/// queue.
+fn is_spam(body: &str) -> bool {
+    body.contains("appears to be spam")
 }
 
 fn between(s: &str, a: &str, b: &str) -> Option<String> {

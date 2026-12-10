@@ -1,16 +1,78 @@
 # Changes
 
+## Unreleased
+
+### Download from archive.org: large files finish
+- A file that took more than two minutes to download failed, all three
+  tries: the two-minute limit was on the whole file, not on a stalled
+  connection. Over a home connection that was every large FLAC or WAV.
+  Now only two minutes without a byte counts as a stall; a long download
+  that keeps moving takes as long as it needs.
+- A file archive.org no longer has (404) or won't give out (403) isn't
+  asked for again, with half a minute's pause between; **Stop** now works
+  at once while archive.org has asked TaperTools to wait; and a download
+  that runs longer than the size archive.org lists stops there.
+
+### Upload: checks that stopped legitimate shows
+- An audience tape whose source says where the microphones were near the
+  board ("front of board", "behind the soundboard") was read as a
+  soundboard, and the upload was refused for every band with `NoSBD`.
+  "FOB" and "front of board" now count as an audience tape, and Radio
+  Shack microphones no longer count as a radio broadcast.
+- A pre-FM tape for a `NoSBD` band went up without a question; you now
+  confirm it isn't a soundboard, as pre-FM feeds come off the broadcast's
+  board.
+- A lineage that mentions iTunes or Apple Music (which also rip CDs
+  without loss, to AIFF or Apple Lossless) or a lossy format that isn't a
+  step of the chain ("FLAC, no MP3 anywhere") no longer stops the upload:
+  it adds a statement to confirm. MP3, AAC, Ogg or Opus as a step of the
+  chain (`mp3 > Audacity > flac`) still stops it.
+- When archive.org stayed busy through every retry, the error left out
+  archive.org's own message.
+
+### Setlists: your own sources
+- With the starter sources file, a pasted setlist.fm link was read by the
+  general page reader instead of through setlist.fm's API (and saved for
+  good rather than for setlist.fm's 7 days). A link source of yours no
+  longer takes over a site TaperTools reads itself; a Songfish source of
+  yours still does.
+- Setlists from the Live Music Archive came out of order when the track
+  numbers in the file names have no leading zeros (`t1`, `t2` ... `t10`).
+- A band with a comma in its name (Earth, Wind & Fire) is matched whole in
+  a source's artists.
+- A sources file saved as Windows "ANSI" or "Unicode" read as empty, and
+  saving then replaced it; one saved with a byte-order mark lost its
+  first source. Both are now read, and saved back as UTF-8. The file (and
+  the choice of its folder) is now written to a temporary file first, so a
+  crash can't leave it half written.
+- Show info read TaperTools' settings from disk on every frame to find the
+  sources file; it now looks once a second.
+- Windows: **Open in text editor** and **Show folder** run Windows'
+  Notepad and Explorer by their full path, so a program with the same name
+  in TaperTools' own folder (often Downloads) can't run instead. On the
+  Mac, `open` is run by its full path too.
+
+### Progress
+- Fast copies, downloads and uploads sent the progress window thousands
+  of updates a second, each waking the app to draw; it now gets ten.
+- Command line: the progress line no longer shows `←[K` at its end in
+  Windows consoles that don't read escape codes.
+
+### CI
+- `retry-no-runner.yml`'s scan every 15 minutes also looks at runs that
+  timed out, as its run-by-run check already did.
+
 ## 0.1.13
 
-archive.org, the way its own tools work with it. Uploads now go up with
-each file's MD5, so archive.org refuses a damaged copy, and an upload that
-stopped can be finished, sending only what's missing. The band's policy
-notes are read fresh before every upload, and recordings of the same show
-already on archive.org are listed. **Check on archive.org** compares an
-item with the folder and shows its MP3s and views, **Update details**
-fixes an item after uploading, and **Tools › Download from archive.org**
-brings a show down with every file checked. Long jobs now open a progress
-window with percent, sizes, speed and time left.
+This release works with archive.org the way its own tools do. Uploads now
+go up with each file's MD5, so archive.org refuses a damaged copy, and an
+upload that stopped can be finished, sending only what's missing. The
+band's policy notes are read fresh before every upload, and recordings of
+the same show already on archive.org are listed. **Check on archive.org**
+compares an item with the folder and shows its MP3s and views, **Update
+details** fixes an item after uploading, and **Tools › Download from
+archive.org** brings a show down with every file checked. Long jobs now
+open a progress window with percent, sizes, speed and time left.
 
 ### CI: jobs that got no runner are re-run by themselves
 - When GitHub cancels a job because no runner took it (this keeps

@@ -58,6 +58,15 @@ pub fn music_dir() -> Option<PathBuf> {
     dirs::audio_dir().or_else(dirs::home_dir)
 }
 
+/// The Windows folder (`%SystemRoot%`, usually `C:\Windows`), for running
+/// Windows' own programs by their full path. Run by name, Windows looks in
+/// TaperTools' own folder first (often Downloads), where a stray program of
+/// the same name could be waiting.
+pub fn windows_dir() -> PathBuf {
+    let root = std::env::var_os("SystemRoot").filter(|r| Path::new(r).is_absolute());
+    root.map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from)
+}
+
 /// Sort paths in natural order (`t2` before `t10`), case-insensitively.
 pub fn natural_sort_paths(v: &mut [PathBuf]) {
     v.sort_by(|a, b| natural_cmp(&a.to_string_lossy(), &b.to_string_lossy()));
