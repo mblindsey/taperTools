@@ -656,6 +656,17 @@ fn docs_show_info_pictures() {
     crop("show-info-tracks.png", 0, tracks, 900, tracks_end - tracks);
     crop("show-info-preview.png", 0, preview, 900, 665);
 
+    // City typed another way, with archive.org's form offered under it.
+    h.state_mut().show.city = "Millbrook, Vermont".into();
+    h.run();
+    let (venue, album) = (top(&h, "Venue") - 6, top(&h, "Album title") - 6);
+    let img = h.render().unwrap();
+    image::imageops::crop_imm(&img, 0, venue, 900, album - venue)
+        .to_image()
+        .save(images.join("show-info-city.png"))
+        .unwrap();
+    h.state_mut().show.city = "Millbrook, VT".into();
+
     // The Render tab, with the show's etree names and set numbers.
     let s = h.state_mut();
     s.render.save_in = Some(PathBuf::from("/home/sam/Music/Shows"));
@@ -769,6 +780,51 @@ fn split_list_deletes_with_the_trash_can() {
     // Undo brings it back.
     h.state_mut().editor.undo();
     assert_eq!(h.state().editor.marks.len(), 11);
+}
+
+/// Alt+arrows go from split to split, Cmd/Ctrl+arrows and Home/End to the
+/// show's start and end (the trims), and plain arrows still nudge.
+#[test]
+fn keys_jump_between_splits() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = app();
+    made_up_show(&mut h, dir.path());
+    h.set_size(egui::vec2(1360.0, 900.0));
+    click(&mut h, "Editor");
+    h.run();
+    let at = |h: &Harness<'static, App>| h.state().editor.cursor_in_track().map(|(i, s)| (i, s.round() as u64));
+    let press = |h: &mut Harness<'static, App>, m: egui::Modifiers, k: egui::Key| {
+        h.key_press_modifiers(m, k);
+        h.run_steps(2);
+    };
+    use egui::{Key, Modifiers};
+    assert_eq!(at(&h), Some((0, 0)));
+    press(&mut h, Modifiers::ALT, Key::ArrowRight);
+    assert_eq!(at(&h), Some((1, 0)), "Alt+Right goes to split 2");
+    press(&mut h, Modifiers::ALT, Key::ArrowRight);
+    assert_eq!(at(&h), Some((2, 0)));
+    press(&mut h, Modifiers::ALT, Key::ArrowLeft);
+    assert_eq!(at(&h), Some((1, 0)), "Alt+Left goes back one");
+    // Shift+Right still moves the selected split (the one jumped to) a second.
+    let before = h.state().editor.marks[1].frame;
+    press(&mut h, Modifiers::SHIFT, Key::ArrowRight);
+    assert_eq!(h.state().editor.marks[1].frame, before + 8000, "(the show is at 8 kHz)");
+    // Trimmed, the start is the trim, and the first stop.
+    let secs = |h: &Harness<'static, App>| h.state().editor.playhead() / 8000;
+    h.state_mut().editor.trim.start = 30 * 8000;
+    press(&mut h, Modifiers::COMMAND, Key::ArrowRight);
+    assert_eq!(secs(&h), 124 * 60, "Cmd+Right goes to the end");
+    press(&mut h, Modifiers::COMMAND, Key::ArrowLeft);
+    assert_eq!(secs(&h), 30, "Cmd+Left goes to the start trim");
+    press(&mut h, Modifiers::NONE, Key::End);
+    press(&mut h, Modifiers::NONE, Key::Home);
+    assert_eq!(secs(&h), 30, "Home goes to the start trim");
+    press(&mut h, Modifiers::NONE, Key::Home);
+    assert_eq!(secs(&h), 0, "Home again goes to the recording's start");
+    press(&mut h, Modifiers::ALT, Key::ArrowRight);
+    assert_eq!(secs(&h), 30, "the first track starts at the trim");
+    press(&mut h, Modifiers::ALT, Key::ArrowRight);
+    assert_eq!(at(&h), Some((1, 0)));
 }
 
 /// Deleting false splits leaves the names after them one split off:
@@ -1012,6 +1068,40 @@ fn docs_editor_pictures() {
     h.run();
     park(&mut h);
     picture(&mut h, "editor-recorder-marks.png", None);
+
+    // Trims and fades: the head and tail trimmed, the show's fades and
+    // each track's own, with the pointer on track 2's fade-in square.
+    let songs = [11, 8, 11];
+    let f = dir.path().join("fades.wav");
+    songs_wav(&f, 2, &songs);
+    let mut h = app();
+    h.set_size(egui::vec2(1360.0, 768.0));
+    open_in_editor(&mut h, &f);
+    let s = h.state_mut();
+    s.layout.set_open(&crate::panes::SPLITS, false);
+    let mut m = marks(&songs, &["One", "Two", "Three"]);
+    m[0].fade_out = 0.8;
+    m[1].fade_in = 1.0;
+    m[1].fade_out = 0.3;
+    m[2].fade_in = 0.5;
+    let split2 = m[1].frame;
+    s.editor.marks = m;
+    s.editor.trim.start = 44100 * 6 / 5;
+    s.editor.trim.end = Some(44100 * 29);
+    s.process.fade_in_on = true;
+    s.process.fade_in = 2.5;
+    s.process.fade_out_on = true;
+    s.process.fade_out = 3.0;
+    h.run();
+    click(&mut h, "Fit");
+    let at = h.state().editor.fade_in_square(split2 + 44100);
+    h.hover_at(at);
+    h.run_steps(5);
+    picture(
+        &mut h,
+        "editor-fades-and-trims.png",
+        Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1360.0, 512.0))),
+    );
 
     // Names from the setlist, and the split list on its own: sets from
     // the setlist (grey) and one picked by hand.
@@ -1651,4 +1741,43 @@ fn docs_progress_picture() {
         .unwrap();
     let _ = tx.send(());
     finish_job(&mut h);
+}
+
+/// Types `text` into the box to the right of `label`, one key at a time,
+/// as the keyboard sends it (a space is a Space key press and its text).
+fn type_beside(h: &mut Harness<'static, App>, label: &str, text: &str) {
+    let r = h.get_by_label(label).rect();
+    let at = egui::pos2(r.right() + 120.0, r.center().y);
+    h.drag_at(at);
+    h.run();
+    h.drop_at(at);
+    h.run();
+    for c in text.chars() {
+        if c == ' ' {
+            h.key_press(egui::Key::Space);
+        }
+        h.event(egui::Event::Text(c.to_string()));
+        h.run();
+    }
+}
+
+/// Spaces typed in Show info's boxes stay put, in the show's fields and in
+/// Edit profiles, where the text used to be trimmed after every key so a
+/// space at the end of a word vanished before the next word.
+#[test]
+fn show_info_boxes_take_spaces() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = app();
+    made_up_show(&mut h, dir.path());
+    h.state_mut().show.format_recorded.clear();
+    h.run();
+    type_beside(&mut h, "Recorded @", "WAV 24-bit 48 kHz");
+    assert_eq!(h.state().show.format_recorded, "WAV 24-bit 48 kHz");
+
+    click(&mut h, "Edit profiles");
+    type_beside(&mut h, "Taper (name or handle)", "Sam Okafor ");
+    assert_eq!(h.state().profile_edit.taper.as_deref(), Some("Sam Okafor "), "kept as typed");
+    type_beside(&mut h, "Folder tags (e.g. aud,schoeps)", "aud, schoeps");
+    assert_eq!(h.state().profile_edit.folder_tags, ["aud", "schoeps"]);
+    assert_eq!(h.state().profile_edit.tidied().taper.as_deref(), Some("Sam Okafor"), "tidied when saved");
 }
