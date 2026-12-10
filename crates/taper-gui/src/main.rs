@@ -449,6 +449,8 @@ struct App {
     layout: panes::Layout,
     /// Light, dark or the system's setting (see [`theme`]).
     appearance: theme::Appearance,
+    /// The editor's own settings, such as Return on stop (see [`editor::Prefs`]).
+    editor_prefs: editor::Prefs,
     /// Hides the mouse from egui while another app is in front, so no
     /// tooltips pop up behind it.
     background_pointer: help::BackgroundPointer,
@@ -543,6 +545,7 @@ impl App {
             open_section: None,
             layout: Default::default(),
             appearance: theme::Appearance::load(),
+            editor_prefs: editor::Prefs::load(),
             background_pointer: Default::default(),
             about: Default::default(),
         };

@@ -42,14 +42,55 @@ how far along it is.
 
 ## Playback {#playback}
 
-- **Play / Pause** (Space bar) plays from the playhead.
-- **Stop** stops and jumps back to where you started playing.
+- **Space bar** plays from the playhead, and stops when it's playing.
+- **Play / Pause** plays from the playhead, or pauses where you are.
+- **Stop** stops playing.
+- **Return on stop** (on unless you turn it off): stopping, with the Space
+  bar or the Stop button, puts the playhead back where you started playing,
+  so the next Space plays the same passage again, as in most recording
+  programs. Click in the waveform while it plays to start from somewhere
+  new. Turn it off to have the playhead stay where the audio stopped. The
+  setting is kept for next time, whatever project you open.
 - **Start** (Home key) goes back to the beginning. End jumps to the end.
 - Click in the waveform to move the playhead; the Left and Right arrow keys
-  nudge it.
+  nudge it. Drag it to [scrub](#scrubbing).
+- **Scrub** (on unless you turn it off): hear the audio while you drag the
+  playhead. See [Scrubbing](#scrubbing).
 
 The small strip above the waveform is an overview of the whole file; click
 it to jump anywhere.
+
+## Scrubbing {#scrubbing}
+
+Drag the playhead across the waveform and you hear the audio go by under
+it, the way you'd find a spot on a reel to reel by rocking the reels back
+and forth by hand. The sound follows your hand like tape: drag slowly and
+it plays slow and low, drag quickly and it plays fast and high, drag left
+and it plays backwards. Hold still and it slows to a stop and goes quiet,
+as tape would. Let go and the playhead stays where you dropped it; if it
+was playing when you grabbed it, it plays on from there.
+
+A few things to know:
+
+- The sound runs just behind the pointer (less than a tenth of a second at
+  normal speed) and smoothly speeds up and slows down, so a jerky hand
+  doesn't make it crackle.
+- It runs up to four times normal speed either way. Drag further than it
+  can keep up with (across a zoomed-out hour, say) and it fades out, jumps
+  to just behind the pointer and fades back in. Zoom in to scrub through a
+  passage in detail.
+- What you hear goes through the same chain as playing (the mixer, EQ,
+  plugins and level, with **Hear the processing** on), so plugins that add
+  delay add it to scrubbing too.
+- WAV, FLAC and ALAC files scrub smoothly anywhere. Shorten (SHN), APE,
+  TTA, WavPack and other formats can't jump straight to a spot, so far
+  into a long file, scrubbing backwards in one of them can stutter while
+  it reads its way there.
+- Dragging a split, a trim or a fade never scrubs; only the playhead does.
+
+Turn **Scrub** off (beside the transport) to have dragging move the
+playhead silently. The setting is kept for next time, whatever project you
+open.
 
 ## The layout {#layout}
 

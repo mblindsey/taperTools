@@ -13,7 +13,7 @@ These work when you're not typing in a box.
 
 | Key | Does |
 | --- | --- |
-| Space | Play / pause |
+| Space | Play / stop (with **Return on stop** on, the playhead goes back to where you started playing) |
 | S (or M) | Add a split at the playhead, also while playing |
 | P | Play from just before the selected split (or the suggested split you're on) |
 | Enter | Accept the suggested split you're on (Find gaps) |
@@ -28,4 +28,5 @@ These work when you're not typing in a box.
 | + or = | Zoom in |
 | - | Zoom out |
 | Mouse wheel | Zoom in and out |
+| Drag the playhead | Scrub: hear the audio follow the drag, at its speed and in its direction (with **Scrub** on) |
 | Double-click the waveform | Add a split (on a trim bracket or fade square: clear it) |
