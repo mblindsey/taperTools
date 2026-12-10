@@ -115,6 +115,7 @@ system warns you once:
 | Burn a CD | `taper burn CUE\|FILES [--drive D] [--speed X] [--write-offset N] [--blank\|--blank-full] [--simulate] [--no-verify] [--no-cd-text] [--dry-run] [--log FILE]` | Burns a show to an audio CD disc-at-once, exactly as its cue sheet lays it out: gaps (index 00) with their audio, hidden audio before track 1, `PREGAP`/`POSTGAP`, index points, pre-emphasis and copy flags, CD-Text; or files in order, gapless, with tracks off a sector boundary kept seamless. Write offset correction (found by the check), test write, CD-RW blanking. Then reads the disc back securely and compares the table of contents and every track's CRC with the show, in a log with a checksum. libburn on Linux, Disc Recording on macOS, IMAPI2 on Windows (no index 00 marks, CD-Text or test write there). See [the guide](https://mblindsey.github.io/taperTools/burn.html) |
 | Import from disc | `taper import [DISC] --to DIR [--list] [--show NAME] [--retries N]`, `taper import IMAGE.cue --to DIR [-f FORMAT]` | Copies the shows on a data disc (CD-R/RW, DVD±R/RW, BD-R of `.shn`, `.flac`, ... files) to DIR, re-reading spots that don't read and saving unreadable files only as `NAME.damaged`, then checks every copy against the show's `.md5`/`.ffp`/`.st5`/`.sfv` (case-insensitive names, shortened ISO 9660/Joliet names found by checksum and renamed back). Discs of a multi-disc set merge into one folder. Also writes out the tracks of an audio CD image (BIN/CUE) gaplessly. See [the guide](https://mblindsey.github.io/taperTools/import.html) |
 | Download from archive.org | `taper download ITEM --to DIR [--list] [--all]` | Downloads an archive.org item (identifier or link) into DIR/IDENTIFIER, the uploader's files only unless `--all`, checking each against archive.org's MD5 and size; a file that arrives damaged or stalls is tried again, and files already there and matching are kept, so a stopped download can be run again. See [the guide](https://mblindsey.github.io/taperTools/import.html#download-archive) |
+| Case inserts | `taper insert INFO.txt [-k cd,dvd,cassette,dat] [--picture FILE] [--picture2 FILE] [--paper letter\|a4] [-o FILE.pdf]` | Printable CD jewel case front inserts and tray cards, DVD case wraps and cassette and DAT J-cards, at their real sizes on plain paper with cut and fold lines, as a PDF: band, date, venue, the setlist (shrunk and put in columns to fit) and up to two pictures (phone photos turned upright). Also in the app under Tools. See [the guide](https://mblindsey.github.io/taperTools/inserts.html) |
 | Info file | `taper infofile FOLDER [--venue ... --city ...] [--checksums] [--write-tags]` | Etree-style .txt from tags, file names, lengths, your profile and the setlist and show notes (`--setlist-url LINK` to pick the page) |
 
 **32-bit float audio** (common from field recorders such as the Zoom F-series
@@ -263,7 +264,12 @@ Each comes with tags, an `.ffp` and a
 project file to open in the app; `--md5`, `--write-cue`, `--no-info`,
 `--no-tags` and `--no-project` change what goes with them, and `--force`
 replaces tracks already there. `--start` and `--end` trim the head and tail
-off the show.
+off the show. `--tracks 3,7` writes only those tracks, exactly as a whole
+render would (to redo a fixed song in the show's folder). Settings that don't apply to the format take no effect, as on
+the app's Render tab: MP3, Ogg and Opus get the audio at full precision (no
+`-b` or `--dither`), Opus always runs at 48 kHz (no `-r`), the `.ffp` is
+FLAC's alone, and SHN and TTA get no tags; `taper render` warns when one is
+given.
 
 ### Splitting a show into tracks (desktop app)
 
@@ -275,15 +281,18 @@ the right (number, set, start, length and title of each track, with a trash
 can to delete a split; the set column fills down, so one pick places a whole
 set). Drag the lines between the parts to resize them: the panes, the
 track controls' width, the overview strip's height and each lane's height
-(double-click a line to put it back). Scroll to zoom, scroll sideways (or
-drag the overview strip) to move, click to place the playhead and press Space to play. While it plays, the
+(double-click a line to put it back); squeezed, a mixer strip keeps its
+buttons and name in place and only its fader gets shorter, and nothing in
+the window is ever drawn over anything else. Scroll to zoom, scroll sideways (or
+drag the overview strip) to move, click to place the playhead and press Space to play; Space again stops and puts the playhead back where you started (turn off **Return on stop** to have it stay where it stopped). Drag the playhead to **scrub**: the audio follows your hand like tape on a reel to reel, slow and low or fast and high, backwards when you drag back (turn off **Scrub** to drag silently). While it plays, the
 mixer, every track's and the master's **FX chain** (VST3, CLAP and Audio Unit plugins, switched on
 and off live), stereo width, EQ and extra gain are heard live. **Recenter
 stereo** fixes a recording that leans to one side, live while it plays, with a
 gauge showing the lean.
 
 Press S (or double-click) to start a new track, drag a split to move it, and
-Delete to remove it. Splits snap to CD frames (1/75 s) by default. Drag the
+Delete to remove it (**Keep names in order** then moves the setlist names
+back down if the deleted split was a false one). Splits snap to CD frames (1/75 s) by default. Drag the
 brackets at the ends of the waveform (or press [ and ] at the playhead) to
 trim off the tape that ran before and after the show, and the small squares
 inside them, or beside a split, to fade the show or a single track in and
@@ -341,10 +350,13 @@ taper torrent create flac16 -t https://tracker.example/announce --private
    choice, under Theme) plus five retro themes after old taping gear and
    screens, and projects (`.ttproj`) that save the whole show. Files joins a
    recorder's 2 GB parts and handles polywavs; Render writes tracks, tags,
-   checksums, cue sheet and info file in one pass (also `taper render`);
+   checksums, cue sheet and info file in one pass (also `taper render`),
+   the info file saying what the show was recorded in (down to the poly
+   WAV's ISO tracks), the encoder settings and briefly what was done;
    Show info holds the tags, album art (drag and drop), profile and setlist;
    Tools has Convert, checksums, Fix SBEs, Edit tags, ReplayGain, resample,
-   rename, torrents, CD ripping and burning, import from disc and the shntool functions, and
+   rename, torrents, CD ripping and burning, import from disc, printable
+   case inserts and J-cards and the shntool functions, and
    adds right-click menus to Finder, Explorer and Linux file managers.
 5. **Waveform editor** (first version done): track lanes and a mixer dock,
    waveform with zoom, playback with the live mixer, EQ, FX chains (plugins

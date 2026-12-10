@@ -348,6 +348,10 @@ enum Cmd {
     /// Download a show from archive.org (an identifier or its link), checking every file against
     /// archive.org's MD5; files already there and matching are kept
     Download(DownloadArgs),
+    /// Make printable case inserts for a show as a PDF: CD front insert and tray card, DVD case
+    /// wrap, cassette and DAT J-cards, with the band, date, venue and setlist from an info file and
+    /// up to two pictures. Print at 100 % (actual size) and cut on the solid lines
+    Insert(InsertArgs),
     /// Show TaperTools' license and the notices of the code it includes
     Licenses,
 }
@@ -471,6 +475,7 @@ taper render show.ttproj -f mp3 -d ~/Music/mp3s --no-project\n  \
 taper render ZOOM0001.WAV ZOOM0001_002.WAV --at 4:12 9:30.500 --titles songs.txt --artist \"The Band\" --date 2024-05-04\n  \
 taper render SD_0001.wav --channels 7,8 --cue show.cue -b 16 --dither shaped\n  \
 taper render show.wav --at 4:12 9:30.500 --start 0:21.400 --end 118:02\n  \
+taper render show.ttproj --tracks 3,7 --force\n  \
 taper render show.ttproj --dry-run")]
 struct RenderArgs {
     /// A project file (.ttproj) saved by the app, or the recording's audio files in play order
@@ -575,9 +580,38 @@ struct RenderArgs {
     /// Replace files that already exist in the output folder
     #[arg(long)]
     force: bool,
+    /// Write only these tracks, e.g. 5 or 2,5-7 (count from 1), named, numbered and tagged as in
+    /// the whole show; the checksum files, cue sheet and info file cover the show's tracks in the folder
+    #[arg(short = 't', long)]
+    tracks: Option<TrackList>,
     /// Show what would be written, without writing anything
     #[arg(long)]
     dry_run: bool,
+}
+
+/// `taper render --tracks`: track numbers from 1, as 0-based indices.
+#[derive(Clone)]
+struct TrackList(Vec<usize>);
+
+impl std::str::FromStr for TrackList {
+    type Err = String;
+    fn from_str(s: &str) -> std::result::Result<Self, String> {
+        let mut out = Vec::new();
+        for part in s.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+            let (a, b) = part.split_once('-').unwrap_or((part, part));
+            let num = |v: &str| v.trim().parse::<usize>().map_err(|_| format!("bad track {part:?}"));
+            let (a, b) = (num(a)?, num(b)?);
+            // A show has at most 999 tracks (t001-t999).
+            if a == 0 || b < a || b > 999 {
+                return Err(format!("bad track range {part:?} (tracks count from 1)"));
+            }
+            out.extend((a..=b).map(|t| t - 1));
+        }
+        if out.is_empty() {
+            return Err("no tracks given".into());
+        }
+        Ok(TrackList(out))
+    }
 }
 
 #[derive(Subcommand)]
@@ -838,6 +872,41 @@ struct DownloadArgs {
     /// List the files and exit
     #[arg(long)]
     list: bool,
+}
+
+#[derive(Args)]
+struct InsertArgs {
+    /// The show's info file (.txt): its first lines are the band, date, venue and city, and its
+    /// track lines the setlist
+    info: PathBuf,
+    /// What to print, comma-separated: cd (front insert and tray card), cd-front, cd-tray, dvd,
+    /// cassette, dat
+    #[arg(short = 'k', long, value_delimiter = ',', default_value = "cd")]
+    kind: Vec<String>,
+    /// The front picture (album art or a show photo): JPEG, PNG or GIF
+    #[arg(long)]
+    picture: Option<PathBuf>,
+    /// A second picture, for the back (tray card, DVD back, J-card flap)
+    #[arg(long)]
+    picture2: Option<PathBuf>,
+    /// Paper size: letter or a4
+    #[arg(long, default_value = "letter")]
+    paper: String,
+    /// Use this band name instead of the info file's
+    #[arg(long)]
+    artist: Option<String>,
+    /// Use this date instead of the info file's
+    #[arg(long)]
+    date: Option<String>,
+    /// Use this venue instead of the info file's
+    #[arg(long)]
+    venue: Option<String>,
+    /// Use this city instead of the info file's
+    #[arg(long)]
+    city: Option<String>,
+    /// The PDF to write (default: the info file's name with -inserts.pdf)
+    #[arg(short = 'o', long)]
+    output: Option<PathBuf>,
 }
 
 #[derive(Args)]
@@ -1686,6 +1755,7 @@ fn run(cmd: Cmd) -> Result<bool> {
         Cmd::Burn(a) => burn_cmd(a),
         Cmd::Import(a) => import_cmd(a),
         Cmd::Download(a) => download_cmd(a),
+        Cmd::Insert(a) => insert_cmd(a),
     }
 }
 
@@ -1817,6 +1887,45 @@ fn download_cmd(a: DownloadArgs) -> Result<bool> {
         folder.display()
     );
     Ok(failed == 0)
+}
+
+fn insert_cmd(a: InsertArgs) -> Result<bool> {
+    use taper_core::inserts::{self, Content, Kind, Paper};
+    let mut kinds = Vec::new();
+    for k in &a.kind {
+        let Some(ks) = Kind::parse(k) else {
+            bail!("unknown insert {k:?}: use cd, cd-front, cd-tray, dvd, cassette or dat")
+        };
+        kinds.extend(ks);
+    }
+    let paper = match a.paper.trim().to_ascii_lowercase().as_str() {
+        "letter" | "us" => Paper::Letter,
+        "a4" => Paper::A4,
+        p => bail!("unknown paper {p:?}: use letter or a4"),
+    };
+    let text = std::fs::read(&a.info).map_err(|e| anyhow!("{}: {e}", a.info.display()))?;
+    let mut c = Content::from_info_file(&String::from_utf8_lossy(&text));
+    for (field, v) in [(&mut c.artist, a.artist), (&mut c.date, a.date), (&mut c.venue, a.venue), (&mut c.city, a.city)]
+    {
+        if let Some(v) = v {
+            *field = v;
+        }
+    }
+    if c.is_empty() {
+        bail!("{}: no band, date, venue or tracks found", a.info.display());
+    }
+    let load = |p: &Option<PathBuf>| p.as_deref().map(inserts::load_picture).transpose();
+    let (p1, p2) = (load(&a.picture)?, load(&a.picture2)?);
+    let pdf = inserts::make_pdf(&kinds, &c, [p1.as_ref(), p2.as_ref()], paper);
+    let out = a.output.unwrap_or_else(|| {
+        let stem = a.info.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "show".into());
+        a.info.with_file_name(format!("{stem}-inserts.pdf"))
+    });
+    std::fs::write(&out, pdf).map_err(|e| anyhow!("{}: {e}", out.display()))?;
+    let names: Vec<&str> = Kind::ALL.iter().filter(|k| kinds.contains(k)).map(|k| k.label()).collect();
+    println!("{}: {} ({} tracks)", out.display(), names.join(", "), c.tracks());
+    println!("Print at 100 % (actual size, not \"fit to page\"), cut on the solid lines, fold on the dashed ones.");
+    Ok(true)
 }
 
 fn integrate_cmd(c: IntegrateCmd) -> Result<bool> {
@@ -2935,6 +3044,34 @@ fn render_project(a: &RenderArgs) -> Result<taper_core::project::Project> {
     if let Some(name) = &a.profile {
         p.profile = Some(name.clone());
     }
+    // Options that don't apply to the format are kept in the project (for
+    // rendering it again in a format they apply to) but take no effect:
+    // say so when they were given here.
+    let format = p.render.output_format();
+    let mut unused = Vec::new();
+    if format.is_lossy() && a.bits.is_some() {
+        unused.push("-b");
+    }
+    if format.is_lossy() && a.dither.is_some() {
+        unused.push("--dither");
+    }
+    if !format.has_rate_choice() && a.rate.is_some() {
+        unused.push("-r (Opus always runs at 48 kHz)");
+    }
+    if format != OutputFormat::Flac && a.flac_level.is_some() {
+        unused.push("-l");
+    }
+    if format != OutputFormat::Mp3 && a.mp3.is_some() {
+        unused.push("--mp3");
+    }
+    if !unused.is_empty() {
+        eprintln!(
+            "warning: {} {} not apply to {}",
+            unused.join(", "),
+            if unused.len() == 1 { "does" } else { "do" },
+            format.label()
+        );
+    }
     Ok(p)
 }
 
@@ -2980,18 +3117,25 @@ fn render_cmd(a: RenderArgs) -> Result<bool> {
         for (i, (m, path)) in marks.iter().zip(p.track_paths(&folder)).enumerate() {
             let start = if i == 0 { m.frame.max(p.trim.start) } else { m.frame };
             let end = marks.get(i + 1).map_or(show_end, |n| n.frame);
+            let picked = a.tracks.as_ref().map_or(true, |t| t.0.contains(&i));
             println!(
                 "{:>9}  {:>9}  {}{}",
                 len(start),
                 len(end.saturating_sub(start)),
                 path.file_name().unwrap_or_default().to_string_lossy(),
-                if path.exists() && !p.render.overwrite { "  (already there: --force replaces it)" } else { "" }
+                if !picked {
+                    "  (not picked)"
+                } else if path.exists() && !p.render.overwrite {
+                    "  (already there: --force replaces it)"
+                } else {
+                    ""
+                }
             );
         }
         let r = &p.render;
         let mut also = Vec::new();
         for (on, what) in [
-            (r.tags, "tags"),
+            (r.tags && r.output_format().holds_tags(), "tags"),
             (r.ffp && r.output_format() == OutputFormat::Flac, ".ffp"),
             (r.md5, ".md5"),
             (r.cue, "cue sheet"),
@@ -3017,9 +3161,11 @@ fn render_cmd(a: RenderArgs) -> Result<bool> {
     let tracks = p.marks().len();
     let line = std::cell::RefCell::new(ProgressLine::new());
     let mut phase = None;
-    let rep = project::render(
+    let only = a.tracks.as_ref().map(|t| t.0.as_slice());
+    let rep = project::render_tracks(
         &p,
         profile.as_ref(),
+        only,
         |n| match n {
             Note::Step(m) => line.borrow_mut().note(&m),
             Note::Done(m) => {
@@ -3036,6 +3182,9 @@ fn render_cmd(a: RenderArgs) -> Result<bool> {
                 l.name(&match ph {
                     taper_core::render::Phase::Measuring => "Measuring levels (pass 1 of 2)".to_string(),
                     taper_core::render::Phase::Writing(i) => format!("Writing track {} of {tracks}", i + 1),
+                    taper_core::render::Phase::Passing(i) => {
+                        format!("Passing track {} of {tracks} (not picked)", i + 1)
+                    }
                 });
             }
             l.update(if rate > 0 { Unit::Frames(rate) } else { Unit::Steps }, done, total);

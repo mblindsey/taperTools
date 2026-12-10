@@ -41,7 +41,7 @@ fn modified(p: &Path) -> Option<SystemTime> {
 /// Open a file or folder with the system's own app: the default text editor
 /// for the sources file, the file manager for a folder. Windows' programs go
 /// by their full path (see `taper_core::util::windows_dir`).
-fn open_with_system(path: &Path, text_editor: bool) -> std::io::Result<()> {
+pub(crate) fn open_with_system(path: &Path, text_editor: bool) -> std::io::Result<()> {
     use std::process::Command;
     let mut c = if cfg!(target_os = "macos") {
         let mut c = Command::new("/usr/bin/open");
@@ -275,16 +275,11 @@ fn source_ui(ui: &mut egui::Ui, s: &mut UserSource, i: usize) -> bool {
             c
         }
         changed |= line(ui, "Name", "show.sources_add", &mut s.name, "Everyday Companion");
-        let mut artists = s.artists.join(", ");
         ui.label("Artists").help("show.sources_artists");
-        if ui
-            .add(egui::TextEdit::singleline(&mut artists).hint_text("empty: any artist").desired_width(420.0))
-            .help("show.sources_artists")
-            .changed()
-        {
-            s.artists = artists.split([',', ';']).map(str::trim).filter(|a| !a.is_empty()).map(String::from).collect();
-            changed = true;
-        }
+        let before = s.artists.clone();
+        crate::list_edit(ui, &format!("user-source-artists-{i}"), &mut s.artists, ", ", "empty: any artist", 420.0)
+            .help("show.sources_artists");
+        changed |= s.artists != before;
         ui.end_row();
         ui.label("Kind").help("show.sources_kind");
         egui::ComboBox::from_id_salt(("user-source-kind", i)).selected_text(kind_label(s.kind)).show_ui(ui, |ui| {

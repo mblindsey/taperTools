@@ -80,6 +80,8 @@ pub fn lit_button(ui: &mut egui::Ui, on: bool, text: &str, color: Color32, size:
         };
         p.text(rect.center(), Align2::CENTER_CENTER, text, FontId::proportional(12.0), text_color);
     }
+    // Named for screen readers (and the tests), as egui's own buttons are.
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), text));
     resp
 }
 
@@ -90,6 +92,7 @@ pub fn lit_toggle(ui: &mut egui::Ui, value: &mut bool, text: &str, color: Color3
         *value = !*value;
         resp.mark_changed();
     }
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), *value, text));
     resp
 }
 
@@ -322,6 +325,12 @@ pub fn lane_header(
     painter.rect_filled(Rect::from_min_size(rect.min, Vec2::new(5.0, rect.height())), 0.0, track_color(index));
     painter.line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, desk().gray(18)));
     let inner = Rect::from_min_max(rect.min + Vec2::new(10.0, 4.0), rect.max - Vec2::new(6.0, 4.0));
+    if inner.height() < 16.0 {
+        // Too short for a row of controls (a window too small for every
+        // lane's smallest height): the colour stripe alone, rather than
+        // controls cut in half.
+        return act;
+    }
     let mut child =
         ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(egui::Align::Min)));
     // The header is as wide and tall as the user made it: what doesn't fit
@@ -367,8 +376,69 @@ pub fn lane_header(
     act
 }
 
+/// Gap between the parts of a strip.
+const GAP: f32 = 3.0;
+/// Height of a strip's name plate at its foot.
+const FOOT_H: f32 = 18.0;
+/// Room above a strip's controls and below them, over its name plate.
+const PAD_TOP: f32 = 4.0;
+/// A track strip's parts above its fader: pan knob, pan readout, FX row.
+const KNOB: f32 = 26.0;
+const PAN_TEXT_H: f32 = 12.0;
+const ROW_H: f32 = 20.0;
+/// A track strip's parts below its fader: level readout, M/S/Ø.
+const READOUT_H: f32 = 18.0;
+const MSP_H: f32 = 18.0;
+
+/// The fixed parts of a track strip, top to bottom, without its fader.
+const TRACK_FIXED_H: f32 =
+    PAD_TOP + KNOB + GAP + PAN_TEXT_H + GAP + ROW_H + GAP + GAP + READOUT_H + GAP + MSP_H + GAP + FOOT_H;
+/// The fixed parts of the master strip: its two rows of buttons and its
+/// name plate.
+const MASTER_FIXED_H: f32 = PAD_TOP + ROW_H + GAP + ROW_H + GAP + 4.0 + GAP + FOOT_H;
+
+/// The shortest a strip can be: every button, readout and name keeps its
+/// size and place, and only the fader and meter get shorter, down to the
+/// shortest meter. The dock is never smaller than this; when the window
+/// leaves it less room, the strips keep this height and the dock scrolls,
+/// as a mixing desk program's mixer does, rather than the parts sliding
+/// over each other.
+pub const STRIP_MIN_H: f32 = {
+    let track = TRACK_FIXED_H + crate::editor::meter::TrackMeter::MIN_H;
+    let master = MASTER_FIXED_H + crate::editor::meter::Meter::VERTICAL_MIN_H;
+    if track > master {
+        track
+    } else {
+        master
+    }
+};
+
+/// A strip's name plate, painted at the foot of `rect`: `name` shortened
+/// with "…" when it's wider than the strip, the whole name on hover.
+fn name_plate(ui: &mut egui::Ui, rect: Rect, name: &str, fill: Color32, ink: Color32) -> egui::Response {
+    let foot = Rect::from_min_max(Pos2::new(rect.left(), rect.bottom() - FOOT_H), rect.max);
+    ui.painter_at(rect).rect_filled(foot, 3.0, fill);
+    let mut plate = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(foot.shrink2(Vec2::new(4.0, 0.0)))
+            .layout(egui::Layout::centered_and_justified(egui::Direction::TopDown)),
+    );
+    plate.shrink_clip_rect(foot);
+    plate.add(
+        egui::Label::new(egui::RichText::new(name).font(FontId::proportional(11.0)).color(ink))
+            .truncate()
+            .selectable(false),
+    )
+}
+
 /// One track's strip in the mixer dock: name, pan, FX, fader beside the
 /// meter, level readout, and mute/solo/polarity.
+///
+/// The strip is `height` tall (at least [`STRIP_MIN_H`]). Its parts are
+/// laid out from both ends, like a hardware channel strip: pan and FX at
+/// the top, then the level readout, M/S/Ø and the name plate fixed at the
+/// foot; the fader and meter take what's between, so a shorter dock makes
+/// only them shorter and nothing ever covers the name.
 #[allow(clippy::too_many_arguments)]
 pub fn track_strip(
     ui: &mut egui::Ui,
@@ -381,45 +451,61 @@ pub fn track_strip(
     height: f32,
 ) -> StripAction {
     let mut act = StripAction::default();
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(STRIP_W, height), Sense::hover());
-    let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 3.0, desk().gray(PANEL));
-    let foot = Rect::from_min_max(Pos2::new(rect.left(), rect.bottom() - 18.0), rect.max);
-    painter.rect_filled(foot, 3.0, track_color(index).gamma_multiply(0.75));
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(STRIP_W, height.max(STRIP_MIN_H)), Sense::hover());
+    ui.painter_at(rect).rect_filled(rect, 3.0, desk().gray(PANEL));
     let name = if label.is_empty() { format!("Ch {}", t.channel + 1) } else { label.to_string() };
-    painter.text(
-        foot.center(),
-        Align2::CENTER_CENTER,
-        format!("{} {name}", t.channel + 1),
-        FontId::proportional(11.0),
+    name_plate(
+        ui,
+        rect,
+        &format!("{} {name}", t.channel + 1),
+        track_color(index).gamma_multiply(0.75),
         Color32::from_gray(15),
+    )
+    .help("mixer.track_name");
+    let inner = Rect::from_min_max(
+        rect.min + Vec2::new(4.0, PAD_TOP),
+        Pos2::new(rect.right() - 4.0, rect.bottom() - FOOT_H - GAP),
     );
-    let inner = Rect::from_min_max(rect.min + Vec2::new(4.0, 4.0), Pos2::new(rect.right() - 4.0, foot.top() - 3.0));
+    let foot_controls =
+        Rect::from_min_max(Pos2::new(inner.left(), inner.bottom() - READOUT_H - GAP - MSP_H), inner.max);
+    let upper = Rect::from_min_max(inner.min, Pos2::new(inner.right(), foot_controls.top() - GAP));
+
+    // Pan and FX at the top, the fader and meter filling the rest.
     let mut child =
-        ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(egui::Align::Center)));
-    let ui = &mut child;
-    ui.spacing_mut().item_spacing = Vec2::new(3.0, 3.0);
+        ui.new_child(egui::UiBuilder::new().max_rect(upper).layout(egui::Layout::top_down(egui::Align::Center)));
+    child.shrink_clip_rect(upper);
+    let ui_top = &mut child;
+    ui_top.spacing_mut().item_spacing = Vec2::new(GAP, GAP);
     let mut pan = t.pan.unwrap_or_else(|| Mixer::default_pan(t.channel, total));
-    let r = pan_knob(ui, &mut pan, 26.0).help("process.pan");
+    let r = pan_knob(ui_top, &mut pan, KNOB).help("process.pan");
     if r.changed() {
         t.pan = Some(pan);
     }
     act.take(&r);
-    ui.label(egui::RichText::new(pan_text(pan)).monospace().small());
-    ui.horizontal(|ui| {
+    ui_top.add_sized(
+        [upper.width(), PAN_TEXT_H],
+        egui::Label::new(egui::RichText::new(pan_text(pan)).monospace().small()).selectable(false),
+    );
+    ui_top.horizontal(|ui| {
         ui.add_space(1.0);
         fx_buttons(ui, t, fx_open, &mut act, inner.width() - 26.0);
     });
-    // Fader and meter side by side, filling what's left above the buttons.
-    let below = 20.0 + 20.0 + 8.0;
-    let fh = (ui.available_height() - below).max(60.0);
-    ui.horizontal(|ui| {
+    let fh = ui_top.available_height().max(crate::editor::meter::TrackMeter::MIN_H);
+    ui_top.horizontal(|ui| {
         let r = fader(ui, &mut t.gain_db, Vec2::new(30.0, fh)).help("mixer.fader");
         act.take(&r);
         meter.show(ui, fh);
     });
-    let r = ui
-        .add(
+
+    // Level readout and M/S/Ø, fixed just above the name plate.
+    let mut child = ui
+        .new_child(egui::UiBuilder::new().max_rect(foot_controls).layout(egui::Layout::top_down(egui::Align::Center)));
+    child.shrink_clip_rect(foot_controls);
+    let ui_foot = &mut child;
+    ui_foot.spacing_mut().item_spacing = Vec2::new(GAP, GAP);
+    let r = ui_foot
+        .add_sized(
+            [inner.width() - 12.0, READOUT_H],
             egui::DragValue::new(&mut t.gain_db)
                 .range(FADER_MIN..=FADER_MAX)
                 .speed(0.1)
@@ -427,9 +513,9 @@ pub fn track_strip(
         )
         .help("process.gain");
     act.take(&r);
-    ui.horizontal(|ui| {
+    ui_foot.horizontal(|ui| {
         ui.add_space(2.0);
-        msp_buttons(ui, t, &mut act, Vec2::new(20.0, 18.0));
+        msp_buttons(ui, t, &mut act, Vec2::new(20.0, MSP_H));
     });
     act
 }
@@ -444,7 +530,8 @@ pub struct MasterStrip<'a> {
 }
 
 /// The master strip: the output's level, mono switch, FX chain and the
-/// stereo meter with clip lights.
+/// stereo meter with clip lights. Like [`track_strip`], it's at least
+/// [`STRIP_MIN_H`] tall and only its fader and meter shrink.
 pub fn master_strip(
     ui: &mut egui::Ui,
     m: MasterStrip<'_>,
@@ -452,24 +539,25 @@ pub fn master_strip(
     height: f32,
 ) -> StripAction {
     let mut act = StripAction::default();
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(MASTER_W, height), Sense::hover());
-    let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 3.0, desk().gray(44));
-    let foot = Rect::from_min_max(Pos2::new(rect.left(), rect.bottom() - 18.0), rect.max);
-    painter.rect_filled(foot, 3.0, desk().gray(70));
-    painter.text(foot.center(), Align2::CENTER_CENTER, "MASTER", FontId::proportional(11.0), desk().gray(230));
-    let inner = Rect::from_min_max(rect.min + Vec2::new(4.0, 4.0), Pos2::new(rect.right() - 4.0, foot.top() - 3.0));
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(MASTER_W, height.max(STRIP_MIN_H)), Sense::hover());
+    ui.painter_at(rect).rect_filled(rect, 3.0, desk().gray(44));
+    name_plate(ui, rect, "MASTER", desk().gray(70), desk().gray(230));
+    let inner = Rect::from_min_max(
+        rect.min + Vec2::new(4.0, PAD_TOP),
+        Pos2::new(rect.right() - 4.0, rect.bottom() - FOOT_H - GAP),
+    );
     let mut child =
         ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(egui::Align::Center)));
+    child.shrink_clip_rect(inner);
     let ui = &mut child;
-    ui.spacing_mut().item_spacing = Vec2::new(3.0, 3.0);
+    ui.spacing_mut().item_spacing = Vec2::new(GAP, GAP);
     ui.horizontal(|ui| {
         ui.add_space(4.0);
-        let r = lit_toggle(ui, m.mono, "Mono", INVERT_ON, Vec2::new(44.0, 20.0)).help("process.mono");
+        let r = lit_toggle(ui, m.mono, "Mono", INVERT_ON, Vec2::new(44.0, ROW_H)).help("process.mono");
         act.take(&r);
         let lit = m.fx_open || (m.fx_count > 0 && *m.fx_on);
         let label = if m.fx_count > 0 { format!("FX {}", m.fx_count) } else { "FX".into() };
-        if lit_button(ui, lit, &label, desk().accent, Vec2::new(32.0, 20.0)).help("mixer.master_fx").clicked() {
+        if lit_button(ui, lit, &label, desk().accent, Vec2::new(32.0, ROW_H)).help("mixer.master_fx").clicked() {
             act.open_fx = true;
         }
     });
@@ -478,7 +566,8 @@ pub fn master_strip(
         let r = power_toggle(ui, m.fx_on, Vec2::new(20.0, 20.0)).help("mixer.fx_power");
         act.take(&r);
         let r = ui
-            .add(
+            .add_sized(
+                [60.0, ROW_H],
                 egui::DragValue::new(m.gain_db)
                     .range(-24.0..=24.0)
                     .speed(0.1)
@@ -487,7 +576,7 @@ pub fn master_strip(
             .help("mixer.master_gain");
         act.take(&r);
     });
-    let fh = (ui.available_height() - 4.0).max(60.0);
+    let fh = (ui.available_height() - 4.0).max(crate::editor::meter::Meter::VERTICAL_MIN_H);
     ui.horizontal(|ui| {
         let r = fader(ui, m.gain_db, Vec2::new(30.0, fh)).help("mixer.master_gain");
         act.take(&r);

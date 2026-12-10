@@ -237,6 +237,9 @@ fn paint_vscale(painter: &egui::Painter, x: f32, top: f32, bottom: f32, align: A
 }
 
 impl Meter {
+    /// The shortest [`Meter::show_vertical`] draws.
+    pub const VERTICAL_MIN_H: f32 = 80.0;
+
     /// The two bars standing up, for the master strip: peak numbers on top,
     /// clip lights below. Clicking a number or light resets them.
     pub fn show_vertical(&mut self, ui: &mut egui::Ui, height: f32) {
@@ -244,7 +247,7 @@ impl Meter {
         let scale_w = 14.0;
         let num_h = 12.0;
         let led_h = 11.0;
-        let size = Vec2::new(bar_w * 2.0 + 6.0 + scale_w * 2.0, height.max(80.0));
+        let size = Vec2::new(bar_w * 2.0 + 6.0 + scale_w * 2.0, height.max(Self::VERTICAL_MIN_H));
         let (rect, resp) = ui.allocate_exact_size(size, Sense::hover());
         let painter = ui.painter_at(rect);
         let top = rect.top() + num_h + 2.0;
@@ -326,10 +329,13 @@ impl TrackMeter {
         self.level > FLOOR_DB || self.hold > FLOOR_DB
     }
 
+    /// The shortest [`TrackMeter::show`] draws.
+    pub const MIN_H: f32 = 60.0;
+
     pub fn show(&mut self, ui: &mut egui::Ui, height: f32) -> egui::Response {
         let bar_w = 8.0;
         let led_h = 8.0;
-        let (rect, resp) = ui.allocate_exact_size(Vec2::new(bar_w + 12.0, height.max(60.0)), Sense::click());
+        let (rect, resp) = ui.allocate_exact_size(Vec2::new(bar_w + 12.0, height.max(Self::MIN_H)), Sense::click());
         let painter = ui.painter_at(rect);
         let bar = Rect::from_min_max(
             Pos2::new(rect.left(), rect.top() + led_h + 2.0),

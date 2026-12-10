@@ -12,6 +12,7 @@ use taper_core::ops::OutputSpec;
 use taper_core::OutputFormat;
 
 use crate::help::HelpExt;
+use crate::pick::FilterExt;
 use crate::{App, Msg};
 
 /// The section's state.
@@ -105,7 +106,7 @@ impl App {
                 chosen = dlg.pick_folder();
             }
             if ui.button("CD image (.cue)…").help("import.image").clicked() {
-                chosen = rfd::FileDialog::new().add_filter("Cue sheet", &["cue"]).pick_file();
+                chosen = rfd::FileDialog::new().filter("Cue sheet", &["cue"]).pick_file();
             }
             if ui.button("Look again").help("import.source").clicked() {
                 self.dimport.discs = Some(discimport::data_discs());

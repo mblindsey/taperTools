@@ -28,6 +28,29 @@ The top of the tab says which files make up the recording, how many tracks
 your splits make, and what processing is on. If something's wrong, fix it
 in the Editor (or on the Files tab) and come back.
 
+### All tracks, or only the ones you pick {#pick-tracks}
+
+**Render** picks **All tracks** (the usual) or **Only the tracks I pick**.
+With the second, the show's tracks are listed with their number, title,
+length, set and file name: tick the ones to render, or use **All** and
+**None**. Say you fixed a split or a fade on two songs: pick those two and
+render them again into the show's folder, with **Replace files already
+there** ticked, instead of rendering the whole show.
+
+![Only the tracks I pick: Night Ferry and Barn Owl ticked out of 11](images/render-pick.png)
+
+A picked track comes out exactly as it does from a whole render: it keeps
+its name, number and tags (track 7 of 11 stays `t07`, "7 of 11"), and gets
+the same level, plugin and EQ processing and dither, because Render still
+goes through the tracks before it (the progress window says *Passing track
+… (not picked)*) without writing them. The `.ffp`, `.md5`, cue sheet and
+info file list every track of the show in the folder, the picked ones and
+those already there, so they stay up to date. The pick isn't saved in the
+project: a project opened later renders the whole show.
+
+`taper render show.ttproj --tracks 3,7 --force` does the same from the
+command line.
+
 ## File format {#format}
 
 Usually **FLAC**: lossless, about half the size of WAV, and what trading
@@ -41,19 +64,54 @@ are the other lossless formats; MP3, Ogg Vorbis and Opus are lossy, for listenin
 To make MP3s later from FLACs you've already rendered, use
 [Convert](convert.md) on the Tools tab.
 
+### Only what applies to the format {#format-settings}
+
+The tab shows only the settings and boxes that apply to the format you
+pick, and the rest take no effect:
+
+| Setting | Shown for |
+| --- | --- |
+| FLAC level, **.ffp** | FLAC |
+| MP3 mode, Vorbis quality, Opus kbps | MP3, OGG, OPUS (each its own) |
+| [Bit depth](#bit-depth), [Dither](#dither) | the lossless formats |
+| [Sample rate](#sample-rate) | every format but Opus |
+| **Write tags from Show info** | every format but SHN and TTA |
+| **Keep recorder metadata (BWF)** | WAV |
+
+A hidden setting keeps its value: render a show to FLAC with an `.ffp`,
+switch to MP3 and there's no `.ffp` box (and none is written), switch back
+and it's ticked again, as is the bit depth and dither you chose.
+
+![The Render tab set to MP3: no bit depth, dither or .ffp](images/render-tab-mp3.png)
+
 ## Bit depth {#bit-depth}
 
 How many bits each sample uses, which sets how quiet the quietest detail can
 be. **16-bit** is CD quality, **24-bit** is what most recorders use,
 **32-bit integer** is 32-bit whole numbers and **32-bit float** is 32-bit
-floating point (WAV, AIFF and WavPack only). **as recorded** keeps the recording's own. See
+floating point. **as recorded** keeps the recording's own. Each format
+lists only the depths it can hold:
+
+| Format | Bit depths |
+| --- | --- |
+| WAV, AIFF, WavPack | 16, 24, 32-bit integer, 32-bit float |
+| FLAC, ALAC | 16, 24, 32-bit integer |
+| APE, TTA | 16, 24 |
+| SHN | 16 |
+
+When the recording's own depth doesn't fit the format (a 24-bit recording
+as SHN, say), a red line above the button asks you to pick one that does.
+MP3, Ogg Vorbis and Opus have no bit depth: their encoders take the
+processed audio at full precision (32-bit float), so nothing is rounded
+off, or dithered, before encoding. See
 [bit depth](glossary.md#bit-depth).
 
 ## Sample rate {#sample-rate}
 
 Samples per second. **44100 Hz** is CD, **48000 Hz** is video and most
 recorders, and 88.2, 96 kHz and up are "high resolution". **same** keeps the
-recording's own. Choose 44100 Hz for CD. See
+recording's own. Choose 44100 Hz for CD. Opus has no choice: it always
+encodes at 48 kHz, from the recording's own rate. See
 [sample rate](glossary.md#sample-rate).
 
 ## Dither {#dither}
@@ -69,7 +127,8 @@ hiss you'll almost never notice.
 - **rpdf**: a lighter, older kind. Rarely the best choice.
 - **none**: plain rounding. Only for special cases.
 
-Dither is only used when going to fewer bits (16 or 24).
+Dither is only used when going to fewer bits (16 or 24), and only for the
+lossless formats: MP3, Ogg Vorbis and Opus round nothing off.
 
 ## CD audio {#cd-audio}
 
@@ -173,12 +232,12 @@ footnote marks typed in the info file
 are filled from your [profile](profiles.md). Tags, album art included, are
 written for FLAC, WAV, AIFF, APE, WavPack, ALAC, MP3, Ogg and Opus files
 ([where the art goes in each](tags.md#album-art-formats)); SHN and TTA
-can't hold them.
+can't hold them, so the box isn't shown for them.
 
 ## Checksums {#checksums}
 
 - **.ffp**: a FLAC fingerprint of each track's *audio*, as etree and the
-  Live Music Archive expect. FLAC only.
+  Live Music Archive expect. FLAC only: the box is shown only for FLAC.
 - **.md5**: a checksum of each *whole file*, so people can check their
   download.
 

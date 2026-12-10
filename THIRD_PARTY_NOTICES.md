@@ -130,6 +130,17 @@ The desktop app's user interface (egui) embeds these fonts:
 | Noto Emoji | SIL Open Font License 1.1 | [licenses/egui-fonts-OFL.txt](licenses/egui-fonts-OFL.txt) |
 | emoji-icon-font, and the egui-icons subset of it | MIT, © 2014 John Slegers | [licenses/egui-fonts-emoji-icon-font-mit-license.txt](licenses/egui-fonts-emoji-icon-font-mit-license.txt), [licenses/egui-fonts-egui-icons.txt](licenses/egui-fonts-egui-icons.txt) |
 
+## Font metrics for printed inserts
+
+The PDFs of case inserts (Tools › Print case inserts, `taper insert`) name
+PDF's built-in Helvetica faces without embedding any font. To measure text,
+`crates/taper-core/src/inserts/metrics.rs` holds the character widths of
+Helvetica and Helvetica-Bold from Adobe's Core 14 AFM font metrics files,
+© 1985-1997 Adobe Systems Incorporated, which "may be used, copied, and
+distributed for any purpose and without charge, with or without
+modification". Only the widths are used, rearranged as tables by WinAnsi
+code; the AFM files themselves are not included.
+
 ## Screenshots in the guide
 
 `docs/src/images/plugin-window-linux.png` shows the window of the Dragonfly

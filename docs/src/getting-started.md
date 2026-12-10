@@ -119,7 +119,10 @@ to suit you, and so are the parts of the Editor's track lanes. They all work the
   Editor) to open it again.
 - A pane never takes the room the rest of the window needs. In a small
   window the panes give up room first, and what's inside them wraps or
-  scrolls instead of being cut off.
+  scrolls instead of being cut off. Nothing is ever drawn over anything
+  else: in a narrow window **Open project…**, **Save project**, **Theme**
+  and **Help** move to a row of their own under the tabs, and long names
+  are shortened with "…" (point at one to see all of it).
 - **Right-click Processing, Mixer, Split list or Log** in the Editor's
   **Show:** row and choose **Reset layout** to put every pane, divider and
   track lane back to its starting size, every pane open, and the window back
