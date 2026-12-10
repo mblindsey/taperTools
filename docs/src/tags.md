@@ -39,7 +39,8 @@ titles from the set list.
 These are the fields traders use to describe a recording:
 
 - **Venue**: where the show was.
-- **Location**: city and state or country.
+- **Location**: the city with its state or province (US and Canada) or
+  its country, as archive.org writes it: `Ithaca, NY`, `London, England`.
 - **Source**: the recording chain, from microphones to recorder, for example
   `Schoeps MK4 (ORTF, DFC) > Sonosax SX-M2 > Sound Devices 722`.
   Abbreviations you'll see: **AUD** (microphones in the audience),

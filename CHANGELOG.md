@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Show info: fixes
+- Spaces typed in **Edit profiles** (Taper, Source, Lineage, Transfer by,
+  Notes and the rest) no longer vanish: each box trimmed its text after
+  every key, so "Sam Okafor" came out "SamOkafor". The same went for a
+  profile's folder tags and the Artists of your own setlist sources. The
+  text is now kept as typed, and tidied when the profile is saved.
+- **City** follows archive.org's Live Music Archive form: `City, ST` in
+  the US and Canada (`Ithaca, NY`, `Toronto, ON`), `City, Country`
+  elsewhere (`London, England`). Typed another way (`Ithaca, New York`,
+  `Toronto, Ontario, Canada`), a button under the box offers that form,
+  and a city with no state or country gets a reminder.
+- The album art picker (Show info and Edit tags) takes `.jpeg` pictures
+  on macOS, and every file picker now finds files whose extension is in
+  capitals (`COVER.JPG`, `SHOW.CUE`) on Linux.
+
 ### Editor: Space goes back to where you started
 - The Space bar is now play / stop, as in most recording programs: stopping
   puts the playhead back where you started playing, so the next Space plays

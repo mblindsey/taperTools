@@ -20,6 +20,7 @@ mod player;
 mod prefs;
 mod source;
 
+use crate::pick::FilterExt;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{channel, Receiver};
 
@@ -1273,7 +1274,7 @@ impl App {
                 }
             }
             if ui.button("Open…").help("editor.open").clicked() {
-                if let Some(v) = rfd::FileDialog::new().add_filter("Audio", AUDIO_EXTENSIONS).pick_files() {
+                if let Some(v) = rfd::FileDialog::new().filter("Audio", AUDIO_EXTENSIONS).pick_files() {
                     let mut v = v;
                     natural_sort_paths(&mut v);
                     new_rec = Some(Recording { layout: taper_core::layout::group_parts(&v), channels: None });
@@ -1650,7 +1651,7 @@ impl App {
             ui.separator();
             if ui.button("Import cue…").help("editor.import_cue").clicked() {
                 let dir = ed.rec.first().and_then(|p| p.parent().map(Path::to_path_buf));
-                let mut d = rfd::FileDialog::new().add_filter("Cue sheet", &["cue"]);
+                let mut d = rfd::FileDialog::new().filter("Cue sheet", &["cue"]);
                 if let Some(dir) = dir {
                     d = d.set_directory(dir);
                 }
@@ -1666,7 +1667,7 @@ impl App {
                 .clicked()
             {
                 if let Some((sheet, name)) = ed.cue_sheet(&show.album_title().unwrap_or_default(), &show.artist) {
-                    let mut d = rfd::FileDialog::new().add_filter("Cue sheet", &["cue"]).set_file_name(format!(
+                    let mut d = rfd::FileDialog::new().filter("Cue sheet", &["cue"]).set_file_name(format!(
                         "{}.cue",
                         Path::new(&name).file_stem().unwrap_or_default().to_string_lossy()
                     ));
