@@ -59,6 +59,19 @@ Section" (`tsupload.pdf` in archive.org's `lmaupload` item).
 - An item that went up without the `taperssection` subject can't be moved
   by the LMA's admins: **Update details on archive.org** now adds it,
   keeping the item's other subjects.
+- Matched against an item uploaded by hand through archive.org's own
+  uploader: the Taper's Section's only subject is now `taperssection`
+  (no `Live concert`), and its identifier must be etree style, the band's
+  abbreviation then the show date (`wgb2026-12-09`), as the guide asks:
+  it can't change later.
+- The LMA's band checks no longer apply to the Taper's Section: no **Find
+  the band**, it doesn't matter whether the band has an LMA collection,
+  and the taping policy link is optional (the uploader still confirms the
+  band is taper-friendly).
+- New: **More subjects** on the Upload tab adds your own subjects
+  (topics), separated by semicolons as on archive.org's form (`Team
+  Kansasouri; bluegrass`), to LMA and Taper's Section uploads alike, and
+  is kept for the next show.
 - New: **Open archive.org's uploader** (Taper's Section only) opens
   archive.org's own web uploader, the way the guide uploads, with the
   identifier, title, creator, date, subjects and details filled in, so a

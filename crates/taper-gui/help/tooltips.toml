@@ -1014,7 +1014,7 @@ tip = "Remove the saved archive.org keys from the system keychain and clear them
 doc = "upload.md#archive-keys"
 
 [upload.band]
-tip = "Look the band up on the Live Music Archive. LMA uploads need the band's LMA collection (the band gave the archive permission) and show its policy notes; Taper's Section uploads need the band to have none. Also finds the band's usual abbreviation."
+tip = "Look the band up on the Live Music Archive. LMA uploads need the band's LMA collection (the band gave the archive permission) and show its policy notes. Also finds the band's usual abbreviation. Taper's Section uploads don't use it."
 doc = "upload.md#band-collection"
 
 [upload.collection]
@@ -1072,8 +1072,14 @@ tip = "The band's permission and limits, from the Rights section of its LMA coll
 doc = "upload.md#policy-notes"
 
 [upload.policy_url]
-tip = "A link to the band's taping and sharing policy (its site, or a post saying so). The Taper's Section only takes taper-friendly bands; the link goes in the item's notes for the LMA's admins."
+tip = "A link to the band's taping and sharing policy (its site, or a post saying so). Optional. The Taper's Section only takes taper-friendly bands; the link goes in the item's notes for the LMA's admins."
 doc = "upload.md#tapers-section"
+
+[upload.subjects]
+tip = """More subjects (tags) for the item, separated by semicolons as on archive.org's form: Team Kansasouri; bluegrass.
+They go after the subject TaperTools always sends: taperssection (Taper's Section) or Live concert (LMA). Kept for
+the next show."""
+doc = "upload.md#identifier"
 
 [upload.web_uploader]
 tip = """Taper's Section only: opens archive.org's own uploader in your browser (the green Upload Files button the

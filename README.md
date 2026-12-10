@@ -375,11 +375,13 @@ taper torrent create flac16 -t https://tracker.example/announce --private
 6. **Archive.org upload** (done): uploads to the Live Music Archive and to
    its Taper's Section (taper-friendly bands without an LMA collection),
    with pre-upload checks (identifier free, no lossy files, the band's LMA
-   collection or its absence, FLAC/WAV/AIFF and an info file for the
-   Taper's Section, tagged tracks), long descriptions written once the
-   files are in, a forgotten `taperssection` subject added afterwards,
-   archive.org's own web uploader opened with the details filled in,
-   plus copying to a NAS or cloud-synced folder and torrents. Uploaders read the LMA's rules before their first upload; the
+   collection for the LMA; FLAC/WAV/AIFF, an info file and an etree-style
+   identifier for the Taper's Section; tagged tracks), your own extra
+   subjects, long descriptions written once the files are in, a forgotten
+   `taperssection` subject added afterwards, archive.org's own web
+   uploader opened with the details filled in, plus copying to a NAS or
+   cloud-synced folder and torrents. Uploaders read the LMA's rules
+   before their first upload; the
    band's policy notes are shown and their flags enforced (no soundboards,
    limited dates, approval first), banned sources such as nugs or stream
    rips are refused (words that can mean either, such as iTunes, are asked

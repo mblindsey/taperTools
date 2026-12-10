@@ -214,6 +214,7 @@ impl App {
             info_text,
             rights,
             policy_url: self.upload.policy_url.trim().to_string(),
+            extra_subjects: self.store.upload_subjects.clone(),
             same_show: match self.same_show_now() {
                 Some(Ok(list)) => list.clone(),
                 _ => Vec::new(),
@@ -371,14 +372,16 @@ impl App {
     /// the show has a date.
     pub(crate) fn same_show_key(&self) -> Option<SameShowKey> {
         let band = self.show.artist.trim().to_string();
-        let (checked_for, check) = &self.upload.lma_check;
-        if *checked_for != band {
+        if band.is_empty() {
             return None;
         }
+        let (checked_for, check) = &self.upload.lma_check;
         let date = self.show.info(self.current_profile(), &[], Default::default()).date?;
+        // The Taper's Section doesn't depend on the band's LMA collection:
+        // its recordings are looked for by band and date.
         let collection = match (self.upload.destination, check) {
-            (Destination::Lma, LmaCheck::OnLma(c)) if *c == self.upload.collection => c.clone(),
-            (Destination::TapersSection, LmaCheck::NotOnLma) => String::new(),
+            (Destination::TapersSection, _) => String::new(),
+            (Destination::Lma, LmaCheck::OnLma(c)) if *c == self.upload.collection && *checked_for == band => c.clone(),
             _ => return None,
         };
         Some((self.upload.destination, collection, band, date.long()))
@@ -532,18 +535,17 @@ impl App {
         }
 
         ui.separator();
-        help::section(
-            ui,
-            if ts { "Check the band isn't on the Live Music Archive" } else { "The band on the Live Music Archive" },
-            "upload.band",
-        );
+        help::section(ui, if ts { "The band" } else { "The band on the Live Music Archive" }, "upload.band");
         ui.horizontal(|ui| {
             let band = self.show.artist.trim().to_string();
             let looking = self.upload.band_rx.is_some();
-            if ui
-                .add_enabled(!band.is_empty() && !looking, egui::Button::new("Find the band"))
-                .help("upload.band")
-                .clicked()
+            // The Taper's Section doesn't go by the band's LMA collection or
+            // its permission there: no look-up.
+            if !ts
+                && ui
+                    .add_enabled(!band.is_empty() && !looking, egui::Button::new("Find the band"))
+                    .help("upload.band")
+                    .clicked()
             {
                 let (tx, rx) = channel();
                 self.upload.band_rx = Some(rx);
@@ -570,10 +572,10 @@ impl App {
         });
         if self.show.artist.trim().is_empty() {
             ui.weak("Fill in the artist on Show info first.");
-        } else if !self.upload.band_note.is_empty() {
+        } else if !ts && !self.upload.band_note.is_empty() {
             ui.weak(&self.upload.band_note);
         }
-        if let Some(b) = self.upload.closest.clone() {
+        if let Some(b) = self.upload.closest.clone().filter(|_| !ts) {
             if ui.button(format!("Use {}: it's the same band", b.title)).help("upload.collection").clicked() {
                 self.upload.band_note = format!("Using {} (collection {}).", b.title, b.collection);
                 self.use_lma_band(self.show.artist.trim().to_string(), b);
@@ -613,6 +615,21 @@ impl App {
             }
             if self.upload.identifier_edited && ui.button("Suggest").help("upload.identifier").clicked() {
                 self.upload.identifier_edited = false;
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.label("More subjects").help("upload.subjects");
+            if ui
+                .add(
+                    egui::TextEdit::singleline(&mut self.store.upload_subjects)
+                        .hint_text("tags, separated by semicolons: Team Kansasouri; bluegrass")
+                        .desired_width(360.0),
+                )
+                .help("upload.subjects")
+                .lost_focus()
+            {
+                // Kept for the next show.
+                let _ = self.store.save();
             }
         });
         ui.checkbox(&mut self.upload.resume, "Finish my earlier upload with this identifier").help("upload.resume");

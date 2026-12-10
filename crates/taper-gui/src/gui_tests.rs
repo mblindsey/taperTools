@@ -1781,15 +1781,15 @@ fn find_the_band_uses_only_the_bands_own_collection() {
     assert_eq!(h.state().upload.collection, "HollowPinesTrio");
     h.get_by_label("LimUp: only some people may upload");
 
-    // The Taper's Section: not on the LMA, and the policy link is needed.
-    let s = h.state_mut();
-    s.upload.destination = Destination::TapersSection;
-    s.upload.lma_check = ("The Hollow Pines".into(), LmaCheck::NotOnLma);
+    // The Taper's Section skips the LMA's band checks, even for a band
+    // that has a collection there: no Find the band, and the policy link
+    // is optional.
+    h.state_mut().upload.destination = Destination::TapersSection;
     h.run();
-    h.get_by_label_contains("Say where the band's taping and sharing policy");
+    assert!(h.query_by_label("Find the band").is_none());
+    assert!(h.state().lma_item().problems().is_empty(), "{:?}", h.state().lma_item().problems());
     h.state_mut().upload.policy_url = "https://hollowpines.example/taping".into();
     h.run();
-    assert!(h.query_by_label_contains("Say where the band's taping").is_none());
     let notes = h.state().lma_item().metadata();
     assert!(notes.iter().any(|(k, v)| k == "notes" && v.contains("hollowpines.example/taping")));
 }
@@ -1933,21 +1933,18 @@ fn docs_upload_pictures() {
     image::imageops::replace(&mut out, &tail, 0, band.height() as i64);
     out.save(images.join("upload-policy-notes.png")).unwrap();
 
-    // The Taper's Section, with the band's taping policy.
+    // The Taper's Section, with the band's taping policy and a subject of
+    // the uploader's own.
     let s = h.state_mut();
     s.show.source = "Schoeps MK4 > Sound Devices MixPre-6".into();
     s.upload.destination = Destination::TapersSection;
-    s.upload.lma_check = ("The Hollow Pines".into(), LmaCheck::NotOnLma);
-    s.upload.band_note = "This band has no Live Music Archive collection, so its shows can't go to the LMA itself \
-                          (the band has to give the archive permission first). If the band is taper-friendly, \
-                          upload to the Taper's Section."
-        .into();
     s.upload.policy_url = "https://hollowpines.example/taping-policy".into();
+    s.store.upload_subjects = "Team Kansasouri".into();
     s.upload.confirmed.clear();
     h.run();
     h.hover_at(egui::pos2(1270.0, 1290.0));
     h.run();
-    let from = top(&h, "Check the band isn't on the Live Music Archive") - 8;
+    let from = top(&h, "The band") - 8;
     let end = h.get_by_label("Upload to archive.org").rect().bottom() as u32 + 8;
     let img = h.render().unwrap();
     image::imageops::crop_imm(&img, 0, from, 1280, end - from)

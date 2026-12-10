@@ -139,6 +139,10 @@ pub struct Item {
     /// where else it says so; Taper's Section only). It goes in the notes,
     /// for the LMA's admins.
     pub policy_url: String,
+    /// More subjects (tags) for the item, separated by semicolons as on
+    /// archive.org's upload form: `Team Kansasouri; bluegrass`. They go
+    /// after `taperssection` (Taper's Section) or `Live concert` (LMA).
+    pub extra_subjects: String,
     /// Other recordings of this show already on archive.org (see
     /// [`crate::online::recordings_of`]); this item itself left out.
     pub same_show: Vec<crate::online::Recording>,
@@ -196,10 +200,9 @@ impl Item {
         put("taper", &self.taper);
         put("transferer", &self.transferer);
         put("runtime", &self.runtime);
-        if !lma {
-            put("subject", TAPERS_SECTION_SUBJECT);
+        for s in self.subjects() {
+            put("subject", &s);
         }
-        put("subject", "Live concert");
         if lma || self.info_text.trim().is_empty() {
             put("description", &self.setlist.join("\n"));
         } else {
@@ -216,6 +219,24 @@ impl Item {
         m
     }
 
+    /// The item's subjects, in order: `Live concert` (LMA, as its items
+    /// have) or `taperssection` (Taper's Section, the one subject its guide
+    /// asks for, as an item uploaded by hand has it), then
+    /// [`Item::extra_subjects`], each once (case aside).
+    pub fn subjects(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        out.push(match self.destination {
+            Destination::Lma => "Live concert".into(),
+            Destination::TapersSection => TAPERS_SECTION_SUBJECT.into(),
+        });
+        for s in self.extra_subjects.split(';').map(str::trim).filter(|s| !s.is_empty()) {
+            if !out.iter().any(|o| o.eq_ignore_ascii_case(s)) {
+                out.push(s.to_string());
+            }
+        }
+        out
+    }
+
     /// What must be fixed before uploading. Empty means ready.
     pub fn problems(&self) -> Vec<String> {
         let mut p = Vec::new();
@@ -224,6 +245,20 @@ impl Item {
         }
         if self.identifier.len() < 5 {
             p.push("Identifier: archive.org needs at least 5 characters.".into());
+        }
+        // The Taper's Section's guide: Community Audio names the page after
+        // a file, so set the URL to the LMA's etree style (band abbreviation,
+        // then the show date), and carefully: it can never change.
+        if self.destination == Destination::TapersSection && !self.identifier.trim().is_empty() {
+            let etree = crate::naming::parse(self.identifier.trim())
+                .is_some_and(|(n, track)| track.is_none() && !n.abbr.is_empty() && n.date == self.date);
+            if !etree {
+                p.push(
+                    "Identifier: the Taper's Section asks for the LMA's etree style, the band's abbreviation then the \
+                     show date (kx2024-09-20.aud.smith.flac16): click Suggest. It can't be changed after uploading."
+                        .into(),
+                );
+            }
         }
         match self.destination {
             Destination::Lma => {
@@ -242,26 +277,11 @@ impl Item {
                     p.extend(self.assessment().problems);
                 }
             }
-            Destination::TapersSection => match &self.lma_check {
-                LmaCheck::NotChecked => p.push(
-                    "Click Find the band: the Taper's Section is only for bands without a Live Music Archive \
-                     collection."
-                        .into(),
-                ),
-                LmaCheck::NotOnLma => {
-                    if self.policy_url.trim().is_empty() {
-                        p.push(
-                            "Say where the band's taping and sharing policy allows this (a link to it): the Taper's \
-                             Section only takes taper-friendly bands."
-                                .into(),
-                        );
-                    }
-                }
-                LmaCheck::OnLma(c) => p.push(format!(
-                    "This band has its own Live Music Archive collection ({c}): upload to the Live Music Archive \
-                     instead. The Taper's Section is for bands without one."
-                )),
-            },
+            // The LMA's checks of the band (its collection, and the
+            // permission and policy notes there) don't apply: the uploader
+            // confirms the band is taper-friendly (see `confirmations`),
+            // and the policy link is optional.
+            Destination::TapersSection => {}
         }
         if self.band.trim().is_empty() {
             p.push("Fill in the artist on Show info.".into());
@@ -1530,7 +1550,7 @@ mod tests {
     fn ts_item() -> Item {
         Item {
             destination: Destination::TapersSection,
-            identifier: "kings-x-2024-09-20".into(),
+            identifier: "kx2024-09-20.aud.smith.flac16".into(),
             collection: String::new(),
             lma_check: LmaCheck::NotOnLma,
             band: "King's X".into(),
@@ -1550,39 +1570,37 @@ mod tests {
         let get = |k: &str| m.iter().filter(|(kk, _)| kk == k).map(|(_, v)| v.as_str()).collect::<Vec<_>>();
         assert_eq!(get("mediatype"), ["audio"]);
         assert_eq!(get("collection"), ["opensource_audio"]);
-        assert_eq!(get("subject"), ["taperssection", "Live concert"]);
+        assert_eq!(get("subject"), ["taperssection"]);
         assert_eq!(get("creator"), ["King's X"]);
         assert_eq!(get("date"), ["2024-09-20"]);
         assert_eq!(get("title"), ["King's X Live at The Vault on 2024-09-20"]);
         assert_eq!(get("description"), ["King's X\n2024-09-20\nThe Vault"]);
         assert!(ts_item().problems().is_empty(), "{:?}", ts_item().problems());
         let h = meta_headers(&m);
-        assert!(h.contains(&("x-archive-meta01-subject".into(), "taperssection".into())), "{h:?}");
+        assert!(h.contains(&("x-archive-meta-subject".into(), "taperssection".into())), "{h:?}");
         // No info file: the setlist stands in.
         let bare = Item { info_text: String::new(), ..ts_item() };
         assert!(bare.metadata().iter().any(|(k, v)| k == "description" && v.starts_with("New Minglewood")));
     }
 
     #[test]
-    fn tapers_section_is_for_bands_without_an_lma_collection() {
-        let unchecked = Item { lma_check: LmaCheck::NotChecked, ..ts_item() };
-        assert!(unchecked.problems().join("\n").contains("Find the band"));
-        let on = Item { lma_check: LmaCheck::OnLma("KingsX".into()), ..ts_item() };
-        assert!(on.problems().join("\n").contains("(KingsX)"));
-        // The LMA collection field isn't needed there.
-        assert!(!ts_item().problems().join("\n").contains("collection first"));
-    }
-
-    #[test]
-    fn tapers_section_needs_the_bands_taping_policy() {
+    fn tapers_section_skips_the_lmas_band_checks() {
+        // Whether the band has an LMA collection, and its permission there,
+        // aren't the Taper's Section's business.
+        for check in [LmaCheck::NotChecked, LmaCheck::NotOnLma, LmaCheck::OnLma("KingsX".into())] {
+            let i = Item { lma_check: check, ..ts_item() };
+            assert!(i.problems().is_empty(), "{:?}", i.problems());
+        }
+        // The policy link is optional; given, it goes in the notes.
         let none = Item { policy_url: " ".into(), ..ts_item() };
-        assert!(none.problems().join("\n").contains("taping and sharing policy"));
+        assert!(none.problems().is_empty(), "{:?}", none.problems());
         let m = ts_item().metadata();
         let notes: Vec<_> = m.iter().filter(|(k, _)| k == "notes").map(|(_, v)| v.as_str()).collect();
         assert_eq!(
             notes,
             ["Café recording\nsecond line\nBand's taping and sharing policy: https://kingsx.example/taping"]
         );
+        // The uploader still confirms the band is taper-friendly.
         let c = ts_item().confirmations().join("\n");
         assert!(c.contains("studio") && c.contains("King's X's written taping policy"), "{c}");
     }
@@ -1736,11 +1754,11 @@ mod tests {
         assert!(!events.iter().any(|e| e.starts_with("later")), "{events:?}");
         let seen = server.join().unwrap();
         let put = seen[0].to_ascii_lowercase();
-        assert!(put.contains("x-archive-meta01-subject: taperssection"), "{put}");
+        assert!(put.contains("x-archive-meta-subject: taperssection"), "{put}");
         assert!(!put.contains("x-archive-meta-description"), "{put}");
         // Tried again once archive.org had made the item.
         for req in &seen[1..] {
-            assert!(req.starts_with("POST /metadata/kings-x-2024-09-20 "), "{req}");
+            assert!(req.starts_with("POST /metadata/kx2024-09-20.aud.smith.flac16 "), "{req}");
             assert!(req.contains("%2Fdescription") && req.contains("d1t40"), "{req}");
         }
     }
@@ -1764,7 +1782,7 @@ mod tests {
         };
         let page =
             put_files(&fake(&base), &keys, &item, tmp.path(), &[PathBuf::from("t01.flac")], note, |_, _| {}, || true);
-        assert_eq!(page.unwrap(), "https://archive.org/details/kings-x-2024-09-20");
+        assert_eq!(page.unwrap(), "https://archive.org/details/kx2024-09-20.aud.smith.flac16");
         assert!(later.unwrap().contains("no such item yet"));
         server.join().unwrap();
     }
@@ -1772,15 +1790,53 @@ mod tests {
     #[test]
     fn opens_the_web_uploader_with_the_details() {
         let (url, left_out) = web_uploader_url(&ts_item());
-        assert!(url.starts_with("https://archive.org/upload/?identifier=kings-x-2024-09-20&"), "{url}");
+        assert!(url.starts_with("https://archive.org/upload/?identifier=kx2024-09-20.aud.smith.flac16&"), "{url}");
         assert!(url.contains("&title=King%27s%20X%20Live%20at%20The%20Vault%20on%202024-09-20"), "{url}");
         assert!(url.contains("&creator=King%27s%20X") && url.contains("&date=2024-09-20"), "{url}");
-        assert!(url.ends_with("&subject=taperssection%2CLive%20concert"), "{url}");
+        assert!(url.ends_with("&subject=taperssection"), "{url}");
         assert!(url.contains("&description=King%27s%20X%0A2024-09-20"), "{url}");
         assert!(!url.contains("collection") && !url.contains("mediatype"), "{url}");
         assert!(!left_out);
         let (url, left_out) = web_uploader_url(&Item { info_text: long_info(), ..ts_item() });
         assert!(left_out && !url.contains("description="), "{url}");
+    }
+
+    #[test]
+    fn tapers_section_identifiers_are_etree_style() {
+        let etree = |id: &str| {
+            let i = Item { identifier: id.into(), ..ts_item() };
+            !i.problems().iter().any(|p| p.contains("etree style"))
+        };
+        assert!(etree("kx2024-09-20"));
+        assert!(etree("kx2024-09-20.aud.smith.flac16"));
+        // A file's name, as Community Audio's uploader suggests, another
+        // date, or no abbreviation.
+        assert!(!etree("kx2024-09-20t01"));
+        assert!(!etree("kx2024-09-21.aud.flac16"));
+        assert!(!etree("2024-09-20.aud.flac16"));
+        assert!(!etree("my_concert_recording"));
+        // The LMA keeps its own checks.
+        assert!(!Item { identifier: "my_concert_recording".into(), ..item() }
+            .problems()
+            .iter()
+            .any(|p| p.contains("etree style")));
+    }
+
+    #[test]
+    fn extra_subjects_go_after_the_required_ones() {
+        let tagged = |d: Destination| Item {
+            destination: d,
+            extra_subjects: " Team Kansasouri; ;taperssection; live CONCERT ;bluegrass".into(),
+            ..ts_item()
+        };
+        let get =
+            |i: &Item| i.metadata().into_iter().filter(|(k, _)| k == "subject").map(|(_, v)| v).collect::<Vec<_>>();
+        let ts = tagged(Destination::TapersSection);
+        assert_eq!(get(&ts), ["taperssection", "Team Kansasouri", "live CONCERT", "bluegrass"]);
+        // On the LMA, taperssection is only there if asked for.
+        assert_eq!(get(&tagged(Destination::Lma)), ["Live concert", "Team Kansasouri", "taperssection", "bluegrass"]);
+        let (url, _) = web_uploader_url(&ts);
+        assert!(url.ends_with("&subject=taperssection%2CTeam%20Kansasouri%2Clive%20CONCERT%2Cbluegrass"), "{url}");
     }
 
     #[test]
@@ -1798,7 +1854,7 @@ mod tests {
         // The Metadata Write API takes it, and no other subject change.
         let keys = Keys { access: "AK".into(), secret: "SK".into() };
         let other = vec![("subject".to_string(), None, "rock".to_string())];
-        assert!(update_metadata_at("http://127.0.0.1:9", &keys, "kings-x-2024-09-20", &other)
+        assert!(update_metadata_at("http://127.0.0.1:9", &keys, "kx2024-09-20.aud.smith.flac16", &other)
             .unwrap_err()
             .to_string()
             .contains("only the show's details"));
