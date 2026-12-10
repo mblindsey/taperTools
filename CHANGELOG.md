@@ -1,5 +1,19 @@
 # Changes
 
+## Unreleased
+
+### Render: folder presets show this show's name
+- Render's folder name **Presets** list showed `goose2026-11-04` and
+  `goose2026-11-04.flac24 (etree)` for every show: fixed examples, not a
+  show remembered from before. It now shows what each preset names this
+  show's folder (`wgb2026-12-09`, `wgb2026-12-09.flac24 (etree)`), and
+  the pattern itself (`{abbr}{date}{extra}`) until Show info has the band
+  and the date. Hover over a preset to see its pattern.
+- Where each wildcard's value comes from is now in its hover text under
+  the boxes, the Folder name and File names tooltips and the guide's
+  wildcard table: `{extra}` is Show info's **Name extra**, `{abbr}` its
+  **Abbreviation**, `{date}` its **Date**, and so on.
+
 ## 0.1.15
 
 Print case inserts and J-cards for CDs, DVDs, cassettes and DATs as a
