@@ -157,8 +157,12 @@ Only the uploader's files are fetched: the audio, info file, checksum
 files and pictures. Tick **Also the MP3s and other copies archive.org
 made** for those too. Each file is written under a temporary `.part` name,
 checked against the MD5 (and size) archive.org keeps for it, and only then
-given its name; a file that arrives damaged is fetched again, up to three
-times. Files already in the folder with the right MD5 are kept, so a
+given its name. A file that arrives damaged, or whose connection goes two
+minutes without a byte, is fetched again, up to three tries in all; a
+large file on a slow connection takes as long as it needs. A file
+archive.org no longer has, or won't give out, isn't asked for again, and
+**Stop** works at once, even while archive.org has asked TaperTools to wait.
+Files already in the folder with the right MD5 are kept, so a
 download that stopped or failed can simply be run again. archive.org's own
 bookkeeping files (`_meta.xml`, `_files.xml`, its torrent) are left
 behind, and a file whose name would land outside the show folder is
