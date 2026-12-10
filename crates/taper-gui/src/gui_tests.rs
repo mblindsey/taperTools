@@ -1697,6 +1697,83 @@ fn find_the_band_uses_only_the_bands_own_collection() {
     assert!(notes.iter().any(|(k, v)| k == "notes" && v.contains("hollowpines.example/taping")));
 }
 
+/// Phone photos for Show photos: a JPEG of the stage and the made-up HEIC
+/// photo the library's tests use (turned sideways, with a GPS position).
+fn phone_photos(dir: &Path) -> (PathBuf, PathBuf) {
+    let phone = dir.join("phone");
+    std::fs::create_dir_all(&phone).unwrap();
+    let jpg = phone.join("IMG_2041.JPG");
+    image::RgbImage::from_fn(1600, 1200, |x, y| image::Rgb([(x / 7) as u8, 90, (y / 5) as u8])).save(&jpg).unwrap();
+    let heic = phone.join("IMG_2042.HEIC");
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../taper-core/tests/data/photos/rotated-gps.heic");
+    std::fs::copy(fixture, &heic).unwrap();
+    (jpg, heic)
+}
+
+/// Show photos: photos added on the Upload tab go into the show folder as
+/// JPEGs named after it, the one picked for the player first, and the
+/// archive.org section names the picture archive.org will show.
+#[test]
+fn show_photos_go_into_the_show_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = app();
+    h.set_size(egui::vec2(1360.0, 1300.0));
+    let folder = upload_show(&mut h, dir.path(), "hp2024-09-20.aud.rivers.flac16");
+    let (jpg, heic) = phone_photos(dir.path());
+    h.state_mut().add_upload_photos(vec![jpg, heic]);
+    h.run();
+    h.get_by_label("Remove where each photo was taken (its GPS position)");
+    // Picks the HEIC for the player.
+    h.get_all_by_label("Next to the player").nth(1).unwrap().click();
+    h.run();
+    assert_eq!(h.state().upload.photo_cover, Some(1));
+    click(&mut h, "Put the photos in the show folder");
+    let log = finish_job(&mut h);
+    let base = "hp2024-09-20.aud.rivers.flac16";
+    assert!(log.contains(&format!("OK      {base}_cover.jpg ← IMG_2042.HEIC (48 × 64")), "{log}");
+    assert!(log.contains("location removed"), "{log}");
+    assert!(log.contains(&format!("OK      {base}_photo01.jpg ← IMG_2041.JPG (1000 × 750")), "{log}");
+    assert!(folder.join(format!("{base}_cover.jpg")).is_file());
+    assert!(h.state().upload.photos.is_empty());
+    h.run();
+    h.get_by_label_contains(&format!("archive.org will show {base}_cover.jpg next to its player"));
+}
+
+/// Makes the guide's Show photos picture (`upload-photos.png`). Run by
+/// hand on Linux, then look at it:
+/// `cargo test -p taper-gui docs_upload_photos_picture -- --ignored`.
+#[test]
+#[ignore]
+fn docs_upload_photos_picture() {
+    let dir = std::env::temp_dir().join("shot-photos");
+    let _ = std::fs::remove_dir_all(&dir);
+    let images = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/src/images");
+    let mut h = app();
+    h.set_size(egui::vec2(1280.0, 900.0));
+    let (jpg, heic) = phone_photos(&dir);
+    // One photo already in the folder, two more to add.
+    let base = "hp2024-09-20.aud.rivers.flac16";
+    let folder = dir.join(base);
+    std::fs::create_dir_all(&folder).unwrap();
+    let first = dir.join("phone/IMG_2039.JPG");
+    std::fs::copy(&jpg, &first).unwrap();
+    taper_core::upload::photos::add(&folder, base, &[first], Some(0), Default::default(), |_, _| {}, || true).unwrap();
+    upload_show(&mut h, &dir, base);
+    h.state_mut().add_upload_photos(vec![jpg, heic]);
+    h.state_mut().upload.photo_cover = Some(1);
+    h.run();
+    h.hover_at(egui::pos2(1270.0, 890.0));
+    h.run();
+    let from = h.get_by_label("Show photos").rect().top() as u32 - 8;
+    let end = h.get_by_label_contains("archive.org will show").rect().bottom() as u32 + 8;
+    let img = h.render().unwrap();
+    image::imageops::crop_imm(&img, 0, from, 1280, end - from)
+        .to_image()
+        .save(images.join("upload-photos.png"))
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Makes the guide's Upload pictures (`upload-lma.png`,
 /// `upload-policy-notes.png`, `upload-tapers-section.png`) from a made-up
 /// show. Run by hand on Linux, then look at them:

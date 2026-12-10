@@ -11,7 +11,10 @@ folder, this tab shares it. You can:
   app uploads it for you;
 - **make a .torrent** of it for a tracker such as etree's.
 
-Nothing on this tab changes the show folder: it's only read.
+Before any of these you can add **photos from the show** to the folder
+([Show photos](#show-photos)), so they go along with the recording.
+Apart from that, nothing on this tab changes the show folder: it's only
+read.
 
 ## The show folder {#show-folder}
 
@@ -22,6 +25,76 @@ Render made** goes back.
 Under the folder's name you'll see how many files it holds, their size and
 the show's running time. If you add or remove files afterwards, click
 **Check folder again**.
+
+## Show photos {#show-photos}
+
+Tapers often take a few pictures at the show: the stage, the band, the
+ticket, the rig. Shared with the recording, they make it much nicer to
+come across; on archive.org one of them shows next to the player.
+**Show photos** puts them in the show folder, made ready to share, so the
+archive.org upload, a copy and a torrent all carry them.
+
+1. Click **Add photos…** and pick them, or drop them on the window while
+   the Upload tab is open. Photos straight from a phone are fine: JPEG,
+   and the HEIC photos iPhones (and many Android phones) take. PNG and GIF
+   work too.
+2. Pick the one to show **Next to the player** (see
+   [below](#player-picture)). **Remove** takes a photo off the list.
+3. Leave **Remove where each photo was taken** and **Shrink large
+   photos** ticked unless you have a reason not to (see below).
+4. Click **Put the photos in the show folder**. The log lists each photo
+   written, with its size.
+
+What TaperTools does to each photo, without changing your originals:
+
+- **HEIC becomes JPEG.** archive.org shows only JPEG, PNG and GIF
+  pictures, so HEIC photos are converted (TaperTools decodes them itself;
+  nothing else needs to be installed).
+- **It's turned upright**, the way your phone shows it.
+- **Large photos are shrunk** to 1000 pixels on their long side. The Live
+  Music Archive asks for pictures under about 500 kB and around 1000
+  pixels at most; a phone photo comes out about 300 kB. A JPEG that is
+  already small enough is kept as it is. GIFs are never shrunk (they may
+  be animated). Untick **Shrink large photos** to keep them full size.
+- **It's named after the show**, with only letters, digits, `.`, `-` and
+  `_`, as archive.org asks: the folder
+  `hp2024-09-20.aud.rivers.flac16` gets `hp2024-09-20.aud.rivers.flac16_cover.jpg`
+  and `…_photo01.jpg`, `…_photo02.jpg` and on. Photos you add later are
+  numbered after those already there.
+
+### The picture next to the player {#player-picture}
+
+archive.org shows one picture next to the player of an audio item, and
+makes the item's thumbnail (the tile in search results) from it by
+itself: don't make a thumbnail of your own. With several pictures, it
+uses **the first by file name**. The photo you pick as **Next to the
+player** is named `…_cover.jpg`, which comes before the `…_photo01.jpg`
+ones; picking a new one later moves the old cover along as the next
+numbered photo. Under the list, TaperTools names the picture archive.org
+will show, from what's in the folder now: if another picture comes first
+(an `artwork` folder, say), rename or remove it. archive.org asks for
+this picture to be at least 750 pixels wide; a landscape phone photo
+shrunk to 1000 × 750 is.
+
+Once the item is up, you can still pick another picture on archive.org:
+on the item's **Edit** page, set that file's **Format** to **Item Image**.
+
+### Where a photo was taken {#photo-location}
+
+Phones record where each photo was taken (its GPS position, down to a
+few metres), and anyone who downloads the photo can read it. That can
+be your home, if you took the ticket's picture there. With **Remove
+where each photo was taken** ticked (the default), TaperTools takes the
+position out of the photo and changes nothing else: the camera, the
+date and the picture stay as they were. Untick it to keep the position.
+
+The archive.org section also warns about pictures already in the folder
+that hold a position, that are over 500 kB, that archive.org won't show
+(HEIC, WebP, TIFF), or whose name doesn't match what they are: a `.jpg`
+that is really HEIC stops archive.org making the MP3s, so that one stops
+the upload until you fix it.
+
+![The Upload tab's Show photos section: two phone photos listed, one picked to show next to the player, with location removal and shrinking ticked](images/upload-photos.png)
 
 ## archive.org: Live Music Archive or Taper's Section {#live-music-archive}
 

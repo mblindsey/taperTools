@@ -227,7 +227,8 @@ info** (the details for the tags and the info file), **Editor** (listen,
 fix the sound, mark the songs), **Render** (write the finished tracks) and
 **Upload** (share them: the Live Music Archive or its Taper's Section, a
 copy to a NAS or a Dropbox / Google Drive / Box / OneDrive folder, or a
-.torrent). Nothing is written
+.torrent, with photos from the show added to the folder first: phones'
+HEIC photos become JPEGs, shrunk and without their GPS position). Nothing is written
 until you render, and your original files are never changed. **Save project**
 keeps all of it in a `.ttproj` file, and Render saves one with the tracks.
 
@@ -385,7 +386,10 @@ taper torrent create flac16 -t https://tracker.example/announce --private
    by MD5, and shows whether archive.org has made the MP3s; **Update
    details on archive.org** fixes an uploaded item's details from Show info.
    Tools › Download from archive.org (`taper download`) brings a show back
-   down, every file checked against archive.org's MD5.
+   down, every file checked against archive.org's MD5. **Show photos**
+   adds a taper's phone pictures to the show folder: HEIC becomes JPEG,
+   large photos shrink to the LMA's 1000 pixels, GPS positions come out,
+   and the photo picked for archive.org's player is named to come first.
 7. **CD extraction and desktop integration** (done): secure ripping of live
    recordings from CD-R and CD-RW (`taper rip`, Tools › Rip a CD): two
    reads and re-reads, C2 error pointers, read offset correction, slower

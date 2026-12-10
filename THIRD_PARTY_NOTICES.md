@@ -65,6 +65,7 @@ a repair gives the same file on every system.
 | `alac-encoder` 0.3.0 (Linus Unnebäck), vendored in `crates/alac-encoder` | Writes Apple Lossless | Apache-2.0 OR MIT | A Rust port of Apple's ALAC encoder, which Apple published under the Apache License 2.0. TaperTools' copy has small changes, listed in its `VENDORED.md`; its license files are in that folder. |
 | `oxideav-tta` (Mark Karpeles) | Reads True Audio (.tta) | MIT | |
 | `lofty` | Tags | MIT OR Apache-2.0 | |
+| `zune-heic` (Caleb Etemesi) | Reads phones' HEIC photos, for Upload › Show photos | MIT OR Apache-2.0 OR Zlib | Its own HEIF reader and HEVC decoder, in Rust. JPEG, PNG and GIF photos are read and written with the `image` crate (MIT OR Apache-2.0). |
 
 ## VST 3
 

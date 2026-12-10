@@ -10,6 +10,7 @@
 //! error messages.
 
 pub mod lma;
+pub mod photos;
 pub mod policy;
 
 use std::fs::File;

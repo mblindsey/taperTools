@@ -945,6 +945,33 @@ doc = "render.md#rendering"
 tip = "The show folder to share. Until you choose one, it's the folder Render wrote the tracks to."
 doc = "upload.md#show-folder"
 
+[upload.photos]
+tip = """Photos from the show (stage, band, ticket), straight from a phone: JPEG, HEIC, PNG or GIF. They're converted
+and put in the show folder, so the archive.org upload, a copy and a torrent carry them. You can also drop them on
+the window while the Upload tab is open."""
+doc = "upload.md#show-photos"
+
+[upload.cover]
+tip = """archive.org shows one picture next to its player, and makes the item's thumbnail from it: the first picture
+in the show folder by name. The photo picked here is named ..._cover.jpg, which comes before the ..._photo01.jpg
+ones. (On archive.org you can pick another later: set its Format to Item Image.)"""
+doc = "upload.md#player-picture"
+
+[upload.photo_location]
+tip = """Phones record where each photo was taken (its GPS position), and anyone can read it once the photo is online.
+On: the position is removed, and nothing else (camera, date) changes. Off: kept."""
+doc = "upload.md#photo-location"
+
+[upload.photo_shrink]
+tip = """The Live Music Archive asks for pictures under about 500 kB and around 1000 pixels at most. On: photos larger
+than that are shrunk to 1000 pixels on their long side (a phone photo comes out about 300 kB). Off: full size."""
+doc = "upload.md#show-photos"
+
+[upload.photos_run]
+tip = """Converts the listed photos (HEIC becomes JPEG), turns them upright, shrinks and removes their location as
+ticked, and writes them into the show folder. Your original photos aren't changed."""
+doc = "upload.md#show-photos"
+
 [upload.lma]
 tip = "Upload the folder to archive.org, with the show's details from Show info: to the Live Music Archive for bands that have given it permission, or to the Taper's Section for taper-friendly bands without an LMA collection. Only lossless files."
 doc = "upload.md#live-music-archive"

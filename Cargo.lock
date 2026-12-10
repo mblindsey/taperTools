@@ -4489,7 +4489,7 @@ dependencies = [
 
 [[package]]
 name = "taper-cli"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "anyhow",
  "clap",
@@ -4500,7 +4500,7 @@ dependencies = [
 
 [[package]]
 name = "taper-core"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "alac",
  "alac-encoder",
@@ -4534,11 +4534,12 @@ dependencies = [
  "vst3",
  "windows",
  "windows-core",
+ "zune-heic",
 ]
 
 [[package]]
 name = "taper-gui"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "cpal",
  "dbus",
@@ -6219,6 +6220,35 @@ name = "zune-core"
 version = "0.5.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c1a65ee146f41cb456b005bc898af3ab1495ded4ee61ac3637103f40ccacac18"
+
+[[package]]
+name = "zune-heic"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "39779e890ffa3ff185045eee0ebcfbd0438f06ba4356340b88c90a957b7a7e69"
+dependencies = [
+ "zune-core",
+ "zune-inflate",
+ "zune-isobmff",
+]
+
+[[package]]
+name = "zune-inflate"
+version = "0.2.54"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "73ab332fe2f6680068f3582b16a24f90ad7096d5d39b974d1c0aff0125116f02"
+dependencies = [
+ "simd-adler32",
+]
+
+[[package]]
+name = "zune-isobmff"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0e66e17f976deba786f15863bc7431554bf6239f2166d43123df0e063a2500f2"
+dependencies = [
+ "zune-core",
+]
 
 [[package]]
 name = "zune-jpeg"

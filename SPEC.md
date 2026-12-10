@@ -28,7 +28,9 @@ This must work well before anything else:
    EQ and plugins. Nothing is written here.
 4. **Render**: write FLAC tracks (usually), with tags, `.ffp`, `.md5`,
    info file and cue sheet, in one pass, sample for sample.
-5. **Upload**: to the Live Music Archive, a shared folder, or a torrent.
+5. **Upload**: to the Live Music Archive, a shared folder, or a torrent,
+   with the taper's photos from the show added to the folder (HEIC made
+   JPEG, shrunk, GPS position removed).
 
 ## Also in scope
 - Legacy formats, read and written: SHN (with seek tables), APE, TTA,
