@@ -1,6 +1,15 @@
 # Changes
 
-## Unreleased
+## 0.1.14
+
+Fixes from a code review of what 0.1.13 added. Large downloads from
+archive.org no longer fail after two minutes, and a file archive.org
+doesn't have isn't asked for again. Upload no longer refuses an audience
+tape recorded near the board, or a lineage that only mentions iTunes or
+MP3; it asks you to confirm instead. Your own setlist sources no longer
+take over sites TaperTools reads itself, sources files saved by any
+editor are read, and Live Music Archive setlists keep their order.
+Progress windows draw ten times a second instead of thousands.
 
 ### Download from archive.org: large files finish
 - A file that took more than two minutes to download failed, all three
