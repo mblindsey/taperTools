@@ -1,10 +1,11 @@
 # Configuration for `cargo about`, which writes THIRD_PARTY_LICENSES.html:
 # the license text and copyright lines of every Rust crate TaperTools ships.
 #
-#   cargo install cargo-about --locked --features cli
+#   cargo install cargo-about --locked --version 0.9.3 --features cli
 #   cargo about generate -c ci/about.toml ci/about.hbs -o THIRD_PARTY_LICENSES.html
 #
-# Rebuild it whenever Cargo.lock changes. A crate under a license not listed
+# Rebuild it whenever Cargo.lock or a workspace crate's version changes;
+# CI's "License list is current" job fails until you do. A crate under a license not listed
 # here makes the command fail: check the license is GPL-3.0-compatible
 # before adding it.
 accepted = [

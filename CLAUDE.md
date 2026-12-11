@@ -84,8 +84,9 @@ messages, PR titles or PR descriptions.
   Dependabot updates them.
 
 ## Releases
-To release, bump `[workspace.package] version` in `Cargo.toml` and rename
-the CHANGELOG's Unreleased section to that version in one PR. On merge,
+To release, bump `[workspace.package] version` in `Cargo.toml`, rename
+the CHANGELOG's Unreleased section to that version and regenerate
+`THIRD_PARTY_LICENSES.html` (see `ci/about.toml`) in one PR. On merge,
 `release.yml` tags `v<version>` and calls `ci.yml` to build and publish
 (`v0.x` = pre-release). Don't push tags or edit releases by hand from a
 session; never retag an existing version: bump to a new one instead.

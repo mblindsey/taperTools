@@ -531,6 +531,24 @@ mod tests {
         integrated([&m.finish()]).unwrap()
     }
 
+    /// The K-weighting filters, made from libebur128's analog prototypes,
+    /// give ITU-R BS.1770-4's published coefficients at 48 kHz (its tables
+    /// 1 and 2). Keeps the libebur128 credit in THIRD_PARTY_NOTICES.md true
+    /// if this math is ever changed.
+    #[test]
+    fn k_weighting_matches_bs1770_at_48k() {
+        let [shelf, hp] = k_weighting(48_000);
+        let close = |got: [f64; 3], want: [f64; 3]| {
+            for (g, w) in got.iter().zip(want) {
+                assert!((g - w).abs() < 1e-8, "{got:?} vs {want:?}");
+            }
+        };
+        close(shelf.b, [1.53512485958697, -2.69169618940638, 1.19839281085285]);
+        close(shelf.a, [1.0, -1.69065929318241, 0.73248077421585]);
+        close(hp.b, [1.0, -2.0, 1.0]);
+        close(hp.a, [1.0, -1.99004745483398, 0.99007225036621]);
+    }
+
     #[test]
     fn ebu_reference_tone_measures_minus_23_lufs() {
         // EBU Tech 3341: a 1 kHz sine at -23 dBFS in both channels of a stereo
