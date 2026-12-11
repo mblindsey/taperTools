@@ -1040,12 +1040,20 @@ static ALLOWED: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new(
 
 /// Trust the plugin bundles in `paths` (bundles or folders the person chose)
 /// for the rest of the run, as if they were in a standard plugin folder.
+///
+/// Each is kept both as named and as its real path, so a plugin reached
+/// through a link inside it is matched by the name it was found under even
+/// when the folder's own path goes through a link (as macOS's `/var` and
+/// `/tmp` do, into `/private`).
 pub fn allow_paths(paths: &[PathBuf]) {
     let mut allowed = ALLOWED.lock().unwrap_or_else(|e| e.into_inner());
     for p in paths {
-        let p = std::fs::canonicalize(p).unwrap_or_else(|_| p.clone());
-        if !allowed.contains(&p) {
-            allowed.push(p);
+        let real = std::fs::canonicalize(p).ok();
+        let named = p.is_absolute().then(|| p.clone());
+        for p in [real, named].into_iter().flatten() {
+            if !allowed.contains(&p) {
+                allowed.push(p);
+            }
         }
     }
 }
@@ -1738,16 +1746,22 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn links_in_plugin_folders_are_followed() {
-        let plugins = tempfile::tempdir().unwrap();
-        let real = tempfile::tempdir().unwrap();
-        let bundle = real.path().join("Real.clap");
+        let top = tempfile::tempdir().unwrap();
+        let (real, store) = (top.path().join("real"), top.path().join("store"));
+        std::fs::create_dir_all(&real).unwrap();
+        std::fs::create_dir_all(&store).unwrap();
+        let bundle = real.join("Real.clap");
         std::fs::write(&bundle, b"not a plugin").unwrap();
-        std::os::unix::fs::symlink(real.path(), plugins.path().join("vendor")).unwrap();
-        let via_link = plugins.path().join("vendor").join("Real.clap");
+        std::os::unix::fs::symlink(&real, store.join("vendor")).unwrap();
+        // The plugin folder is itself named through a link, as anything in
+        // macOS's `/var` or `/tmp` is (they're links into `/private`).
+        let plugins = top.path().join("plugins");
+        std::os::unix::fs::symlink(&store, &plugins).unwrap();
+        let via_link = plugins.join("vendor").join("Real.clap");
         assert!(!is_trusted_path(&bundle, Format::Clap));
         assert!(!is_trusted_path(&via_link, Format::Clap));
         // As if `plugins` were one of the person's own plugin folders.
-        allow_paths(&[plugins.path().to_path_buf()]);
+        allow_paths(std::slice::from_ref(&plugins));
         assert!(is_trusted_path(&via_link, Format::Clap));
         assert_eq!(trusted_path(&via_link, Format::Clap), std::fs::canonicalize(&bundle).ok());
         assert!(!is_trusted_path(&bundle, Format::Clap), "only through the plugin folder");
