@@ -440,15 +440,18 @@ pub const SET_NAMES: [&str; 6] = ["Set 1", "Set 2", "Set 3", "Encore", "Encore 2
 /// moves track 11 onward until the encore. An empty `set` gives those
 /// tracks back to the setlist.
 pub fn pick_set(marks: &mut [Mark], shown: &[Option<String>], i: usize, set: &str) {
-    let Some(m) = marks.get_mut(i) else { return };
+    pick_set_in(marks.iter_mut().map(|m| &mut m.set), shown, i, set);
+}
+
+/// [`pick_set`] on the tracks' hand-picked sets, in order.
+fn pick_set_in<'a>(sets: impl Iterator<Item = &'a mut String>, shown: &[Option<String>], i: usize, set: &str) {
     let set = set.trim();
-    m.set = set.to_string();
     let old = shown.get(i).cloned().flatten();
-    for (j, m) in marks.iter_mut().enumerate().skip(i + 1) {
-        if shown.get(j).cloned().flatten() != old {
+    for (j, s) in sets.enumerate().skip(i) {
+        if j > i && shown.get(j).cloned().flatten() != old {
             break;
         }
-        m.set = set.to_string();
+        *s = set.to_string();
     }
 }
 
@@ -589,6 +592,27 @@ impl Show {
             t.set = s.or_else(|| first_known.clone());
         }
         info
+    }
+
+    /// What ↺ beside each track's set would do: the set the track shows
+    /// once its hand-picked run is given back to the setlist (as
+    /// [`pick_set`] with an empty set does). `None` for a track with no set
+    /// picked by hand, or where giving it back changes no track's set (the
+    /// pick is the setlist's own), so there's nothing to undo. `shown` is
+    /// each track's set as [`Show::info`] shows it now.
+    pub fn sets_from_setlist(&self, tracks: &[PlannedTrack], shown: &[Option<String>]) -> Vec<Option<Option<String>>> {
+        (0..tracks.len())
+            .map(|i| {
+                if tracks[i].set.trim().is_empty() {
+                    return None;
+                }
+                let mut back = tracks.to_vec();
+                pick_set_in(back.iter_mut().map(|t| &mut t.set), shown, i, "");
+                let after: Vec<Option<String>> =
+                    self.info(None, &back, Generated::default()).tracks.into_iter().map(|t| t.set).collect();
+                (after != shown).then(|| after.get(i).cloned().flatten())
+            })
+            .collect()
     }
 
     /// Bring a hand-edited info file's generated lines up to date with
@@ -2030,6 +2054,34 @@ mod tests {
         pick_set(&mut marks, &s, 2, " Set 2 ");
         let sets: Vec<&str> = marks.iter().map(|m| m.set.as_str()).collect();
         assert_eq!(sets, ["Set 1", "Set 1", "Set 2", "Set 2"]);
+    }
+
+    #[test]
+    fn reset_is_offered_only_when_it_changes_a_set() {
+        // A setlist with one heading over every song, the first song being
+        // the soundcheck.
+        let show = Show { setlist: "Set 1\nBanter\nAlpha\nBeta\nGamma".into(), ..Default::default() };
+        let mut tracks: Vec<PlannedTrack> =
+            ["Banter", "Alpha", "Beta", "Gamma"].iter().map(|t| PlannedTrack::new(t, 60.0)).collect();
+        let shown = |tracks: &[PlannedTrack]| -> Vec<Option<String>> {
+            show.info(None, tracks, Generated::default()).tracks.into_iter().map(|t| t.set).collect()
+        };
+        // Nothing picked by hand: nothing to give back.
+        assert_eq!(show.sets_from_setlist(&tracks, &shown(&tracks)), [None, None, None, None]);
+        // Track 1 picked as the soundcheck and tracks 2-3 as Set 1 by hand
+        // (the setlist's own set), track 4 left to the setlist.
+        tracks[0].set = "Soundcheck".into();
+        tracks[1].set = "Set 1".into();
+        tracks[2].set = "Set 1".into();
+        let s = shown(&tracks);
+        assert_eq!(s, [Some("Soundcheck".into()), Some("Set 1".into()), Some("Set 1".into()), Some("Set 1".into())]);
+        // ↺ on track 1 gives it back to Set 1; on 2 and 3 it would change nothing.
+        assert_eq!(show.sets_from_setlist(&tracks, &s), [Some(Some("Set 1".into())), None, None, None]);
+        // A pick that differs from the setlist keeps its ↺.
+        tracks[2].set = "Encore".into();
+        let s = shown(&tracks);
+        let back = show.sets_from_setlist(&tracks, &s);
+        assert_eq!(back[2], Some(Some("Set 1".into())));
     }
 
     #[test]
