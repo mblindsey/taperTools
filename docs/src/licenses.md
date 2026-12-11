@@ -46,15 +46,22 @@ this:
   Windows.
 - **The app's look:** egui, with the Hack, Ubuntu Light and Noto Emoji fonts.
 
-With thanks to xACT, Trader's Little Helper, CD Wave, shntool, Exact Audio
-Copy and XLD, whose ideas shaped TaperTools' tools, and to REAPER, whose way
-of working shaped the Editor, as it has many other audio editors. TaperTools
-contains none of their code, and isn't affiliated with or endorsed by their
-makers.
-
 The full list, with every license text, is in
 [THIRD_PARTY_NOTICES.md](https://github.com/mblindsey/tapertools/blob/main/THIRD_PARTY_NOTICES.md)
 and comes with each release. On the command line, `taper licenses` prints it.
+
+### Acknowledgments {#acknowledgments}
+
+TaperTools thanks the developers of xACT, Trader's Little Helper, CD Wave,
+Exact Audio Copy (EAC) and X Lossless Decoder (XLD), whose features and
+workflows inspired many of its own, and Cockos, whose REAPER inspired how
+the [Editor](editor.md) works, as it has many other audio editors. It is
+also deliberately compatible with shntool and with the files these programs
+write, by doing the same things rather than by using their code.
+
+TaperTools is developed independently and contains none of their code. It
+isn't affiliated with, sponsored by or endorsed by any of them or their
+developers.
 
 ## Privacy {#privacy}
 

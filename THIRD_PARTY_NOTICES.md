@@ -172,23 +172,37 @@ The pages in `crates/taper-core/tests/setlist_pages` are short excerpts of
 public show pages, cut down to the parts the readers need, and kept only so
 the readers can be tested offline. They belong to their sites.
 
-## With thanks to
+## Acknowledgments
 
-TaperTools owes its ideas to the tools tapers and traders have relied on
-for decades: xACT, Trader's Little Helper, CD Wave, shntool, Exact Audio
-Copy and XLD shaped what its tools do, and REAPER shaped how the Editor
-works, as it has many other audio editors. TaperTools contains none of their
-code; the thanks are for the ideas.
+TaperTools follows a long line of programs made for tapers, traders and
+people who edit audio, and thanks their developers. Its relationship to
+them is one of three kinds:
+
+- **Inspiration:** xACT, Trader's Little Helper, CD Wave, Exact Audio Copy
+  (EAC) and X Lossless Decoder (XLD) inspired many of TaperTools' features
+  and workflows, and REAPER (Cockos Incorporated) inspired how the Editor
+  works, as it has many other audio editors.
+- **Compatibility:** TaperTools deliberately matches shntool's output (`len`
+  tables, `hash` checksums, sector boundary fixes) and the checksum, cue and
+  info files these programs write, so tapers' existing files and habits keep
+  working. It does this by implementing the same documented behavior, not by
+  using their code.
+- **Dependencies:** the code TaperTools actually includes is the libraries,
+  ports and fonts listed above, under their own licenses.
+
+TaperTools is developed independently and contains no source code, icons,
+images or text from xACT, Trader's Little Helper, CD Wave, shntool, EAC,
+XLD or REAPER.
 
 ## Other names
 
-TaperTools is an independent project. It is not affiliated with or endorsed
-by the authors of xACT, Trader's Little Helper, CD Wave, shntool, Exact
-Audio Copy or XLD, by Cockos (REAPER), by Steinberg, by the Internet Archive, by setlist.fm, phish.net or any band or
-fan site, or by Dropbox, Google or any other cloud storage provider. Their
-names are used only to say what TaperTools is compatible with or works
-alongside, and remain the property of their owners. TaperTools contains no
-code, icons, images or text from xACT, Trader's Little Helper, CD Wave,
-Exact Audio Copy, XLD or REAPER.
-Where TaperTools matches shntool's output, it does so by reimplementing the
-same documented behavior; shntool (© Jason Jordan) is GPL-2.0-or-later.
+TaperTools is an independent project. It is not affiliated with, sponsored
+by or endorsed by the authors of xACT, Trader's Little Helper, CD Wave,
+shntool, Exact Audio Copy or X Lossless Decoder, by Cockos Incorporated
+(REAPER), by Steinberg, by the Internet Archive, by setlist.fm, phish.net or
+any band or fan site, or by Dropbox, Google or any other cloud storage
+provider. Their names are used only to say what TaperTools is compatible
+with, works alongside or was inspired by, and remain the property of their
+owners. Where TaperTools matches shntool's output, it does so by
+reimplementing the same documented behavior; shntool (© Jason Jordan) is
+GPL-2.0-or-later.
