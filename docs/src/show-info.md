@@ -80,8 +80,8 @@ them here: see [Taper profiles](profiles.md).
   `d1t02 (Jack Straw) at 5:30`, ready for you to finish
   ("diginoise, cut and crossfaded").
 - **Band site**: a link to the band's site, or its page for
-  this show. When the setlist comes from the band's own site (El Goose,
-  phish.net and the other band sites below), its page is filled in for
+  this show. When the setlist comes from the band's own site (phish.net,
+  JerryBase and the other band sites below), its page is filled in for
   you. **Remember for this band** saves the link on this computer, and
   **Use saved** fills it in for the band's next show.
 
@@ -172,21 +172,31 @@ tracks with each track's own timecode.
 ## Setlist {#setlist}
 
 **Look up the setlist** fetches the songs and show notes for the artist and
-date. It asks the band's own fan site first, when it knows one, because
-those are often more accurate and have notes worth keeping, then
-[setlist.fm](https://www.setlist.fm), then the
-[Live Music Archive](https://archive.org/details/etree). Sites you add
-yourself come first ([My setlist sources](#my-sources)).
+date. One search asks every site that covers the band: the band's own fan
+site first, when it knows one, because those are often more accurate and
+have notes worth keeping, then [setlist.fm](https://www.setlist.fm), then
+the [Live Music Archive](https://archive.org/details/etree). Sites you add
+yourself come first ([My setlist sources](#my-sources)). The first setlist
+found fills the songs box; **Also found at** lists the other sites that
+have the show, with their song counts, so you can compare them and click
+one to use its setlist instead.
+
+TaperTools only reads a site that lets programs read it. It checks the
+site's robots.txt first (for its API too), and stops when a site answers
+with a bot check (a Cloudflare "Just a moment..." page). Those sites go to
+[Search in your browser](#browser) instead, with the reason in the
+tooltip. That's checked every time, so a site that opens up again is read
+again.
 
 | Site | Covers | Needs |
 |---|---|---|
 | [phish.net](https://phish.net) | Phish and side projects | your free [phish.net key](profiles.md#phishnet-key) |
-| [El Goose](https://elgoose.net) | Goose | nothing |
+| [El Goose](https://elgoose.net) | Goose | your browser: its robots.txt asks programs not to use its API (December 2026) |
 | [All Things Umphrey's](https://allthings.umphreys.com) | Umphrey's McGee | nothing |
-| [KGLW.net](https://kglw.net) | King Gizzard & The Lizard Wizard | nothing |
-| [Neighbortunes](https://neighbortunes.net) | Neighbor | nothing |
-| [Stoopidheads](https://stoopidheads.com) | Slightly Stoopid | nothing |
-| [Melt Base](https://meltbase.com) | Melt | nothing |
+| [KGLW.net](https://kglw.net) | King Gizzard & The Lizard Wizard | your browser, as for El Goose |
+| [Neighbortunes](https://neighbortunes.net) | Neighbor | your browser, as for El Goose |
+| [Stoopidheads](https://stoopidheads.com) | Slightly Stoopid | your browser, as for El Goose |
+| [Melt Base](https://meltbase.com) | Melt | your browser, as for El Goose |
 | [JerryBase](https://jerrybase.com) | Grateful Dead, Jerry Garcia Band and Jerry's other bands | nothing |
 | [setlists.net](https://www.setlists.net) | Grateful Dead (asked after JerryBase) | nothing |
 | [Dead & Company DB](http://www.deadandcodb.com) | Dead & Company | nothing |
@@ -241,10 +251,57 @@ night after night, so a show from the same tour tells you what to listen
 for: play your recording, match what you hear, and fix the list. For bands
 that never repeat a set (Phish, the Dead, Goose...) it's little help.
 
-To look further, the starter list's **setlist.fm: the artist's shows**
-button opens every show setlist.fm has for the band, so you can read the
+To look further, the starter list's **setlist.fm: the artist's shows**,
+under **Search in your browser**, opens every show setlist.fm has for the band, so you can read the
 tour around your date. On the command line, `taper setlist "Band" DATE
 --nearby 3` does the same when the show itself isn't found.
+
+### Search in your browser {#browser}
+
+Some sites ask programs to stay away, and TaperTools respects that: it
+never reads them, not even one page. **Search in your browser**, beside the
+lookup, is one menu of those sites, each opened in your own browser at the
+show's page or the site's search for it:
+
+- **bt.etree.org**, the etree BitTorrent tracker, whose torrents carry
+  each show's info file. Its robots.txt asks every program to stay off the
+  whole site and it's behind a Cloudflare bot check, so TaperTools only
+  builds the search you would type: the show's date as torrent names write
+  it (`94-05-04`, which finds `1994-05-04` and `ph1994-05-04` too, since the
+  tracker matches words anywhere in a name), the band (the tracker's own
+  band list; a band it doesn't list searches every band), and torrents with
+  no seeders included. The tracker shows 50 results a page.
+- Your own [link sources](#my-sources) for the band.
+- Any site the lookup couldn't read this time, such as El Goose: its year
+  of shows, or the site.
+
+![Search in your browser, open beside the lookup: the etree tracker's search and two of your own sources](images/show-info-browser.png)
+
+Open the show there, copy its setlist (on the tracker, the torrent's
+description), paste it into the songs box and press
+[Read pasted setlist](#paste).
+
+The etree database (etreedb.org) is behind the same kind of bot check:
+it's in the starter list as a link, and TaperTools never reads it, even
+from a link you paste.
+
+### Read a pasted setlist {#paste}
+
+Paste a torrent's description, an info file or a forum post into the songs
+box, then press **Read pasted setlist**. It keeps:
+
+- the songs, numbered or not (`01. Song`, `d1t01 - Song`, `101 Song`,
+  times like `12:31` dropped), under their set headings (`Set 1:`,
+  `Set II`, `Encore:`, or `E: Song` on one line); disc headings
+  (`Disc 1`, `CD2`) are dropped;
+- segues written `>`, `->` or `→`, as ` >`;
+- footnote marks after a song (`Song *`, `Song #^`), as written, and the
+  lines that explain them (`* with Sam Bush`) and any `Notes:` section,
+  added to **Notes** for the info file;
+- the show's date, when Date is empty.
+
+Source, lineage, taper and checksum lines are left out. Check what it
+read, and add where it came from to Notes if you like.
 
 ### Setlist link {#setlist-link}
 
@@ -262,7 +319,9 @@ looks for "Set 1" / "Encore" headings or a numbered list, the date and a
 "Notes" section. Every site lays its pages out differently, so check what it
 found. It honors the site's robots.txt, and if the page no longer loads it
 tries the copy in the Internet Archive's
-[Wayback Machine](https://web.archive.org).
+[Wayback Machine](https://web.archive.org). A site that's up but keeps
+programs out (a bot check, or the etree tracker and database) isn't read,
+and neither is its Wayback copy: open the page and paste instead.
 
 ### My setlist sources {#my-sources}
 
@@ -273,21 +332,22 @@ for a site that covers everyone; a band with a comma in its name, such as
 Earth, Wind & Fire, is matched whole) and the **Site**'s address, then
 pick its **Kind**:
 
-- **Link** (the usual): TaperTools doesn't read the site. An
-  **Open at** button beside **Look up the setlist** opens the show's page
-  in your browser. Copy the songs into the songs box, or paste the page's
+- **Link** (the usual): TaperTools doesn't read the site. It's listed
+  under **Search in your browser** beside **Look up the setlist**, which
+  opens the show's page in your browser. Copy the songs into the songs box, or paste the page's
   link beside the button and press **Look up the setlist** to have the
   general reader try it (see [Setlist link](#setlist-link)). Because
   there's no reader to keep up with each site, nothing breaks when a site
   changes its pages.
 - **Songfish site**: a site built on Songfish (like El Goose or KGLW.net,
   which answer at `<site>/api/v2`). It's looked up for you, before the
-  built-in sites, for the artists it covers.
+  built-in sites, for the artists it covers, when the site's robots.txt
+  allows its API (most Songfish sites' no longer do).
 
-The **Open at** button opens the **Show page** when the date is filled
-in, otherwise the **Search page**, otherwise the site.
+**Search in your browser** opens the **Show page** when the date is
+filled in, otherwise the **Search page**, otherwise the site.
 
-![My setlist sources: Open at buttons beside the lookup, and a fan site's name, artists, kind, site and show page link with blanks for the date](images/show-info-my-sources.png)
+![My setlist sources: Search in your browser beside the lookup, and a fan site's name, artists, kind, site and show page link with blanks for the date](images/show-info-my-sources.png)
 
 #### Blanks in links {#show-page-blanks}
 
@@ -315,10 +375,12 @@ few from the starter list (see [below](#sources-file)):
 | Relisten | bands on the Live Music Archive | Show page `https://relisten.net/{artist-slug}/{yyyy}/{mm}/{dd}` |
 
 **Robots.txt**: a site's robots.txt can ask programs not to read its
-pages, and TaperTools respects that when it reads a link you paste. Untick
-**Respect the site's robots.txt** to read it anyway; following that site's
-terms of use is then up to you. Opening a page in your browser is just
-you visiting the site.
+pages or use its API, and TaperTools respects that when it reads a link
+you paste or asks a Songfish site. Untick **Respect the site's
+robots.txt** to read it anyway; following that site's terms of use is
+then up to you. Sites behind a bot check, and the etree tracker and
+database, are never read either way. Opening a page in your browser is
+just you visiting the site.
 
 **Built-in sources** lists the sites above: untick one not to ask it.
 
@@ -332,8 +394,8 @@ a `setlist-sources.txt` is used as it is; otherwise yours is saved there.
 **Use the settings folder** goes back.
 
 Until you save your own, TaperTools uses the **starter list** it comes
-with: 32 sites, all of them links whose **Open at** buttons show up for the
-bands they cover. Several sites often have the same show, or another
+with: 31 sites, all of them links listed under **Search in your browser**
+for the bands they cover. Several sites often have the same show, or another
 taper's source of it; that's fine, so they're all kept.
 
 - Fan archives: Everyday Companion, Deadlists, GDSets, Brucebase, DMB
@@ -342,11 +404,12 @@ taper's source of it; that's fine, so they're all kept.
   Go Set and Concert Archives.
 - Recordings: Relisten and Phish.in, and the official live stores
   LivePhish and nugs.net.
-- Trading sites: The Traders' Den, Dimeadozen, the etree BitTorrent
-  tracker and SHNFLAC, whose shows carry their info files, the etree
-  database of shows and sources, and the tapers' forum Taper's Section, whose board of shows
-  has posts found nowhere else. They need a free account: sign up and sign
-  in in your browser once.
+- Trading sites: The Traders' Den, Dimeadozen and SHNFLAC, whose shows
+  carry their info files, the etree database of shows and sources, and the
+  tapers' forum Taper's Section, whose board of shows has posts found
+  nowhere else. They need a free account: sign up and sign in in your
+  browser once. The etree BitTorrent tracker is built in
+  ([above](#browser)).
 - Google Drive: many shows are shared there "to anyone with the link",
   but Drive has no public list of them. A folder can be found only where
   someone posted its link and Google picked it up, so this Google search
