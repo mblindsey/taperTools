@@ -304,8 +304,8 @@ trim off the tape that ran before and after the show, and the small squares
 inside them, or beside a split, to fade the show or a single track in and
 out; the fades are drawn as curves over the lanes, and Undo takes any of it
 back. A set break left running between two splits is cut out the same way
-(**Cut set break**, B), and a recording of the opener and the headliner is
-divided into a show for each with **Split into shows…**: each gets its own
+(**Cut set break**, B), and a recording of the opener and the headliner
+(or a festival stage's whole day of acts) is divided into a show for each with **Split into shows…**: each gets its own
 folder, its part of the audio copied sample for sample into a new WAV, and
 its own project. A cue sheet
 next to the file is loaded automatically; **Import cue…** and **Export cue…**

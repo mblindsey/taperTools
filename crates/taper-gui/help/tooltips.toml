@@ -384,8 +384,9 @@ to put it back. Your recording isn't changed."""
 doc = "editor.md#set-breaks"
 
 [editor.split_into_shows]
-tip = """One recording with more than one band on it (the opener and the headliner): put a split where one
-band's set ends and the next begins, then press this. Each part becomes a show of its own: a folder named from
+tip = """One recording with more than one band on it (the opener and the headliner, or a festival stage
+recorded all day): put a split where each band's set ends and the next begins, then press this (Every split
+ticks them all). Each part becomes a show of its own: a folder named from
 the band and date you give, holding that part of the recording copied sample for sample into a new WAV, and a
 project to carry on with. Your recording isn't changed."""
 doc = "editor.md#split-into-shows"

@@ -1312,6 +1312,17 @@ fn a_set_break_is_cut_out_and_two_bands_become_two_shows() {
     assert_eq!(form.picked(), [2]);
     assert_eq!(form.parts.len(), 2);
     assert_eq!(form.parts[0].date, "2026-11-04", "the date starts as Show info's");
+    // A festival stage: every split at once, a show for each act.
+    click(&mut h, "Every split");
+    let every = h.state().divide.clone().unwrap();
+    assert_eq!(every.picked(), [1, 2, 3]);
+    assert_eq!(every.parts.len(), 4);
+    {
+        let f = h.state_mut().divide.as_mut().unwrap();
+        f.at = form.at.clone();
+        f.parts.truncate(2);
+    }
+    h.run();
     {
         let a = h.state_mut();
         let form = a.divide.as_mut().unwrap();

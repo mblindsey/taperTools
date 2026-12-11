@@ -357,6 +357,39 @@ mod tests {
     }
 
     #[test]
+    fn a_festival_stage_recorded_all_day_becomes_a_show_per_act() {
+        // Six acts, never stopped between them, a changeover cut out
+        // before each act after the first.
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("stage.wav");
+        let all = wav(&f, 0, 60_000);
+        let mut splits = vec![Mark::at(0)];
+        for k in 1..6u64 {
+            splits.push(Mark { cut_from: Some(k * 10_000 - 1_000), ..Mark::at(k * 10_000) });
+            // A song split inside each act stays with it.
+            splits.push(Mark::at(k * 10_000 + 5_000));
+        }
+        let p = Project { recording: Recording::file(&f), splits, ..Default::default() };
+        let marks = p.marks();
+        let at: Vec<usize> = (1..marks.len()).filter(|&i| marks[i].cut_from.is_some()).collect();
+        assert_eq!(at.len(), 5);
+        let parts: Vec<Part> = (0..6).map(|k| part(dir.path(), &format!("act{k}"), &format!("Act {k}"))).collect();
+        let written = divide(&p, &at, &parts, |_| {}, |_, _, _| Ok(())).unwrap();
+        assert_eq!(written.len(), 6);
+        for k in 0..6usize {
+            let got = pcm(&dir.path().join(format!("act{k}/act{k}.wav")));
+            let end = if k == 5 { 60_000 } else { (k + 1) * 10_000 - 1_000 };
+            assert_eq!(got, all[k * 10_000 * 6..end * 6], "act {k}, without the changeover after it");
+            let q = Project::open(&written[k]).unwrap();
+            assert_eq!(q.show.artist, format!("Act {k}"));
+            let frames: Vec<u64> = q.marks().iter().map(|m| m.frame).collect();
+            let want: Vec<u64> = if k == 0 { vec![0] } else { vec![0, 5_000] };
+            assert_eq!(frames, want);
+            assert!(q.marks().iter().all(|m| m.cut_from.is_none()), "the changeovers are in no show");
+        }
+    }
+
+    #[test]
     fn the_recorders_time_reference_follows_each_part() {
         let dir = tempfile::tempdir().unwrap();
         let src = dir.path().join("rec.wav");

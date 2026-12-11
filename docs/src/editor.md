@@ -437,23 +437,31 @@ project's set breaks are rendered as saved.
 When one recording holds more than one band's set, often a long run of
 files the recorder started at 2 GB or 4 GB and the Editor joins end to end,
 each band should be a show of its own, with its own folder, info file and
-tracks. **Split into shows…** does that:
+tracks. That might be an opener and the headliner, or a whole day at a
+festival stage, five to eight acts recorded without ever pressing stop.
+**Split into shows…** does that:
 
 1. Put a split where one band's set ends and the next begins. If the
    changeover between them should go too, [cut it out](#set-breaks) first:
    a set break cut out just before the split you divide at is left out of
    both shows.
 2. Press **Split into shows…**. The split nearest the playhead (or the
-   selected one) is ticked; tick more for three bands or more.
+   selected one) is ticked; tick more for three bands or more. For a
+   festival stage, the quickest way is to put a split only where each act
+   changes over (cutting out each changeover too, if you like), then press
+   **Every split** to tick them all. Song splits can come later, in each
+   act's own project; any you've already placed go with their act.
 3. Give each show its **band** and the **date** it was played (the date
-   starts as Show info's, since the bands usually played the same night).
+   starts as Show info's, since the bands usually played the same day;
+   change it for an act that went on after midnight, if you date shows
+   that way).
    TaperTools doesn't know who played yet, so this is up to you. Each
    show's **folder** is named from them the way Render names show folders,
    with the [folder pattern](render.md#file-names) and the band's
    abbreviation (`goose2026-11-04`), without the format. Type over it to
    name it yourself.
 4. Check **Make the folders in** (Render's **Save in**, or the recording's
-   folder), and press **Split into 2 shows**.
+   folder), and press **Split into 2 shows** (or however many there are).
 
 For each show, TaperTools makes its folder and copies that part of the
 recording into it, sample for sample, as one WAV (named after the folder;

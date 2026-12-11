@@ -204,7 +204,19 @@ impl App {
                      itself isn't changed.",
                 );
                 ui.add_space(4.0);
-                ui.strong("Split the recording at").help("editor.split_into_shows");
+                ui.horizontal(|ui| {
+                    ui.strong("Split the recording at").help("editor.split_into_shows");
+                    // A festival recording with a split only where each
+                    // act changes over: every split at once.
+                    if ui.small_button("Every split").help("editor.split_into_shows").clicked() {
+                        form.at.iter_mut().skip(1).for_each(|a| *a = true);
+                        changed = true;
+                    }
+                    if ui.small_button("None").help("editor.split_into_shows").clicked() {
+                        form.at.iter_mut().for_each(|a| *a = false);
+                        changed = true;
+                    }
+                });
                 let marks = &self.editor.marks;
                 egui::ScrollArea::vertical().id_salt("divide-at").max_height(120.0).show(ui, |ui| {
                     for (i, m) in marks.iter().enumerate().skip(1) {
@@ -226,6 +238,8 @@ impl App {
                 ui.strong("The shows");
                 ui.weak("Give each the band and the date it was played: the folder is named from them, as Render names show folders.");
                 if let Ok(spans) = &spans {
+                    // A festival stage recorded all day: eight acts or more scroll.
+                    egui::ScrollArea::vertical().id_salt("divide-parts-scroll").max_height(330.0).show(ui, |ui| {
                     egui::Grid::new("divide-parts").num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
                         for (k, (part, &(a, b))) in form.parts.iter_mut().zip(spans).enumerate() {
                             let b = b.unwrap_or(total);
@@ -263,6 +277,7 @@ impl App {
                             }
                             ui.end_row();
                         }
+                    });
                     });
                 }
                 ui.add_space(4.0);
