@@ -824,6 +824,31 @@ fn show_info_lays_out_discs() {
     assert!(text.contains("01. Ridgeline [11:00]"), "{text}");
 }
 
+/// A set picked by hand has a ↺ beside it only where giving it back to the
+/// setlist would change a set: picks that repeat the setlist's set (or,
+/// with no setlist, the set before them) have none.
+#[test]
+fn reset_shows_only_where_it_changes_a_set() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = app();
+    made_up_show(&mut h, dir.path());
+    // No setlist: every split's set is picked by hand, and only the first
+    // track of each set has something to give back.
+    let resets = |h: &Harness<'static, App>| -> Vec<String> {
+        h.query_all_by_label_contains("Back to the setlist")
+            .map(|n| n.accesskit_node().label().unwrap_or_default())
+            .collect()
+    };
+    assert_eq!(resets(&h), ["Back to the setlist: Set 2", "Back to the setlist: Set 1", "Back to the setlist: Set 2"],);
+    // A setlist with one heading, Set 1, over every song: tracks 1-5's
+    // picks are the setlist's own, so only tracks 6-11 (picked as Set 2 and
+    // the encore) can go back to Set 1.
+    let songs: Vec<String> = h.state().editor.marks.iter().map(|m| m.title.clone()).collect();
+    h.state_mut().show.setlist_text = format!("Set 1\n{}", songs.join("\n"));
+    h.run();
+    assert_eq!(resets(&h), vec!["Back to the setlist: Set 1"; 6]);
+}
+
 /// A hand-edited info file keeps the lines the taper changed, while the
 /// Recorded @ and Seeded @ lines they left alone follow the settings.
 #[test]

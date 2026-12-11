@@ -39,6 +39,21 @@ the guide carry the slogan "TEAM KANSASOURI - ARCHIVING SINCE 1997".
 ### App icon
 The DAT cassette's label now reads TM-KSMO instead of DT-60.
 
+### Editor: a plugin with a window is set in its window
+The FX chain no longer lists **Settings** sliders under a plugin that has
+its own window: they were the same controls as the window, without its
+layout, and hard to match up with it. **Open plugin window** is the way
+to set it. Plugins without a window of their own still get the sliders,
+and so does a plugin whose window won't open.
+
+### Show info and Editor: ↺ only where it changes a set
+A set you picked by hand that is the same as the one the setlist gives
+(for example, the rest of Set 1 after picking Soundcheck for the first
+track) now looks like the setlist's own: grey, with no ↺ beside it. A
+white set with a ↺ is one where giving it back to the setlist would change
+something, and the ↺'s tooltip names the set it gives back ("Back to the
+setlist: Set 1").
+
 ## 0.1.16
 
 Uploads to archive.org's Taper's Section follow the archive's own guide:
