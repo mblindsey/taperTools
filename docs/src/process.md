@@ -159,27 +159,56 @@ VST3 and CLAP appears twice; either works.
 
 ### Finding plugins {#finding-plugins}
 
-**Find plugins** looks in the standard plugin folders:
+**Find plugins** looks in the standard plugin folders, the ones each
+format's own documentation names, and in the folders inside them:
 
 - Windows: `C:\Program Files\Common Files\VST3` and
-  `C:\Program Files\Common Files\CLAP`
+  `C:\Program Files\Common Files\CLAP`, and for plugins installed for you
+  alone, `VST3` and `CLAP` in `%LOCALAPPDATA%\Programs\Common`
 - macOS: `/Library/Audio/Plug-Ins/VST3`, `/Library/Audio/Plug-Ins/CLAP`
-  and the same two under `~/Library/Audio/Plug-Ins`; Audio Units come from
+  and the same two under `~/Library/Audio/Plug-Ins`, plus
+  `/Network/Library/Audio/Plug-Ins/VST3`; Audio Units come from
   macOS's own list of installed ones (those in
   `/Library/Audio/Plug-Ins/Components`, `~/Library/Audio/Plug-Ins/Components`
-  and the ones apps bring)
-- Linux: `~/.vst3`, `/usr/lib/vst3`, `/usr/local/lib/vst3`, and `~/.clap`,
+  and the ones apps bring, macOS's own effects among them)
+- Linux: `~/.vst3`, `/usr/lib64/vst3`, `/usr/lib/vst3`,
+  `/usr/local/lib64/vst3`, `/usr/local/lib/vst3`, and `~/.clap`,
   `/usr/lib/clap`, `/usr/local/lib/clap`
 
-Plugins elsewhere can be added to the list by naming their folder in the
-`TAPERTOOLS_PLUGIN_PATH` environment variable (several folders separated
-as in `PATH`); `VST3_PATH` and `CLAP_PATH` work too.
+#### Your own plugin folders {#plugin-folders}
+
+Plugins installed somewhere else can still be found: open **Plugin
+folders** under the plugin list, press **Add folder…** and pick the folder.
+TaperTools looks for plugins again straight away, and keeps looking there
+every time (the folder is saved with your settings, not with a project).
+The trash can beside a folder stops looking there. The section also lists
+the standard folders, greyed out where they aren't on your computer. On the
+command line, `taper plugins add-folder FOLDER`, `taper plugins
+remove-folder FOLDER` and `taper plugins folders` do the same.
+
+The `TAPERTOOLS_PLUGIN_PATH` environment variable also adds folders
+(several separated as in `PATH`); `VST3_PATH` and `CLAP_PATH` work too.
+
 TaperTools loads VST3 and CLAP plugins only from these folders: a project
 that names a plugin anywhere else (say, one from someone else pointing into
 the show folder) gets a message instead, so opening a project can't run a
-program you didn't install. Audio Units are always taken from macOS's list
+program you didn't install. So add only folders you install plugins into,
+not a show folder. Audio Units are always taken from macOS's list
 of installed ones, by name, never from a file a project points at. See
 [Projects](projects.md).
+
+#### Plugins TaperTools can't use {#plugins-not-found}
+
+- **VST2 plugins** (`.dll` files in a `VSTPlugins` or `VST2` folder on
+  Windows, `.vst` bundles in `Plug-Ins/VST` on a Mac) aren't supported:
+  Steinberg no longer licenses the VST2 SDK. Many plugins come in VST3 or
+  CLAP too; install that version.
+- **Effects built into a recording program**, such as REAPER's ReaEQ and
+  ReaComp or Logic's Channel EQ, are part of that program and only work
+  inside it. (REAPER's free ReaPlugs download for Windows is VST2, so it
+  isn't found either.)
+- **32-bit plugins** (in `C:\Program Files (x86)`) can't be loaded by
+  64-bit TaperTools.
 
 Each plugin is tested in a separate process first, so a broken plugin is
 skipped (and listed in the log) instead of crashing TaperTools. Choose one

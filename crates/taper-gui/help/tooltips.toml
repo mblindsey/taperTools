@@ -794,8 +794,12 @@ tip = "Use effect plugins (VST3, CLAP, and Audio Units on a Mac) as part of the 
 doc = "process.md#plugins"
 
 [process.find_plugins]
-tip = "Look for VST3 and CLAP plugins in the standard plugin folders (and Audio Units on a Mac). Each one is tested on its own, so a broken plugin can't crash TaperTools."
+tip = "Look for VST3 and CLAP plugins in the standard plugin folders and the ones you added (and Audio Units on a Mac). Each one is tested on its own, so a broken plugin can't crash TaperTools."
 doc = "process.md#finding-plugins"
+
+[process.plugin_folders]
+tip = "Folders of your own to look in for VST3 and CLAP plugins, besides the standard ones. Adding or removing one looks for plugins again. Add only folders you install plugins into: TaperTools trusts what's there."
+doc = "process.md#plugin-folders"
 
 [process.plugin_pick]
 tip = "The plugin to add."

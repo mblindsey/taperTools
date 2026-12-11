@@ -644,13 +644,14 @@ fn chain_ui(
                 }
             }
         } else if scanned {
-            ui.label("No effect plugins (VST3, CLAP or Audio Units) found in the standard folders.");
+            ui.label("No effect plugins (VST3, CLAP or Audio Units) found in the plugin folders.");
         } else {
             ui.weak(
-                "Find plugins first: it looks in the standard VST3 and CLAP folders, and for Audio Units on a Mac.",
+                "Find plugins first: it looks in the standard VST3 and CLAP folders and your own, and for Audio Units on a Mac.",
             );
         }
     });
+    scan |= plugin_folders_ui(ui, id, busy, error);
     if !error.is_empty() {
         ui.colored_label(crate::theme::error(ui), error.as_str());
     }
@@ -751,6 +752,54 @@ fn chain_ui(
         live.swap(a, b);
     }
     scan
+}
+
+/// The "Plugin folders" section under the plugin list: the folders you
+/// added (with a trash can each), **Add folder**, and the standard folders
+/// searched anyway. Returns true when the list changed, so the plugins are
+/// looked for again.
+fn plugin_folders_ui(ui: &mut egui::Ui, id: &str, busy: bool, error: &mut String) -> bool {
+    let mut changed = false;
+    let header = egui::CollapsingHeader::new("Plugin folders").id_salt(("plugfolders", id)).show(ui, |ui| {
+        let yours = plug::user_dirs();
+        if yours.is_empty() {
+            ui.weak("None of your own yet.");
+        }
+        for d in &yours {
+            ui.horizontal(|ui| {
+                if crate::icons::delete(ui, "Stop looking in this folder").help("process.plugin_folders").clicked() {
+                    match plug::remove_user_dir(d) {
+                        Ok(_) => changed = true,
+                        Err(e) => *error = e.to_string(),
+                    }
+                }
+                let text = egui::RichText::new(d.display().to_string());
+                ui.label(if d.is_dir() { text } else { text.weak().strikethrough() });
+            });
+        }
+        if ui.add_enabled(!busy, egui::Button::new("Add folder…")).help("process.plugin_folders").clicked() {
+            if let Some(d) = rfd::FileDialog::new().set_title("A folder with VST3 or CLAP plugins").pick_folder() {
+                match plug::add_user_dir(&d) {
+                    Ok(_) => changed = true,
+                    Err(e) => *error = e.to_string(),
+                }
+            }
+        }
+        ui.add_space(4.0);
+        ui.weak("Always searched (greyed out when not on this computer):");
+        let mut formats = vec![plug::Format::Vst3, plug::Format::Clap];
+        if cfg!(target_os = "macos") {
+            formats.push(plug::Format::AudioUnit);
+        }
+        for f in formats {
+            for d in plug::standard_dirs(f) {
+                let text = egui::RichText::new(format!("{:<5} {}", f.name(), d.display())).monospace().small();
+                ui.label(if d.is_dir() { text } else { text.weak() });
+            }
+        }
+    });
+    header.header_response.help("process.plugin_folders");
+    changed
 }
 
 /// Where we note that a plugin's own window wouldn't open, for this run.

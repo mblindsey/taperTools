@@ -1,5 +1,22 @@
 # Changes
 
+## Unreleased
+
+### Finding plugins
+- **Plugin folders** (under the plugin list in the Editor) adds folders of
+  your own to look in for VST3 and CLAP plugins, for plugins installed
+  outside the standard folders. They're saved with your settings, trusted
+  like the standard folders, and searched by the command line too: `taper
+  plugins add-folder`, `remove-folder` and `folders`.
+- The standard folders now follow the VST3 and CLAP documentation in full:
+  `/Network/Library/Audio/Plug-Ins/VST3` on a Mac, and `/usr/lib64/vst3`
+  and `/usr/local/lib64/vst3` on Linux (where Fedora installs them).
+  Folders are searched six levels deep (was three), for installers that
+  nest plugins under vendor, product and version folders.
+- The guide says which plugins TaperTools can't use and why: VST2 (so
+  REAPER's ReaPlugs), effects built into a recording program, and 32-bit
+  plugins.
+
 ## 0.1.17
 
 TaperTools' credits are complete: the third-party notices now credit

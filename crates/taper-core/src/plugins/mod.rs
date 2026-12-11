@@ -28,7 +28,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::error::{Error, Result};
+use crate::error::{Error, IoContext, Result};
 
 #[cfg(target_os = "macos")]
 pub mod au;
@@ -186,46 +186,82 @@ fn register_live_ui(place: &(String, usize), p: &dyn Plugin) {
     }
 }
 
-/// Where plugins live on this system, plus `TAPERTOOLS_PLUGIN_PATH`
-/// (and the standard `VST3_PATH` / `CLAP_PATH`), separated like `PATH`.
+/// Where plugins of `format` are looked for, in order: the folders in
+/// `TAPERTOOLS_PLUGIN_PATH` (and the standard `VST3_PATH` / `CLAP_PATH`),
+/// separated like `PATH`; the folders the person added ([`user_dirs`]);
+/// then the standard folders ([`standard_dirs`]).
 pub fn default_dirs(format: Format) -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = Vec::new();
     let env_paths = |name: &str| -> Vec<PathBuf> {
         std::env::var_os(name).map(|p| std::env::split_paths(&p).collect()).unwrap_or_default()
     };
     v.extend(env_paths("TAPERTOOLS_PLUGIN_PATH"));
+    match format {
+        Format::Vst3 => v.extend(env_paths("VST3_PATH")),
+        Format::Clap => v.extend(env_paths("CLAP_PATH")),
+        Format::AudioUnit => {}
+    }
+    // Audio Units come from macOS's own list, not from folders.
+    if format != Format::AudioUnit {
+        v.extend(user_dirs());
+    }
+    v.extend(standard_dirs(format));
+    v
+}
+
+/// The folders each format's own documentation says plugins are installed
+/// in on this system, in the order it gives:
+///
+/// - VST3: Steinberg's "Plug-in Locations" page in the VST 3 developer
+///   portal (steinbergmedia.github.io/vst3_dev_portal, Technical
+///   Documentation > Locations Format > Plugin Locations), less the
+///   32-bit `Program Files (x86)` folder (TaperTools is 64-bit and can't
+///   load 32-bit plugins) and the host's own application folder.
+/// - CLAP: the search paths listed in the comment at the top of
+///   `include/clap/entry.h` in the CLAP repository (free-audio/clap), plus
+///   `/usr/local/lib/clap`, where plugins built from source install.
+/// - Audio Units: the two `Components` folders. TaperTools doesn't search
+///   them itself: it asks macOS for every installed unit, which includes
+///   the ones inside apps and macOS's own.
+///
+/// Plugins that come built into a recording program (REAPER's ReaPlugs,
+/// Logic's own effects) are part of that program and can't be loaded by
+/// others, so their folders aren't searched.
+pub fn standard_dirs(format: Format) -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = Vec::new();
     let home = dirs::home_dir().unwrap_or_default();
+    let win_dirs = |sub: &str| -> Vec<PathBuf> {
+        let mut v = Vec::new();
+        if let Some(l) = std::env::var_os("LOCALAPPDATA") {
+            v.push(PathBuf::from(l).join("Programs").join("Common").join(sub));
+        }
+        if let Some(c) = std::env::var_os("CommonProgramFiles") {
+            v.push(PathBuf::from(c).join(sub));
+        }
+        v
+    };
     match format {
         Format::Vst3 => {
-            v.extend(env_paths("VST3_PATH"));
             if cfg!(target_os = "macos") {
                 v.push(home.join("Library/Audio/Plug-Ins/VST3"));
                 v.push("/Library/Audio/Plug-Ins/VST3".into());
+                v.push("/Network/Library/Audio/Plug-Ins/VST3".into());
             } else if cfg!(windows) {
-                if let Some(c) = std::env::var_os("CommonProgramFiles") {
-                    v.push(PathBuf::from(c).join("VST3"));
-                }
-                if let Some(l) = std::env::var_os("LOCALAPPDATA") {
-                    v.push(PathBuf::from(l).join("Programs/Common/VST3"));
-                }
+                v.extend(win_dirs("VST3"));
             } else {
                 v.push(home.join(".vst3"));
+                v.push("/usr/lib64/vst3".into());
                 v.push("/usr/lib/vst3".into());
+                v.push("/usr/local/lib64/vst3".into());
                 v.push("/usr/local/lib/vst3".into());
             }
         }
         Format::Clap => {
-            v.extend(env_paths("CLAP_PATH"));
             if cfg!(target_os = "macos") {
                 v.push(home.join("Library/Audio/Plug-Ins/CLAP"));
                 v.push("/Library/Audio/Plug-Ins/CLAP".into());
             } else if cfg!(windows) {
-                if let Some(c) = std::env::var_os("CommonProgramFiles") {
-                    v.push(PathBuf::from(c).join("CLAP"));
-                }
-                if let Some(l) = std::env::var_os("LOCALAPPDATA") {
-                    v.push(PathBuf::from(l).join("Programs/Common/CLAP"));
-                }
+                v.extend(win_dirs("CLAP"));
             } else {
                 v.push(home.join(".clap"));
                 v.push("/usr/lib/clap".into());
@@ -240,7 +276,81 @@ pub fn default_dirs(format: Format) -> Vec<PathBuf> {
     v
 }
 
-/// Find bundles/files with extension `ext` under `dirs` (up to 3 levels).
+// ---------------------------------------------------------------- your folders
+
+/// What `plugins.toml` in the settings folder holds.
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+struct Saved {
+    /// The plugin folders the person added.
+    folders: Vec<PathBuf>,
+}
+
+fn saved_path() -> Result<PathBuf> {
+    Ok(crate::profile::config_dir()?.join("plugins.toml"))
+}
+
+/// The plugin folders the person added themselves (in the app's Plugin
+/// folders window, or with `taper plugins add-folder`), kept in
+/// `plugins.toml` in the settings folder. They're searched for VST3 and
+/// CLAP plugins like the standard folders, and trusted like them (see
+/// [`is_trusted_path`]): only the person can change this list, never a
+/// project.
+pub fn user_dirs() -> Vec<PathBuf> {
+    let Ok(path) = saved_path() else { return Vec::new() };
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|t| toml::from_str::<Saved>(&t).ok())
+        .map(|s| s.folders)
+        .unwrap_or_default()
+}
+
+fn save_user_dirs(folders: &[PathBuf]) -> Result<()> {
+    let path = saved_path()?;
+    let text = toml::to_string(&Saved { folders: folders.to_vec() }).map_err(|e| Error::msg(e.to_string()))?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).at(dir)?;
+    }
+    std::fs::write(&path, text).at(&path)?;
+    Ok(())
+}
+
+/// Add a folder to [`user_dirs`]. It must be a folder that exists; it's
+/// kept as a full path. Returns false when it was already there (or is
+/// inside one that is).
+pub fn add_user_dir(dir: &Path) -> Result<bool> {
+    if !dir.is_dir() {
+        return Err(Error::msg(format!("{} isn't a folder", dir.display())));
+    }
+    let dir = std::path::absolute(dir)?;
+    let mut folders = user_dirs();
+    let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let new = canon(&dir);
+    if folders.iter().any(|f| new.starts_with(canon(f))) {
+        return Ok(false);
+    }
+    folders.push(dir);
+    save_user_dirs(&folders)?;
+    Ok(true)
+}
+
+/// Take a folder off [`user_dirs`]. Returns false when it wasn't there.
+pub fn remove_user_dir(dir: &Path) -> Result<bool> {
+    let mut folders = user_dirs();
+    let n = folders.len();
+    let abs = std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf());
+    folders.retain(|f| f != dir && *f != abs);
+    if folders.len() == n {
+        return Ok(false);
+    }
+    save_user_dirs(&folders)?;
+    Ok(true)
+}
+
+/// Find bundles/files with extension `ext` under `dirs`, looking up to
+/// six folders deep (the formats' documentation says to search the folders
+/// recursively; the limit stops a link that points back up from going on
+/// forever).
 fn find_bundles(dirs: &[PathBuf], ext: &str) -> Vec<PathBuf> {
     fn walk(dir: &Path, ext: &str, depth: u32, out: &mut Vec<PathBuf>) {
         let Ok(rd) = std::fs::read_dir(dir) else { return };
@@ -249,7 +359,7 @@ fn find_bundles(dirs: &[PathBuf], ext: &str) -> Vec<PathBuf> {
         for p in entries {
             if p.extension().is_some_and(|e| e.eq_ignore_ascii_case(ext)) {
                 out.push(p);
-            } else if p.is_dir() && depth < 3 {
+            } else if p.is_dir() && depth < 6 {
                 walk(&p, ext, depth + 1, out);
             }
         }
@@ -828,8 +938,9 @@ pub fn allow_paths(paths: &[PathBuf]) {
 
 /// Whether the plugin at `path` is one TaperTools may load: inside a
 /// standard plugin folder for its format (or `TAPERTOOLS_PLUGIN_PATH`,
-/// `VST3_PATH`, `CLAP_PATH`), or a bundle or folder the person named this
-/// run ([`allow_paths`]).
+/// `VST3_PATH`, `CLAP_PATH`), in a plugin folder the person added
+/// ([`user_dirs`]), or a bundle or folder the person named this run
+/// ([`allow_paths`]).
 ///
 /// A project file says which plugins to load, and project files travel
 /// with show folders. Loading a plugin runs its code, so a project from
@@ -865,7 +976,7 @@ pub fn load(info: &PluginInfo) -> Result<Box<dyn Plugin>> {
             return Err(Error::msg(format!(
                 "{} wasn't loaded: it's at {}, outside the plugin folders. TaperTools only loads plugins installed \
              in the usual plugin folders, so a project from someone else can't run a program on this computer. \
-             Install the plugin there (or add its folder to TAPERTOOLS_PLUGIN_PATH) and open the project again.",
+             Install the plugin there (or add its folder to your plugin folders) and open the project again.",
                 info.name,
                 info.path.display()
             )));

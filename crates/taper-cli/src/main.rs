@@ -627,6 +627,18 @@ enum PluginsCmd {
         /// Plugin name, ID, or bundle path ending in .vst3 or .clap
         plugin: String,
     },
+    /// Show every folder searched for plugins: your own, then the standard ones
+    Folders,
+    /// Add a folder of your own to search for VST3 and CLAP plugins (kept in the settings)
+    AddFolder {
+        /// The folder
+        folder: PathBuf,
+    },
+    /// Stop searching a folder you added
+    RemoveFolder {
+        /// The folder, as `taper plugins folders` shows it
+        folder: PathBuf,
+    },
 }
 
 #[derive(Subcommand)]
@@ -3247,17 +3259,30 @@ fn plugins_cmd(c: PluginsCmd) -> Result<bool> {
             }
             if list.is_empty() {
                 println!("No effect plugins found. Folders searched:");
-                let mut formats = vec![plugins::Format::Vst3, plugins::Format::Clap];
-                if cfg!(target_os = "macos") {
-                    formats.push(plugins::Format::AudioUnit);
-                }
-                for f in formats {
-                    for d in plugins::default_dirs(f) {
-                        println!("  {:<5} {}", f.name(), d.display());
-                    }
-                }
+                print_plugin_folders();
             }
             Ok(true)
+        }
+        PluginsCmd::Folders => {
+            print_plugin_folders();
+            Ok(true)
+        }
+        PluginsCmd::AddFolder { folder } => {
+            if plugins::add_user_dir(&folder)? {
+                println!("Added {}; plugins there are found from now on.", folder.display());
+            } else {
+                println!("{} is already searched.", folder.display());
+            }
+            Ok(true)
+        }
+        PluginsCmd::RemoveFolder { folder } => {
+            if plugins::remove_user_dir(&folder)? {
+                println!("Removed {}.", folder.display());
+                Ok(true)
+            } else {
+                eprintln!("{} isn't one of your plugin folders (see `taper plugins folders`).", folder.display());
+                Ok(false)
+            }
         }
         PluginsCmd::Params { plugin } => {
             let info = plugins::find(&plugin, &[])?;
@@ -3269,6 +3294,29 @@ fn plugins_cmd(c: PluginsCmd) -> Result<bool> {
                 println!("{:>8}  {:<28} {:>7.3}  {}", pi.id, pi.name, v, p.param_text(pi.id, v));
             }
             Ok(true)
+        }
+    }
+}
+
+/// Every folder searched for plugins, format by format, marking the ones
+/// the person added and the ones that aren't on this computer.
+fn print_plugin_folders() {
+    use taper_core::plugins;
+    let yours = plugins::user_dirs();
+    let mut formats = vec![plugins::Format::Vst3, plugins::Format::Clap];
+    if cfg!(target_os = "macos") {
+        formats.push(plugins::Format::AudioUnit);
+    }
+    for f in formats {
+        for d in plugins::default_dirs(f) {
+            let note = if yours.contains(&d) {
+                "  (yours)"
+            } else if !d.is_dir() {
+                "  (not on this computer)"
+            } else {
+                ""
+            };
+            println!("  {:<5} {}{note}", f.name(), d.display());
         }
     }
 }

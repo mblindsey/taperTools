@@ -218,6 +218,8 @@ Unit plugins](process.md#plugins). **FX** opens it in a window:
 - **Find plugins** (or **Rescan**) looks for the plugins installed on your
   computer. Pick one and press **Add** to put it at the end of the chain. Add
   as many as you like; they run from the top down.
+- **Plugin folders** adds [folders of your own](process.md#plugin-folders)
+  to look in, for plugins installed outside the standard folders.
 - The tick box beside each plugin turns just that one on or off (bypass).
 - **Up** and **Down** change the order, and the trash can deletes it, with
   its settings.
