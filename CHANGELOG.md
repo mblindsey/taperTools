@@ -17,7 +17,8 @@ that an app installed but never signed in leaves behind, and finds Proton
 Drive's folder. Every sync app's folder now shows, whatever the
 service: on a Mac every folder in `~/Library/CloudStorage`, on Windows
 every sync folder apps have registered with Windows. When one service
-has two accounts, each button names its account, for example "OneDrive (Personal)" and "OneDrive (Contoso)".
+has two accounts, each button names its account, for example "OneDrive
+(Personal)" and "OneDrive (Contoso)".
 
 ### Show info and Editor: ↺ only where it changes a set
 A set you picked by hand that is the same as the one the setlist gives
