@@ -1,45 +1,14 @@
 # Changes
 
-## Unreleased
+## 0.1.16
 
-### Render: folder presets show this show's name
-- Render's folder name **Presets** list showed `goose2026-11-04` and
-  `goose2026-11-04.flac24 (etree)` for every show: fixed examples, not a
-  show remembered from before. It now shows what each preset names this
-  show's folder (`wgb2026-12-09`, `wgb2026-12-09.flac24 (etree)`), and
-  the pattern itself (`{abbr}{date}{extra}`) until Show info has the band
-  and the date. Hover over a preset to see its pattern.
-- Where each wildcard's value comes from is now in its hover text under
-  the boxes, the Folder name and File names tooltips and the guide's
-  wildcard table: `{extra}` is Show info's **Name extra**, `{abbr}` its
-  **Abbreviation**, `{date}` its **Date**, and so on.
-
-### Dither explained for 24-bit renders
-- The Render tab's Dither tooltip and hint, the guide's
-  [Dither](docs/src/render.md#dither) section, the glossary, the Resample
-  tool's page and the README now say when dither matters: going to
-  16-bit (CDs), keep it on. Going to 24-bit (a 32-bit float recording to
-  24-bit FLAC, say) it's optional: the rounding is about 140 dB down, far
-  under the hiss every real recording already has, so tpdf and none sound
-  the same. tpdf stays the default, since it's harmless at 24-bit. The
-  guide also notes that a 32-bit float recording peaking above 0 dBFS
-  clips in a 16- or 24-bit file, with or without dither.
-
-### Checking checksum files
-- **Tools › Checksums and checks** now shows a check's results in the
-  section itself, not only in the log: a summary line (how many files were
-  checked, and how many failed), then a list for each checksum file with
-  every file marked **OK** or **FAILED** and why (doesn't match, missing).
-- Making and checking checksum files are now separate rows. The ffp, md5,
-  st5 and sfv choice is under **Make checksum files**, beside **Create, one
-  per folder**, since it only applies there.
-- New ways to start a check: **Choose a show folder…** finds every
-  checksum file in a folder and its disc folders, **These files' folders**
-  checks the ones beside the Files tab's files, and checksum files dropped
-  on the window are checked at once. The right-click menus' Verify
-  checksums shows its results in the same list.
-- The log names each checksum file as it's checked and ends each with a
-  summary line.
+Uploads to archive.org's Taper's Section follow the archive's own guide:
+long descriptions are written after the files go in, so archive.org no
+longer refuses the upload, and the upload goes where the band's Live
+Music Archive look-up says. Checking files against checksum files shows
+every file's result in Tools › Checksums and checks, and can start from a
+show folder or a dropped checksum file. Render's folder presets show this
+show's own name, and the guide explains when dither matters.
 
 ### Fixed: uploads to the Taper's Section
 Checked step by step against the archive's guide, "Uploading to Taper's
@@ -87,6 +56,45 @@ Section" (`tsupload.pdf` in archive.org's `lmaupload` item).
   clipboard to paste into Description.
 - The log and the user guide say where to write (`LMA@archive.org`) to
   have earlier Community Audio uploads moved, or with questions.
+
+### Checking checksum files
+- **Tools › Checksums and checks** now shows a check's results in the
+  section itself, not only in the log: a summary line (how many files were
+  checked, and how many failed), then a list for each checksum file with
+  every file marked **OK** or **FAILED** and why (doesn't match, missing).
+- Making and checking checksum files are now separate rows. The ffp, md5,
+  st5 and sfv choice is under **Make checksum files**, beside **Create, one
+  per folder**, since it only applies there.
+- New ways to start a check: **Choose a show folder…** finds every
+  checksum file in a folder and its disc folders, **These files' folders**
+  checks the ones beside the Files tab's files, and checksum files dropped
+  on the window are checked at once. The right-click menus' Verify
+  checksums shows its results in the same list.
+- The log names each checksum file as it's checked and ends each with a
+  summary line.
+
+### Render: folder presets show this show's name
+- Render's folder name **Presets** list showed `goose2026-11-04` and
+  `goose2026-11-04.flac24 (etree)` for every show: fixed examples, not a
+  show remembered from before. It now shows what each preset names this
+  show's folder (`wgb2026-12-09`, `wgb2026-12-09.flac24 (etree)`), and
+  the pattern itself (`{abbr}{date}{extra}`) until Show info has the band
+  and the date. Hover over a preset to see its pattern.
+- Where each wildcard's value comes from is now in its hover text under
+  the boxes, the Folder name and File names tooltips and the guide's
+  wildcard table: `{extra}` is Show info's **Name extra**, `{abbr}` its
+  **Abbreviation**, `{date}` its **Date**, and so on.
+
+### Dither explained for 24-bit renders
+- The Render tab's Dither tooltip and hint, the guide's
+  [Dither](docs/src/render.md#dither) section, the glossary, the Resample
+  tool's page and the README now say when dither matters: going to
+  16-bit (CDs), keep it on. Going to 24-bit (a 32-bit float recording to
+  24-bit FLAC, say) it's optional: the rounding is about 140 dB down, far
+  under the hiss every real recording already has, so tpdf and none sound
+  the same. tpdf stays the default, since it's harmless at 24-bit. The
+  guide also notes that a 32-bit float recording peaking above 0 dBFS
+  clips in a 16- or 24-bit file, with or without dither.
 
 ## 0.1.15
 
