@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use eframe::egui;
-use taper_core::audio::{self, AUDIO_EXTENSIONS};
+use taper_core::audio::{self, AudioKind, AUDIO_EXTENSIONS};
 use taper_core::checksum::{self, ChecksumKind};
 use taper_core::lossy::Mp3Mode;
 use taper_core::naming::ShowDate;
@@ -347,13 +347,28 @@ impl FileRow {
         FileRow { path, meta: None, selected: false }
     }
 
-    /// A lossless file TaperTools reads. Asks the file itself only while its
-    /// details are still being read.
-    fn is_lossless(&self) -> bool {
+    /// The file's format, when TaperTools reads it. Asks the file itself
+    /// only while its details are still being read.
+    fn kind(&self) -> Option<AudioKind> {
         match &self.meta {
-            Some(m) => m.kind.is_some(),
-            None => audio::detect(&self.path).is_ok(),
+            Some(m) => m.kind,
+            None => audio::detect(&self.path).ok(),
         }
+    }
+
+    /// A lossless PCM file TaperTools reads, edits and processes.
+    fn is_lossless(&self) -> bool {
+        self.kind().is_some_and(|k| !k.is_dsd())
+    }
+
+    /// A file Convert takes: lossless PCM, or DSD (which is only converted).
+    fn is_convertible(&self) -> bool {
+        self.kind().is_some()
+    }
+
+    /// DSD, which Convert turns into PCM.
+    fn is_dsd(&self) -> bool {
+        self.kind().is_some_and(|k| k.is_dsd())
     }
 }
 
@@ -367,6 +382,8 @@ struct ConvertState {
     ffp: bool,
     md5: bool,
     overwrite: bool,
+    /// The PCM rate DSD becomes; `None`: the usual one for its rate.
+    dsd_rate: Option<u32>,
 }
 
 struct TagState {
@@ -509,6 +526,7 @@ impl App {
                 ffp: true,
                 md5: false,
                 overwrite: false,
+                dsd_rate: None,
             },
             checksum_kind: ChecksumKind::Ffp,
             verify: Default::default(),
@@ -627,6 +645,18 @@ impl App {
     fn lossless_targets(&self) -> Vec<PathBuf> {
         let any = self.files.iter().any(|f| f.selected);
         self.files.iter().filter(|f| (f.selected || !any) && f.is_lossless()).map(|f| f.path.clone()).collect()
+    }
+
+    /// What Convert and Test work on: the lossless targets plus DSD files.
+    fn convert_targets(&self) -> Vec<PathBuf> {
+        let any = self.files.iter().any(|f| f.selected);
+        self.files.iter().filter(|f| (f.selected || !any) && f.is_convertible()).map(|f| f.path.clone()).collect()
+    }
+
+    /// Whether any of Convert's files is DSD.
+    fn converting_dsd(&self) -> bool {
+        let any = self.files.iter().any(|f| f.selected);
+        self.files.iter().any(|f| (f.selected || !any) && f.is_dsd())
     }
 
     /// Take in file details read in the background.
@@ -1190,6 +1220,13 @@ impl App {
                 "Uses the ticked files, or all of them, in list order (Sort by name puts recorder parts in order).",
             );
         });
+        if self.files.iter().any(|f| f.is_dsd()) {
+            ui.label(
+                "DSD files (.dsf, .dff, .wsd) can't be edited: convert them to PCM first in Tools › Convert, \
+                 then open the converted copies.",
+            )
+            .help("files.dsd");
+        }
     }
 
     fn spec(&self) -> OutputSpec {
@@ -1203,11 +1240,13 @@ impl App {
         spec.write.lossy.mp3 = self.convert.mp3.parse::<Mp3Mode>().unwrap_or(Mp3Mode::Vbr(0));
         spec.write.lossy.vorbis_quality = self.convert.vorbis_q;
         spec.write.lossy.opus_kbps = self.convert.opus_kbps;
+        spec.source.dsd.rate = self.convert.dsd_rate;
         spec
     }
 
     fn convert_section(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         ui.label("Copies of the Files tab's files in another format: say FLAC you made earlier to MP3 for a phone.");
+        let dsd = self.converting_dsd();
         let c = &mut self.convert;
         egui::Grid::new("convert").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
             ui.label("Output format").help("convert.format");
@@ -1252,6 +1291,24 @@ impl App {
                 }
                 _ => {}
             }
+            if dsd {
+                ui.label("DSD becomes").help("convert.dsd_rate");
+                let name = |r: Option<u32>| match r {
+                    None => "24-bit PCM at the usual rate",
+                    Some(88200) => "24-bit PCM, 88.2 kHz",
+                    _ => "24-bit PCM, 176.4 kHz",
+                };
+                egui::ComboBox::from_id_salt("dsd_rate")
+                    .selected_text(name(c.dsd_rate))
+                    .show_ui(ui, |ui| {
+                        for r in [None, Some(88200), Some(176400)] {
+                            ui.selectable_value(&mut c.dsd_rate, r, name(r));
+                        }
+                    })
+                    .response
+                    .help("convert.dsd_rate");
+                ui.end_row();
+            }
             ui.label("Checksums").help("convert.md5");
             ui.horizontal(|ui| {
                 // .ffp is FLAC's own: hidden for other formats, keeping its tick.
@@ -1267,7 +1324,7 @@ impl App {
         });
         pick_dir_button(ui, "Output folder:", "convert.out_dir", &mut self.convert.out_dir);
         ui.add_space(8.0);
-        let files = self.lossless_targets();
+        let files = self.convert_targets();
         if ui
             .add_enabled(!self.busy() && !files.is_empty(), egui::Button::new(format!("Convert {} files", files.len())))
             .help("convert.run")
@@ -1300,13 +1357,15 @@ impl App {
 
     fn verify_section(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let files = self.lossless_targets();
+        // Test takes DSD too: it checks the file is complete.
+        let testable = self.convert_targets();
         ui.horizontal(|ui| {
             if ui
-                .add_enabled(!self.busy() && !files.is_empty(), egui::Button::new("Test files (decode + MD5)"))
+                .add_enabled(!self.busy() && !testable.is_empty(), egui::Button::new("Test files (decode + MD5)"))
                 .help("verify.test")
                 .clicked()
             {
-                let files = files.clone();
+                let files = testable.clone();
                 self.start(ctx, "Test", move |r| rightclick::test_files(&r, &files));
             }
             if ui

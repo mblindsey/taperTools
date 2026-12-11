@@ -44,6 +44,8 @@ pub struct OutputSpec {
     /// Which outputs carry the recorder metadata (BWF `bext`, iXML,
     /// markers) of the files they are made from.
     pub keep_meta: KeepMeta,
+    /// How [`convert`] reads files that are only ever converted (DSD).
+    pub source: audio::SourceOptions,
 }
 
 impl Default for OutputSpec {
@@ -54,6 +56,7 @@ impl Default for OutputSpec {
             write: WriteOptions::default(),
             overwrite: false,
             keep_meta: KeepMeta::default(),
+            source: Default::default(),
         }
     }
 }
@@ -430,7 +433,7 @@ pub fn format_info(path: &Path, i: &AudioInfo) -> String {
 /// extra chunks, except the recorder metadata `spec.keep_meta` keeps
 /// (`taper strip` keeps none).
 pub fn convert(input: &Path, dest: &Path, spec: &OutputSpec) -> Result<()> {
-    let mut r = audio::open(input)?;
+    let mut r = audio::open_source(input, &spec.source)?;
     let fmt = r.format();
     let len = r.data_len();
     let meta = spec.source_meta(input).map(|m| m.for_output(&Segment::whole(fmt, len / fmt.block_align() as u64)));

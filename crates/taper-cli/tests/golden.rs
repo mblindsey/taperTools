@@ -52,6 +52,9 @@ fn steps() -> Vec<(&'static str, Vec<&'static str>)> {
         ("w64/hires.w64", vec!["convert", "-f", "w64", "-d", "w64", "hires.wav"]),
         ("au/hires.au", vec!["convert", "-f", "au", "-d", "au", "hires.wav"]),
         ("caf/hires.caf", vec!["convert", "-f", "caf", "-d", "caf", "hires.wav"]),
+        // DSD to PCM, at both rates (the filters work in floating point).
+        ("dsd/show.wav", vec!["convert", "-f", "wav", "-d", "dsd", "show.dsf"]),
+        ("dsd176/show.wav", vec!["convert", "-f", "wav", "--dsd-rate", "176.4", "-d", "dsd176", "show.dsf"]),
         // Checksum files.
         ("flac/flac.ffp", vec!["checksum", "create", "-t", "ffp", "flac"]),
         ("shn/shn.st5", vec!["checksum", "create", "-t", "st5", "shn"]),
@@ -150,6 +153,8 @@ fn fixtures(d: &Path) {
         true,
     );
     fs::write(d.join("titles.txt"), "One\nTwo\n").unwrap();
+    let samples = 2_822_400 / 3;
+    write_dsf(&d.join("show.dsf"), 2_822_400, samples, &dsd_bits(2_822_400, 2, samples));
 }
 
 /// A file's MD5, after two things that differ on purpose are evened out:
@@ -196,7 +201,7 @@ fn outputs_are_the_same_on_every_platform() {
     let d = dir.path();
     fixtures(d);
     let mut got: BTreeMap<String, String> = BTreeMap::new();
-    for input in ["cd.wav", "cd2.wav", "mono.wav", "hires.wav", "field.wav"] {
+    for input in ["cd.wav", "cd2.wav", "mono.wav", "hires.wav", "field.wav", "show.dsf"] {
         got.insert(format!("input/{input}"), md5_file(&d.join(input)));
     }
     for (name, args) in steps() {

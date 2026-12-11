@@ -78,6 +78,11 @@ out exactly as it went in wherever that is the promise:
   original, sample for sample;
 - every lossless format (FLAC, WavPack, Monkey's Audio, Shorten, TTA, ALAC,
   AIFF, WAV, Wave64, CAF, AU) to and from WAV at 16/44.1, 24/48, 24/96, mono and 32/192;
+- DSD (DSF, DSDIFF and WSD, made by a delta-sigma modulator in the test)
+  converted to PCM at 88.2 and 176.4 kHz that follows the signal it was
+  made from, in level and in time, and refused by everything but
+  conversion; `ffmpeg` reads the test's DSD files channel for channel as
+  taper does;
 - CD tracks with sector boundary errors found, fixed, joined, given a cue
   sheet and split by it again;
 - Shorten files with appended and separate seek tables, converted to FLAC;

@@ -11,6 +11,21 @@ moves around without a mouse wheel. Setlist lookup asks every site in one
 search and reads pasted setlists, and the etree tracker opens in your
 browser. Render no longer reports a finished render as an error.
 
+### DSD recordings convert to PCM
+- DSD (1-bit) recordings, from the Korg MR series, the Tascam DA-3000,
+  Sony's recorders and SACD rips, can be added on the Files tab and
+  converted on the Tools tab (or with `taper convert`) to 24-bit PCM, or
+  straight to FLAC: DSF, DSDIFF (`.dff`, not DST-compressed) and WSD files,
+  DSD64 to DSD512.
+- DSD64 becomes 88.2 kHz and DSD128 and up 176.4 kHz (96 or 192 kHz for
+  the 48 kHz family); **DSD becomes** on Convert and `--dsd-rate` pick
+  either. The conversion's filters keep everything to a third of the new
+  rate, remove DSD's ultrasonic noise before it can fold back, and line
+  the PCM up exactly with the DSD.
+- DSD can't be edited or processed: the Files tab says so, and convert
+  the files first. `taper test` and Test files check DSD files are
+  complete; `taper len` and `info` show their length.
+
 ### Wave64, CAF and AU files
 - TaperTools now reads and writes **Wave64** (`.w64`, Sony's WAV for
   files past 4 GB, from Sound Forge and Vegas), **CAF** (Apple's Core

@@ -13,6 +13,8 @@ ff3e5c370613e316484bed86038512f1  au/hires.au
 352ef8c27f61a4e902c5a97b0a2e4469  cd16none/hires-resampled.wav
 76eed199c7074ffbc8ade8d6221ddbaa  cd16shaped/hires-resampled.wav
 6d914da4317f1e89bad274bc963f1437  cd2-trimmed.wav
+6b519ac6b9a4b8f7d36c3ccbaea23bdc  dsd/show.wav
+863d11479756b93d6ebefb00e356a518  dsd176/show.wav
 cb52f375a9b58ae550e8a2c7ad12c015  fixed/cd.wav
 746f4afb5014fdb3e1bc799549db99bd  fixed/cd2.wav
 cf499f86af531f59a635682f7469bf3b  flac-bwf/field.flac
@@ -27,6 +29,7 @@ b45b9d3c4f1eaf36d948d8dc3ad8aac2  flac/mono.flac
 77921a72b9ef1282e8ee57b46a3eccec  input/field.wav
 e1057889c9e4300175f49a64398fe099  input/hires.wav
 9e64c67e0d8b73490ea61043f85f8dd6  input/mono.wav
+974f040c0ed0fea610751bf8c8a683d7  input/show.dsf
 39105d41589f2a5de71df0ebfc26d76b  joined.wav
 f35298e3eed1626bc31e1e9a7123b810  proc/hires-processed.wav
 6929e86ff0cd158615fe223f0000d05a  r48/cd-resampled.wav

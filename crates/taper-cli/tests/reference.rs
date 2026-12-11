@@ -171,6 +171,56 @@ fn taper_reads_what_ffmpeg_writes() {
     }
 }
 
+/// ffmpeg reads the DSF, DSDIFF and WSD files the tests make as taper does:
+/// each channel carries its own triangle wave, so a wrong bit order,
+/// channel order or block layout in the test files (which taper's reader
+/// is written against) would show here.
+#[test]
+fn ffmpeg_reads_the_dsd_test_files_as_taper_does() {
+    if !tool("ffmpeg", "-version") {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let rate = 2_822_400;
+    let samples = rate as u64 / 4;
+    let chans = dsd_bits(rate, 2, samples);
+    write_dsf(&d.join("a.dsf"), rate, samples, &chans);
+    write_dff(&d.join("a.dff"), rate, &chans);
+    write_wsd(&d.join("a.wsd"), rate, &chans);
+    for ext in ["dsf", "dff", "wsd"] {
+        let ours = d.join(format!("taper-{ext}"));
+        ok(&["convert", "-f", "wav", "-d", &ours.to_string_lossy(), &format!("a.{ext}")], d);
+        let theirs = format!("ffmpeg-{ext}.wav");
+        run(
+            "ffmpeg",
+            &["-v", "error", "-y", "-i", &format!("a.{ext}"), "-ar", "88200", "-c:a", "pcm_s24le", &theirs],
+            d,
+        );
+        let (a, b) = (wav_pcm(&ours.join("a.wav")), wav_pcm(&d.join(&theirs)));
+        // Correlate each channel of ffmpeg's with each of taper's: a
+        // channel must match its own far better than the other.
+        let ch = |pcm: &[u8], c: usize| -> Vec<f64> {
+            pcm.chunks_exact(6).map(|f| i32::from_le_bytes([0, f[c * 3], f[c * 3 + 1], f[c * 3 + 2]]) as f64).collect()
+        };
+        let corr = |x: &[f64], y: &[f64]| {
+            let n = x.len().min(y.len()) - 500;
+            let (mut xy, mut xx, mut yy) = (0.0, 0.0, 0.0);
+            for i in 500..n {
+                xy += x[i] * y[i];
+                xx += x[i] * x[i];
+                yy += y[i] * y[i];
+            }
+            xy / (xx * yy).sqrt()
+        };
+        for c in 0..2 {
+            let same = corr(&ch(&a, c), &ch(&b, c));
+            let other = corr(&ch(&a, c), &ch(&b, 1 - c));
+            assert!(same > 0.99 && other < 0.5, "{ext} channel {c}: {same} with itself, {other} with the other");
+        }
+    }
+}
+
 /// CD tracks with sector-boundary errors, as shntool sees them.
 fn cd_tracks(d: &Path) -> Vec<String> {
     let mut names = Vec::new();

@@ -246,3 +246,141 @@ pub fn run(prog: &str, args: &[&str], cwd: &Path) -> String {
     assert!(out.status.success(), "{prog} {} failed:\n{text}", args.join(" "));
     text
 }
+
+// ---------------------------------------------------------------- DSD
+
+/// The triangle wave a DSD test channel carries, as a fraction of full
+/// scale at DSD sample `n`: 0.4 at its peaks, period `period` samples.
+pub fn dsd_triangle(n: u64, period: u64) -> f64 {
+    let p = n % period;
+    let half = period / 2;
+    let up = if p < half { p } else { period - p };
+    (up as f64 * 2.0 / half as f64 - 1.0) * 0.4
+}
+
+/// The period, in DSD samples, of channel `c`'s triangle (about 100 Hz
+/// for channel 1, 150 Hz for channel 2, ... at DSD64).
+pub fn dsd_period(rate: u32, c: usize) -> u64 {
+    (rate as u64 / (100 + 50 * c as u64)) & !1
+}
+
+/// `samples` bits per channel of DSD at `rate`: each channel's triangle
+/// through a second-order delta-sigma modulator, in integer arithmetic so
+/// the bits are the same on every platform. Bytes are most significant
+/// bit first, one Vec per channel.
+pub fn dsd_bits(rate: u32, channels: usize, samples: u64) -> Vec<Vec<u8>> {
+    const Q: i64 = 1 << 24;
+    (0..channels)
+        .map(|c| {
+            let period = dsd_period(rate, c) as i64;
+            let half = period / 2;
+            let (mut i1, mut i2, mut fb) = (0i64, 0i64, -Q);
+            let mut out = vec![0u8; samples.div_ceil(8) as usize];
+            for n in 0..samples as i64 {
+                let p = n % period;
+                let up = if p < half { p } else { period - p };
+                // 0.4 * (2 up / half - 1) in units of Q, exactly as dsd_triangle.
+                let x = (up * 2 * Q / half - Q) * 2 / 5;
+                i1 += x - fb;
+                i2 += i1 - fb;
+                fb = if i2 >= 0 { Q } else { -Q };
+                if fb > 0 {
+                    out[n as usize / 8] |= 0x80 >> (n % 8);
+                }
+            }
+            out
+        })
+        .collect()
+}
+
+/// A DSF file (Sony): blocks of 4096 bytes per channel, least significant
+/// bit first, the last block padded.
+pub fn write_dsf(path: &Path, rate: u32, samples: u64, chans: &[Vec<u8>]) {
+    let block = 4096usize;
+    let per = chans[0].len().div_ceil(block) * block;
+    let mut data = Vec::new();
+    for g in 0..per / block {
+        for c in chans {
+            for i in 0..block {
+                data.push(c.get(g * block + i).copied().unwrap_or(0).reverse_bits());
+            }
+        }
+    }
+    let mut v = Vec::new();
+    let total = 28 + 52 + 12 + data.len() as u64;
+    v.extend_from_slice(b"DSD ");
+    v.extend_from_slice(&28u64.to_le_bytes());
+    v.extend_from_slice(&total.to_le_bytes());
+    v.extend_from_slice(&0u64.to_le_bytes());
+    v.extend_from_slice(b"fmt ");
+    v.extend_from_slice(&52u64.to_le_bytes());
+    let channel_type: u32 = if chans.len() == 2 { 2 } else { 1 };
+    for x in [1u32, 0, channel_type, chans.len() as u32, rate, 1] {
+        v.extend_from_slice(&x.to_le_bytes());
+    }
+    v.extend_from_slice(&samples.to_le_bytes());
+    v.extend_from_slice(&(block as u32).to_le_bytes());
+    v.extend_from_slice(&0u32.to_le_bytes());
+    v.extend_from_slice(b"data");
+    v.extend_from_slice(&(12 + data.len() as u64).to_le_bytes());
+    v.extend_from_slice(&data);
+    std::fs::write(path, v).unwrap();
+}
+
+fn interleave_bytes(chans: &[Vec<u8>]) -> Vec<u8> {
+    let mut data = Vec::new();
+    for i in 0..chans[0].len() {
+        for c in chans {
+            data.push(c[i]);
+        }
+    }
+    data
+}
+
+/// A DSDIFF file (Philips), big-endian chunks, bytes interleaved.
+pub fn write_dff(path: &Path, rate: u32, chans: &[Vec<u8>]) {
+    let data = interleave_bytes(chans);
+    let ck = |v: &mut Vec<u8>, id: &[u8; 4], body: &[u8]| {
+        v.extend_from_slice(id);
+        v.extend_from_slice(&(body.len() as u64).to_be_bytes());
+        v.extend_from_slice(body);
+        if body.len() % 2 == 1 {
+            v.push(0);
+        }
+    };
+    let mut snd = b"SND ".to_vec();
+    ck(&mut snd, b"FS  ", &rate.to_be_bytes());
+    let mut chnl = (chans.len() as u16).to_be_bytes().to_vec();
+    for i in 0..chans.len() {
+        chnl.extend_from_slice(match i {
+            0 => b"SLFT",
+            1 => b"SRGT",
+            _ => b"C000",
+        });
+    }
+    ck(&mut snd, b"CHNL", &chnl);
+    ck(&mut snd, b"CMPR", b"DSD \x0enot compressed\x00");
+    let mut body = b"DSD ".to_vec();
+    ck(&mut body, b"FVER", &0x0105_0000u32.to_be_bytes());
+    ck(&mut body, b"PROP", &snd);
+    ck(&mut body, b"DSD ", &data);
+    let mut v = b"FRM8".to_vec();
+    v.extend_from_slice(&(body.len() as u64).to_be_bytes());
+    v.extend_from_slice(&body);
+    std::fs::write(path, v).unwrap();
+}
+
+/// A WSD file: the 2048-byte header, then the bytes interleaved as in DSDIFF.
+pub fn write_wsd(path: &Path, rate: u32, chans: &[Vec<u8>]) {
+    let data = interleave_bytes(chans);
+    let mut h = vec![0u8; 2048];
+    h[0..4].copy_from_slice(b"1bit");
+    h[8] = 0x11;
+    h[12..20].copy_from_slice(&((2048 + data.len()) as u64).to_le_bytes());
+    h[20..24].copy_from_slice(&128u32.to_be_bytes());
+    h[24..28].copy_from_slice(&2048u32.to_be_bytes());
+    h[36..40].copy_from_slice(&rate.to_be_bytes());
+    h[44] = chans.len() as u8;
+    h.extend_from_slice(&data);
+    std::fs::write(path, h).unwrap();
+}
