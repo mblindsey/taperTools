@@ -51,6 +51,27 @@ left and hard right tracks did). Projects keep their groups, stereo tracks
 and mono switches, and `taper render` uses them. `taper process -t 3+4`
 makes a stereo track from the command line, and `,mono` makes it mono.
 
+### Finding plugins
+- The Editor's plugin list has a search box: type part of a plugin's name,
+  its maker or a kind of effect, and only the plugins that match stay in
+  the list, fewer with each letter; Enter picks the first. The list is
+  grouped by the kind of effect each plugin reports itself (its VST3
+  sub-categories or CLAP features: EQ, Dynamics, Reverb, Restoration,
+  Mastering and so on), by maker, or not at all.
+- **Plugin folders** (under the plugin list in the Editor) adds folders of
+  your own to look in for VST3 and CLAP plugins, for plugins installed
+  outside the standard folders. They're saved with your settings, trusted
+  like the standard folders, and searched by the command line too: `taper
+  plugins add-folder`, `remove-folder` and `folders`.
+- The standard folders now follow the VST3 and CLAP documentation in full:
+  `/Network/Library/Audio/Plug-Ins/VST3` on a Mac, and `/usr/lib64/vst3`
+  and `/usr/local/lib64/vst3` on Linux (where Fedora installs them).
+  Folders are searched six levels deep (was three), for installers that
+  nest plugins under vendor, product and version folders.
+- The guide says which plugins TaperTools can't use and why: VST2 (so
+  REAPER's ReaPlugs), effects built into a recording program, and 32-bit
+  plugins.
+
 ## 0.1.17
 
 TaperTools' credits are complete: the third-party notices now credit

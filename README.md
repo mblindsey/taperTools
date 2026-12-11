@@ -97,7 +97,7 @@ system warns you once:
 | Resample | `taper resample FILES -r 44100 -b 16 [--dither shaped]` | High-quality sinc resampler; dither `none`, `rpdf`, `tpdf` (default) or `shaped` (noise-shaped) |
 | Render a show | `taper render show.ttproj`, `taper render PARTS... --at 4:12 9:30 --titles songs.txt` | The app's Render in one command: joins a recorder's 2 GB parts, applies the processing, cuts the tracks and writes them with tags, `.ffp`, info file and a project file. See [Rendering a show](#rendering-a-show) |
 | Fades, EQ, normalize | `taper process FILES --fade-in 3 --fade-out 8 --eq highpass:40 --normalize lufs:-16 --true-peak -1` | See [Mastering a set](#mastering-a-set) |
-| VST3, CLAP and Audio Unit plugins | `taper plugins list`, `taper plugins params NAME`, `taper process FILES --plugin "NAME\|PARAM=0.5"` | Effect plugins in the processing chain, with latency compensated |
+| VST3, CLAP and Audio Unit plugins | `taper plugins list`, `taper plugins params NAME`, `taper plugins add-folder FOLDER`, `taper process FILES --plugin "NAME\|PARAM=0.5"` | Effect plugins in the processing chain, with latency compensated |
 | Loudness and peaks | `taper levels FILES [-c 7,8]` | Integrated LUFS, sample peak and true peak (dBTP) per file and for the set |
 | Clipping | `taper clips FILES [--list]` | Clips (3+ samples in a row at full scale), sample and true peak, and inter-sample overs per channel; `--list` gives each clip's time. Exits 1 if any file clips |
 | Polywav ISO tracks | `taper polywav info FILE`, `taper polywav split FILE [-c 1,2] [-g 7,8]` | Channel names from iXML, levels per channel; mono ISO files or stereo pairs |
@@ -186,16 +186,18 @@ one set, in order:
   recording, for example separate left and right mic files, with their channels
   numbered one after another for `-t`. `-o show.flac` names the output.
 - **Plugins** (`--plugin`, repeatable, in order): VST3 and CLAP effect
-  plugins from the standard folders (or `TAPERTOOLS_PLUGIN_PATH`, `VST3_PATH`,
-  `CLAP_PATH`), and on macOS the installed Audio Units, as
+  plugins from the standard folders, your own plugin folders (`taper plugins
+  add-folder FOLDER`, or **Plugin folders** in the app), `TAPERTOOLS_PLUGIN_PATH`,
+  `VST3_PATH` or `CLAP_PATH`, and on macOS the installed Audio Units, as
   `"NAME|PARAM=VALUE|..."` with values from 0 to 1. `taper plugins params
   NAME` lists a plugin's parameters. NAME is the plugin's name or ID, or the
   path of its bundle ending in `.vst3` or `.clap`; a plain name is never
   looked for as a folder where the command runs. In the app, each plugin opens in its own
   window with its real interface (macOS, Windows and Linux; an Audio Unit
   without one of its own gets Apple's generic view), with sliders as a
-  fallback. Only VST3 and CLAP plugins in the standard folders,
-  `TAPERTOOLS_PLUGIN_PATH`, or a bundle or folder you name (`-p`) are loaded,
+  fallback. Only VST3 and CLAP plugins in the standard folders, your own
+  plugin folders, `TAPERTOOLS_PLUGIN_PATH`, or a bundle or folder you name
+  (`-p`) are loaded,
   never one a project file points at elsewhere; Audio Units are only ever
   taken from macOS's own list of installed ones. Each file goes through the
   plugins on its own, so a reverb tail doesn't carry from one track into the
@@ -295,7 +297,8 @@ buttons and name in place and only its fader gets shorter, and nothing in
 the window is ever drawn over anything else. Scroll to zoom, scroll sideways (or
 drag the overview strip) to move, click to place the playhead and press Space to play; Space again stops and puts the playhead back where you started (turn off **Return on stop** to have it stay where it stopped). Drag the playhead to **scrub**: the audio follows your hand like tape on a reel to reel, slow and low or fast and high, backwards when you drag back (turn off **Scrub** to drag silently). While it plays, the
 mixer, every track's and the master's **FX chain** (VST3, CLAP and Audio Unit plugins, switched on
-and off live), stereo width, EQ and extra gain are heard live. For a matrix of several
+and off live, picked from a list you can search by name, maker or kind of effect and group by kind or maker),
+stereo width, EQ and extra gain are heard live. For a matrix of several
 sources, pick tracks (click, Ctrl/Cmd-click, Shift-click) and right-click to put them in an
 **FX group** that shares one plugin chain (one EQ for both cardioids, one compressor for both
 omnis), **join** two tracks into one stereo track or **split** a stereo track into L and R,
