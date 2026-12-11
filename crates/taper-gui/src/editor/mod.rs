@@ -2157,12 +2157,12 @@ impl App {
                 });
                 // Each track's set as the info file shows it: picked by hand
                 // or from the setlist (the same as Show info's Sets column).
-                let shown_sets: Vec<Option<String>> = show
-                    .info(profile, &ed.planned_tracks(), Default::default())
-                    .tracks
-                    .into_iter()
-                    .map(|t| t.set)
-                    .collect();
+                let planned = ed.planned_tracks();
+                let shown_sets: Vec<Option<String>> =
+                    show.info(profile, &planned, Default::default()).tracks.into_iter().map(|t| t.set).collect();
+                // What each track's ↺ would give back (none where it would
+                // change nothing).
+                let back_sets = show.sets_from_setlist(&planned, &shown_sets);
                 let mut set_pick: Option<(usize, String)> = None;
                 // Scroll bars beside the list, not floating over it, so one
                 // never covers the trash cans at the right end of the rows.
@@ -2194,8 +2194,8 @@ impl App {
                             if let Some(set) = crate::show::set_picker(
                                 ui,
                                 ("editor-set", i),
-                                &m.set,
                                 shown.as_deref(),
+                                back_sets.get(i).and_then(|b| b.as_ref()).map(|b| b.as_deref()),
                                 "editor.split_set",
                             ) {
                                 set_pick = Some((i, set));

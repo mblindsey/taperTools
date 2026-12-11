@@ -453,6 +453,12 @@ impl ShowState {
     ) -> ShowInfo {
         SavedShow::from(self).info(profile, tracks, generated)
     }
+
+    /// What each track's ↺ would give back from the setlist: see
+    /// [`SavedShow::sets_from_setlist`].
+    pub fn sets_from_setlist(&self, tracks: &[PlannedTrack], shown: &[Option<String>]) -> Vec<Option<Option<String>>> {
+        SavedShow::from(self).sets_from_setlist(tracks, shown)
+    }
 }
 
 fn p_name(n: &Option<String>) -> String {
@@ -897,6 +903,8 @@ impl App {
         });
         let cap = infofile::disc_capacity(self.show.style.disc_minutes);
         let discs = info.discs();
+        let shown: Vec<Option<String>> = info.tracks.iter().map(|t| t.set.clone()).collect();
+        let back = self.show.sets_from_setlist(&planned, &shown);
         let mut changed = None;
         egui::Grid::new("show-tracks").num_columns(5).striped(true).spacing([12.0, 2.0]).show(ui, |ui| {
             ui.strong("#");
@@ -914,7 +922,13 @@ impl App {
                 ui.label(format!("{:02}", i + 1));
                 let title = t.title.clone().unwrap_or_else(|| "?".into());
                 ui.label(if t.segue && !title.ends_with('>') { format!("{title} >") } else { title });
-                if let Some(set) = set_picker(ui, ("show-set", i), &m.set, t.set.as_deref(), "show.track_set") {
+                if let Some(set) = set_picker(
+                    ui,
+                    ("show-set", i),
+                    t.set.as_deref(),
+                    back[i].as_ref().map(|b| b.as_deref()),
+                    "show.track_set",
+                ) {
                     changed = Some((i, Some(set), None));
                 }
                 if self.show.style.discs {
@@ -935,7 +949,6 @@ impl App {
         });
         if let Some((i, set, nd)) = changed {
             if let Some(set) = set {
-                let shown: Vec<Option<String>> = info.tracks.iter().map(|t| t.set.clone()).collect();
                 self.editor.checkpoint();
                 taper_core::project::pick_set(&mut self.editor.marks, &shown, i, &set);
             }
@@ -1321,21 +1334,27 @@ impl App {
 }
 
 /// A track's set, picked from a list or typed, for the Editor's split list
-/// and Show info's track table (both edit the same value). `hand` is the
-/// set picked by hand and `shown` the set the info file shows: grey when
-/// it comes from the setlist. Returns the new pick, or `Some("")` to give
-/// the track back to the setlist; the caller applies it with
+/// and Show info's track table (both edit the same value). `shown` is the
+/// set the info file shows, and `back` what ↺ would give the track back
+/// from the setlist ([`taper_core::project::Show::sets_from_setlist`]),
+/// `None` when the track has no pick of its own or giving it back would
+/// change nothing. Such a set is grey with no ↺, so a pick that matches
+/// the setlist looks like the setlist's; one that differs is white with a
+/// ↺. Returns the new pick, or `Some("")` to give the
+/// track back to the setlist; the caller applies it with
 /// [`taper_core::project::pick_set`], so the rest of the old set follows.
 pub(crate) fn set_picker(
     ui: &mut egui::Ui,
     salt: impl std::hash::Hash + std::fmt::Debug + Copy,
-    hand: &str,
     shown: Option<&str>,
+    back: Option<Option<&str>>,
     help_key: &str,
 ) -> Option<String> {
     let mut pick = None;
     let text = shown.filter(|s| !s.is_empty()).unwrap_or("—");
-    let label = if hand.is_empty() { egui::RichText::new(text).weak() } else { egui::RichText::new(text) };
+    // Grey unless the pick is the taper's own: a pick the setlist would
+    // give anyway looks like the setlist's, so white always comes with a ↺.
+    let label = if back.is_none() { egui::RichText::new(text).weak() } else { egui::RichText::new(text) };
     let typed_id = ui.make_persistent_id((salt, "typed"));
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 2.0;
@@ -1362,13 +1381,20 @@ pub(crate) fn set_picker(
             })
             .response
             .help(help_key);
-        if !hand.is_empty()
-            && crate::icons::reset(ui, "Take this set from the setlist again")
-                .on_hover_text("Take this set from the setlist again")
-                .clicked()
-        {
-            pick = Some(String::new());
+        if let Some(to) = back {
+            let what = reset_tip(to);
+            if crate::icons::reset(ui, &what).on_hover_text(&what).clicked() {
+                pick = Some(String::new());
+            }
         }
     });
     pick
+}
+
+/// The ↺ button's name and tooltip: the set it gives the track back.
+pub(crate) fn reset_tip(to: Option<&str>) -> String {
+    match to.filter(|s| !s.is_empty()) {
+        Some(set) => format!("Back to the setlist: {set}"),
+        None => "Back to the setlist: no set".to_string(),
+    }
 }

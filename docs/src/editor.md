@@ -675,7 +675,9 @@ How the track files are named is set on [Render](render.md#file-names).
 
 The **Set** column shows each track's set, the same as the
 [Tracks](show-info.md#tracks) table on Show info: change it in either place.
-A set in grey comes from the setlist's headings (`Set 2:`, `Encore:`).
+A set in grey comes from the setlist's headings (`Set 2:`, `Encore:`), or
+is a pick of yours that the setlist would give anyway; a white set is one
+you picked that differs from it.
 
 - Click a set to pick **Set 1**, **Set 2**, **Set 3**, **Encore**,
   **Encore 2** or **Soundcheck**, or type another name (`Late Show`) in the
@@ -684,8 +686,9 @@ A set in grey comes from the setlist's headings (`Set 2:`, `Encore:`).
   picking **Set 2** on the track that opened the second set moves every
   track after it, up to the encore, in one go. With no setlist, the first
   pick puts the whole show in that set and each later pick splits it.
-- **↺** beside a set you picked gives it, and the tracks that moved with
-  it, back to the setlist.
+- **↺** beside a white set gives it, and the tracks that moved with it,
+  back to the setlist; its tooltip names the set it gives back. Grey sets
+  have no ↺, since giving them back would change nothing.
 
 Undo takes a pick back. The set is the heading the info file lists the
 track under. With **Set numbers in file names** on
