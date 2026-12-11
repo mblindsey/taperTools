@@ -447,6 +447,43 @@ fn plugin_scan_survives_broken_plugins() {
     }
 }
 
+/// A plugin folder of your own is searched from then on, deep inside too
+/// (installers nest bundles under vendor and product folders), and its
+/// plugins load by name, like those in the standard folders.
+#[test]
+fn your_own_plugin_folders() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let plugs = d.join("My Plugins");
+    let deep = plugs.join("Vendor/Product/1.0/x64");
+    std::fs::create_dir_all(&deep).unwrap();
+    std::fs::copy(gain_plugin(), deep.join("Gain.clap")).unwrap();
+    let folder = plugs.to_str().unwrap();
+
+    let (ok, out) = taper_env(&["plugins", "add-folder", folder], d, cfg.path());
+    assert!(ok && out.contains("Added"), "{out}");
+    let (ok, out) = taper_env(&["plugins", "add-folder", folder], d, cfg.path());
+    assert!(ok && out.contains("already"), "{out}");
+    let (ok, out) = taper_env(&["plugins", "add-folder", "no such folder"], d, cfg.path());
+    assert!(!ok, "{out}");
+    let (ok, out) = taper_env(&["plugins", "folders"], d, cfg.path());
+    assert!(ok && out.lines().any(|l| l.contains(folder) && l.contains("(yours)")), "{out}");
+
+    let (ok, out) = taper_env(&["plugins", "list"], d, cfg.path());
+    assert!(ok && out.contains("Delayed Gain (CLAP)"), "{out}");
+    write_cd_wav(&d.join("t.wav"), 2352 * 75, 6);
+    let (ok, out) = taper_env(&["process", "t.wav", "--plugin", "Gain (CLAP)|Gain=0.5"], d, cfg.path());
+    assert!(ok && d.join("t-processed.wav").exists(), "{out}");
+
+    let (ok, out) = taper_env(&["plugins", "remove-folder", folder], d, cfg.path());
+    assert!(ok && out.contains("Removed"), "{out}");
+    let (ok, out) = taper_env(&["plugins", "remove-folder", folder], d, cfg.path());
+    assert!(!ok, "{out}");
+    let (_, out) = taper_env(&["plugins", "list"], d, cfg.path());
+    assert!(!out.contains("Delayed Gain (CLAP)"), "{out}");
+}
+
 /// A plugin that crashes when loaded is tried in a helper copy first, so
 /// TaperTools reports it instead of crashing.
 #[test]
