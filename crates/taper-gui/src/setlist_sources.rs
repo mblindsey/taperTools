@@ -8,7 +8,6 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 use eframe::egui;
-use taper_core::naming::ShowDate;
 use taper_core::setlists::user::{self, SourcesFile, UserKind, UserSource};
 
 use crate::help::HelpExt;
@@ -108,20 +107,6 @@ impl SourcesState {
             }
             Err(e) => self.status = format!("Could not save: {e}"),
         }
-    }
-
-    /// The user's link sources for this artist, with the page to open for
-    /// the show.
-    pub fn links_for(&self, artist: &str, date: Option<ShowDate>) -> Vec<(String, String)> {
-        if artist.trim().is_empty() {
-            return Vec::new();
-        }
-        self.file
-            .sources
-            .iter()
-            .filter(|s| s.enabled && s.kind == UserKind::Link && s.covers(artist))
-            .filter_map(|s| Some((s.name.clone(), s.open_link(artist, date)?)))
-            .collect()
     }
 
     /// The "My setlist sources" panel.

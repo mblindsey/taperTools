@@ -18,13 +18,15 @@
 //! ```
 //!
 //! Kinds:
-//! - `link` (the usual): TaperTools doesn't read the site. **Open at**
-//!   opens the **show page** (or **search page**) for the show in a
-//!   browser, and the user copies the setlist in, or pastes the show's link
-//!   for the [generic reader](super::generic) to try. No parser per site,
-//!   so nothing breaks when a site changes.
-//! - `songfish`: a Songfish site's open API at `<site>/api/v2`, the same
-//!   one El Goose and KGLW.net share, looked up like a built-in site.
+//! - `link` (the usual): TaperTools doesn't read the site. **Search in
+//!   your browser** opens the **show page** (or **search page**) for the
+//!   show ([`super::browser_links`]), and the user copies the setlist in
+//!   ([`super::pasted`]), or pastes the show's link for the
+//!   [generic reader](super::generic) to try. No parser per site, so
+//!   nothing breaks when a site changes.
+//! - `songfish`: a Songfish site's API at `<site>/api/v2`, the same one El
+//!   Goose and KGLW.net share, looked up like a built-in site when the
+//!   site's `robots.txt` allows it.
 //!
 //! Links take `{yyyy}`, `{yy}`, `{mm}`, `{dd}`, `{m}`, `{d}`, `{date}`
 //! (`1997-03-11`), `{artist}` (as typed, percent-encoded) and
@@ -40,9 +42,11 @@
 //!
 //! Songfish sources are asked before the built-in ones for the artists they
 //! cover; ones with no artists are asked after the band sites, just before
-//! setlist.fm. With `robots.txt = ignore` a pasted link's page is read even
-//! where the site's `robots.txt` asks programs not to: that's the user's
-//! choice, and following the site's terms is then up to them.
+//! setlist.fm. With `robots.txt = ignore` a pasted link's page is read, and
+//! a Songfish source's API used, even where the site's `robots.txt` asks
+//! programs not to: that's the user's choice, and following the site's
+//! terms is then up to them. Sites behind a bot check and the etree tracker
+//! and database ([`super::fetch::BROWSER_ONLY`]) are never read either way.
 //!
 //! Comments are kept when TaperTools writes the file: the comment lines
 //! before a source stay with it.
@@ -184,7 +188,7 @@ impl UserSource {
     }
 
     /// The site without a trailing `/`.
-    fn site(&self) -> &str {
+    pub(crate) fn site(&self) -> &str {
         self.site.trim().trim_end_matches('/')
     }
 
@@ -248,7 +252,9 @@ impl UserSource {
             return Err(Error::msg(p));
         }
         match self.kind {
-            UserKind::Songfish => songfish::fetch_site(&self.name, self.site(), &self.first_artist(artist), date),
+            UserKind::Songfish => {
+                songfish::fetch_site(&self.name, self.site(), &self.first_artist(artist), date, self.respect_robots)
+            }
             UserKind::Link => Err(Error::msg(format!(
                 "{} is looked up by hand: open {} and copy the setlist, or paste the show's link",
                 self.name,
@@ -264,7 +270,8 @@ impl UserSource {
                 Error::msg(format!("can't see a show date in that {} link; look the show up by date", self.name))
             })?;
             let slug = url.split(['?', '#']).next().unwrap_or(url).rsplit('/').next().unwrap_or("");
-            let mut v = songfish::fetch_site(&self.name, self.site(), &self.first_artist(""), date)?;
+            let mut v =
+                songfish::fetch_site(&self.name, self.site(), &self.first_artist(""), date, self.respect_robots)?;
             if let Some(i) = v.iter().position(|s| s.url.ends_with(slug) && !slug.is_empty()) {
                 v.swap(0, i);
             }

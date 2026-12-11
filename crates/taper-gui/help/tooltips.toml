@@ -1482,8 +1482,16 @@ tip = "The songs, one per line. Looked up online when the show is there, or type
 doc = "show-info.md#setlist"
 
 [show.lookup]
-tip = "Get the setlist and show notes online by artist and date (or from the link). Your Songfish sources and the band and fan sites are tried first, then setlist.fm, then the track titles of the show's recording in the Live Music Archive. Only empty boxes are filled in."
+tip = "Get the setlist and show notes online by artist and date (or from the link). One search asks every site that covers the band and lets programs read it: your Songfish sources and the band and fan sites, then setlist.fm, then the track titles of the show's recording in the Live Music Archive. The first one found fills the songs; the others are offered beside it. Only empty boxes are filled in."
 doc = "show-info.md#setlist"
+
+[show.also_found]
+tip = "Other sites that have this show. Click one to use its setlist instead: it replaces the songs and credits that site."
+doc = "show-info.md#setlist"
+
+[show.read_pasted]
+tip = "Paste a torrent's description, an info file or a forum post into the songs box, then press this: it keeps the songs under their set headings, segues and footnote marks, and adds the footnotes and notes to Notes."
+doc = "show-info.md#paste"
 
 [show.setlist_url]
 tip = "Optional: paste the show's page on setlist.fm, phish.net, jerrybase.com, a band's own site or another setlist page to read the songs from it instead of searching."
@@ -1494,8 +1502,8 @@ tip = "Nothing for this date? Look up the same band's shows up to 3 days before 
 doc = "show-info.md#nearby"
 
 [show.open_at]
-tip = "Open this show's page at one of your own setlist sources, in your browser. Copy the songs into the box below, or paste the page's link beside Look up the setlist."
-doc = "show-info.md#my-sources"
+tip = "Sites TaperTools doesn't read itself, opened in your browser at this show's page or search: the etree tracker (bt.etree.org), your own link sources, and any site the lookup couldn't read. Copy the setlist or the torrent's description into the songs box, then press Read pasted setlist."
+doc = "show-info.md#browser"
 
 [show.sources]
 tip = "Setlist sites of your own: add a fan site TaperTools doesn't know, and open the show there with one click. Kept in a plain text file you can also edit in any text editor; it starts with 32 fan, archive, trading and Usenet sites."

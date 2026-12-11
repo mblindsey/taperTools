@@ -12,8 +12,26 @@ use taper_core::infolines::Source;
 use taper_core::online::Setlist;
 use taper_core::project::{Generated, PlannedTrack, Recording, Show as SavedShow};
 
-/// A setlist found online, or why not.
-type Lookup = Result<Setlist, String>;
+/// A lookup's answer: setlists found online (one per site that had the
+/// show; the first is used) or why none, and the sites that couldn't be
+/// read, to open in the browser instead.
+#[derive(Default)]
+struct Lookup {
+    found: Vec<Setlist>,
+    /// Why nothing was found (starting with [`NOT_FOUND`] when the show
+    /// just isn't online, so nearby shows can be offered).
+    problem: Option<String>,
+    browser: Vec<taper_core::setlists::BrowserLink>,
+}
+
+impl Lookup {
+    fn one(r: Result<Setlist, String>) -> Lookup {
+        match r {
+            Ok(s) => Lookup { found: vec![s], ..Default::default() },
+            Err(e) => Lookup { problem: Some(e), ..Default::default() },
+        }
+    }
+}
 
 /// Starts a lookup's answer when nothing was found for the date, so nearby
 /// shows can be offered.
@@ -90,6 +108,11 @@ pub(crate) struct ShowState {
     pub offer_nearby: bool,
     /// The lookup running is for nearby shows, not this one.
     nearby: bool,
+    /// The other sites' setlists from the last lookup, to use instead.
+    pub also_found: Vec<Setlist>,
+    /// Sites the last lookup couldn't read (robots.txt, a bot check): they
+    /// join Search in your browser.
+    pub unreadable: Vec<taper_core::setlists::BrowserLink>,
     /// How the info file is laid out.
     pub style: InfoStyle,
     /// The info file as edited by hand, and the one TaperTools made when
@@ -208,10 +231,10 @@ impl ShowState {
             self.setlist_note = "Fill in the artist and the date (or paste the show's setlist link) first.".into();
             return;
         }
-        // Whether the user has sites of their own to open for this artist.
-        let links = !self.sources.links_for(&artist, date).is_empty();
         self.nearby = false;
         self.offer_nearby = false;
+        self.also_found.clear();
+        self.unreadable.clear();
         let (tx, rx) = channel();
         self.rx = Some(rx);
         self.setlist_note = "Looking up the setlist…".into();
@@ -219,17 +242,29 @@ impl ShowState {
         std::thread::spawn(move || {
             let opts = taper_core::setlists::Options { keys, ..Default::default() };
             let res = if url.is_empty() {
-                match taper_core::setlists::lookup(&opts, &artist, date.unwrap()) {
-                    Ok((Some(s), _)) => Ok(s),
-                    Ok((None, report)) => Err(format!(
-                        "{NOT_FOUND}No setlist found online{}. {}Type the songs below, one per line.",
-                        if report.lines.is_empty() { String::new() } else { format!(" ({})", report.lines.join("; ")) },
-                        if links { "Try an Open at button, or t" } else { "T" }
-                    )),
-                    Err(e) => Err(format!("Setlist lookup failed: {e}. Type the songs below, one per line.")),
+                // One search, every site that covers the band.
+                match taper_core::setlists::search(&opts, &artist, date.unwrap()) {
+                    Ok(found) => Lookup {
+                        problem: found.found.is_empty().then(|| {
+                            format!(
+                                "{NOT_FOUND}No setlist found online{}. Try Search in your browser, or type or \
+                                 paste the songs below.",
+                                if found.report.lines.is_empty() {
+                                    String::new()
+                                } else {
+                                    format!(" ({})", found.report.lines.join("; "))
+                                },
+                            )
+                        }),
+                        found: found.found,
+                        browser: found.browser,
+                    },
+                    Err(e) => Lookup::one(Err(format!(
+                        "Setlist lookup failed: {e}. Type or paste the songs below, one per line."
+                    ))),
                 }
             } else {
-                taper_core::setlists::from_url(&opts, &url).map(|(s, _)| s).map_err(|e| e.to_string())
+                Lookup::one(taper_core::setlists::from_url(&opts, &url).map(|(s, _)| s).map_err(|e| e.to_string()))
             };
             let _ = tx.send(res);
             ctx.request_repaint();
@@ -267,13 +302,13 @@ impl ShowState {
         let ctx = ctx.clone();
         std::thread::spawn(move || {
             let opts = taper_core::setlists::Options { keys, ..Default::default() };
-            let res = match taper_core::setlists::lookup_nearby(&opts, &artist, date, NEARBY_DAYS) {
+            let res = Lookup::one(match taper_core::setlists::lookup_nearby(&opts, &artist, date, NEARBY_DAYS) {
                 Ok((Some(s), _)) => Ok(s),
                 Ok((None, _)) => Err(format!(
                     "No setlist found for {artist} within {NEARBY_DAYS} days either side either. Type the songs below."
                 )),
                 Err(e) => Err(format!("Lookup failed: {e}")),
-            };
+            });
             let _ = tx.send(res);
             ctx.request_repaint();
         });
@@ -356,21 +391,26 @@ impl ShowState {
     /// Take a finished lookup: fill the setlist and any empty details.
     pub fn poll_setlist(&mut self) {
         let Some(rx) = &self.rx else { return };
-        match rx.try_recv() {
-            Ok(Ok(s)) if self.nearby => {
+        let answer = match rx.try_recv() {
+            Ok(a) => a,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                 self.rx = None;
-                self.nearby = false;
+                return;
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => return,
+        };
+        self.rx = None;
+        let nearby = std::mem::take(&mut self.nearby);
+        if !nearby {
+            self.unreadable = answer.browser;
+        }
+        let mut found = answer.found.into_iter();
+        match (found.next(), answer.problem) {
+            (Some(s), _) if nearby => {
                 // Another show's songs: a guide to listen with, not this
                 // show's setlist, so nothing else is filled in or credited.
                 if self.setlist_text.trim().is_empty() || self.setlist_text == self.filled {
-                    self.found = s
-                        .sets
-                        .iter()
-                        .flat_map(|set| {
-                            let name = (!set.name.trim().is_empty()).then(|| set.name.trim().to_string());
-                            set.songs.iter().map(move |g| (name.clone(), g.name.clone(), g.segue))
-                        })
-                        .collect();
+                    self.found = songs_of(&s);
                     self.setlist_text = self.songs_text();
                     self.filled = self.setlist_text.clone();
                 }
@@ -389,53 +429,87 @@ impl ShowState {
                     s.source
                 );
             }
-            Ok(Ok(s)) => {
-                self.rx = None;
-                self.found = s
-                    .sets
-                    .iter()
-                    .flat_map(|set| {
-                        let name = (!set.name.trim().is_empty()).then(|| set.name.trim().to_string());
-                        set.songs.iter().map(move |g| (name.clone(), g.name.clone(), g.segue))
-                    })
-                    .collect();
-                if self.setlist_text.trim().is_empty() || self.setlist_text == self.filled {
-                    self.setlist_text = self.songs_text();
-                    self.filled = self.setlist_text.clone();
-                }
-                fill_empty(&mut self.artist, Some(s.artist.clone()));
-                fill_empty(&mut self.date, Some(s.date.long()));
-                fill_empty(&mut self.venue, s.venue.clone());
-                fill_empty(&mut self.city, s.city.clone());
-                fill_empty(&mut self.notes, Some(taper_core::infofile::setlist_notes(&s).join("\n")));
-                self.take_abbr_from(&s);
-                self.setlist_site = if s.source.is_empty() { "setlist.fm".into() } else { s.source.clone() };
-                self.setlist_page = s.url.clone();
-                // A band's own site doubles as the band site link.
-                if taper_core::setlists::is_band_site(&s.source) {
-                    fill_empty(&mut self.band_site, Some(s.url.clone()));
-                }
-                self.setlist_note = format!(
-                    "{} songs from {}{}. Check them and fix anything below.",
-                    self.found.len(),
-                    self.setlist_site,
-                    if s.guessed { " (read from the page as best it could)" } else { "" }
-                );
+            (Some(s), _) => {
+                self.also_found = found.collect();
+                self.use_setlist(&s, false);
             }
-            Ok(Err(e)) => {
-                self.rx = None;
-                self.nearby = false;
-                match e.strip_prefix(NOT_FOUND) {
-                    Some(rest) => {
-                        self.offer_nearby = true;
-                        self.setlist_note = rest.to_string();
-                    }
-                    None => self.setlist_note = e,
+            (None, problem) => match problem.as_deref().map(|e| (e, e.strip_prefix(NOT_FOUND))) {
+                Some((_, Some(rest))) => {
+                    self.offer_nearby = true;
+                    self.setlist_note = rest.to_string();
                 }
-            }
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => self.rx = None,
-            Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                Some((e, None)) => self.setlist_note = e.to_string(),
+                None => self.setlist_note.clear(),
+            },
         }
+    }
+
+    /// Fill the songs box and any empty details from a setlist found
+    /// online. `replace` (the user picked another site's) replaces songs
+    /// the user has edited too.
+    pub fn use_setlist(&mut self, s: &Setlist, replace: bool) {
+        self.found = songs_of(s);
+        if replace || self.setlist_text.trim().is_empty() || self.setlist_text == self.filled {
+            self.setlist_text = self.songs_text();
+            self.filled = self.setlist_text.clone();
+        }
+        fill_empty(&mut self.artist, Some(s.artist.clone()));
+        fill_empty(&mut self.date, Some(s.date.long()));
+        fill_empty(&mut self.venue, s.venue.clone());
+        fill_empty(&mut self.city, s.city.clone());
+        fill_empty(&mut self.notes, Some(taper_core::infofile::setlist_notes(s).join("\n")));
+        self.take_abbr_from(s);
+        self.setlist_site = if s.source.is_empty() { "setlist.fm".into() } else { s.source.clone() };
+        self.setlist_page = s.url.clone();
+        // A band's own site doubles as the band site link.
+        if taper_core::setlists::is_band_site(&s.source) {
+            fill_empty(&mut self.band_site, Some(s.url.clone()));
+        }
+        self.setlist_note = format!(
+            "{} songs from {}{}. Check them and fix anything below.",
+            self.found.len(),
+            self.setlist_site,
+            if s.guessed { " (read from the page as best it could)" } else { "" }
+        );
+    }
+
+    /// Read a setlist pasted into the songs box (a torrent's description,
+    /// an info file): its songs under their set headings, and its
+    /// footnotes and notes added to Notes.
+    pub fn read_pasted(&mut self) {
+        let Some(p) = taper_core::setlists::pasted::parse(&self.setlist_text) else {
+            self.setlist_note = "Couldn't find songs in the text: paste the show's description or info file into \
+                                 the songs box (numbered tracks, or songs under Set 1: / Encore: headings), then \
+                                 press Read pasted setlist."
+                .into();
+            return;
+        };
+        self.found.clear();
+        self.setlist_text = p.to_text();
+        self.filled.clear();
+        let mut added = 0;
+        for n in &p.notes {
+            if !self.notes.lines().any(|l| l.trim() == n.trim()) {
+                if !self.notes.trim().is_empty() && !self.notes.ends_with('\n') {
+                    self.notes.push('\n');
+                }
+                self.notes += n;
+                added += 1;
+            }
+        }
+        if let Some(d) = p.date {
+            fill_empty(&mut self.date, Some(d.long()));
+        }
+        self.setlist_note = format!(
+            "Read {} songs from the pasted text{}. Check them and fix anything below; add where it came from to \
+             Notes if you like.",
+            p.song_count(),
+            match added {
+                0 => String::new(),
+                1 => ", and 1 note into Notes".into(),
+                n => format!(", and {n} notes into Notes"),
+            }
+        );
     }
 
     /// The album title: as typed, or "date venue".
@@ -459,6 +533,17 @@ impl ShowState {
     pub fn sets_from_setlist(&self, tracks: &[PlannedTrack], shown: &[Option<String>]) -> Vec<Option<Option<String>>> {
         SavedShow::from(self).sets_from_setlist(tracks, shown)
     }
+}
+
+/// A setlist's songs as (set, song, segue).
+fn songs_of(s: &Setlist) -> Vec<(Option<String>, String, bool)> {
+    s.sets
+        .iter()
+        .flat_map(|set| {
+            let name = (!set.name.trim().is_empty()).then(|| set.name.trim().to_string());
+            set.songs.iter().map(move |g| (name.clone(), g.name.clone(), g.segue))
+        })
+        .collect()
 }
 
 fn p_name(n: &Option<String>) -> String {
@@ -785,22 +870,52 @@ impl App {
             {
                 s.start_nearby(keys.clone(), ctx);
             }
-            // Sites of the user's own that TaperTools doesn't read: open the
-            // show's page there and copy the setlist in.
-            s.sources.refresh();
-            let links = s.sources.links_for(s.artist.trim(), ShowDate::parse(s.date.trim()));
-            if !links.is_empty() {
+            // The other sites that had the show: use one of theirs instead.
+            let mut pick = None;
+            if !s.also_found.is_empty() && !s.looking() {
                 ui.horizontal_wrapped(|ui| {
-                    for (name, url) in links {
-                        let b = ui.button(format!("Open at {name}")).on_hover_text(&url).help("show.open_at");
+                    ui.label("Also found at").help("show.also_found");
+                    for (i, f) in s.also_found.iter().enumerate() {
+                        let b = ui
+                            .button(format!("{} ({} songs)", f.source, f.song_count()))
+                            .on_hover_text(format!("Use {}'s setlist instead: {}", f.source, f.url))
+                            .help("show.also_found");
                         if b.clicked() {
-                            ctx.open_url(egui::OpenUrl::new_tab(&url));
-                            s.setlist_note = format!(
-                                "Opened {name}. Copy the songs into the box below, or paste the show's link above and look it up."
-                            );
+                            pick = Some(i);
                         }
                     }
                 });
+            }
+            if let Some(i) = pick {
+                let f = s.also_found[i].clone();
+                s.use_setlist(&f, true);
+            }
+            // Sites TaperTools doesn't (or can't) read: one menu that opens
+            // the show's page or search in the browser.
+            s.sources.refresh();
+            let date = ShowDate::parse(s.date.trim());
+            let mut links = s.unreadable.clone();
+            links.extend(taper_core::setlists::browser_links(&s.sources.file, s.artist.trim(), date));
+            if !links.is_empty() {
+                let mut opened = None;
+                ui.menu_button("Search in your browser", |ui| {
+                    for l in &links {
+                        if ui.button(&l.name).on_hover_text(format!("{}\n\n{}", l.url, l.why)).clicked() {
+                            opened = Some(l.clone());
+                            ui.close();
+                        }
+                    }
+                })
+                .response
+                .help("show.open_at");
+                if let Some(l) = opened {
+                    ctx.open_url(egui::OpenUrl::new_tab(&l.url));
+                    s.setlist_note = format!(
+                        "Opened {} in your browser. Copy the show's setlist or description into the songs box, \
+                         then press Read pasted setlist (or paste the show page's link above and look it up).",
+                        l.name
+                    );
+                }
             }
             egui::CollapsingHeader::new("My setlist sources")
                 .id_salt("my-setlist-sources")
@@ -817,7 +932,16 @@ impl App {
                     .desired_width(f32::INFINITY),
             )
             .help("show.songs");
-            ui.weak("The Editor's split list names your tracks from these songs (its Fill names button).");
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .add_enabled(!s.setlist_text.trim().is_empty(), egui::Button::new("Read pasted setlist"))
+                    .help("show.read_pasted")
+                    .clicked()
+                {
+                    s.read_pasted();
+                }
+                ui.weak("The Editor's split list names your tracks from these songs (its Fill names button).");
+            });
             if lookup_abbr {
                 let store = self.store.clone();
                 self.show.lookup_abbr(ctx, &store);

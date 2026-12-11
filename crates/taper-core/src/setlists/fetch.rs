@@ -1,5 +1,17 @@
-//! Fetching for the setlist sources: API calls, web pages read politely
-//! (`robots.txt` first), and the Wayback Machine for sites that are gone.
+//! Fetching for the setlist sources: API calls and web pages, read
+//! politely (`robots.txt` first), and the Wayback Machine for sites that
+//! are gone.
+//!
+//! Some sites are for people only, and TaperTools never reads them:
+//! - a site whose `robots.txt` asks programs to stay away from a page or an
+//!   API is refused ([`check_robots`], for API calls too);
+//! - a site that answers with a bot check (a Cloudflare or AWS challenge
+//!   page) is refused, never retried or worked around ([`bot_check`]);
+//! - the etree tracker and database are refused outright
+//!   ([`BROWSER_ONLY`]), whatever the user's sources file says.
+//!
+//! Those sites are offered in the user's browser instead (Show info ›
+//! Setlist › Search in your browser).
 
 use crate::error::{Error, Result};
 use crate::online::{agent, net_err, percent_encode, USER_AGENT_PRODUCT};
@@ -21,6 +33,47 @@ fn path_of(url: &str) -> String {
     }
 }
 
+/// Sites TaperTools never reads, even when a user's source says to ignore
+/// `robots.txt`: the etree BitTorrent tracker (its `robots.txt` disallows
+/// every program from the whole site, and it sits behind a Cloudflare bot
+/// check) and the etree database (behind the same kind of check). They are
+/// opened in the user's browser instead ([`super::btetree`]).
+pub const BROWSER_ONLY: &[&str] = &["bt.etree.org", "etreedb.org", "db.etree.org"];
+
+/// Whether a host is one of [`BROWSER_ONLY`] (or a name under one).
+pub fn browser_only(host: &str) -> bool {
+    let h = host.trim_end_matches('.').to_ascii_lowercase();
+    BROWSER_ONLY.iter().any(|b| h == *b || h.ends_with(&format!(".{b}")))
+}
+
+/// Whether an error is a site keeping programs out (browser-only, or a bot
+/// check), rather than the site being down.
+pub fn refused(e: &Error) -> bool {
+    let m = e.to_string();
+    m.contains(BROWSER_ONLY_MARK) || m.contains(BOT_CHECK_MARK)
+}
+
+const BROWSER_ONLY_MARK: &str = "is for your browser only";
+const BOT_CHECK_MARK: &str = "answered with a bot check";
+
+/// Why a browser-only site isn't read.
+fn browser_only_err(host: &str) -> Error {
+    Error::msg(format!(
+        "{host} is for your browser only: it asks programs not to read it, so TaperTools never does. Open it in \
+         your browser (Search in your browser), copy the show's description and paste it into the songs box"
+    ))
+}
+
+/// Whether an answer is a bot check rather than the page: Cloudflare marks
+/// its challenges with `cf-mitigated: challenge` (and titles them "Just a
+/// moment..."), AWS WAF with `x-amzn-waf-action: challenge` or `captcha`.
+pub fn bot_check(status: u16, cf_mitigated: Option<&str>, waf_action: Option<&str>, body: &str) -> bool {
+    cf_mitigated.is_some_and(|v| v.eq_ignore_ascii_case("challenge"))
+        || waf_action.is_some_and(|v| v.eq_ignore_ascii_case("challenge") || v.eq_ignore_ascii_case("captcha"))
+        || (matches!(status, 403 | 429 | 503)
+            && (body.contains("<title>Just a moment") || body.contains("/cdn-cgi/challenge-platform/")))
+}
+
 /// What came back from a GET.
 pub struct Answer {
     /// HTTP status.
@@ -35,32 +88,87 @@ pub struct Answer {
 /// redirect itself. ureq carries extra headers to wherever a redirect
 /// points, even another site or plain `http://`, and the key must only
 /// ever go to the site it is for.
+///
+/// Without headers, up to 10 redirects are followed here, one at a time, so
+/// that a redirect to a [browser-only](BROWSER_ONLY) site is never asked
+/// either. A bot check comes back as an error saying to use the browser.
 pub fn get(url: &str, headers: &[(&str, &str)]) -> Result<Answer> {
-    let site = host(url).unwrap_or_default();
-    let mut req = agent().get(url);
-    for (k, v) in headers {
-        req = req.header(*k, *v);
+    let mut url = url.to_string();
+    for _ in 0..=10 {
+        let site = host(&url).unwrap_or_default();
+        if browser_only(&site) {
+            return Err(browser_only_err(&site));
+        }
+        let mut req = agent().get(&url);
+        for (k, v) in headers {
+            req = req.header(*k, *v);
+        }
+        let mut resp =
+            req.config().http_status_as_error(false).max_redirects(0).build().call().map_err(|e| net_err(&site, e))?;
+        let status = resp.status().as_u16();
+        let header = |k: &str| resp.headers().get(k).and_then(|v| v.to_str().ok()).map(str::to_string);
+        let (cf, waf, location) = (header("cf-mitigated"), header("x-amzn-waf-action"), header("location"));
+        if headers.is_empty() && matches!(status, 301 | 302 | 303 | 307 | 308) {
+            if let Some(next) = location.as_deref().and_then(|l| join(&url, l)) {
+                url = next;
+                continue;
+            }
+        }
+        let bytes = resp.body_mut().with_config().limit(8 << 20).read_to_vec().map_err(|e| net_err(&site, e))?;
+        let text = match String::from_utf8(bytes) {
+            Ok(s) => s,
+            // Older fan sites are often Latin-1.
+            Err(e) => e.into_bytes().iter().map(|&b| b as char).collect(),
+        };
+        if bot_check(status, cf.as_deref(), waf.as_deref(), &text) {
+            return Err(Error::msg(format!(
+                "{site} answered with a bot check that only a person in a browser can pass; open it in your \
+                 browser (Search in your browser) and copy the setlist"
+            )));
+        }
+        return Ok(Answer { status, text });
     }
-    let redirects = if headers.is_empty() { 10 } else { 0 };
-    let mut resp = req
-        .config()
-        .http_status_as_error(false)
-        .max_redirects(redirects)
-        .build()
-        .call()
-        .map_err(|e| net_err(&site, e))?;
-    let status = resp.status().as_u16();
-    let bytes = resp.body_mut().with_config().limit(8 << 20).read_to_vec().map_err(|e| net_err(&site, e))?;
-    let text = match String::from_utf8(bytes) {
-        Ok(s) => s,
-        // Older fan sites are often Latin-1.
-        Err(e) => e.into_bytes().iter().map(|&b| b as char).collect(),
-    };
-    Ok(Answer { status, text })
+    Err(Error::msg(format!("{}: too many redirects", host(&url).unwrap_or_default())))
 }
 
-/// GET an API link and return its body, or an error naming the site.
+/// Where a redirect's `Location` points, from the page that sent it.
+fn join(base: &str, location: &str) -> Option<String> {
+    let location = location.trim();
+    if location.starts_with("http://") || location.starts_with("https://") {
+        return Some(location.to_string());
+    }
+    let (scheme, rest) = base.split_once("://")?;
+    if let Some(l) = location.strip_prefix("//") {
+        return Some(format!("{scheme}://{l}"));
+    }
+    let authority = rest.split(['/', '?', '#']).next()?;
+    if location.starts_with('/') {
+        return Some(format!("{scheme}://{authority}{location}"));
+    }
+    let path = path_of(base);
+    let dir = path.split('?').next().unwrap_or("/").rsplit_once('/').map_or("", |(d, _)| d);
+    Some(format!("{scheme}://{authority}{dir}/{location}"))
+}
+
+/// GET an API link and return its body, or an error naming the site. The
+/// API's `robots.txt` is honored like a page's: several fan sites ask
+/// programs not to use theirs (`Disallow: /api/`).
 pub fn api(url: &str, headers: &[(&str, &str)], site: &str) -> Result<String> {
+    api_robots(url, headers, site, true)
+}
+
+/// [`api`], with `robots.txt` honored only when `robots` is set: the user
+/// can turn it off for a Songfish source of their own, and is then
+/// responsible for following the site's terms.
+pub fn api_robots(url: &str, headers: &[(&str, &str)], site: &str, robots: bool) -> Result<String> {
+    if robots {
+        check_robots(url).map_err(|_| {
+            Error::msg(format!(
+                "{site} asks programs not to use its API (robots.txt); open it in your browser (Search in your \
+                 browser) and copy the setlist"
+            ))
+        })?;
+    }
     let a = get(url, headers)?;
     match a.status {
         200 => Ok(a.text),
@@ -210,6 +318,9 @@ pub fn page(url: &str) -> Result<Page> {
 /// [`site_page_robots`]).
 pub fn page_robots(url: &str, robots: bool) -> Result<Page> {
     let h = host(url).ok_or_else(|| Error::msg("that doesn't look like a web link"))?;
+    if browser_only(&h) {
+        return Err(browser_only_err(&h));
+    }
     if robots {
         check_robots(url)?;
     }
@@ -217,6 +328,9 @@ pub fn page_robots(url: &str, robots: bool) -> Result<Page> {
         Ok(a) if (200..300).contains(&a.status) => return Ok(Page { text: a.text, wayback: None }),
         Ok(a) if matches!(a.status, 404 | 410) || a.status >= 500 => format!("HTTP {}", a.status),
         Ok(a) => return Err(Error::msg(format!("{h} answered HTTP {}", a.status))),
+        // A site that is there but keeps programs out isn't gone: its
+        // Wayback copy isn't read in its place.
+        Err(e) if refused(&e) => return Err(e),
         Err(e) => e.to_string(),
     };
     match wayback(url)? {
@@ -299,6 +413,54 @@ mod tests {
         server.join().unwrap();
         assert_eq!(a.status, 302);
         assert!(away.accept().is_err(), "the API key was sent to the redirect's host");
+    }
+
+    #[test]
+    fn browser_only_sites_are_never_asked() {
+        assert!(browser_only("bt.etree.org"));
+        assert!(browser_only("BT.etree.org."));
+        assert!(browser_only("www.etreedb.org"));
+        assert!(!browser_only("wiki.etree.org"));
+        assert!(!browser_only("notetreedb.org"));
+        // Refused before any connection is made.
+        let e = get("https://bt.etree.org/index.php?searchzzzz=94-05-04&cat=5&incldead=1", &[]).err().unwrap();
+        assert!(e.to_string().contains("for your browser only"), "{e}");
+        assert!(page_robots("https://etreedb.org/shn/1", false).is_err());
+    }
+
+    #[test]
+    fn redirects_to_browser_only_sites_are_not_followed() {
+        use std::io::{Read, Write};
+        let api = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/show", api.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut c, _) = api.accept().unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = c.read(&mut buf);
+            let r = "HTTP/1.1 302 Found\r\nlocation: https://bt.etree.org/details.php?id=1\r\ncontent-length: 0\r\n\
+                     connection: close\r\n\r\n";
+            c.write_all(r.as_bytes()).unwrap();
+        });
+        let e = get(&url, &[]).err().unwrap();
+        server.join().unwrap();
+        assert!(e.to_string().contains("bt.etree.org is for your browser only"), "{e}");
+    }
+
+    #[test]
+    fn redirect_targets() {
+        assert_eq!(join("https://a.org/x/y.html", "/z").as_deref(), Some("https://a.org/z"));
+        assert_eq!(join("https://a.org/x/y.html", "z.html").as_deref(), Some("https://a.org/x/z.html"));
+        assert_eq!(join("https://a.org/x", "//b.org/q").as_deref(), Some("https://b.org/q"));
+        assert_eq!(join("http://a.org/", "https://c.org/").as_deref(), Some("https://c.org/"));
+    }
+
+    #[test]
+    fn bot_checks() {
+        assert!(bot_check(403, Some("challenge"), None, ""));
+        assert!(bot_check(202, None, Some("challenge"), ""));
+        assert!(bot_check(503, None, None, "<html><head><title>Just a moment...</title>"));
+        assert!(!bot_check(200, None, None, "<script src=\"/cdn-cgi/challenge-platform/scripts/x.js\">"));
+        assert!(!bot_check(404, None, None, "Not found"));
     }
 
     #[test]
