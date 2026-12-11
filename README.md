@@ -80,7 +80,7 @@ system warns you once:
 | Test files | `taper test FILES` | Full decode with MD5 check (FLAC, WavPack, APE); a SHN's seek table is checked against its audio |
 | Checksum files | `taper checksum create -t md5\|ffp\|st5\|sfv FILES` | `.st5` matches `shntool hash -m` |
 | Verify checksum files | `taper checksum verify FILES` | In the app, Tools › Checksums and checks lists each file as OK or FAILED with a summary; pick checksum files or a show folder, or drop checksum files on the window |
-| Fix sector boundary errors | `taper fix FILES -d OUTDIR` | Output is byte-identical to `shntool fix` (`--forward` = `-f`, `--nearest` = `-u`, `--no-pad` = `-n`) |
+| Fix sector boundary errors | `taper fix FILES -d OUTDIR` | Output is byte-identical to `shntool fix`, from TaperTools' own code, not shntool's (`--forward` = `-f`, `--nearest` = `-u`, `--no-pad` = `-n`) |
 | Check for SBEs | `taper fix --check FILES` | |
 | Join | `taper join FILES -o show.flac` | Pads CD audio to a sector boundary like `shntool join` |
 | Split | `taper split FILE --cue show.cue` | Also `--points FILE`, `--at 3:12.37 ...`, `--every 10` (minutes); names with `-n "%n %t"` |
@@ -90,7 +90,7 @@ system warns you once:
 | Trim silence | `taper trim FILES [--sector-aligned]` | |
 | Pad | `taper pad FILES [--begin]` | |
 | Strip headers | `taper strip FILES` | Canonical 44-byte WAV header, extra chunks (recorder metadata too) removed |
-| Shorten seek tables | `taper skt add\|check\|remove FILES` | The tables players use to jump around a `.shn`, byte-identical to `shorten` 3.6.1's: appended to the file (`add`, like `shorten -k`) or in a `.skt` beside it (`add --skt`, like `shorten -s`); `remove` is `shorten -e`. `taper info` shows which a file has |
+| Shorten seek tables | `taper skt add\|check\|remove FILES` | The tables players use to jump around a `.shn`, byte-identical to `shorten` 3.6.1's, from TaperTools' own code, not `shorten`'s: appended to the file (`add`, like `shorten -k`) or in a `.skt` beside it (`add --skt`, like `shorten -s`); `remove` is `shorten -e`. `taper info` shows which a file has |
 | Torrents | `taper torrent create FOLDER -t URL [--private]`, `taper torrent info`, `taper torrent verify` | |
 | Tags | `taper tags show\|set\|copy\|remove FILES` | FLAC, WavPack, APE, MP3, M4A, Ogg, Opus, WAV, AIFF. Album art (`--cover`, `--no-cover`), taper fields (`--venue`, `--source`, `--lineage`, `--taper`, `--field KEY=VALUE`), `--number`, `--titles FILE`, `--from-cue` |
 | ReplayGain | `taper replaygain FILES [-n]` | ReplayGain 2.0 (EBU R128 loudness); album gain per folder |

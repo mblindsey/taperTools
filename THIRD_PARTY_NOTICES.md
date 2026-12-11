@@ -23,12 +23,16 @@ generated from `Cargo.lock` with `cargo about`; see
 | libvorbis with aoTuV tuning (built by `aotuv_lancer_vorbis_sys`) | © 2003-2021 Aoyumi, © 2002-2020 Xiph.org Foundation | BSD-3-Clause | [licenses/libvorbis-aoTuV.txt](licenses/libvorbis-aoTuV.txt) |
 | libopus (built by `opusic-sys`) | © 2001-2023 Xiph.Org, Skype Limited, Octasic, Jean-Marc Valin, Timothy B. Terriberry, CSIRO, Gregory Maxwell, Mark Borgerding, Erik de Castro Lopo, Mozilla, Amazon | BSD-3-Clause, with the Opus patent grants described in that file | [licenses/libopus.txt](licenses/libopus.txt) |
 | LAME MP3 encoder (built by `mp3lame-sys`) | © the LAME project authors | LGPL-2.0-or-later | [licenses/LAME-LGPL-2.0.txt](licenses/LAME-LGPL-2.0.txt) |
-| libdbus 1.14 (Linux desktop app only, built by `libdbus-sys` for the system keychain) | © Red Hat, Inc. and the D-Bus authors | AFL-2.1 or GPL-2.0-or-later; used here under GPL-2.0-or-later | [LICENSE](LICENSE) |
+| libdbus 1.14 (Linux desktop app only, built by `libdbus-sys` for the system keychain) | © Red Hat, Inc. and the D-Bus authors | AFL-2.1 or GPL-2.0-or-later; used here under GPL-2.0-or-later | [LICENSE](LICENSE) (the GPL branch TaperTools uses, taken as GPL-3.0-or-later) |
 
-LAME is linked statically. The LGPL's relinking requirement is met because
-the complete source of TaperTools, which builds LAME from source, is
-available under the GPL at the address above; you can change LAME and rebuild
-with `cargo build --release`.
+LAME is linked statically. Two sections of its license (the GNU Library
+General Public License, version 2) cover this. Section 3 lets a copy of the
+library be used under the ordinary GNU GPL instead, which TaperTools does:
+the programs are GPL-3.0-or-later, and their complete source, including the
+LAME source they are built from, is available at the address above. And
+section 6(a) asks that a user can change the library and relink the
+program: with that source you can change LAME and rebuild with
+`cargo build --release`.
 
 ## CD burning
 
@@ -72,8 +76,12 @@ a repair gives the same file on every system.
 
 TaperTools hosts VST 3 effect plugins through the `vst3` crate (MIT OR
 Apache-2.0), whose bindings are generated from the headers of the Steinberg
-VST 3 SDK 3.8. Since version 3.8 the VST 3 SDK is published by Steinberg
-under the MIT license. TaperTools contains no VST 2 SDK code.
+VST 3 SDK 3.8.0 (the bindings report `VST 3.8.0`). Since version 3.8.0 the
+VST 3 SDK is published by Steinberg under the MIT license
+(<https://github.com/steinbergmedia/vst3sdk/blob/v3.8.0_build_66/LICENSE.txt>);
+versions 3.7.x and earlier were offered under GPL-3.0 or Steinberg's own
+license instead, and TaperTools uses none of them. TaperTools contains no
+VST 2 SDK code.
 
 VST® is a registered trademark of Steinberg Media Technologies GmbH.
 TaperTools uses the word only to say which plugin format it loads, and does

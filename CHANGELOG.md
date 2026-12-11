@@ -16,6 +16,13 @@ and each license in it now has its own link target (several shared one).
 The contributing guide says how to credit code, pictures and text taken
 from elsewhere.
 
+The notices also cite the LGPL sections that allow LAME's static linking
+(3 and 6(a)) and the VST 3 SDK version and license file the plugin
+bindings come from. `repair.rs` names Audacity's copyright at its top. The
+README and guide say, next to each byte-for-byte match with shntool or
+`shorten`, that TaperTools does it with its own code. The license checks
+no longer accept the Unlicense: every crate that offers it also offers MIT.
+
 The third-party notices, the README and the guide have a new
 Acknowledgments section. It thanks the programs that inspired TaperTools
 (xACT, Trader's Little Helper, CD Wave, Exact Audio Copy, X Lossless Decoder

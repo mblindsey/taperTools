@@ -24,7 +24,8 @@ nearest sector boundary. A few milliseconds of sound move from the end of
 one track to the start of the next (or back), so nothing is lost and the
 show plays exactly as before. The last track is padded with silence to fill
 its final sector. This is the same as `shntool fix`, and the output is
-byte-for-byte identical to it.
+byte-for-byte identical to it, though TaperTools does it with its own code,
+not shntool's.
 
 **Make sure the files are in the right order on the Files tab first.**
 

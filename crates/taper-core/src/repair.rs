@@ -1,3 +1,9 @@
+// The fill-in method (`interpolate`) is ported from Audacity's
+// InterpolateAudio.cpp, Copyright (c) Dominic Mazzoni and the Audacity
+// authors, GPL-2.0-or-later, used here under GPL-3.0-or-later. Changed for
+// TaperTools (seeded noise, banded solver): see below and
+// THIRD_PARTY_NOTICES.md.
+
 //! Repairs, as EAC's WAV editor and Audacity offer them: filling in short
 //! damaged stretches (clicks, and the problem sectors a rip log lists) from
 //! the audio around them, and removing a DC offset.

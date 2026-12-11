@@ -1,9 +1,10 @@
 # alac-encoder, vendored
 
 This is [alac-encoder](https://crates.io/crates/alac-encoder) 0.3.0 by Linus
-Unnebäck, a Rust port of Apple's open-source ALAC encoder, licensed
-Apache-2.0 OR MIT (see `LICENSE-APACHE` and `LICENSE-MIT`). Apple's original
-is Apache-2.0.
+Unnebäck, a Rust port of Apple's open-source ALAC encoder. TaperTools uses
+this copy under the Apache License 2.0 only (see below). The published crate
+offers Apache-2.0 OR MIT (`LICENSE-APACHE` and `LICENSE-MIT`), but Apple's
+original is Apache-2.0.
 
 ## Apple's notice
 

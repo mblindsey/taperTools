@@ -28,8 +28,9 @@ allow = [
     "BSL-1.0",
     "MPL-2.0",
     "Unicode-3.0",
-    "Unlicense",
     "CDLA-Permissive-2.0",
+    # Not "Unlicense": the crates that offer it all offer MIT too, which is
+    # the license TaperTools takes them under.
     "OFL-1.1",
     "Ubuntu-font-1.0",
 ]
