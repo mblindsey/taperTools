@@ -325,7 +325,11 @@ shown when the format is WAV; then they are Broadcast WAVs, and RF64 past
 
 When ticked, files already in the output folder with the same names are
 replaced (useful when rendering again after a fix). When off, Render stops
-rather than write over anything. A project opened from another folder than
+rather than write over anything. Right after a render, its own tracks are
+what's in the way: the note above the button then says the tracks were
+rendered, in plain text rather than red, and Render waits until you tick
+this box or choose another folder. A file TaperTools didn't write in this
+session is still shown in red as already in the output folder. A project opened from another folder than
 the one it was saved in comes with this off and no output folder chosen
 (see [Moved folders](projects.md#moved-folders)).
 
