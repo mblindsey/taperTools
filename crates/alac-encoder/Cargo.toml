@@ -8,7 +8,9 @@ authors = ["Linus Unnebäck <linus@folkdatorn.se>"]
 edition = "2021"
 rust-version = "1.80"
 description = "Rust port of Apple's open source ALAC library (TaperTools copy: 16/20/24/32-bit input, no unsafe)"
-license = "Apache-2.0 OR MIT"
+# Upstream offers Apache-2.0 OR MIT, but the code is derived from Apple's
+# Apache-2.0 encoder, so TaperTools takes it under Apache-2.0 (VENDORED.md).
+license = "Apache-2.0"
 publish = false
 
 [dependencies]

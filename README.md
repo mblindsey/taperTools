@@ -501,11 +501,13 @@ allow this: libFLAC, libogg, libvorbis (aoTuV), libopus and WavPack (BSD),
 LAME (LGPL), Rust codecs for Monkey's Audio, Shorten, TTA and Apple Lossless
 (MIT / Apache-2.0; the Monkey's Audio decoder is based on Matthew T. Ashland's
 BSD-licensed SDK; the ALAC encoder is a lightly changed copy of the
-`alac-encoder` crate, a port of Apple's Apache-licensed encoder), VST 3
+`alac-encoder` crate, a port of Apple's Apache-licensed encoder, © 2011
+Apple Inc.), VST 3
 bindings made from Steinberg's MIT-licensed VST 3 SDK, CLAP bindings made
 from the MIT-licensed CLAP headers, the repair method of Audacity's Repair
 effect (ported from its GPL-2.0-or-later `InterpolateAudio.cpp`, used under
-GPL-3.0-or-later), the egui toolkit and its fonts, and several hundred Rust
+GPL-3.0-or-later), libebur128's K-weighting filter constants for loudness
+(MIT), the egui toolkit and its fonts, and several hundred Rust
 crates.
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists them with their
 copyright notices, the [licenses](licenses/) folder holds the license texts

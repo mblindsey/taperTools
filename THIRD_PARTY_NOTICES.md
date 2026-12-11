@@ -47,6 +47,7 @@ Apache-2.0); neither is shipped with TaperTools.
 | Code | Copyright | License | Text |
 | --- | --- | --- | --- |
 | Audacity's `InterpolateAudio.cpp` (the Repair effect), ported to Rust in `crates/taper-core/src/repair.rs` | © Dominic Mazzoni and the Audacity authors | GPL-2.0-or-later; used here under GPL-3.0-or-later | [LICENSE](LICENSE) |
+| libebur128's K-weighting filter constants (the BS.1770 analog prototypes), used in `crates/taper-core/src/dsp.rs` for loudness and ReplayGain | © 2011 Jan Kokemüller | MIT | [licenses/libebur128.txt](licenses/libebur128.txt) |
 
 TaperTools fills in clicks and a rip's problem sectors (`taper repair`,
 Repair clicks and Repair problem spots) with Audacity's least squares
@@ -60,9 +61,9 @@ a repair gives the same file on every system.
 | --- | --- | --- | --- |
 | `ape-decoder` (OMBS.IO) | Reads Monkey's Audio (.ape) | MIT OR Apache-2.0 | Its authors state it is based on the Monkey's Audio SDK by Matthew T. Ashland, which is BSD-3-Clause. That notice is in [licenses/MonkeysAudio-BSD-3-Clause.txt](licenses/MonkeysAudio-BSD-3-Clause.txt). |
 | `oxideav-ape` (Mark Karpeles) | Writes Monkey's Audio | MIT | A clean-room implementation, by its own description. |
-| `oxideav-shorten` (Mark Karpeles) | Writes Shorten (.shn) | MIT | A clean-room implementation from a written specification, by its own description. It contains no code from Tony Robinson's `shorten` program, whose license restricts commercial use. TaperTools reads Shorten, and makes and checks Shorten seek tables, with its own decoder (`crates/taper-core/src/shorten.rs`, GPL-3.0-or-later), which also contains no `shorten` code: its tables are checked against files `shorten` 3.6.1 made. |
+| `oxideav-shorten` (Mark Karpeles) | Writes Shorten (.shn) | MIT | A clean-room implementation from a written specification, by its own description. It contains no code from Tony Robinson's `shorten` program, whose license restricts commercial use. TaperTools reads Shorten, and makes and checks Shorten seek tables, with its own decoder (`crates/taper-core/src/shorten.rs`, GPL-3.0-or-later), which also contains no `shorten` code. Seek tables store `shorten`'s reader state, so the decoder keeps the same state and uses the file format's own names for the format's constants and those fields; its tables are checked against files `shorten` 3.6.1 made. |
 | `alac` (Edward Barnard) | Reads Apple Lossless (ALAC) | MIT OR Apache-2.0 | |
-| `alac-encoder` 0.3.0 (Linus Unnebäck), vendored in `crates/alac-encoder` | Writes Apple Lossless | Apache-2.0 OR MIT | A Rust port of Apple's ALAC encoder, which Apple published under the Apache License 2.0. TaperTools' copy has small changes, listed in its `VENDORED.md`; its license files are in that folder. |
+| `alac-encoder` 0.3.0 (Linus Unnebäck), vendored in `crates/alac-encoder` | Writes Apple Lossless | Apache-2.0 (the crate also offers MIT, but Apple's code it is derived from is Apache-2.0 only) | A Rust port of Apple's ALAC encoder, Copyright (c) 2011 Apple Inc., which Apple published under the Apache License 2.0. TaperTools' copy has small changes, listed in its `VENDORED.md` with Apple's notice; each changed file says so, and the license files are in that folder. |
 | `oxideav-tta` (Mark Karpeles) | Reads True Audio (.tta) | MIT | |
 | `lofty` | Tags | MIT OR Apache-2.0 | |
 | `zune-heic` (Caleb Etemesi) | Reads phones' HEIC photos, for Upload › Show photos | MIT OR Apache-2.0 OR Zlib | Its own HEIF reader and HEVC decoder, in Rust. JPEG, PNG and GIF photos are read and written with the `image` crate (MIT OR Apache-2.0). |

@@ -1,5 +1,18 @@
 # Changes
 
+## Unreleased
+
+### Third-party notices
+A licensing review of TaperTools' own code and files found two credits
+missing, now added to the third-party notices, the README and the guide:
+- The Apple Lossless encoder is derived from Apple's encoder: its copy now
+  keeps Apple's copyright and license notice (© 2011 Apple Inc.,
+  Apache-2.0), and each changed file says so, as the Apache License asks.
+- The loudness meter's K-weighting filter constants come from libebur128
+  (© 2011 Jan Kokemüller, MIT); its license text is in the licenses folder.
+
+THIRD_PARTY_LICENSES.html is regenerated (it still named version 0.1.14).
+
 ## 0.1.16
 
 Uploads to archive.org's Taper's Section follow the archive's own guide:

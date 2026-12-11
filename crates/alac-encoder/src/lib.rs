@@ -1,6 +1,10 @@
 //! Apple Lossless (ALAC) encoder: TaperTools' copy of `alac-encoder` 0.3.0,
 //! a Rust port of Apple's open-source encoder. See `VENDORED.md` for what
 //! changed from the published crate.
+// Derived from Apple's ALAC encoder, Copyright (c) 2011 Apple Inc., licensed
+// under the Apache License, Version 2.0 (see LICENSE-APACHE). Ported to Rust
+// by Linus Unnebäck (alac-encoder 0.3.0). Changed for TaperTools: see
+// VENDORED.md.
 #![no_std]
 // Kept close to upstream (itself close to Apple's C++) so the two can be
 // compared; clippy's style suggestions are not applied here.
