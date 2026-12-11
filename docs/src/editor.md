@@ -70,7 +70,8 @@ how far along it is.
   playhead. See [Scrubbing](#scrubbing).
 
 The small strip above the waveform is an overview of the whole file; click
-it to jump anywhere.
+or drag it to move the view anywhere (see [Zooming and moving
+around](#zooming) for the other ways).
 
 ## Scrubbing {#scrubbing}
 
@@ -360,11 +361,33 @@ a short gap in the sound.
 The playhead and meters allow for the delay some plugins add, so they stay
 in step with what you hear.
 
-## Zooming {#zooming}
+## Zooming and moving around {#zooming}
 
-**Zoom in** (+ key, or scroll the mouse wheel) shows less time across the
-window so you can find the exact gap between songs. **Zoom out** (- key)
-shows more, and **Fit** shows the whole file.
+**Zoom in** shows less time across the window so you can find the exact gap
+between songs, **Zoom out** shows more, and **Fit** shows the whole file.
+The buttons and the + and - keys zoom around the playhead when it's in
+view, so click where you want a closer look and zoom; otherwise they zoom
+around the middle of the view. Every way of doing it, with whatever you
+have to hand:
+
+| To | Mouse with a wheel | Mouse without a wheel | Trackpad or Magic Mouse | Keyboard |
+| --- | --- | --- | --- | --- |
+| Zoom in or out | Scroll the wheel over the waveform (Ctrl+wheel too) | **Zoom in** / **Zoom out** | Swipe up or down, or pinch | + (or =) / - |
+| Move earlier or later | Shift+wheel, or tilt the wheel sideways | Drag with the right or middle button | Swipe left or right | Page Up / Page Down (Fn+Up / Down on a Mac laptop) |
+| Jump anywhere | Click or drag the overview strip | Click or drag the overview strip | Click or drag the overview strip | Home / End, Alt+Left / Right (Option on a Mac) between splits |
+| See the whole show | **Fit** | **Fit** | **Fit** | F |
+
+The wheel and the swipes zoom around the pointer. Dragging with the right
+or middle button grabs the waveform like a page and slides it (the pointer
+turns into a closed hand); it never moves the playhead or a split, and a
+right-click that doesn't move is left alone. Page Up and Page Down move
+nine tenths of a screen, so what was at one edge is still in view.
+
+The overview strip above the waveform outlines the part in view. While
+playing, the view follows the playhead. Move the view away by hand while it
+plays and it stays where you put it, to look at another part of the show,
+until the playhead comes back into view (or you click on the waveform, or
+stop and play again); from then on it follows again.
 
 ## Levels and clipping {#levels-and-clipping}
 

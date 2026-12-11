@@ -296,8 +296,9 @@ set). Drag the lines between the parts to resize them: the panes, the
 track controls' width, the overview strip's height and each lane's height
 (double-click a line to put it back); squeezed, a mixer strip keeps its
 buttons and name in place and only its fader gets shorter, and nothing in
-the window is ever drawn over anything else. Scroll to zoom, scroll sideways (or
-drag the overview strip) to move, click to place the playhead and press Space to play; Space again stops and puts the playhead back where you started (turn off **Return on stop** to have it stay where it stopped). Drag the playhead to **scrub**: the audio follows your hand like tape on a reel to reel, slow and low or fast and high, backwards when you drag back (turn off **Scrub** to drag silently). While it plays, the
+the window is ever drawn over anything else. Scroll to zoom, scroll sideways (Shift+wheel, or
+drag the overview strip, or right- or middle-drag the waveform, so a mouse
+without a wheel can too) to move, Page Up / Page Down and F to move and fit from the keyboard, click to place the playhead and press Space to play; Space again stops and puts the playhead back where you started (turn off **Return on stop** to have it stay where it stopped). Drag the playhead to **scrub**: the audio follows your hand like tape on a reel to reel, slow and low or fast and high, backwards when you drag back (turn off **Scrub** to drag silently). While it plays, the
 mixer, every track's and the master's **FX chain** (VST3, CLAP, VST2 and Audio Unit plugins, switched on
 and off live, picked from a list you can search by name, maker or kind of effect and group by kind or maker),
 stereo width, EQ and extra gain are heard live. For a matrix of several

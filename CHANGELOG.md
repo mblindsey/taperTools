@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Editor: zoom and move around with or without a mouse wheel
+- **Right-drag or middle-drag** the waveform to slide the view earlier or
+  later, for a mouse without a wheel. It never moves the playhead or a
+  split, and a right-click that doesn't move is left for menus.
+- Moving the view by hand while playing leaves it where you put it, until
+  the playhead comes back into view; it used to jump straight back.
+- **Page Up / Page Down** move the view nine tenths of a screen, and **F**
+  fits the whole show.
+- **Zoom in / Zoom out** and the + and - keys zoom around the playhead
+  when it's in view, rather than the middle of the window.
+- The overview strip has a tooltip listing the ways to move the view, and
+  F1 (Cmd+? on a Mac) over the waveform opens the guide's new table of
+  every way to zoom and move, by mouse, trackpad and keyboard.
+- A recording opened before the Editor was first shown now fits the
+  waveform's real width, rather than showing only its first part.
+
 ### Fixes
 - **Render** no longer shows a finished render as an error. Once the tracks
   were written, the check for files already in the output folder found

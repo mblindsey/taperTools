@@ -698,6 +698,90 @@ fn editor_opens_a_recording() {
     assert!(h.state().tab == Tab::Editor);
 }
 
+/// Zooming and moving the waveform without a mouse wheel: a right- or
+/// middle-drag moves the view and leaves the playhead where it was, Page
+/// Up / Page Down move a screen, + zooms around the playhead and F fits.
+#[test]
+fn editor_zooms_and_pans_without_a_wheel() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("show.wav");
+    cd_wav(&f, 44100 * 60, 5);
+    let mut h = app();
+    add_files(&mut h, std::slice::from_ref(&f));
+    click(&mut h, "Editor");
+    run_until(&mut h, "the recording to open", |a| a.editor.source_format().is_some());
+    let view = |h: &Harness<'static, App>| h.state().editor.view();
+    let (start, fpp, rect) = view(&h);
+    let fit_fpp = fpp;
+    assert_eq!(start, 0.0, "opens fitted");
+
+    // Click a third of the way in, then zoom in: the playhead stays put on
+    // the screen, rather than the view zooming into the middle.
+    let at = egui::pos2(rect.left() + rect.width() / 3.0, rect.center().y);
+    h.event(egui::Event::PointerMoved(at));
+    h.event(egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed: true,
+        modifiers: egui::Modifiers::NONE,
+    });
+    h.event(egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: egui::Modifiers::NONE,
+    });
+    h.run();
+    let playhead = h.state().editor.playhead() as f64;
+    assert!((playhead - (at.x - rect.left()) as f64 * fpp).abs() < fpp * 2.0, "the click placed the playhead");
+    for _ in 0..3 {
+        h.key_press(egui::Key::Plus);
+        h.run();
+    }
+    let (start, zoomed, _) = view(&h);
+    assert!((zoomed - fpp / 8.0).abs() < 1e-6, "three zooms in: {zoomed} vs {fpp}");
+    let x = ((playhead - start) / zoomed) as f32;
+    assert!((x - (at.x - rect.left())).abs() < 2.0, "zoomed around the playhead: {x}");
+
+    // Right-drag and middle-drag 200 px to the left: the view moves 200 px
+    // later in time, and the playhead stays where it was.
+    for button in [egui::PointerButton::Secondary, egui::PointerButton::Middle] {
+        let (before, fpp, _) = view(&h);
+        let from = egui::pos2(rect.center().x + 100.0, rect.center().y);
+        h.event(egui::Event::PointerMoved(from));
+        h.event(egui::Event::PointerButton { pos: from, button, pressed: true, modifiers: egui::Modifiers::NONE });
+        h.run();
+        for step in 1..=10 {
+            h.event(egui::Event::PointerMoved(from - egui::vec2(20.0 * step as f32, 0.0)));
+            h.run();
+        }
+        let to = from - egui::vec2(200.0, 0.0);
+        h.event(egui::Event::PointerButton { pos: to, button, pressed: false, modifiers: egui::Modifiers::NONE });
+        h.run();
+        let (after, _, _) = view(&h);
+        // egui notices a drag a few pixels in, so allow for those.
+        let moved = (after - before) / fpp;
+        assert!((190.0..=200.5).contains(&moved), "{button:?}: moved {moved} px");
+        assert_eq!(h.state().editor.playhead() as f64, playhead, "{button:?} moved the playhead");
+    }
+
+    // Page Down / Page Up: most of a screen on, then back.
+    let (before, fpp, rect) = view(&h);
+    h.key_press(egui::Key::PageDown);
+    h.run();
+    let (after, _, _) = view(&h);
+    assert!(((after - before) / fpp - rect.width() as f64 * 0.9).abs() < 1.0, "Page Down");
+    h.key_press(egui::Key::PageUp);
+    h.run();
+    assert!((view(&h).0 - before).abs() < 1.0, "Page Up");
+
+    // F fits the whole show again.
+    h.key_press(egui::Key::F);
+    h.run();
+    let (start, fitted, _) = view(&h);
+    assert_eq!((start, fitted), (0.0, fit_fpp), "F fits");
+}
+
 /// The Render tab shows only the settings that apply to the format: FLAC
 /// then MP3 for the same show hides .ffp, bit depth and dither (they don't
 /// show ticked or take effect), and going back to FLAC brings them back as

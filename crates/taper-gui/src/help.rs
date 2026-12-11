@@ -212,6 +212,13 @@ impl BackgroundPointer {
     }
 }
 
+/// Point F1 (Cmd+? on macOS) at the entry for `key` while the pointer is
+/// over an area that shouldn't show a tooltip, such as the waveform, where
+/// one would follow the pointer around.
+pub fn mark_hovered(ctx: &egui::Context, key: &str) {
+    ctx.data_mut(|d| d.insert_temp(hovered_id(), key.to_string()));
+}
+
 /// Call once at the start of each frame.
 pub fn begin_frame(ctx: &egui::Context) {
     ctx.data_mut(|d| d.remove::<String>(hovered_id()));
@@ -345,7 +352,7 @@ mod tests {
         for f in sources {
             let text = std::fs::read_to_string(&f).unwrap();
             // Keys are the first string literal after one of these calls.
-            for pat in [".help(\"", "help::button(ui, \"", "help::open(ctx, \""] {
+            for pat in [".help(\"", "help::button(ui, \"", "help::open(ctx, \"", "help::mark_hovered(ctx, \""] {
                 for (i, _) in text.match_indices(pat) {
                     let rest = &text[i + pat.len()..];
                     let key = &rest[..rest.find('"').unwrap()];
