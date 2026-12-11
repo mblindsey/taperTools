@@ -407,8 +407,11 @@ always lists as many tracks as Render writes.
   tracks after it still find their sets and segues.
 - **Set**: taken from the setlist's headings, shown in grey. Pick a set
   from the list, or type another name under it, to choose it yourself; the
-  rest of the track's old set moves with it, and **↺** gives it back to the
-  setlist. It's the same set as the Editor's [Set column](editor.md#sets).
+  rest of the track's old set moves with it. A set you picked that differs
+  from the setlist's is white, with a **↺** that gives it back to the
+  setlist (its tooltip names the set it gives back). A pick that matches
+  the setlist stays grey, with no ↺, as there's nothing to give back. It's
+  the same set as the Editor's [Set column](editor.md#sets).
 
 ### Discs {#discs}
 
