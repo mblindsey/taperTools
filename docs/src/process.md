@@ -39,9 +39,13 @@ loudness and usually sound smoother.
 
 ## Track mixer {#track-mixer}
 
-**Mix the tracks** treats each channel (each microphone or input) as its own
-track, like the channel strips on a mixing desk: one row per channel of the
-recording, mixed back to stereo (or to one channel with **mono output**).
+**Mix the tracks** treats each source as its own track, like the channel
+strips on a mixing desk: one row per track of the recording (a stereo
+file's left and right as one stereo track, every other channel on its
+own), mixed back to stereo (or to one channel with **mono output**).
+Right-click a row (or click, Ctrl-click and Shift-click to pick several
+first) to [group tracks to share plugins, join or split stereo tracks, or
+make them mono](editor.md#track-setup).
 The rows are the same tracks as the Editor's lanes and mixer dock; touching
 a control there turns the mixer on too. This is how you:
 
@@ -73,8 +77,10 @@ Try it both ways and keep whichever sounds fuller.
 Separate files that play at the same time (a recorder that wrote `L.wav`
 and `R.wav`, or an audience recording and a soundboard recording) are
 separate tracks of the [recording](editor.md#opening-a-recording): each
-file's channels get their own rows here, numbered one after another, ready
-to mix. The files should start at the same moment.
+file gets its own row here (a stereo file one stereo track), with the
+channels numbered one after another, ready to mix. The files should start
+at the same moment. Separate left and right files can be [joined into one
+stereo track](editor.md#stereo-tracks).
 
 ## Stereo width {#stereo-width}
 

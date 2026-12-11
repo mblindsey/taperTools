@@ -5,7 +5,7 @@
 //! Processing never changes a file: Render applies it to new files.
 
 use super::*;
-use taper_core::effects::{self, EqBand, EqKind, FadeCurve, Mixer, ProcessOptions, Track};
+use taper_core::effects::{self, EqBand, EqKind, FadeCurve, FxGroup, ProcessOptions, Track};
 use taper_core::plugins::{self as plug, Plugin, PluginInfo, PluginSlot};
 use taper_core::polywav;
 
@@ -30,6 +30,13 @@ pub(crate) struct ProcessState {
     pub(crate) mono: bool,
     pub(crate) tracks: Vec<Track>,
     pub(crate) labels: Vec<String>,
+    /// FX groups: tracks sharing one plugin chain (see `Track::group`).
+    pub(crate) groups: Vec<FxGroup>,
+    /// The tracks picked in the lanes or the mixer (indexes into `tracks`),
+    /// for the tracks' right-click menu.
+    pub(crate) selected: std::collections::BTreeSet<usize>,
+    /// The track last clicked, where a Shift-click's run starts.
+    pub(crate) anchor: Option<usize>,
     pub(crate) width_on: bool,
     pub(crate) width: f64,
     pub plugins: Vec<PluginSlot>,
@@ -39,6 +46,8 @@ pub(crate) struct ProcessState {
     pub(crate) master_fx_on: bool,
     /// Live instances for each track's plugins, like `live`.
     track_live: Vec<Vec<Option<Box<dyn Plugin>>>>,
+    /// And for each FX group's.
+    group_live: Vec<Vec<Option<Box<dyn Plugin>>>>,
     /// The FX chain window, when it's open.
     pub(crate) fx_open: Option<FxTarget>,
     /// Plugins' own windows that are showing.
@@ -71,12 +80,16 @@ impl Default for ProcessState {
             mono: d.mono,
             tracks: d.tracks,
             labels: d.labels,
+            groups: d.groups,
+            selected: Default::default(),
+            anchor: None,
             width_on: d.width_on,
             width: d.width,
             plugins: d.plugins,
             live: Vec::new(),
             master_fx_on: d.master_fx_on,
             track_live: Vec::new(),
+            group_live: Vec::new(),
             windows: Vec::new(),
             fx_open: None,
             available: Vec::new(),
@@ -88,10 +101,22 @@ impl Default for ProcessState {
 }
 
 impl ProcessState {
+    /// Forget the GUI's copies of the tracks' plugins (tracks were joined,
+    /// split or ungrouped, so the copies no longer line up).
+    pub(crate) fn clear_track_live(&mut self) {
+        self.track_live.clear();
+    }
+
+    /// The same for the FX groups' plugins (groups were removed).
+    pub(crate) fn reset_group_live(&mut self) {
+        self.group_live.clear();
+    }
+
     /// Forget live plugin instances and windows (the chains were replaced).
     pub(crate) fn reset_live(&mut self) {
         self.live.clear();
         self.track_live.clear();
+        self.group_live.clear();
         for w in self.windows.drain(..) {
             if let Some(ui) = w.ui.upgrade() {
                 ui.close();
@@ -107,28 +132,74 @@ pub(crate) enum FxTarget {
     Master,
     /// Index into the mixer's tracks.
     Track(usize),
+    /// Index into the FX groups.
+    Group(usize),
 }
 
 /// Make tracks for every channel of a recording (its tracks' channels one
-/// after another, only the picked ones), where each channel sits.
+/// after another, only the picked ones), where each channel sits: a stereo
+/// file's two channels as one stereo track, every other channel as a mono
+/// track of its own.
 pub(crate) fn make_tracks(p: &mut ProcessState, rec: &crate::editor::Recording) {
     let firsts: Vec<PathBuf> = rec.layout.iter().filter_map(|t| t.first().cloned()).collect();
-    let labels = effects::track_labels(&firsts).map(|all| match &rec.channels {
-        Some(sel) => sel.iter().map(|&c| all.get(c).cloned().unwrap_or_else(|| format!("ch {}", c + 1))).collect(),
-        None => all,
+    let made = effects::track_labels(&firsts).and_then(|all| {
+        // Which file each of the recording's channels is from, and its name.
+        let mut file_of = Vec::new();
+        let mut stems = Vec::new();
+        for (i, f) in firsts.iter().enumerate() {
+            let ch = taper_core::audio::open(f)?.format().channels as usize;
+            file_of.extend(std::iter::repeat((i, ch)).take(ch));
+            stems.push(f.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default());
+        }
+        let picked: Vec<usize> = rec.channels.clone().unwrap_or_else(|| (0..all.len()).collect());
+        Ok(tracks_for(&picked, &all, &file_of, &stems))
     });
-    match labels {
-        Ok(labels) => {
-            let n = labels.len();
-            p.tracks = (0..n).map(|c| Track { pan: Some(Mixer::default_pan(c, n)), ..Track::new(c) }).collect();
+    match made {
+        Ok((tracks, labels)) => {
+            p.tracks = tracks;
             p.labels = labels;
         }
         Err(e) => p.labels = vec![format!("error: {e}")],
     }
     p.track_live.clear();
-    if matches!(p.fx_open, Some(FxTarget::Track(_))) {
+    p.selected.clear();
+    // Groups no track is in any more go (the plugins with them).
+    crate::tracks::drop_empty_groups(p);
+    if matches!(p.fx_open, Some(FxTarget::Track(_) | FxTarget::Group(_))) {
         p.fx_open = None;
     }
+}
+
+/// The tracks (and their labels) for the `picked` channels of a recording,
+/// numbered as the mixer counts them (0 for the first picked): a stereo
+/// file's left and right, picked side by side, as one stereo track named
+/// after the file. `labels` has a label for every channel of the
+/// recording, `file_of` each channel's file and how many channels it has.
+fn tracks_for(
+    picked: &[usize],
+    labels: &[String],
+    file_of: &[(usize, usize)],
+    stems: &[String],
+) -> (Vec<Track>, Vec<String>) {
+    let n = picked.len();
+    let label = |c: usize| labels.get(c).cloned().unwrap_or_else(|| format!("ch {}", c + 1));
+    let (mut tracks, mut names) = (Vec::new(), Vec::new());
+    let mut k = 0;
+    while k < n {
+        let c = picked[k];
+        let pair = file_of.get(c).filter(|(_, ch)| *ch == 2).map(|(f, _)| *f);
+        let next_same = picked.get(k + 1).is_some_and(|&d| d == c + 1 && file_of.get(d).map(|x| x.0) == pair);
+        if pair.is_some() && next_same {
+            tracks.push(Track::stereo(k, k + 1));
+            names.push(stems.get(pair.unwrap_or(0)).cloned().unwrap_or_default());
+            k += 2;
+        } else {
+            tracks.push(Track { pan: Some(effects::Mixer::default_pan(k, n)), ..Track::new(k) });
+            names.push(label(c));
+            k += 1;
+        }
+    }
+    (tracks, names)
 }
 
 pub(crate) struct PolyChannel {
@@ -183,6 +254,8 @@ impl App {
         let busy = self.busy();
         let mut scan = false;
         let mut open_fx = None;
+        let mut picks: Vec<(usize, egui::Response)> = Vec::new();
+        let mut track_op = None;
         let mut measure = false;
         egui::ScrollArea::vertical().id_salt("processing").auto_shrink(false).show(ui, |ui| {
             let p = &mut self.process;
@@ -224,8 +297,18 @@ impl App {
             if p.mixer_on {
                 egui::Grid::new("tracks").striped(true).show(ui, |ui| {
                     for (i, t) in p.tracks.iter_mut().enumerate() {
-                        let label = p.labels.get(i).cloned().unwrap_or_else(|| format!("ch {}", t.channel + 1));
-                        ui.label(format!("{}  {label}", t.channel + 1));
+                        let label = p.labels.get(i).cloned().unwrap_or_else(|| format!("ch {}", t.channel_text()));
+                        let mono = if t.mono { " · mono" } else { "" };
+                        let r = ui
+                            .add(
+                                egui::Button::selectable(
+                                    p.selected.contains(&i),
+                                    format!("{}  {label}{mono}", t.channel_text()),
+                                )
+                                .frame_when_inactive(false),
+                            )
+                            .help("tracks.pick");
+                        picks.push((i, r));
                         ui.toggle_value(&mut t.mute, "M").help("process.mute");
                         ui.toggle_value(&mut t.solo, "S").help("process.solo");
                         ui.toggle_value(&mut t.invert, "Ø").help("process.invert");
@@ -233,20 +316,23 @@ impl App {
                             .help("process.gain");
                         let mut pan = t.pan.unwrap_or(0.0);
                         let text = crate::mixer::pan_text(pan);
+                        let balance = t.is_stereo() && !t.mono;
                         if ui
                             .add(egui::Slider::new(&mut pan, -1.0..=1.0).show_value(false).text(text))
-                            .help("process.pan")
+                            .help(if balance { "process.balance" } else { "process.pan" })
                             .changed()
                         {
                             t.pan = Some(pan);
                         }
-                        let fx = format!("FX ({})", t.plugins.len());
-                        if ui
-                            .add(egui::Button::new(fx).selected(p.fx_open == Some(FxTarget::Track(i))))
-                            .help("mixer.fx")
-                            .clicked()
-                        {
-                            open_fx = Some(FxTarget::Track(i));
+                        let (fx, target, help) = match t.group.filter(|&g| g < p.groups.len()) {
+                            Some(g) => {
+                                let n = p.groups[g].plugins.len();
+                                (format!("FX ({}: {n})", p.groups[g].name), FxTarget::Group(g), "mixer.fx_group")
+                            }
+                            None => (format!("FX ({})", t.plugins.len()), FxTarget::Track(i), "mixer.fx"),
+                        };
+                        if ui.add(egui::Button::new(fx).selected(p.fx_open == Some(target))).help(help).clicked() {
+                            open_fx = Some(target);
                         }
                         ui.end_row();
                         ui.label("");
@@ -343,6 +429,26 @@ impl App {
             }
         });
 
+        // Picking tracks in the list, and their right-click menu (the same
+        // as the Editor's lanes and strips).
+        for (i, r) in &picks {
+            if r.clicked() {
+                crate::tracks::click(&mut self.process, *i, ui.input(|inp| inp.modifiers));
+            }
+            if r.secondary_clicked() {
+                crate::tracks::right_click(&mut self.process, *i);
+            }
+            r.context_menu(|ui| {
+                track_op = track_op.or(crate::tracks::menu(ui, &self.process));
+            });
+        }
+        if let Some(op) = track_op {
+            let n_ch = self.process.tracks.iter().flat_map(|t| t.channels()).max().map_or(0, |c| c + 1);
+            let msg = crate::tracks::apply(&mut self.process, op, n_ch);
+            if !msg.is_empty() {
+                self.editor.message = msg;
+            }
+        }
         if let Some(t) = open_fx {
             self.process.fx_open = Some(t);
         }
@@ -390,14 +496,7 @@ impl App {
     pub(crate) fn capture_plugin_states(&mut self) {
         let p = &mut self.process;
         for w in &p.windows {
-            let slot = if w.place == "master" {
-                p.plugins.get_mut(w.index)
-            } else {
-                p.tracks
-                    .iter_mut()
-                    .find(|t| format!("track {}", t.channel) == w.place)
-                    .and_then(|t| t.plugins.get_mut(w.index))
-            };
+            let slot = slot_at(&w.place, w.index, &mut p.plugins, &mut p.tracks, &mut p.groups);
             if let (Some(slot), Some(ui)) = (slot, w.ui.upgrade()) {
                 if let Ok(st) = ui.save_state() {
                     slot.state = Some(st);
@@ -778,11 +877,39 @@ pub(crate) struct PluginWindow {
     ui: std::sync::Weak<dyn plug::PluginUi>,
 }
 
-/// Where a chain's plugins run in live playback.
+/// Where a chain's plugins run in live playback. A group's run once for
+/// each of its tracks; its plugins' windows show the first track's.
 fn place_of(target: FxTarget, tracks: &[Track]) -> String {
     match target {
         FxTarget::Master => "master".into(),
         FxTarget::Track(i) => tracks.get(i).map_or(String::new(), |t| format!("track {}", t.channel)),
+        FxTarget::Group(g) => tracks
+            .iter()
+            .find(|t| t.group == Some(g))
+            .map_or_else(|| format!("group {g}"), |t| format!("track {}", t.channel)),
+    }
+}
+
+/// The plugin slot a window at `place` shows: the master's, a track's own,
+/// or, for a track in a group, the group's (which every track of the
+/// group runs).
+fn slot_at<'a>(
+    place: &str,
+    index: usize,
+    master: &'a mut [PluginSlot],
+    tracks: &'a mut [Track],
+    groups: &'a mut [FxGroup],
+) -> Option<&'a mut PluginSlot> {
+    if place == "master" {
+        return master.get_mut(index);
+    }
+    if let Some(g) = place.strip_prefix("group ").and_then(|g| g.parse::<usize>().ok()) {
+        return groups.get_mut(g)?.plugins.get_mut(index);
+    }
+    let t = tracks.iter_mut().find(|t| format!("track {}", t.channel) == place)?;
+    match t.group {
+        Some(g) if g < groups.len() => groups[g].plugins.get_mut(index),
+        _ => t.plugins.get_mut(index),
     }
 }
 
@@ -832,14 +959,7 @@ impl App {
         let p = &mut self.process;
         let mut windows = std::mem::take(&mut p.windows);
         windows.retain_mut(|w| {
-            let slot = if w.place == "master" {
-                p.plugins.get_mut(w.index)
-            } else {
-                p.tracks
-                    .iter_mut()
-                    .find(|t| format!("track {}", t.channel) == w.place)
-                    .and_then(|t| t.plugins.get_mut(w.index))
-            };
+            let slot = slot_at(&w.place, w.index, &mut p.plugins, &mut p.tracks, &mut p.groups);
             let (Some(slot), Some(ui)) = (slot, w.ui.upgrade()) else { return false };
             if slot.plugin.id != w.plugin {
                 ui.close();
@@ -883,7 +1003,17 @@ impl App {
             FxTarget::Track(i) => match p.tracks.get(i) {
                 Some(t) => {
                     let label = p.labels.get(i).cloned().unwrap_or_default();
-                    format!("FX: Track {} {label}", t.channel + 1)
+                    format!("FX: Track {} {label}", t.channel_text())
+                }
+                None => {
+                    p.fx_open = None;
+                    return;
+                }
+            },
+            FxTarget::Group(g) => match p.groups.get(g) {
+                Some(group) => {
+                    let n = p.tracks.iter().filter(|t| t.group == Some(g)).count();
+                    format!("FX: {} ({n} track{})", group.name, if n == 1 { "" } else { "s" })
                 }
                 None => {
                     p.fx_open = None;
@@ -892,6 +1022,7 @@ impl App {
             },
         };
         p.track_live.resize_with(p.tracks.len(), Vec::new);
+        p.group_live.resize_with(p.groups.len(), Vec::new);
         let mut open = true;
         let mut scan = false;
         // A window of its own, which can be moved anywhere (even outside
@@ -906,11 +1037,33 @@ impl App {
             }
             egui::CentralPanel::default().show(ui, |ui| {
                 let place = place_of(target, &p.tracks);
+                let members: Vec<String> = match target {
+                    FxTarget::Group(g) => p
+                        .tracks
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, t)| t.group == Some(g))
+                        .map(|(i, t)| {
+                            let label = p.labels.get(i).map(String::as_str).unwrap_or_default();
+                            format!("{} {label}", t.channel_text()).trim().to_string()
+                        })
+                        .collect(),
+                    _ => Vec::new(),
+                };
+                if let FxTarget::Group(g) = target {
+                    ui.horizontal(|ui| {
+                        ui.label("Group name").help("mixer.fx_group");
+                        ui.add(egui::TextEdit::singleline(&mut p.groups[g].name).desired_width(200.0))
+                            .help("mixer.fx_group");
+                    });
+                }
                 let ProcessState {
                     tracks,
+                    groups,
                     plugins,
                     live,
                     track_live,
+                    group_live,
                     available,
                     pick,
                     plugin_error,
@@ -924,6 +1077,10 @@ impl App {
                         let on = !tracks[i].fx_bypass;
                         (&mut tracks[i].plugins, &mut track_live[i], on)
                     }
+                    FxTarget::Group(g) => {
+                        let on = !groups[g].fx_bypass;
+                        (&mut groups[g].plugins, &mut group_live[g], on)
+                    }
                 };
                 let mut on_now = on;
                 ui.horizontal(|ui| {
@@ -931,6 +1088,9 @@ impl App {
                     let active = slots.iter().filter(|s| !s.bypass).count();
                     ui.weak(format!("{} plugin{}, {active} on", slots.len(), if slots.len() == 1 { "" } else { "s" }));
                 });
+                if !members.is_empty() {
+                    ui.label(format!("Shared by {}", members.join(", "))).help("mixer.fx_group");
+                }
                 ui.separator();
                 // The note below stays in view however long the chain gets.
                 let note_h = 4.0 * ui.text_style_height(&egui::TextStyle::Body);
@@ -965,11 +1125,16 @@ impl App {
                             p.tracks[i].fx_bypass = !on_now;
                             p.mixer_on = true;
                         }
+                        FxTarget::Group(g) => {
+                            p.groups[g].fx_bypass = !on_now;
+                            p.mixer_on = true;
+                        }
                     }
                 }
-                if matches!(target, FxTarget::Track(_)) && !p.tracks.is_empty() {
+                if matches!(target, FxTarget::Track(_) | FxTarget::Group(_)) && !p.tracks.is_empty() {
                     // Track plugins only run through the mixer.
-                    if p.tracks.iter().any(|t| !t.plugins.is_empty()) {
+                    if p.tracks.iter().any(|t| !t.plugins.is_empty()) || p.groups.iter().any(|g| !g.plugins.is_empty())
+                    {
                         p.mixer_on = true;
                     }
                 }

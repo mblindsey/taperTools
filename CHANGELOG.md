@@ -30,6 +30,27 @@
 - `taper setlist` lists the sites to look at in your browser when it finds
   nothing.
 
+### Editor: tracks for each source
+For a matrix of several stereo sources (a soundboard, a pair of cardioids,
+a pair of omnis), the Editor's tracks can now be set up per source. Click a
+track's lane header, mixer strip name or processing-panel row to pick it
+(Ctrl/Cmd-click adds one, Shift-click a run), then right-click:
+- **Group: share one FX chain** puts the picked tracks in an FX group: one
+  plugin chain, set once, runs on each of them (one EQ for both cardioids,
+  one compressor for both omnis). Their FX buttons say G1, G2... in the
+  group's colour; **Ungroup** gives each its own chain back.
+- **Join into one stereo track** makes two one-channel tracks one stereo
+  track: one header across both lanes, one strip, one EQ, and plugins that
+  hear left and right together; its pan is a balance. **Split into L and R
+  tracks** does the opposite.
+- **Make mono** hears tracks as mono in the centre (a stereo track's two
+  sides averaged); **Undo mono** puts them back.
+
+A stereo file now opens as one stereo track (it mixes exactly as its hard
+left and hard right tracks did). Projects keep their groups, stereo tracks
+and mono switches, and `taper render` uses them. `taper process -t 3+4`
+makes a stereo track from the command line, and `,mono` makes it mono.
+
 ## 0.1.17
 
 TaperTools' credits are complete: the third-party notices now credit

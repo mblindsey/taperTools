@@ -6,7 +6,7 @@
 //! desk ([`crate::theme::desk`]).
 
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, Vec2};
-use taper_core::effects::{Mixer, Track};
+use taper_core::effects::{FxGroup, Track};
 
 use crate::help::HelpExt;
 use crate::theme::desk;
@@ -25,6 +25,42 @@ pub const TRACK_COLORS: [Color32; 8] = [
 
 pub fn track_color(i: usize) -> Color32 {
     TRACK_COLORS[i % TRACK_COLORS.len()]
+}
+
+/// The colour of FX group `g` (from 0): a band on its tracks' headers and
+/// strips, so the tracks that share a chain are easy to see.
+pub fn group_color(g: usize) -> Color32 {
+    // From the other end of the track colours, so the first group and the
+    // first track differ.
+    TRACK_COLORS[TRACK_COLORS.len() - 1 - g % TRACK_COLORS.len()]
+}
+
+/// How a track's lane header or strip is drawn, besides the track itself.
+pub struct TrackLook<'a> {
+    /// The track's place in the mixer, for its colour.
+    pub index: usize,
+    pub label: &'a str,
+    /// Channels in the recording, for where an unpanned track sits.
+    pub total: usize,
+    /// Its FX window is open.
+    pub fx_open: bool,
+    /// Picked, for the tracks' right-click menu.
+    pub selected: bool,
+    /// The FX group the track is in: its number (from 0) and the group,
+    /// whose chain the FX button opens and switches.
+    pub group: Option<(usize, &'a mut FxGroup)>,
+}
+
+impl TrackLook<'_> {
+    /// The name shown: the label, or "Ch 3"; "· mono" when heard as mono.
+    fn name(&self, t: &Track) -> String {
+        let name = if self.label.is_empty() { format!("Ch {}", t.channel_text()) } else { self.label.to_string() };
+        if t.mono {
+            format!("{name} · mono")
+        } else {
+            name
+        }
+    }
 }
 
 const MUTE_ON: Color32 = Color32::from_rgb(215, 75, 65);
@@ -269,8 +305,11 @@ pub fn fader(ui: &mut egui::Ui, db: &mut f64, size: Vec2) -> egui::Response {
 pub struct StripAction {
     /// A mixer setting changed (the mixer should be turned on).
     pub changed: bool,
-    /// Open this track's FX window.
+    /// Open this track's FX window (its group's, for a track in a group).
     pub open_fx: bool,
+    /// The header's or name plate's own area, for picking the track with a
+    /// click and its right-click menu.
+    pub pick: Option<egui::Response>,
 }
 
 impl StripAction {
@@ -279,18 +318,27 @@ impl StripAction {
     }
 }
 
-/// The FX button with its chain switch beside it.
-fn fx_buttons(ui: &mut egui::Ui, t: &mut Track, fx_open: bool, act: &mut StripAction, w: f32) {
-    let n = t.plugins.len();
-    let lit = fx_open || (n > 0 && !t.fx_bypass);
-    let label = if n > 0 { format!("FX {n}") } else { "FX".into() };
-    if lit_button(ui, lit, &label, desk().accent, Vec2::new(w, 20.0)).help("mixer.fx").clicked() {
+/// The FX button with its chain switch beside it: the track's own chain,
+/// or its group's ("G1", lit in the group's colour).
+fn fx_buttons(ui: &mut egui::Ui, t: &mut Track, look: &mut TrackLook, act: &mut StripAction, w: f32) {
+    let fx_open = look.fx_open;
+    let (plugins, bypass, label, color, help) = match &mut look.group {
+        Some((g, group)) => {
+            (group.plugins.len(), &mut group.fx_bypass, format!("G{}", *g + 1), group_color(*g), "mixer.fx_group")
+        }
+        None => {
+            let n = t.plugins.len();
+            (n, &mut t.fx_bypass, if n > 0 { format!("FX {n}") } else { "FX".into() }, desk().accent, "mixer.fx")
+        }
+    };
+    let lit = fx_open || (plugins > 0 && !*bypass);
+    if lit_button(ui, lit, &label, color, Vec2::new(w, 20.0)).help(help).clicked() {
         act.open_fx = true;
     }
-    let mut on = !t.fx_bypass;
+    let mut on = !*bypass;
     let r = power_toggle(ui, &mut on, Vec2::new(20.0, 20.0)).help("mixer.fx_power");
     if r.changed() {
-        t.fx_bypass = !on;
+        *bypass = !on;
     }
     act.take(&r);
 }
@@ -306,24 +354,34 @@ fn msp_buttons(ui: &mut egui::Ui, t: &mut Track, act: &mut StripAction, size: Ve
 }
 
 /// The controls at the left end of a track's lane in the editor: name,
-/// mute, solo, polarity, FX, pan and level. `rect` is the header's area.
-#[allow(clippy::too_many_arguments)]
-pub fn lane_header(
-    ui: &mut egui::Ui,
-    rect: Rect,
-    index: usize,
-    label: &str,
-    t: &mut Track,
-    total: usize,
-    fx_open: bool,
-    selected_dim: bool,
-) -> StripAction {
+/// mute, solo, polarity, FX, pan and level. `rect` is the header's area
+/// (both lanes of a stereo track whose channels are side by side). Click
+/// the header's background to pick the track; right-click for the tracks'
+/// menu (see [`crate::tracks`]).
+pub fn lane_header(ui: &mut egui::Ui, rect: Rect, t: &mut Track, mut look: TrackLook, dim: bool) -> StripAction {
     let mut act = StripAction::default();
+    // First, so the buttons drawn over it get their own clicks.
+    let pick = ui.interact(rect, ui.scope_id().with(("lane-pick", look.index)), Sense::click()).help("tracks.pick");
     let painter = ui.painter_at(rect);
-    let shade = desk().gray(if selected_dim { PANEL_DARK } else { PANEL });
+    let shade = match (look.selected, dim) {
+        (true, _) => desk().gray(PANEL + 16),
+        (false, true) => desk().gray(PANEL_DARK),
+        (false, false) => desk().gray(PANEL),
+    };
     painter.rect_filled(rect, 0.0, shade);
-    painter.rect_filled(Rect::from_min_size(rect.min, Vec2::new(5.0, rect.height())), 0.0, track_color(index));
+    painter.rect_filled(Rect::from_min_size(rect.min, Vec2::new(5.0, rect.height())), 0.0, track_color(look.index));
+    if let Some((g, _)) = &look.group {
+        painter.rect_filled(
+            Rect::from_min_size(rect.min + Vec2::new(5.0, 0.0), Vec2::new(3.0, rect.height())),
+            0.0,
+            group_color(*g),
+        );
+    }
+    if look.selected {
+        painter.rect_stroke(rect.shrink(1.0), 0.0, Stroke::new(1.5, desk().accent), egui::StrokeKind::Inside);
+    }
     painter.line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, desk().gray(18)));
+    act.pick = Some(pick);
     let inner = Rect::from_min_max(rect.min + Vec2::new(10.0, 4.0), rect.max - Vec2::new(6.0, 4.0));
     if inner.height() < 16.0 {
         // Too short for a row of controls (a window too small for every
@@ -339,22 +397,35 @@ pub fn lane_header(
     let ui = &mut child;
     ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
     let tall = inner.height() >= 46.0;
-    // The name gets the room a header wider than its starting width adds.
-    let name_w = 62.0 + (rect.width() - 234.0).max(0.0);
+    // The name gets the room a header wider than its starting width adds
+    // (less the room a stereo track's longer number takes).
+    let number = t.channel_text();
+    let name_w = 62.0 + (rect.width() - 234.0).max(0.0) - 7.0 * (number.len() as f32 - 1.0);
     ui.horizontal(|ui| {
-        ui.label(egui::RichText::new(format!("{}", t.channel + 1)).monospace().strong().color(track_color(index)));
-        let name = if label.is_empty() { format!("Ch {}", t.channel + 1) } else { label.to_string() };
-        ui.add_sized([name_w, 18.0], egui::Label::new(egui::RichText::new(name).strong()).truncate())
-            .help("mixer.track_name");
+        // Not selectable text, so a click on the number or name picks the
+        // track, as a click anywhere else on the header does.
+        ui.add(
+            egui::Label::new(egui::RichText::new(&number).monospace().strong().color(track_color(look.index)))
+                .selectable(false),
+        );
+        ui.add_sized(
+            [name_w.max(20.0), 18.0],
+            egui::Label::new(egui::RichText::new(look.name(t)).strong()).truncate().selectable(false),
+        )
+        .help("mixer.track_name");
         msp_buttons(ui, t, &mut act, Vec2::new(20.0, 20.0));
         if !tall {
-            fx_buttons(ui, t, fx_open, &mut act, 34.0);
+            fx_buttons(ui, t, &mut look, &mut act, 34.0);
         }
     });
     if tall {
         ui.horizontal(|ui| {
-            let mut pan = t.pan.unwrap_or_else(|| Mixer::default_pan(t.channel, total));
-            let r = pan_knob(ui, &mut pan, 22.0).help("process.pan");
+            let mut pan = t.pan.unwrap_or_else(|| t.default_pan(look.total));
+            let r = pan_knob(ui, &mut pan, 22.0).help(if t.is_stereo() && !t.mono {
+                "process.balance"
+            } else {
+                "process.pan"
+            });
             if r.changed() {
                 t.pan = Some(pan);
             }
@@ -370,7 +441,7 @@ pub fn lane_header(
                 )
                 .help("process.gain");
             act.take(&r);
-            fx_buttons(ui, t, fx_open, &mut act, 34.0);
+            fx_buttons(ui, t, &mut look, &mut act, 34.0);
         });
     }
     act
@@ -438,27 +509,40 @@ fn name_plate(ui: &mut egui::Ui, rect: Rect, name: &str, fill: Color32, ink: Col
 /// laid out from both ends, like a hardware channel strip: pan and FX at
 /// the top, then the level readout, M/S/Ø and the name plate fixed at the
 /// foot; the fader and meter take what's between, so a shorter dock makes
-/// only them shorter and nothing ever covers the name.
-#[allow(clippy::too_many_arguments)]
+/// only them shorter and nothing ever covers the name. Click the name
+/// plate to pick the track; right-click it for the tracks' menu.
 pub fn track_strip(
     ui: &mut egui::Ui,
-    index: usize,
-    label: &str,
     t: &mut Track,
-    total: usize,
+    mut look: TrackLook,
     meter: &mut crate::editor::meter::TrackMeter,
-    fx_open: bool,
     height: f32,
 ) -> StripAction {
     let mut act = StripAction::default();
     let (rect, _) = ui.allocate_exact_size(Vec2::new(STRIP_W, height.max(STRIP_MIN_H)), Sense::hover());
-    ui.painter_at(rect).rect_filled(rect, 3.0, desk().gray(PANEL));
-    let name = if label.is_empty() { format!("Ch {}", t.channel + 1) } else { label.to_string() };
+    ui.painter_at(rect).rect_filled(rect, 3.0, desk().gray(if look.selected { PANEL + 16 } else { PANEL }));
+    if let Some((g, _)) = &look.group {
+        ui.painter_at(rect).rect_filled(
+            Rect::from_min_size(rect.min, Vec2::new(rect.width(), 3.0)),
+            egui::CornerRadius { nw: 3, ne: 3, sw: 0, se: 0 },
+            group_color(*g),
+        );
+    }
+    if look.selected {
+        ui.painter_at(rect).rect_stroke(
+            rect.shrink(1.0),
+            3.0,
+            Stroke::new(1.5, desk().accent),
+            egui::StrokeKind::Inside,
+        );
+    }
+    let foot = Rect::from_min_max(Pos2::new(rect.left(), rect.bottom() - FOOT_H), rect.max);
+    act.pick = Some(ui.interact(foot, ui.scope_id().with(("strip-pick", look.index)), Sense::click()));
     name_plate(
         ui,
         rect,
-        &format!("{} {name}", t.channel + 1),
-        track_color(index).gamma_multiply(0.75),
+        &format!("{} {}", t.channel_text(), look.name(t)),
+        track_color(look.index).gamma_multiply(0.75),
         Color32::from_gray(15),
     )
     .help("mixer.track_name");
@@ -476,8 +560,9 @@ pub fn track_strip(
     child.shrink_clip_rect(upper);
     let ui_top = &mut child;
     ui_top.spacing_mut().item_spacing = Vec2::new(GAP, GAP);
-    let mut pan = t.pan.unwrap_or_else(|| Mixer::default_pan(t.channel, total));
-    let r = pan_knob(ui_top, &mut pan, KNOB).help("process.pan");
+    let mut pan = t.pan.unwrap_or_else(|| t.default_pan(look.total));
+    let balance = t.is_stereo() && !t.mono;
+    let r = pan_knob(ui_top, &mut pan, KNOB).help(if balance { "process.balance" } else { "process.pan" });
     if r.changed() {
         t.pan = Some(pan);
     }
@@ -488,7 +573,7 @@ pub fn track_strip(
     );
     ui_top.horizontal(|ui| {
         ui.add_space(1.0);
-        fx_buttons(ui, t, fx_open, &mut act, inner.width() - 26.0);
+        fx_buttons(ui, t, &mut look, &mut act, inner.width() - 26.0);
     });
     let fh = ui_top.available_height().max(crate::editor::meter::TrackMeter::MIN_H);
     ui_top.horizontal(|ui| {

@@ -173,12 +173,15 @@ one set, in order:
   16-bit. Going to 24-bit (32-bit float to 24-bit FLAC, say) it's optional:
   the rounding is about 140 dB down, far under any recording's own noise, so
   `tpdf` (the default) and `none` sound the same.
-- **Tracks** (`-t`, repeatable): `-t CH[,pan=P][,gain=DB][,eq=BAND]...[,mute][,solo][,invert]`
+- **Tracks** (`-t`, repeatable): `-t CH[,pan=P][,gain=DB][,eq=BAND]...[,mute][,solo][,invert][,mono]`
   splits a recording into per-channel tracks, each with its own EQ, gain, pan
   (-1 to 1, or L, C, R, L30, R75), polarity, mute and solo, then mixes them back
   to stereo (or `--mono`). The source files are never changed. Without `pan=` a
   channel stays where it is, so `-t 1,eq=low-shelf:200:+3 -t 2` changes only the
   left side of a stereo file. Channels without a `-t` are left out.
+  `-t 3+4` makes channels 3 and 4 one stereo track (its EQ on both sides, its
+  pan a balance), and `,mono` averages a stereo track into one channel in the
+  centre (or centres a one-channel track).
 - **Combine files** (`--combine`): reads the inputs side by side as one
   recording, for example separate left and right mic files, with their channels
   numbered one after another for `-t`. `-o show.flac` names the output.
@@ -279,7 +282,8 @@ given.
 ### Splitting a show into tracks (desktop app)
 
 The Editor tab is laid out like a recording program: one waveform lane per
-track (channel) with mute, solo, polarity, pan, level and FX at its left end, a
+channel, with its track's mute, solo, polarity, pan, level and FX at its left end (a stereo
+file is one stereo track across its two lanes), a
 mixer dock along the bottom (a strip per track plus the master), the
 processing panel (fades, EQ, plugins, level) on the left, and the split list on
 the right (number, set, start, length and title of each track, with a trash
@@ -291,7 +295,11 @@ buttons and name in place and only its fader gets shorter, and nothing in
 the window is ever drawn over anything else. Scroll to zoom, scroll sideways (or
 drag the overview strip) to move, click to place the playhead and press Space to play; Space again stops and puts the playhead back where you started (turn off **Return on stop** to have it stay where it stopped). Drag the playhead to **scrub**: the audio follows your hand like tape on a reel to reel, slow and low or fast and high, backwards when you drag back (turn off **Scrub** to drag silently). While it plays, the
 mixer, every track's and the master's **FX chain** (VST3, CLAP and Audio Unit plugins, switched on
-and off live), stereo width, EQ and extra gain are heard live. **Recenter
+and off live), stereo width, EQ and extra gain are heard live. For a matrix of several
+sources, pick tracks (click, Ctrl/Cmd-click, Shift-click) and right-click to put them in an
+**FX group** that shares one plugin chain (one EQ for both cardioids, one compressor for both
+omnis), **join** two tracks into one stereo track or **split** a stereo track into L and R,
+or **make them mono**. **Recenter
 stereo** fixes a recording that leans to one side, live while it plays, with a
 gauge showing the lean.
 
