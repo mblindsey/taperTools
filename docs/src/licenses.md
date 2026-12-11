@@ -41,7 +41,10 @@ this:
 - **Plugins:** VST 3 hosting through the `vst3` crate, made from Steinberg's
   VST 3 SDK (MIT), and CLAP hosting through the `clap-sys` crate, made from
   the CLAP headers (MIT). Audio Units are hosted through macOS's own
-  AudioToolbox. VST® is a registered trademark of Steinberg Media
+  AudioToolbox. VST2 hosting contains no code from Steinberg's VST2 SDK or
+  any other project: it was written for TaperTools, and
+  [How TaperTools' VST2 support was written](vst2-provenance.md) says how
+  that was checked. VST® is a registered trademark of Steinberg Media
   Technologies GmbH.
 - **CD burning:** libburn of the libburnia project on Linux (GPL-2.0 or
   later), and the system's own Disc Recording on macOS and IMAPI2 on

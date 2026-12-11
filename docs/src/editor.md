@@ -319,7 +319,7 @@ The **master** strip at the left is the whole mix:
 
 ### FX chains {#fx-chains}
 
-Every track, and the master, can have a chain of [VST3, CLAP and Audio
+Every track, and the master, can have a chain of [VST3, CLAP, VST2 and Audio
 Unit plugins](process.md#plugins). **FX** opens it in a window:
 
 - **Find plugins** (or **Rescan**) looks for the plugins installed on your

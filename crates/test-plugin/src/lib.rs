@@ -6,6 +6,7 @@
 #![allow(non_snake_case)]
 
 mod clap;
+mod vst2;
 
 use std::cell::Cell;
 use std::ffi::{c_char, c_void, CString};

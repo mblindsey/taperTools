@@ -235,7 +235,7 @@ enum Cmd {
         #[arg(short, long)]
         list: bool,
     },
-    /// List effect plugins (VST3, CLAP, and Audio Units on macOS) and their parameters (use them with `taper process --plugin`)
+    /// List effect plugins (VST3, CLAP, VST2, and Audio Units on macOS) and their parameters (use them with `taper process --plugin`)
     #[command(subcommand)]
     Plugins(PluginsCmd),
     /// Work with polyphonic WAV files from multitrack recorders (ISO tracks)
@@ -423,7 +423,7 @@ struct ProcessArgs {
     /// Mix to mono
     #[arg(long)]
     mono: bool,
-    /// Effect plugin, VST3, CLAP or Audio Unit (repeatable, in order): "NAME|PARAM=VALUE|..." with values 0-1; see `taper plugins`
+    /// Effect plugin, VST3, CLAP, VST2 or Audio Unit (repeatable, in order): "NAME|PARAM=VALUE|..." with values 0-1; see `taper plugins`
     #[arg(long, allow_hyphen_values = true)]
     plugin: Vec<String>,
     /// Stereo width: 0 mono, 1 unchanged, 1.5 wider, up to 3
@@ -630,12 +630,12 @@ enum PluginsCmd {
     },
     /// Show a plugin's parameters, with IDs and current values
     Params {
-        /// Plugin name, ID, or bundle path ending in .vst3 or .clap
+        /// Plugin name, ID, or bundle path ending in .vst3, .clap or .vst (or a VST2 .dll/.so)
         plugin: String,
     },
     /// Show every folder searched for plugins: your own, then the standard ones
     Folders,
-    /// Add a folder of your own to search for VST3 and CLAP plugins (kept in the settings)
+    /// Add a folder of your own to search for VST3, CLAP and VST2 plugins (kept in the settings)
     AddFolder {
         /// The folder
         folder: PathBuf,
@@ -3309,7 +3309,7 @@ fn plugins_cmd(c: PluginsCmd) -> Result<bool> {
 fn print_plugin_folders() {
     use taper_core::plugins;
     let yours = plugins::user_dirs();
-    let mut formats = vec![plugins::Format::Vst3, plugins::Format::Clap];
+    let mut formats = vec![plugins::Format::Vst3, plugins::Format::Clap, plugins::Format::Vst2];
     if cfg!(target_os = "macos") {
         formats.push(plugins::Format::AudioUnit);
     }

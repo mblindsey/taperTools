@@ -80,8 +80,7 @@ VST 3 SDK 3.8.0 (the bindings report `VST 3.8.0`). Since version 3.8.0 the
 VST 3 SDK is published by Steinberg under the MIT license
 (<https://github.com/steinbergmedia/vst3sdk/blob/v3.8.0_build_66/LICENSE.txt>);
 versions 3.7.x and earlier were offered under GPL-3.0 or Steinberg's own
-license instead, and TaperTools uses none of them. TaperTools contains no
-VST 2 SDK code.
+license instead, and TaperTools uses none of them.
 
 VST® is a registered trademark of Steinberg Media Technologies GmbH.
 TaperTools uses the word only to say which plugin format it loads, and does
@@ -89,8 +88,29 @@ not use the VST logo.
 
 The small gain plugin in `crates/test-plugin` is used only by the tests and
 is not shipped. Its VST3 side is adapted from the `vst3` crate's example, ©
-Micah Johnston, MIT OR Apache-2.0; its CLAP side was written for the tests
-(MIT OR Apache-2.0).
+Micah Johnston, MIT OR Apache-2.0; its CLAP and VST2 sides were written for
+the tests (MIT OR Apache-2.0), the VST2 side from TaperTools' own
+`vst2_abi.rs` (see VST 2 below).
+
+## VST 2
+
+TaperTools also hosts VST 2.4 effect plugins. This support uses no third-party
+code at all: no file of Steinberg's VST 2 SDK (which Steinberg no longer
+licenses), and no code from any other VST2 host, plugin framework or binding
+(such as the `vst2-sys` or `vst` crates, JUCE or DPF) was copied, translated
+or adapted into it, and it adds no dependency. The interface description
+(`crates/taper-core/src/plugins/vst2_abi.rs`) and the host
+(`crates/taper-core/src/plugins/vst2.rs`) were written for TaperTools by
+Claude, an AI model. Only the interface's numbers and memory layout, which
+every VST2 host and plugin must share to work together at all, match other
+implementations. The values were checked against the `vst2-sys` 0.2.0
+(MIT OR Apache-2.0) and `vst` 0.4.0 (MIT) crates, and the code was reviewed
+line by line against them to confirm that none of their code is in it. The
+user guide's "How TaperTools' VST2 support was written"
+(`docs/src/vst2-provenance.md`) gives the details.
+
+`vst2_abi.rs` is offered under GPL-3.0-or-later OR MIT OR Apache-2.0, so
+that the test plugin below can compile it too.
 
 ## CLAP
 
