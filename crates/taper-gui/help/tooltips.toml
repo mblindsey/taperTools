@@ -802,8 +802,12 @@ tip = "Folders of your own to look in for VST3 and CLAP plugins, besides the sta
 doc = "process.md#plugin-folders"
 
 [process.plugin_pick]
-tip = "The plugin to add."
-doc = "process.md#finding-plugins"
+tip = "The plugin to add. Open the list and type to narrow it down: a plugin's name, its maker, or the kind of effect (EQ, dynamics, reverb)."
+doc = "process.md#picking-plugins"
+
+[process.plugin_search]
+tip = "Type part of a plugin's name, its maker or a kind of effect: only the plugins that match stay in the list. Enter picks the first one. Group the list by the kind of effect each plugin says it is, by maker, or not at all."
+doc = "process.md#picking-plugins"
 
 [process.plugin_add]
 tip = "Add the chosen plugin to the end of the chain."

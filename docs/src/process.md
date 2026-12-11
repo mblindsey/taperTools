@@ -211,11 +211,39 @@ of installed ones, by name, never from a file a project points at. See
   64-bit TaperTools.
 
 Each plugin is tested in a separate process first, so a broken plugin is
-skipped (and listed in the log) instead of crashing TaperTools. Choose one
-from the list and press **Add**. **Rescan** looks again after you install
-more.
+skipped (and listed in the log) instead of crashing TaperTools. **Rescan**
+looks again after you install more.
 
-![The list of plugins found: each name ends with its format, here one VST3 and two CLAP plugins](images/plugin-list-formats.png)
+![Plugin folders opened: one folder of your own, Add folder, and the standard folders, greyed out where they aren't on this computer](images/plugin-folders.png)
+
+### Picking a plugin {#picking-plugins}
+
+Open the list of plugins found, choose one and press **Add**. Each name
+ends with its maker and format, so a plugin installed as both VST3 and
+CLAP shows up twice; either works.
+
+The list has a search box at the top, ready for typing as soon as the
+list opens. Type part of a plugin's name, its maker or a kind of effect,
+and only the plugins that match stay in the list; every letter you add
+narrows it further. Several words narrow it to plugins that match them
+all ("riverbend limiter"). **Enter** picks the first plugin left.
+
+**Group by** sorts the list into groups:
+
+- **kind**: the kind of effect each plugin says it is (EQ, Dynamics,
+  Reverb, Delay, Restoration, Mastering, Analyzer and so on). TaperTools
+  reads this from the categories the plugin reports itself (a VST3
+  plugin's sub-categories, a CLAP plugin's features), never from its name,
+  so it's only as good as the maker's labelling. A plugin that reports
+  more than one kind (a mastering limiter is both Dynamics and Mastering)
+  is in each group. Plugins that report no kind, Audio Units among them
+  (they say only that they're effects), are under **Other effects**.
+- **maker**: the company or person that made it, as the plugin reports it.
+- **none**: one list, A to Z.
+
+![The plugin list grouped by kind, with the search box at the top](images/plugin-list-kinds.png)
+
+![Typing "lantern" with the list grouped by maker: only that maker's three plugins are left](images/plugin-list-search.png)
 
 The first time a plugin is added or used after TaperTools starts, it is
 also tried out in a separate copy of TaperTools: switched on, given a few

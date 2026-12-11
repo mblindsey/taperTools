@@ -293,7 +293,7 @@ buttons and name in place and only its fader gets shorter, and nothing in
 the window is ever drawn over anything else. Scroll to zoom, scroll sideways (or
 drag the overview strip) to move, click to place the playhead and press Space to play; Space again stops and puts the playhead back where you started (turn off **Return on stop** to have it stay where it stopped). Drag the playhead to **scrub**: the audio follows your hand like tape on a reel to reel, slow and low or fast and high, backwards when you drag back (turn off **Scrub** to drag silently). While it plays, the
 mixer, every track's and the master's **FX chain** (VST3, CLAP and Audio Unit plugins, switched on
-and off live), stereo width, EQ and extra gain are heard live. **Recenter
+and off live, picked from a list you can search by name, maker or kind of effect and group by kind or maker), stereo width, EQ and extra gain are heard live. **Recenter
 stereo** fixes a recording that leans to one side, live while it plays, with a
 gauge showing the lean.
 

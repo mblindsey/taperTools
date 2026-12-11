@@ -93,6 +93,60 @@ impl std::fmt::Display for PluginInfo {
     }
 }
 
+impl PluginInfo {
+    /// What kind of effect the plugin says it is, in plain words ("EQ",
+    /// "Dynamics", "Reverb", ...), read from the categories it reports
+    /// itself: VST3 sub-categories (`Fx|EQ`) and CLAP features
+    /// (`equalizer`). Nothing is guessed from the plugin's name, so a
+    /// plugin that reports no category (Audio Units, which report only
+    /// that they're effects, and VST3 plugins that say just `Fx`) has
+    /// none. A plugin can be of several kinds (a mastering limiter is
+    /// both "Dynamics" and "Mastering").
+    ///
+    /// The words come from the VST 3 SDK's `PlugType` sub-categories
+    /// (`pluginterfaces/vst/ivstaudioprocessor.h`) and CLAP's
+    /// `include/clap/plugin-features.h`, grouped so the two formats agree.
+    pub fn kinds(&self) -> Vec<&'static str> {
+        let mut out: Vec<&'static str> = Vec::new();
+        for part in self.category.split('|') {
+            let kind = match part.trim().to_ascii_lowercase().as_str() {
+                "eq" | "equalizer" => "EQ",
+                "dynamics" | "compressor" | "expander" | "gate" | "limiter" | "transient-shaper" | "de-esser" => {
+                    "Dynamics"
+                }
+                "reverb" => "Reverb",
+                "delay" => "Delay",
+                "filter" => "Filter",
+                "distortion" => "Distortion",
+                "modulation" | "chorus" | "flanger" | "phaser" | "tremolo" => "Modulation",
+                "pitch shift" | "pitch-shifter" | "pitch-correction" | "frequency-shifter" => "Pitch",
+                "restoration" => "Restoration",
+                "mastering" => "Mastering",
+                "channel strip" | "mixing" => "Mixing",
+                "analyzer" => "Analyzer",
+                "spatial" | "surround" | "ambisonic" => "Spatial",
+                "tools" | "utility" => "Tools",
+                "generator" => "Generator",
+                _ => continue,
+            };
+            if !out.contains(&kind) {
+                out.push(kind);
+            }
+        }
+        out
+    }
+
+    /// Whether the plugin matches what someone typed to find it: every
+    /// word typed appears, as typed (case aside), in its name, its maker,
+    /// its format, its [`kinds`](Self::kinds) or the categories it reports.
+    /// An empty search matches every plugin.
+    pub fn matches(&self, search: &str) -> bool {
+        let hay = format!("{} {} {} {} {}", self.name, self.vendor, self.format, self.kinds().join(" "), self.category)
+            .to_lowercase();
+        search.to_lowercase().split_whitespace().all(|w| hay.contains(w))
+    }
+}
+
 /// A plugin parameter.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ParamInfo {
@@ -1549,6 +1603,33 @@ mod tests {
         assert!(t.elapsed() < std::time::Duration::from_secs(4), "{:?}", t.elapsed());
         assert!(r.status.is_none());
         assert!(gone(r.out.lines().next().unwrap()), "the timed-out helper's process is ended");
+    }
+
+    #[test]
+    fn kinds_come_from_the_plugins_own_categories() {
+        let info = |category: &str, name: &str, vendor: &str| PluginInfo {
+            format: Format::Clap,
+            path: PathBuf::new(),
+            id: String::new(),
+            name: name.into(),
+            vendor: vendor.into(),
+            category: category.into(),
+        };
+        assert_eq!(info("Fx|EQ", "", "").kinds(), ["EQ"]);
+        assert_eq!(info("audio-effect|equalizer|stereo", "", "").kinds(), ["EQ"]);
+        assert_eq!(info("Fx|Dynamics|Mastering", "", "").kinds(), ["Dynamics", "Mastering"]);
+        assert_eq!(info("audio-effect|compressor|limiter", "", "").kinds(), ["Dynamics"]);
+        assert_eq!(info("Fx|Pitch Shift", "", "").kinds(), ["Pitch"]);
+        // Nothing is guessed from the name.
+        assert!(info("Fx", "Super EQ", "").kinds().is_empty());
+
+        let p = info("Fx|Dynamics|Mastering", "Final Limiter", "Some Audio Co");
+        for typed in ["", "lim", "LIMITER", "some audio", "mastering", "dyn", "clap", "final mast"] {
+            assert!(p.matches(typed), "{typed:?}");
+        }
+        for typed in ["eq", "limiters", "reverb", "final zz"] {
+            assert!(!p.matches(typed), "{typed:?}");
+        }
     }
 
     #[test]

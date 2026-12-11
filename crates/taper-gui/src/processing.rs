@@ -612,17 +612,7 @@ fn chain_ui(
             scan = true;
         }
         if !available.is_empty() {
-            let label = available.get(*pick).map_or(String::new(), |i| i.to_string());
-            egui::ComboBox::from_id_salt(("plugpick", id))
-                .selected_text(label)
-                .width(300.0)
-                .show_ui(ui, |ui| {
-                    for (i, info) in available.iter().enumerate() {
-                        ui.selectable_value(pick, i, info.to_string());
-                    }
-                })
-                .response
-                .help("process.plugin_pick");
+            plugin_picker(ui, id, available, pick);
             if ui.button("Add").help("process.plugin_add").clicked() {
                 if let Some(info) = available.get(*pick).cloned() {
                     match plug::load(&info) {
@@ -754,6 +744,129 @@ fn chain_ui(
     scan
 }
 
+/// How the plugin list groups the plugins found.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+enum Grouping {
+    /// By the kinds of effect they report ([`PluginInfo::kinds`]).
+    #[default]
+    Kind,
+    /// By their maker (the vendor they report).
+    Maker,
+    /// One list, A to Z.
+    Name,
+}
+
+/// The heading for plugins that report no kind of effect.
+const OTHER_EFFECTS: &str = "Other effects";
+
+/// The plugins in `available` that match `search`, in the groups the list
+/// shows them in: each group's heading (empty for [`Grouping::Name`]) and
+/// its plugins, A to Z. With [`Grouping::Kind`] a plugin of several kinds
+/// is in each of their groups, and one that reports none is under
+/// [`OTHER_EFFECTS`], last.
+fn plugin_groups(available: &[PluginInfo], search: &str, grouping: Grouping) -> Vec<(String, Vec<usize>)> {
+    let mut groups: std::collections::BTreeMap<(bool, String), (String, Vec<usize>)> = Default::default();
+    for (i, info) in available.iter().enumerate().filter(|(_, p)| p.matches(search)) {
+        let heads: Vec<(bool, String)> = match grouping {
+            Grouping::Kind => {
+                let kinds = info.kinds();
+                if kinds.is_empty() {
+                    vec![(true, OTHER_EFFECTS.to_string())]
+                } else {
+                    kinds.into_iter().map(|k| (false, k.to_string())).collect()
+                }
+            }
+            Grouping::Maker if info.vendor.trim().is_empty() => vec![(true, "Maker not given".to_string())],
+            Grouping::Maker => vec![(false, info.vendor.trim().to_string())],
+            Grouping::Name => vec![(false, String::new())],
+        };
+        for (last, head) in heads {
+            groups.entry((last, head.to_lowercase())).or_insert_with(|| (head, Vec::new())).1.push(i);
+        }
+    }
+    let mut out: Vec<(String, Vec<usize>)> = groups.into_values().collect();
+    for (_, v) in &mut out {
+        v.sort_by_cached_key(|&i| (available[i].name.to_lowercase(), available[i].format.name()));
+    }
+    out
+}
+
+/// The list of plugins found, as a drop-down with a search box: typing
+/// narrows the list to the plugins whose name, maker or kind contains what
+/// was typed, and the list is grouped by kind of effect, by maker, or not
+/// at all. Enter picks the first plugin shown.
+fn plugin_picker(ui: &mut egui::Ui, id: &str, available: &[PluginInfo], pick: &mut usize) {
+    let search_id = egui::Id::unique(("plugsearch", id));
+    // One choice of grouping for every chain, kept while TaperTools runs.
+    let group_id = egui::Id::unique("plugin-grouping");
+    let label = available.get(*pick).map_or(String::new(), |i| i.to_string());
+    egui::ComboBox::from_id_salt(("plugpick", id))
+        .selected_text(label)
+        .width(300.0)
+        .height(520.0)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show_ui(ui, |ui| {
+            let mut search: String = ui.data(|d| d.get_temp(search_id)).unwrap_or_default();
+            let mut grouping: Grouping = ui.data(|d| d.get_temp(group_id)).unwrap_or_default();
+            let typed = ui.add(
+                egui::TextEdit::singleline(&mut search)
+                    .hint_text("Search: name, maker or kind")
+                    .desired_width(f32::INFINITY),
+            );
+            typed.clone().help("process.plugin_search");
+            // Typing goes straight into the search box when the list opens.
+            if ui.memory(|m| m.focused().is_none()) {
+                typed.request_focus();
+            }
+            ui.horizontal(|ui| {
+                ui.label("Group by").help("process.plugin_search");
+                ui.radio_value(&mut grouping, Grouping::Kind, "kind").help("process.plugin_search");
+                ui.radio_value(&mut grouping, Grouping::Maker, "maker").help("process.plugin_search");
+                ui.radio_value(&mut grouping, Grouping::Name, "none").help("process.plugin_search");
+            });
+            let groups = plugin_groups(available, &search, grouping);
+            let shown: std::collections::BTreeSet<usize> = groups.iter().flat_map(|(_, v)| v.iter().copied()).collect();
+            ui.weak(if search.trim().is_empty() {
+                format!("{} plugins", available.len())
+            } else {
+                format!("{} of {} plugins", shown.len(), available.len())
+            });
+            ui.separator();
+            let mut chosen = None;
+            if (typed.has_focus() || typed.lost_focus()) && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                chosen = groups.first().and_then(|(_, v)| v.first().copied());
+            }
+            egui::ScrollArea::vertical().id_salt(("plugpicklist", id)).max_height(380.0).show(ui, |ui| {
+                if groups.is_empty() {
+                    ui.weak("No plugin matches.");
+                }
+                for (head, items) in &groups {
+                    if !head.is_empty() {
+                        ui.add_space(2.0);
+                        ui.label(egui::RichText::new(head).strong());
+                    }
+                    for &i in items {
+                        let r = ui.selectable_label(*pick == i, available[i].to_string());
+                        if r.clicked() {
+                            chosen = Some(i);
+                        }
+                    }
+                }
+            });
+            if let Some(i) = chosen {
+                *pick = i;
+                search.clear();
+                ui.close();
+            }
+            ui.data_mut(|d| {
+                d.insert_temp(search_id, search);
+                d.insert_temp(group_id, grouping);
+            });
+        })
+        .response
+        .help("process.plugin_pick");
+}
+
 /// The "Plugin folders" section under the plugin list: the folders you
 /// added (with a trash can each), **Add folder**, and the standard folders
 /// searched anyway. Returns true when the list changed, so the plugins are
@@ -793,7 +906,7 @@ fn plugin_folders_ui(ui: &mut egui::Ui, id: &str, busy: bool, error: &mut String
         }
         for f in formats {
             for d in plug::standard_dirs(f) {
-                let text = egui::RichText::new(format!("{:<5} {}", f.name(), d.display())).monospace().small();
+                let text = egui::RichText::new(format!("{:<5} {}", f.name(), d.display())).monospace();
                 ui.label(if d.is_dir() { text } else { text.weak() });
             }
         }

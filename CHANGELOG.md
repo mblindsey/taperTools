@@ -3,6 +3,12 @@
 ## Unreleased
 
 ### Finding plugins
+- The Editor's plugin list has a search box: type part of a plugin's name,
+  its maker or a kind of effect, and only the plugins that match stay in
+  the list, fewer with each letter; Enter picks the first. The list is
+  grouped by the kind of effect each plugin reports itself (its VST3
+  sub-categories or CLAP features: EQ, Dynamics, Reverb, Restoration,
+  Mastering and so on), by maker, or not at all.
 - **Plugin folders** (under the plugin list in the Editor) adds folders of
   your own to look in for VST3 and CLAP plugins, for plugins installed
   outside the standard folders. They're saved with your settings, trusted
