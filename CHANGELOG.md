@@ -1,6 +1,14 @@
 # Changes
 
-## Unreleased
+## 0.1.17
+
+TaperTools' credits are complete: the third-party notices now credit
+Apple's Lossless encoder and libebur128, a new Acknowledgments section
+thanks the programs that inspired it, and the copyright names Michael B
+Lindsey. The app icon's cassette reads TM-KSMO. Upload's cloud folders are
+listed once each and include any sync app's folder (Proton Drive among
+them) on Mac and Windows. The Editor sets a plugin with a window in its
+window, and Show info's ↺ shows only where it would change a set.
 
 ### Third-party notices
 A licensing review of TaperTools' own code and files found two credits
