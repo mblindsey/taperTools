@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Fixes
+- **Render** no longer shows a finished render as an error. Once the tracks
+  were written, the check for files already in the output folder found
+  them and said so in red above the button, under the log that reported
+  the render done. Tracks the render just wrote now get a plain note
+  ("Rendered: … To render again, tick Replace files already there or
+  choose another folder"); files TaperTools didn't write are still flagged
+  in red, and Render still never writes over anything unless asked.
+
 ### Setlists: one search, and the sites that keep programs out
 - **Look up the setlist** now asks every site that covers the band in one
   search, and **Also found at** lists the other sites that have the show,

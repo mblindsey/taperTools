@@ -159,6 +159,8 @@ enum Msg {
     Checked(verify::ChecksumCheck),
     /// The projects Split into shows saved, to offer to open one.
     Divided(Vec<PathBuf>),
+    /// The track files a render wrote.
+    Rendered(Vec<PathBuf>),
 }
 
 struct Job {
@@ -725,6 +727,9 @@ impl App {
                 Msg::RipProblems(log) => self.cd.last_problems = Some(log),
                 Msg::Checked(c) => self.verify.results.push(c),
                 Msg::Divided(projects) => self.divided = Some(editor::Divided { projects }),
+                Msg::Rendered(paths) => {
+                    self.render.written.extend(paths.iter().filter_map(|p| std::fs::canonicalize(p).ok()))
+                }
                 Msg::Done { ok } => finished = Some(ok),
             }
         }

@@ -748,7 +748,9 @@ fn render_shows_only_what_applies_to_the_format() {
 }
 
 /// Render › Only the tracks I pick: ticking two of four tracks writes just
-/// those two, named and numbered as in the whole show.
+/// those two, named and numbered as in the whole show. Afterwards the
+/// tracks just written hold back another render as a note, while a file
+/// the app didn't write is still an error.
 #[test]
 fn render_only_the_tracks_picked() {
     let dir = tempfile::tempdir().unwrap();
@@ -791,9 +793,19 @@ fn render_only_the_tracks_picked() {
         .collect();
     made.sort();
     assert_eq!(made, ["band2024-05-04t02.flac", "band2024-05-04t04.flac"], "{log}");
+    // The tracks just written stand in the way of rendering them again, but
+    // that is the render having worked, so it reads as a note, not an error.
+    let p = h.state().render_problem().unwrap();
+    assert!(p.starts_with("Rendered: band2024-05-04t02.flac"), "{p}");
+    assert!(h.state().blocked_by_own_render());
     // All of them again with one click.
     click(&mut h, "All");
     assert!(h.query_by_label("4 of 4 picked").is_some());
+    // A track file this app didn't write is still caught, as an error.
+    std::fs::write(dir.path().join("out/band2024-05-04t01.flac"), b"someone else's").unwrap();
+    let p = h.state().render_problem().unwrap();
+    assert!(p.starts_with("band2024-05-04t01.flac is already in the output folder"), "{p}");
+    assert!(!h.state().blocked_by_own_render());
 }
 
 /// The PCM of an audio file, read with taper-core.
