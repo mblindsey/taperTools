@@ -93,7 +93,7 @@ the window lands here; on any other tab it goes to
 | Ogg Vorbis, Opus | A `METADATA_BLOCK_PICTURE` comment | Most players |
 | WavPack, APE | The APEv2 item `Cover Art (Front)` | foobar2000, some others |
 | WAV, AIFF | An ID3v2 chunk at the end of the file | Some players; many ignore it |
-| SHN, TTA | Can't hold tags or pictures | - |
+| SHN, TTA, Wave64, CAF, AU | TaperTools writes no tags or pictures into these | - |
 
 Writing art never changes the sound, so `.ffp` and `.st5` checksums stay
 valid; a plain `.md5` of the whole file changes. **Convert** copies art

@@ -55,6 +55,12 @@ pub enum AudioKind {
     Tta,
     /// Apple Lossless (ALAC) in an MPEG-4 file.
     Alac,
+    /// Sony Wave64.
+    W64,
+    /// Sun/NeXT AU.
+    Au,
+    /// Apple Core Audio Format (PCM or Apple Lossless inside).
+    Caf,
 }
 
 impl AudioKind {
@@ -69,12 +75,35 @@ impl AudioKind {
             AudioKind::Shn => "shn",
             AudioKind::Tta => "tta",
             AudioKind::Alac => "m4a",
+            AudioKind::W64 => "w64",
+            AudioKind::Au => "au",
+            AudioKind::Caf => "caf",
+        }
+    }
+
+    /// The output format that keeps a file as it is (FLAC for FLAC, and so
+    /// on): what Repair, Fix and the other in-place jobs write.
+    pub fn output_format(&self) -> OutputFormat {
+        match self {
+            AudioKind::Wav => OutputFormat::Wav,
+            AudioKind::Aiff => OutputFormat::Aiff,
+            AudioKind::Flac => OutputFormat::Flac,
+            AudioKind::WavPack => OutputFormat::WavPack,
+            AudioKind::Ape => OutputFormat::Ape,
+            AudioKind::Shn => OutputFormat::Shn,
+            AudioKind::Tta => OutputFormat::Tta,
+            AudioKind::Alac => OutputFormat::Alac,
+            AudioKind::W64 => OutputFormat::W64,
+            AudioKind::Au => OutputFormat::Au,
+            // TaperTools writes CAF as PCM: an ALAC CAF is kept as ALAC, in an M4A.
+            AudioKind::Caf => OutputFormat::Caf,
         }
     }
 }
 
 /// Extensions TaperTools treats as audio when expanding folders.
-pub const AUDIO_EXTENSIONS: &[&str] = &["wav", "wave", "aif", "aiff", "aifc", "flac", "wv", "ape", "shn", "tta", "m4a"];
+pub const AUDIO_EXTENSIONS: &[&str] =
+    &["wav", "wave", "aif", "aiff", "aifc", "flac", "wv", "ape", "shn", "tta", "m4a", "w64", "au", "snd", "caf"];
 
 /// Identify a file by its contents.
 ///
@@ -82,8 +111,8 @@ pub const AUDIO_EXTENSIONS: &[&str] = &["wav", "wave", "aif", "aiff", "aifc", "f
 /// Lossless; for one holding AAC the error says it is lossy.
 pub fn detect(path: &Path) -> Result<AudioKind> {
     let mut f = File::open(path).at(path)?;
-    let mut head = [0u8; 12];
-    let n = f.read(&mut head).at(path)?;
+    let mut head = [0u8; 40];
+    let n = read_up_to(&mut f, &mut head).at(path)?;
     let head = &head[..n];
     if head.len() >= 8 && &head[4..8] == b"ftyp" {
         crate::alac::header(path)?;
@@ -94,15 +123,33 @@ pub fn detect(path: &Path) -> Result<AudioKind> {
         // FLAC (and occasionally WAV) files can carry a leading ID3v2 tag.
         use std::io::{Seek, SeekFrom};
         f.seek(SeekFrom::Start(len)).at(path)?;
-        let mut h2 = [0u8; 12];
-        let n2 = f.read(&mut h2).at(path)?;
+        let mut h2 = [0u8; 40];
+        let n2 = read_up_to(&mut f, &mut h2).at(path)?;
         return detect_magic(&h2[..n2]).ok_or_else(|| Error::Unsupported(path.into()));
     }
     detect_magic(head).ok_or_else(|| Error::Unsupported(path.into()))
 }
 
+/// Read until `buf` is full or the file ends (a single `read` may stop short).
+fn read_up_to(f: &mut File, buf: &mut [u8]) -> std::io::Result<usize> {
+    let mut got = 0;
+    while got < buf.len() {
+        match f.read(&mut buf[got..])? {
+            0 => break,
+            n => got += n,
+        }
+    }
+    Ok(got)
+}
+
 /// Match the first bytes of a file against each format's signature.
 fn detect_magic(h: &[u8]) -> Option<AudioKind> {
+    if crate::w64::is_w64(h) {
+        return Some(AudioKind::W64);
+    }
+    if crate::caf::is_caf(h) {
+        return Some(AudioKind::Caf);
+    }
     if h.len() >= 4 && &h[0..4] == b"fLaC" {
         return Some(AudioKind::Flac);
     }
@@ -118,6 +165,7 @@ fn detect_magic(h: &[u8]) -> Option<AudioKind> {
             b"MAC " => return Some(AudioKind::Ape),
             b"ajkg" => return Some(AudioKind::Shn),
             b"TTA1" => return Some(AudioKind::Tta),
+            b".snd" => return Some(AudioKind::Au),
             _ => {}
         }
     }
@@ -136,6 +184,9 @@ pub fn open(path: &Path) -> Result<Box<dyn PcmRead>> {
         AudioKind::Shn => Box::new(legacy::open_shn(path)?),
         AudioKind::Tta => Box::new(legacy::open_tta(path)?),
         AudioKind::Alac => Box::new(crate::alac::AlacReader::open(path)?),
+        AudioKind::W64 => Box::new(crate::w64::open(path)?),
+        AudioKind::Au => Box::new(crate::au::open(path)?),
+        AudioKind::Caf => Box::new(crate::caf::open(path)?),
     })
 }
 
@@ -209,6 +260,9 @@ pub fn create_with(
         OutputFormat::Mp3 => Box::new(crate::lossy::Mp3Writer::create(path, format, &opts.lossy)?),
         OutputFormat::Ogg => Box::new(crate::lossy::VorbisWriter::create(path, format, &opts.lossy)?),
         OutputFormat::Opus => Box::new(crate::lossy::OpusWriter::create(path, format, &opts.lossy)?),
+        OutputFormat::W64 => Box::new(crate::w64::create(path, format)?),
+        OutputFormat::Au => Box::new(crate::au::create(path, format)?),
+        OutputFormat::Caf => Box::new(crate::caf::create(path, format)?),
     })
 }
 
@@ -298,6 +352,50 @@ pub fn info(path: &Path) -> Result<AudioInfo> {
                 truncated: l.data_len < l.declared_data_len,
                 trailing_bytes: 0,
                 flac: None,
+            }
+        }
+        AudioKind::W64 | AudioKind::Au | AudioKind::Caf => {
+            let l = match kind {
+                AudioKind::W64 => Some(crate::w64::parse_layout(path)?),
+                AudioKind::Au => Some(crate::au::parse_layout(path)?),
+                _ => match crate::caf::parse_layout(path)? {
+                    crate::caf::CafLayout::Pcm(l) => Some(l),
+                    crate::caf::CafLayout::Alac { .. } => None,
+                },
+            };
+            match l {
+                Some(l) => AudioInfo {
+                    kind,
+                    format: l.format,
+                    data_len: l.data_len,
+                    file_size: l.file_size,
+                    header_len: l.data_offset,
+                    non_canonical: false,
+                    extra_chunks: l.extra_chunks,
+                    extensible: false,
+                    id3v2: false,
+                    truncated: l.truncated(),
+                    trailing_bytes: 0,
+                    flac: None,
+                },
+                // ALAC in CAF: compressed, so no header length to speak of.
+                None => {
+                    let r = open(path)?;
+                    AudioInfo {
+                        kind,
+                        format: r.format(),
+                        data_len: r.data_len(),
+                        file_size: std::fs::metadata(path).at(path)?.len(),
+                        header_len: 0,
+                        non_canonical: false,
+                        extra_chunks: false,
+                        extensible: false,
+                        id3v2: false,
+                        truncated: false,
+                        trailing_bytes: 0,
+                        flac: None,
+                    }
+                }
             }
         }
         AudioKind::Flac => {
@@ -437,6 +535,15 @@ pub fn test_file(path: &Path) -> Result<flac::VerifyOutcome> {
             }
             Ok(VerifyOutcome::NoMd5)
         }
+        AudioKind::Caf if matches!(crate::caf::parse_layout(path)?, crate::caf::CafLayout::Alac { .. }) => {
+            let mut r = open(path)?;
+            let expect = r.data_len();
+            let got = drain(r.as_mut())?;
+            if got != expect {
+                return Err(Error::format(path, format!("decoded {got} bytes, expected {expect}")));
+            }
+            Ok(VerifyOutcome::NoMd5)
+        }
         AudioKind::Alac => {
             // Each packet is checked against the index as it decodes.
             let mut r = open(path)?;
@@ -447,7 +554,7 @@ pub fn test_file(path: &Path) -> Result<flac::VerifyOutcome> {
             }
             Ok(VerifyOutcome::NoMd5)
         }
-        AudioKind::Wav | AudioKind::Aiff => {
+        AudioKind::Wav | AudioKind::Aiff | AudioKind::W64 | AudioKind::Au | AudioKind::Caf => {
             let i = info(path)?;
             if i.truncated {
                 return Err(Error::format(path, "file is truncated"));

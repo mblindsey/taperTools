@@ -74,13 +74,14 @@ fn every_lossless_format_round_trips() {
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
     // (shape, formats that can hold it)
-    let all = ["flac", "wv", "ape", "shn", "tta", "alac", "aiff", "wav"];
+    let all = ["flac", "wv", "ape", "shn", "tta", "alac", "aiff", "wav", "w64", "au", "caf"];
+    let hires = ["flac", "wv", "ape", "tta", "alac", "aiff", "wav", "w64", "au", "caf"];
     let cases: [(Shape, &[&str]); 5] = [
         (Shape::CD, &all),
-        (Shape::new(48000, 2, 24), &["flac", "wv", "ape", "tta", "alac", "aiff", "wav"]),
-        (Shape::new(96000, 2, 24), &["flac", "wv", "ape", "tta", "alac", "aiff", "wav"]),
+        (Shape::new(48000, 2, 24), &hires),
+        (Shape::new(96000, 2, 24), &hires),
         (Shape::new(48000, 1, 16), &all),
-        (Shape::new(192000, 2, 32), &["flac", "wv", "alac", "aiff", "wav"]),
+        (Shape::new(192000, 2, 32), &["flac", "wv", "alac", "aiff", "wav", "w64", "au", "caf"]),
     ];
     for (shape, formats) in cases {
         let name = format!("src-{}-{}-{}", shape.rate, shape.channels, shape.bits);

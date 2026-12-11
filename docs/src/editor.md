@@ -95,7 +95,7 @@ A few things to know:
 - What you hear goes through the same chain as playing (the mixer, EQ,
   plugins and level, with **Hear the processing** on), so plugins that add
   delay add it to scrubbing too.
-- WAV, FLAC and ALAC files scrub smoothly anywhere. Shorten (SHN), APE,
+- WAV, Wave64, CAF, AU, FLAC and ALAC files scrub smoothly anywhere. Shorten (SHN), APE,
   TTA, WavPack and other formats can't jump straight to a spot, so far
   into a long file, scrubbing backwards in one of them can stutter while
   it reads its way there.

@@ -557,7 +557,8 @@ doc = "editor.md#splitting"
 
 [convert.format]
 tip = """The kind of file to make. FLAC is the standard for trading: lossless (sounds identical to the original)
-and about half the size of WAV. MP3, Ogg and Opus are much smaller but lossy, for listening copies only."""
+and about half the size of WAV. W64, CAF and AU are uncompressed, for software that asks for them. MP3, Ogg
+and Opus are much smaller but lossy, for listening copies only."""
 doc = "convert.md#output-format"
 
 [convert.flac_level]
@@ -596,7 +597,7 @@ tip = "Where the new files go. By default each new file is written next to the f
 doc = "convert.md#output-folder"
 
 [convert.run]
-tip = "Convert the lossless files that are ticked in the Files tab (or all of them). Tags and album art are copied, except into WAV and AIFF. No processing is applied: use Render for that."
+tip = "Convert the lossless files that are ticked in the Files tab (or all of them). Tags and album art are copied, except into WAV and AIFF (kept plain) and Wave64, CAF and AU (which hold none). No processing is applied: use Render for that."
 doc = "convert.md#convert-tab"
 
 # ------------------------------------------------------------------ Tools: Checksums and checks
@@ -709,7 +710,7 @@ tip = "Anything else worth noting."
 doc = "tags.md#the-fields"
 
 [tags.cover]
-tip = "Drop a JPEG, PNG or GIF here (or click to choose) to embed it as album art in every file. Goes into FLAC, MP3, M4A, Ogg, Opus, WavPack, APE, WAV and AIFF; SHN and TTA can't hold it."
+tip = "Drop a JPEG, PNG or GIF here (or click to choose) to embed it as album art in every file. Goes into FLAC, MP3, M4A, Ogg, Opus, WavPack, APE, WAV and AIFF; SHN and TTA can't hold it, and Wave64, CAF and AU get none."
 doc = "tags.md#album-art"
 
 [tags.number]
@@ -1550,7 +1551,7 @@ tip = "Anything else to say about the recording, such as problems, patches or th
 doc = "show-info.md#show-details"
 
 [show.cover]
-tip = "Drop a JPEG, PNG or GIF here (or click to choose). Render embeds it as album art in every track: FLAC, MP3, Ogg, Opus, WavPack, APE, WAV and AIFF. SHN and TTA can't hold it."
+tip = "Drop a JPEG, PNG or GIF here (or click to choose). Render embeds it as album art in every track: FLAC, MP3, Ogg, Opus, WavPack, APE, WAV and AIFF. SHN and TTA can't hold it, and Wave64, CAF and AU get none."
 doc = "show-info.md#album-art"
 
 [show.setlist]

@@ -118,6 +118,12 @@ pub enum OutputFormat {
     Ogg,
     /// Opus in Ogg (lossy).
     Opus,
+    /// Sony Wave64 (`.w64`): WAV with 64-bit sizes.
+    W64,
+    /// Sun/NeXT AU (`.au`), big-endian PCM.
+    Au,
+    /// Apple's Core Audio Format (`.caf`), written as PCM.
+    Caf,
 }
 
 impl OutputFormat {
@@ -135,6 +141,9 @@ impl OutputFormat {
             OutputFormat::Mp3 => "mp3",
             OutputFormat::Ogg => "ogg",
             OutputFormat::Opus => "opus",
+            OutputFormat::W64 => "w64",
+            OutputFormat::Au => "au",
+            OutputFormat::Caf => "caf",
         }
     }
 
@@ -153,6 +162,9 @@ impl OutputFormat {
             OutputFormat::Mp3 => "MP3",
             OutputFormat::Ogg => "OGG",
             OutputFormat::Opus => "OPUS",
+            OutputFormat::W64 => "W64",
+            OutputFormat::Au => "AU",
+            OutputFormat::Caf => "CAF",
         }
     }
 
@@ -163,6 +175,9 @@ impl OutputFormat {
             self,
             OutputFormat::Wav
                 | OutputFormat::Aiff
+                | OutputFormat::W64
+                | OutputFormat::Au
+                | OutputFormat::Caf
                 | OutputFormat::WavPack
                 | OutputFormat::Mp3
                 | OutputFormat::Ogg
@@ -182,9 +197,12 @@ impl OutputFormat {
     /// store no bit depth, so there is no depth (and no dither) to choose.
     pub fn bit_depths(&self) -> &'static [(u16, bool)] {
         match self {
-            OutputFormat::Wav | OutputFormat::Aiff | OutputFormat::WavPack => {
-                &[(16, false), (24, false), (32, false), (32, true)]
-            }
+            OutputFormat::Wav
+            | OutputFormat::Aiff
+            | OutputFormat::W64
+            | OutputFormat::Au
+            | OutputFormat::Caf
+            | OutputFormat::WavPack => &[(16, false), (24, false), (32, false), (32, true)],
             OutputFormat::Flac | OutputFormat::Alac => &[(16, false), (24, false), (32, false)],
             OutputFormat::Ape | OutputFormat::Tta => &[(16, false), (24, false)],
             // Shorten also holds 8-bit, which Render doesn't offer.
@@ -199,10 +217,13 @@ impl OutputFormat {
         *self != OutputFormat::Opus
     }
 
-    /// Whether TaperTools writes tags in this format: all but SHN and TTA,
-    /// which have no tags it can write (see [`crate::tags`]).
+    /// Whether TaperTools writes tags in this format: all but SHN, TTA,
+    /// Wave64, AU and CAF, which have no tags it can write (see [`crate::tags`]).
     pub fn holds_tags(&self) -> bool {
-        !matches!(self, OutputFormat::Shn | OutputFormat::Tta)
+        !matches!(
+            self,
+            OutputFormat::Shn | OutputFormat::Tta | OutputFormat::W64 | OutputFormat::Au | OutputFormat::Caf
+        )
     }
 }
 
@@ -221,8 +242,11 @@ impl FromStr for OutputFormat {
             "mp3" => Ok(OutputFormat::Mp3),
             "ogg" | "vorbis" => Ok(OutputFormat::Ogg),
             "opus" => Ok(OutputFormat::Opus),
+            "w64" | "wave64" => Ok(OutputFormat::W64),
+            "au" | "snd" => Ok(OutputFormat::Au),
+            "caf" => Ok(OutputFormat::Caf),
             other => Err(format!(
-                "unknown output format '{other}' (use wav, aiff, flac, wv, ape, shn, tta, alac, mp3, ogg or opus)"
+                "unknown output format '{other}' (use wav, aiff, w64, caf, au, flac, wv, ape, shn, tta, alac, mp3, ogg or opus)"
             )),
         }
     }

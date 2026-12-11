@@ -77,7 +77,7 @@ out exactly as it went in wherever that is the promise:
   `.ffp` and `.md5`, tested, verified, tagged, and joined back to the
   original, sample for sample;
 - every lossless format (FLAC, WavPack, Monkey's Audio, Shorten, TTA, ALAC,
-  AIFF, WAV) to and from WAV at 16/44.1, 24/48, 24/96, mono and 32/192;
+  AIFF, WAV, Wave64, CAF, AU) to and from WAV at 16/44.1, 24/48, 24/96, mono and 32/192;
 - CD tracks with sector boundary errors found, fixed, joined, given a cue
   sheet and split by it again;
 - Shorten files with appended and separate seek tables, converted to FLAC;
@@ -132,8 +132,10 @@ decades:
 - taper's FLAC and WavPack files decode to the same samples in `flac` and
   `wvunpack`, the `.ffp` holds the MD5 `metaflac` reads, and files the
   reference encoders write decode the same in taper;
-- `ffmpeg` decodes taper's Monkey's Audio, TTA, ALAC and Shorten files to
-  the same samples, and the listening copies are the right length;
+- `ffmpeg` decodes taper's Monkey's Audio, TTA, ALAC, Shorten, Wave64, CAF
+  and AU files to the same samples, and the listening copies are the right
+  length; taper reads the Wave64, AU and CAF files `ffmpeg` writes (CAF as
+  PCM in both byte orders and as Apple Lossless) sample for sample;
 - `taper len` prints exactly what `shntool len` prints (CD and other rates,
   mono, FLAC, lengths at the rounding points, mixed sets);
 - `taper fix` (every mode), `join`, `pad`, `trim`, `split` by cue sheet and

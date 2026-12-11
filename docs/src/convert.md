@@ -7,9 +7,11 @@ The usual jobs:
 - **WAV to FLAC** for trading and archiving.
 - **FLAC to MP3** (or Ogg or Opus) for listening on a phone or in the car.
 
-Only lossless files (WAV, AIFF, FLAC, WavPack, APE, SHN, TTA, and Apple
-Lossless in `.m4a`) can be converted. Tags and album art are copied to the new files, except into WAV
-and AIFF. Your original files are left as they are.
+Only lossless files (WAV, AIFF, Wave64, CAF, AU, FLAC, WavPack, APE, SHN,
+TTA, and Apple Lossless in `.m4a`) can be converted. Tags and album art are
+copied to the new files, except into WAV and AIFF (kept plain for trading)
+and Wave64, CAF and AU (which have no tags TaperTools writes). Your original
+files are left as they are.
 
 ## Output format {#output-format}
 
@@ -21,6 +23,7 @@ with.
 | --- | --- |
 | **FLAC** | The standard for trading live music. About half the size of WAV. |
 | WAV, AIFF | Uncompressed. For CD burning or editing software that wants them. |
+| Wave64, CAF, AU | Uncompressed too, for software that asks for them: Wave64 (`.w64`) is Sony's WAV for files past 4 GB (Sound Forge, Vegas), CAF is Apple's (Logic, GarageBand) and AU (`.au`) is the old Sun/NeXT format. No size limit in Wave64 or CAF. |
 | ALAC | Apple Lossless, in an `.m4a` file. For Apple Music and iPhones, which don't play FLAC everywhere. Holds tags and album art. |
 | WavPack, APE, SHN, TTA | Older or less common lossless formats. Use FLAC unless someone asks for these. SHN files get a [seek table](#shn-seek-tables). |
 

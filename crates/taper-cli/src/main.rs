@@ -60,7 +60,7 @@ enum Cmd {
         #[arg(required = true)]
         files: Vec<PathBuf>,
     },
-    /// Convert audio files between WAV, AIFF, FLAC, WavPack, APE, SHN, TTA and ALAC, or to MP3, Ogg
+    /// Convert audio files between WAV, AIFF, Wave64, CAF, AU, FLAC, WavPack, APE, SHN, TTA and ALAC, or to MP3, Ogg
     /// Vorbis and Opus for listening copies
     Convert(ConvertArgs),
     /// Encode to FLAC (same as `convert -f flac`)
@@ -682,7 +682,7 @@ struct OutArgs {
     /// Output folder (default: next to each input)
     #[arg(short = 'd', long)]
     dir: Option<PathBuf>,
-    /// Output format: wav, aiff, flac, wv, ape, shn, tta, alac, or (for listening copies) mp3, ogg, opus
+    /// Output format: wav, aiff, w64, caf, au, flac, wv, ape, shn, tta, alac, or (for listening copies) mp3, ogg, opus
     #[arg(short = 'f', long)]
     format: Option<OutputFormat>,
     /// FLAC compression level, 0 (fast) to 8 (small)
@@ -2113,8 +2113,10 @@ fn convert(a: ConvertArgs, forced: Option<OutputFormat>) -> Result<bool> {
                 bail!("output would replace the input; choose another --dir or --format");
             }
             ops::convert(f, &dest, &spec)?;
-            // WAV and AIFF stay canonical (no tag chunks) for trading.
-            if !a.no_tags && !matches!(spec.format, OutputFormat::Wav | OutputFormat::Aiff) {
+            // WAV and AIFF stay canonical (no tag chunks) for trading;
+            // Wave64, AU and CAF have no tags TaperTools writes.
+            if !a.no_tags && spec.format.holds_tags() && !matches!(spec.format, OutputFormat::Wav | OutputFormat::Aiff)
+            {
                 // The audio is fine either way; a tag problem is only a warning.
                 if let Err(e) = tags::copy(f, &dest) {
                     eprintln!("warning: tags not copied to {}: {e}", dest.display());
@@ -2755,16 +2757,7 @@ fn tags_set(a: TagSetArgs) -> Result<bool> {
 
 /// The output spec, writing the input's own format unless -f was given.
 fn spec_like_input(out: &OutArgs, f: &Path) -> Result<OutputSpec> {
-    let fmt = match audio::detect(f)? {
-        audio::AudioKind::Wav => OutputFormat::Wav,
-        audio::AudioKind::Aiff => OutputFormat::Aiff,
-        audio::AudioKind::Flac => OutputFormat::Flac,
-        audio::AudioKind::WavPack => OutputFormat::WavPack,
-        audio::AudioKind::Ape => OutputFormat::Ape,
-        audio::AudioKind::Shn => OutputFormat::Shn,
-        audio::AudioKind::Tta => OutputFormat::Tta,
-        audio::AudioKind::Alac => OutputFormat::Alac,
-    };
+    let fmt = audio::detect(f)?.output_format();
     Ok(out.spec(fmt))
 }
 
@@ -2885,8 +2878,9 @@ fn process_cmd(a: ProcessArgs) -> Result<bool> {
             }
         }
         // WAV and AIFF stay canonical (no tag chunks) for trading, whatever
-        // the case of the name (-o show.WAV).
-        if !a.no_tags && !taper_core::util::has_ext(&r.output, &["wav", "aif", "aiff"]) {
+        // the case of the name (-o show.WAV); Wave64, AU and CAF have no tags
+        // TaperTools writes.
+        if !a.no_tags && !taper_core::util::has_ext(&r.output, &["wav", "aif", "aiff", "w64", "au", "snd", "caf"]) {
             if let Err(e) = tags::copy(&r.input, &r.output) {
                 eprintln!("  warning: tags not copied: {e}");
                 ok = false;

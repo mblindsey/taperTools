@@ -1214,19 +1214,7 @@ impl App {
             egui::ComboBox::from_id_salt("fmt")
                 .selected_text(c.format.label())
                 .show_ui(ui, |ui| {
-                    for f in [
-                        OutputFormat::Flac,
-                        OutputFormat::Wav,
-                        OutputFormat::Aiff,
-                        OutputFormat::WavPack,
-                        OutputFormat::Ape,
-                        OutputFormat::Shn,
-                        OutputFormat::Tta,
-                        OutputFormat::Alac,
-                        OutputFormat::Mp3,
-                        OutputFormat::Ogg,
-                        OutputFormat::Opus,
-                    ] {
+                    for f in taper_core::project::FORMATS {
                         ui.selectable_value(&mut c.format, f, f.label());
                     }
                 })
@@ -1298,7 +1286,7 @@ impl App {
                 let ok = each(&r, &files, |f| {
                     let dest = spec.path_for(f, "");
                     ops::convert(f, &dest, &spec).map_err(s)?;
-                    if !matches!(spec.format, OutputFormat::Wav | OutputFormat::Aiff) {
+                    if spec.format.holds_tags() && !matches!(spec.format, OutputFormat::Wav | OutputFormat::Aiff) {
                         let _ = tags::copy(f, &dest);
                     }
                     written.push(dest.clone());
@@ -1986,16 +1974,7 @@ impl App {
     fn spec_like_input(&self) -> impl Fn(&Path) -> OutputSpec + Send + 'static {
         let base = self.spec();
         move |f: &Path| {
-            let format = match audio::detect(f) {
-                Ok(audio::AudioKind::Wav) => OutputFormat::Wav,
-                Ok(audio::AudioKind::Aiff) => OutputFormat::Aiff,
-                Ok(audio::AudioKind::WavPack) => OutputFormat::WavPack,
-                Ok(audio::AudioKind::Ape) => OutputFormat::Ape,
-                Ok(audio::AudioKind::Shn) => OutputFormat::Shn,
-                Ok(audio::AudioKind::Tta) => OutputFormat::Tta,
-                Ok(audio::AudioKind::Alac) => OutputFormat::Alac,
-                _ => OutputFormat::Flac,
-            };
+            let format = audio::detect(f).map_or(OutputFormat::Flac, |k| k.output_format());
             OutputSpec { format, ..base.clone() }
         }
     }

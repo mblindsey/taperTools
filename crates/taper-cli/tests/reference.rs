@@ -90,7 +90,7 @@ fn ffmpeg_pcm(src: &Path, bits: u16, d: &Path) -> Vec<u8> {
 }
 
 /// The formats no separate reference program is installed for (Monkey's
-/// Audio, TTA, ALAC, Shorten) decode the same in ffmpeg, and the listening
+/// Audio, TTA, ALAC, Shorten, Wave64, AU, CAF) decode the same in ffmpeg, and the listening
 /// copies are the right length.
 #[test]
 fn ffmpeg_decodes_what_taper_writes() {
@@ -101,9 +101,17 @@ fn ffmpeg_decodes_what_taper_writes() {
     let d = dir.path();
     for (shape, name) in shapes() {
         let pcm = recording(&d.join(format!("{name}.wav")), shape, &[Part::Music(shape.rate / 2 + 5)], 9, false);
-        for (f, ext) in
-            [("flac", "flac"), ("ape", "ape"), ("tta", "tta"), ("alac", "m4a"), ("shn", "shn"), ("wv", "wv")]
-        {
+        for (f, ext) in [
+            ("flac", "flac"),
+            ("ape", "ape"),
+            ("tta", "tta"),
+            ("alac", "m4a"),
+            ("shn", "shn"),
+            ("wv", "wv"),
+            ("w64", "w64"),
+            ("au", "au"),
+            ("caf", "caf"),
+        ] {
             if f == "shn" && shape.bits != 16 {
                 continue;
             }
@@ -124,6 +132,42 @@ fn ffmpeg_decodes_what_taper_writes() {
         );
         let secs: f64 = secs.trim().parse().unwrap_or_else(|_| panic!("{f}: ffprobe said {secs:?}"));
         assert!((secs - 2.0).abs() < 0.06, "{f} is {secs} s long, not 2 s");
+    }
+}
+
+/// taper reads the Wave64, AU and CAF files ffmpeg writes (CAF both as
+/// PCM, in either byte order, and as Apple Lossless) sample for sample.
+#[test]
+fn taper_reads_what_ffmpeg_writes() {
+    if !tool("ffmpeg", "-version") {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    for (shape, name) in shapes() {
+        // A whole number of 8-byte units: ffmpeg's Wave64 writer counts the
+        // padding after the audio as audio (its own reader then returns an
+        // extra frame of silence), so an uneven length can't be compared.
+        let pcm = recording(&d.join(format!("{name}.wav")), shape, &[Part::Music(shape.rate / 2)], 12, false);
+        let b = shape.bits;
+        for (out, codec) in [
+            ("w64", format!("pcm_s{b}le")),
+            ("au", format!("pcm_s{b}be")),
+            ("caf", format!("pcm_s{b}be")),
+            ("le.caf", format!("pcm_s{b}le")),
+            ("alac.caf", "alac".to_string()),
+        ] {
+            if out == "alac.caf" && b == 32 {
+                continue;
+            }
+            let file = format!("{name}.ff.{out}");
+            run("ffmpeg", &["-v", "error", "-y", "-i", &format!("{name}.wav"), "-c:a", &codec, &file], d);
+            ok(&["test", &file], d);
+            let back_dir = format!("back-{out}");
+            ok(&["decode", "-d", &back_dir, &file], d);
+            let back = d.join(back_dir).join(Path::new(&file).with_extension("wav"));
+            assert!(wav_pcm(&back) == pcm, "taper reads ffmpeg's {out} ({name}) differently");
+        }
     }
 }
 
