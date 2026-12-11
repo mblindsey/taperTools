@@ -163,11 +163,19 @@ TaperTools also checks, for both:
   there (`FLAC, no MP3 anywhere`). You confirm which it is under
   [Before uploading](#before-uploading).
 
-**Upload to** picks where the show goes: **Live Music Archive** (the
-band's own collection) or **Taper's Section** (below). Everything else on
-this section works the same for both.
+**Upload to** shows where the show goes, and it isn't a choice:
+TaperTools looks the band up on the LMA by itself as soon as Show info has
+it (**Find the band** looks again). A band with an LMA collection goes to
+the **Live Music Archive**, under the band's policy notes there; a band
+without one goes to the **Taper's Section** (below), so a show never ends
+up in Community Audio when the band already has an LMA home its uploader
+didn't know about. A show the band's LMA notes keep off the LMA (a
+soundboard from a NoSBD band, a date they withheld) doesn't fall back to
+the Taper's Section either: the Taper's Section doesn't take what a band
+restricts on its LMA page. Everything else on this section works the same
+for both.
 
-![The Upload tab's archive.org section before the first upload: archive.org's rules to read and tick, then the keys and the band found on the Live Music Archive with its policy notes](images/upload-lma.png)
+![The Upload tab's archive.org section before the first upload: archive.org's rules to read and tick, where the show goes (the band's LMA collection), then the keys and the band found on the Live Music Archive with its policy notes](images/upload-lma.png)
 
 ### The Taper's Section {#tapers-section}
 
@@ -196,14 +204,20 @@ still stands and the log asks you to click
 
 Its rules, and what TaperTools checks before uploading:
 
-- **The band must not have an LMA collection.** Click **Find the band**:
-  if the band has one, upload to the Live Music Archive instead. A band the
-  archive hasn't heard of is fine, as long as it allows taping and sharing.
-- **The band must be taper-friendly.** Fill in **Band's taping policy**
-  with a link to where the band allows taping and sharing (its website, or
-  a post from the band). The upload waits until you do, and the link goes
-  in the item's notes, so the LMA's admins can see it when they move the
-  show into the Taper's Section.
+- **The band must not have an LMA collection.** TaperTools checks this
+  by itself (see **Upload to** above): a band with one goes to the LMA.
+  Only whether there is a collection counts here, not the permission and
+  policy notes in it, which are the LMA's own rules.
+- **The band must be taper-friendly.** You confirm that the band's written
+  policy allows taping and sharing. **Band's taping policy** can hold a
+  link to it (its website, or a post from the band); it's optional, and
+  goes in the item's notes for the LMA's admins.
+- **An etree-style identifier.** Community Audio's own uploader names the
+  page after a file; the guide asks for the LMA's style instead (band
+  abbreviation, then the show date: `wgb2026-12-09`, or with more such as
+  `wgb2026-12-09.aud.smith.flac24`), and it can never change. TaperTools
+  suggests one and won't upload with an identifier that doesn't start with
+  an abbreviation and the show's date.
 - **No studio material, commercial downloads or stream rips.** Studio
   sessions and unreleased demos aren't allowed, nor are commercial
   downloads (unless the band's written policy allows them) or webstream
@@ -228,6 +242,22 @@ The identifier (the end of the item's address) is checked and suggested as
 for the LMA. As there, it can't be changed after uploading, but the title
 can be, from your item's page on archive.org.
 
+#### Uploading in your browser instead {#web-uploader}
+
+The archive's guide uploads with archive.org's own web uploader (the green
+**Upload Files** button). **Open archive.org's uploader**, shown for the
+Taper's Section next to **Upload to archive.org**, does the same without S3
+keys: once the checks pass and the boxes are ticked, it opens
+archive.org's uploader in your browser with the identifier (the page URL),
+title, creator, date, subjects (`taperssection` and your **More subjects**) and the
+show's details already filled in, as archive.org lets uploaders preset
+them ([archive.org's blog](https://blog.archive.org/2013/02/08/presetting-metadata-with-the-new-beta-uploader/)).
+The collection is left at the uploader's own choice, Community Audio.
+Drop the folder's files on the page, check the details, and click
+**Upload and Create Your Item**. An info file too long to fit in the
+page's address is copied to the clipboard instead: paste it into
+**Description**, as the guide says.
+
 If an item went up without the `taperssection` subject, the admins can't
 find it: click [Update details on archive.org](#update-details), which
 adds it. To have shows you uploaded to Community Audio earlier moved into
@@ -235,7 +265,7 @@ the Taper's Section, or for any other question, write to
 `LMA@archive.org` with your archive.org username and account email (and
 the item's address, for a question about one item).
 
-![The Upload tab set to the Taper's Section: the band checked as not on the Live Music Archive, the link to its taping policy, the identifier, and the four statements to confirm](images/upload-tapers-section.png)
+![The Upload tab set to the Taper's Section: the band's abbreviation and the link to its taping policy, the identifier and More subjects, reminders about untagged tracks and fingerprints, the four statements to confirm, and the buttons to upload with your keys or open archive.org's own uploader](images/upload-tapers-section.png)
 
 ### Your archive.org keys {#archive-keys}
 
@@ -268,9 +298,9 @@ Only a collection named like the band (case, spaces and punctuation
 aside) is filled in. When the closest collection has another name, the
 note says which, and a **Use *name*: it's the same band** button takes it
 if that really is the band under another name. The collection can't be
-typed in: it always comes with the band's notes. For a Taper's Section
-upload, the same button checks that the band has **no** collection (the
-Collection box is hidden then).
+typed in: it always comes with the band's notes. Clicking it also sends
+the show to the Live Music Archive; with no match, it goes to the Taper's
+Section (where the Collection box is hidden).
 
 ### The band's policy notes {#policy-notes}
 
@@ -306,10 +336,11 @@ commercially released dates there.
 
 ### Recordings already on archive.org {#same-show}
 
-Once the band is found and the show has a date, TaperTools looks for
+Once the band is looked up and the show has a date, TaperTools looks for
 recordings of the same show already on archive.org: in the band's LMA
-collection, or for the Taper's Section, in the Taper's Section and among
-uploads on their way there. Each is listed with a link, its source and
+collection, or for the Taper's Section, in the Taper's Section and
+anywhere in Community Audio (on its way there, or uploaded without the
+`taperssection` subject) under the band's name. Each is listed with a link, its source and
 its taper. The LMA keeps every source of a show, but its curators remove
 copies of a recording that's already there, so when there are any you
 confirm that yours isn't one of them before uploading.
@@ -334,6 +365,12 @@ letters, digits, `.`, `-` and `_`, starting with a letter or digit
 uploading**, and it must not be taken already: TaperTools checks that
 before it starts, unless you are [finishing an earlier
 upload](#finish-upload).
+
+**More subjects** adds your own subjects (archive.org's topics) to the
+item, separated by semicolons as on archive.org's form: `Team Kansasouri;
+bluegrass`. They go after the subject TaperTools always sends:
+`taperssection` for the Taper's Section, `Live concert` for the LMA.
+TaperTools keeps them for the next show.
 
 **Details sent with the files** shows exactly what the item's page will say.
 To change something, change it on Show info.

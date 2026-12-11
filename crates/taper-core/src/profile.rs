@@ -132,6 +132,9 @@ pub struct Store {
     /// the Upload tab; 0 when never. Uploads wait until the current rules
     /// have been read.
     pub upload_rules_read: u32,
+    /// The Upload tab's More subjects (tags separated by semicolons), kept
+    /// for the next show.
+    pub upload_subjects: String,
 }
 
 /// The folder TaperTools keeps its settings in.

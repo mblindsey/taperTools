@@ -1758,7 +1758,7 @@ fn recordings_already_there_are_listed_and_confirmed() {
 }
 
 /// Only a collection named like the band is used; the closest one needs
-/// the person's word, and the Taper's Section needs the band's policy.
+/// the person's word. The look-up decides where the show goes.
 #[test]
 fn find_the_band_uses_only_the_bands_own_collection() {
     let dir = tempfile::tempdir().unwrap();
@@ -1776,20 +1776,27 @@ fn find_the_band_uses_only_the_bands_own_collection() {
     h.state_mut().upload.band_rx = Some(rx);
     h.run();
     assert_eq!(h.state().upload.collection, "", "the closest collection isn't the band's");
-    h.get_by_label_contains("Click Find the band");
+    // No collection of its own: the show goes to the Taper's Section…
+    assert_eq!(h.state().upload.destination, Destination::TapersSection);
+    h.get_by_label("(the band has no Live Music Archive collection)");
+    // …unless the closest one is the band under another name.
     click(&mut h, "Use Hollow Pines Trio: it's the same band");
     assert_eq!(h.state().upload.collection, "HollowPinesTrio");
+    assert_eq!(h.state().upload.destination, Destination::Lma);
+    h.get_by_label("(the band's collection, HollowPinesTrio)");
     h.get_by_label("LimUp: only some people may upload");
 
-    // The Taper's Section: not on the LMA, and the policy link is needed.
-    let s = h.state_mut();
-    s.upload.destination = Destination::TapersSection;
-    s.upload.lma_check = ("The Hollow Pines".into(), LmaCheck::NotOnLma);
+    // A band with an LMA collection can't go to the Taper's Section.
+    h.state_mut().upload.destination = Destination::TapersSection;
     h.run();
-    h.get_by_label_contains("Say where the band's taping and sharing policy");
+    h.get_by_label_contains("already has a Live Music Archive collection (HollowPinesTrio)");
+    // Without one, the policy link is optional.
+    h.state_mut().upload.lma_check = ("The Hollow Pines".into(), LmaCheck::NotOnLma);
+    h.run();
+    assert!(h.query_by_label_contains("already has a Live Music Archive collection").is_none());
+    assert!(!h.state().lma_item().problems().iter().any(|p| p.contains("polic")));
     h.state_mut().upload.policy_url = "https://hollowpines.example/taping".into();
     h.run();
-    assert!(h.query_by_label_contains("Say where the band's taping").is_none());
     let notes = h.state().lma_item().metadata();
     assert!(notes.iter().any(|(k, v)| k == "notes" && v.contains("hollowpines.example/taping")));
 }
@@ -1933,16 +1940,17 @@ fn docs_upload_pictures() {
     image::imageops::replace(&mut out, &tail, 0, band.height() as i64);
     out.save(images.join("upload-policy-notes.png")).unwrap();
 
-    // The Taper's Section, with the band's taping policy.
+    // The Taper's Section, with the band's taping policy and a subject of
+    // the uploader's own.
     let s = h.state_mut();
     s.show.source = "Schoeps MK4 > Sound Devices MixPre-6".into();
     s.upload.destination = Destination::TapersSection;
     s.upload.lma_check = ("The Hollow Pines".into(), LmaCheck::NotOnLma);
-    s.upload.band_note = "This band has no Live Music Archive collection, so its shows can't go to the LMA itself \
-                          (the band has to give the archive permission first). If the band is taper-friendly, \
-                          upload to the Taper's Section."
+    s.upload.band_note = "This band has no Live Music Archive collection, so the show goes to the Taper's \
+                          Section, the LMA's place for taper-friendly bands without one."
         .into();
     s.upload.policy_url = "https://hollowpines.example/taping-policy".into();
+    s.store.upload_subjects = "Team Kansasouri".into();
     s.upload.confirmed.clear();
     h.run();
     h.hover_at(egui::pos2(1270.0, 1290.0));
