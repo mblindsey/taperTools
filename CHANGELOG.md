@@ -13,6 +13,13 @@ missing, now added to the third-party notices, the README and the guide:
 
 THIRD_PARTY_LICENSES.html is regenerated (it still named version 0.1.14).
 
+The third-party notices, the README and the guide now thank the programs
+whose ideas shaped TaperTools: xACT, Trader's Little Helper, CD Wave,
+shntool, Exact Audio Copy, XLD and, for the Editor, REAPER.
+
+### App icon
+The DAT cassette's label now reads TM-KSMO instead of DT-60.
+
 ## 0.1.16
 
 Uploads to archive.org's Taper's Section follow the archive's own guide:

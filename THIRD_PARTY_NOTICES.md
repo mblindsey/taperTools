@@ -172,14 +172,23 @@ The pages in `crates/taper-core/tests/setlist_pages` are short excerpts of
 public show pages, cut down to the parts the readers need, and kept only so
 the readers can be tested offline. They belong to their sites.
 
+## With thanks to
+
+TaperTools owes its ideas to the tools tapers and traders have relied on
+for decades: xACT, Trader's Little Helper, CD Wave, shntool, Exact Audio
+Copy and XLD shaped what its tools do, and REAPER shaped how the Editor
+works, as it has many other audio editors. TaperTools contains none of their
+code; the thanks are for the ideas.
+
 ## Other names
 
 TaperTools is an independent project. It is not affiliated with or endorsed
-by the authors of xACT, Trader's Little Helper, CD Wave or shntool, by
-Steinberg, by the Internet Archive, by setlist.fm, phish.net or any band or
+by the authors of xACT, Trader's Little Helper, CD Wave, shntool, Exact
+Audio Copy or XLD, by Cockos (REAPER), by Steinberg, by the Internet Archive, by setlist.fm, phish.net or any band or
 fan site, or by Dropbox, Google or any other cloud storage provider. Their
 names are used only to say what TaperTools is compatible with or works
 alongside, and remain the property of their owners. TaperTools contains no
-code, icons, images or text from xACT, Trader's Little Helper or CD Wave.
+code, icons, images or text from xACT, Trader's Little Helper, CD Wave,
+Exact Audio Copy, XLD or REAPER.
 Where TaperTools matches shntool's output, it does so by reimplementing the
 same documented behavior; shntool (© Jason Jordan) is GPL-2.0-or-later.

@@ -517,10 +517,15 @@ every Rust crate. All three come with each release, and `taper licenses`
 prints the notices. CI runs `cargo deny check licenses` so a dependency
 under a license that doesn't fit GPL-3.0 can't slip in.
 
+With thanks to xACT, Trader's Little Helper, CD Wave, shntool, Exact Audio
+Copy and XLD, whose ideas shaped TaperTools' tools, and to REAPER, whose way
+of working shaped the Editor, as it has many other audio editors.
+
 TaperTools is an independent project, not affiliated with or endorsed by the
-authors of xACT, Trader's Little Helper, CD Wave or shntool. It contains none
+authors of those programs or by Cockos, REAPER's maker. It contains none
 of their code, icons, images or text; where it matches shntool's output it
 does so by reimplementing the same behavior. VST® is a registered trademark
-of Steinberg Media Technologies GmbH. setlist.fm, phish.net, the Internet
+of Steinberg Media Technologies GmbH. REAPER, setlist.fm, phish.net, the Internet
 Archive and the cloud storage services named here are trademarks of their
-owners and are named only to say what TaperTools works with.
+owners and are named only to say what TaperTools works with or owes its
+ideas to.
