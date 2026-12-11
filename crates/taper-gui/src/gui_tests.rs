@@ -1368,10 +1368,8 @@ fn docs_set_break_pictures() {
     h.set_size(egui::vec2(1360.0, 768.0));
     open_in_editor(&mut h, &f);
     let s = h.state_mut();
-    s.editor.marks = marks(
-        &songs,
-        &["Lantern Road", "Cold Creek", "Paper Moon", "", "Harbor Lights", "Old Mill Waltz", "Ferryman"],
-    );
+    s.editor.marks =
+        marks(&songs, &["Lantern Road", "Cold Creek", "Paper Moon", "", "Harbor Lights", "Old Mill Waltz", "Ferryman"]);
     s.show.artist = "The Hollow Pines".into();
     s.show.date = "2026-11-04".into();
     s.show.venue = "Granary Hall".into();

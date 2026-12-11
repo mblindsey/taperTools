@@ -105,11 +105,8 @@ impl App {
     /// Fill in each part's folder name that hasn't been typed over.
     pub(crate) fn refresh_folder_names(&mut self) {
         let Some(form) = &self.divide else { return };
-        let names: Vec<Option<String>> = form
-            .parts
-            .iter()
-            .map(|p| (!p.folder_typed).then(|| self.suggest_folder(&p.band, &p.date)))
-            .collect();
+        let names: Vec<Option<String>> =
+            form.parts.iter().map(|p| (!p.folder_typed).then(|| self.suggest_folder(&p.band, &p.date))).collect();
         if let Some(form) = &mut self.divide {
             for (p, n) in form.parts.iter_mut().zip(names) {
                 if let Some(n) = n {
@@ -210,8 +207,7 @@ impl App {
                 ui.strong("Split the recording at").help("editor.split_into_shows");
                 let marks = &self.editor.marks;
                 egui::ScrollArea::vertical().id_salt("divide-at").max_height(120.0).show(ui, |ui| {
-                    for i in 1..marks.len() {
-                        let m = &marks[i];
+                    for (i, m) in marks.iter().enumerate().skip(1) {
                         let mut text = format!("split {:02} at {}", i + 1, clock(m.frame, rate));
                         if !m.title.trim().is_empty() {
                             text += &format!(" ({})", m.title.trim());

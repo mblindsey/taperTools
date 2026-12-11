@@ -121,8 +121,10 @@ pub fn part_project(project: &Project, span: (u64, Option<u64>), part: &Part, fi
     p.base = Some(part.folder.clone());
     p.files = files.clone();
     p.arrange = if files.len() > 1 { project::Arrange::Separate } else { project::Arrange::Auto };
-    p.recording =
-        Recording { layout: files.into_iter().map(|f| vec![f]).collect(), channels: project.recording.channels.clone() };
+    p.recording = Recording {
+        layout: files.into_iter().map(|f| vec![f]).collect(),
+        channels: project.recording.channels.clone(),
+    };
     p.splits = splits;
     p.trim = Default::default();
     p.show = part.show(&project.show);
@@ -310,10 +312,16 @@ mod tests {
         ];
         let parts = [part(dir.path(), "op2026-11-04", "The Openers"), part(dir.path(), "hl2026-11-04", "Headliner")];
         let mut phases = Vec::new();
-        let written = divide(&p, &[2], &parts, |_| {}, |ph, _, _| {
-            phases.push(ph);
-            Ok(())
-        })
+        let written = divide(
+            &p,
+            &[2],
+            &parts,
+            |_| {},
+            |ph, _, _| {
+                phases.push(ph);
+                Ok(())
+            },
+        )
         .unwrap();
         assert_eq!(written.len(), 2);
         let opener = dir.path().join("op2026-11-04/op2026-11-04.wav");
@@ -335,7 +343,10 @@ mod tests {
         // The headliner's: the changeover gone, its own set break kept.
         let hl = Project::open(&written[1]).unwrap();
         let marks = hl.marks();
-        assert_eq!(marks.iter().map(|m| (m.frame, m.cut_from)).collect::<Vec<_>>(), [(0, None), (20_000, Some(15_000))]);
+        assert_eq!(
+            marks.iter().map(|m| (m.frame, m.cut_from)).collect::<Vec<_>>(),
+            [(0, None), (20_000, Some(15_000))]
+        );
         assert_eq!(marks[0].title, "Headliner song 1");
         assert_eq!(hl.show.setlist, "Headliner song 1", "the same band keeps it");
         assert!(written[1].file_name().unwrap().to_string_lossy().contains("Headliner"));

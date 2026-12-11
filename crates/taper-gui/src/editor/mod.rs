@@ -34,12 +34,12 @@ use std::sync::mpsc::{channel, Receiver};
 
 use super::*;
 use clipscan::ClipJob;
+pub(crate) use divide::{DivideForm, Divided};
 use eframe::egui::{Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, Vec2};
 use levels::LevelJob;
 use meter::{Meter, CLIP_RED};
 use peaks::PeakJob;
 use player::Player;
-pub(crate) use divide::{DivideForm, Divided};
 pub use prefs::Prefs;
 use source::SeekSource;
 use taper_core::cue::{self, CueSheet, CueTrack};
@@ -794,8 +794,7 @@ impl EditorState {
             return;
         }
         if self.cuts().iter().any(|&(_, a, b)| frame >= a && frame <= b) {
-            self.message =
-                "That's in a set break that's cut out: put it back first (double-click its bracket).".into();
+            self.message = "That's in a set break that's cut out: put it back first (double-click its bracket).".into();
             return;
         }
         self.checkpoint();
@@ -2330,7 +2329,9 @@ impl App {
                                 ui.weak("cut");
                                 ui.weak("");
                                 ui.label(egui::RichText::new(clock(c, rate)).monospace().weak());
-                                ui.label(egui::RichText::new(clock(m.frame.saturating_sub(c), rate)).monospace().weak());
+                                ui.label(
+                                    egui::RichText::new(clock(m.frame.saturating_sub(c), rate)).monospace().weak(),
+                                );
                                 ui.weak("set break, cut out (not rendered)").help("editor.cut_set_break");
                                 if ui
                                     .small_button("Put back")
@@ -3533,12 +3534,10 @@ mod tests {
         // The playhead in 25-35 s: that track is cut out.
         ed.seek(30 * s);
         ed.cut_or_restore_at_playhead();
-        assert_eq!(ed.marks.iter().map(|m| (m.frame, m.cut_from)).collect::<Vec<_>>(), [
-            (0, None),
-            (10 * s, None),
-            (35 * s, Some(25 * s)),
-            (50 * s, None)
-        ]);
+        assert_eq!(
+            ed.marks.iter().map(|m| (m.frame, m.cut_from)).collect::<Vec<_>>(),
+            [(0, None), (10 * s, None), (35 * s, Some(25 * s)), (50 * s, None)]
+        );
         assert!(ed.message.contains("set break"), "{}", ed.message);
         // Track 2 ends where the set break starts.
         let planned = ed.planned_tracks();
@@ -3563,13 +3562,10 @@ mod tests {
         // B in the set break puts it back, as a track.
         ed.seek(30 * s);
         ed.cut_or_restore_at_playhead();
-        assert_eq!(ed.marks.iter().map(|m| (m.frame, m.cut_from)).collect::<Vec<_>>(), [
-            (0, None),
-            (10 * s, None),
-            (24 * s, None),
-            (35 * s, None),
-            (50 * s, None)
-        ]);
+        assert_eq!(
+            ed.marks.iter().map(|m| (m.frame, m.cut_from)).collect::<Vec<_>>(),
+            [(0, None), (10 * s, None), (24 * s, None), (35 * s, None), (50 * s, None)]
+        );
         ed.undo();
         assert_eq!(ed.marks[2].cut_from, Some(24 * s));
         // Deleting the split after it gives the set break back to the track before.

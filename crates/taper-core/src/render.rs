@@ -417,7 +417,11 @@ pub fn copy_pieces(
     }
     let first = files.first().ok_or_else(|| Error::msg("nothing to copy"))?;
     let out = crate::audio::open(first)?.format();
-    let spec = OutputSpec { format: crate::format::OutputFormat::Wav, keep_meta: crate::bwf::KeepMeta::All, ..Default::default() };
+    let spec = OutputSpec {
+        format: crate::format::OutputFormat::Wav,
+        keep_meta: crate::bwf::KeepMeta::All,
+        ..Default::default()
+    };
     let source = RecorderMeta::read_joined(files).ok().flatten();
     let meta = |i: usize, same_audio: bool| {
         source.as_ref().map(|m| {
