@@ -504,8 +504,9 @@ pub struct Recording {
 
 /// Recordings of the band's show on `date` already on archive.org: in the
 /// band's LMA collection when `collection` is given, else in the Taper's
-/// Section (or on their way there, in Community Audio with the subject
-/// `taperssection`). The LMA's curators remove duplicates of a recording.
+/// Section or anywhere in Community Audio (on its way there with the
+/// subject `taperssection`, or uploaded without it, which the LMA's admins
+/// may still move). The LMA's curators remove duplicates of a recording.
 pub fn recordings_of(collection: Option<&str>, band: &str, date: ShowDate) -> Result<Vec<Recording>> {
     let q = match collection {
         Some(c) => {
@@ -517,7 +518,8 @@ pub fn recordings_of(collection: Option<&str>, band: &str, date: ShowDate) -> Re
         None => {
             let phrase: String = band.chars().filter(|c| !matches!(c, '"' | '\\')).collect();
             format!(
-                "(collection:taperssection OR subject:taperssection) AND date:{} AND creator:(\"{phrase}\")",
+                "(collection:taperssection OR subject:taperssection OR collection:opensource_audio) AND date:{} AND \
+                 creator:(\"{phrase}\")",
                 date.long()
             )
         }

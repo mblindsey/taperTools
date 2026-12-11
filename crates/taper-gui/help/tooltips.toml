@@ -995,9 +995,10 @@ tip = "Upload the folder to archive.org, with the show's details from Show info:
 doc = "upload.md#live-music-archive"
 
 [upload.destination]
-tip = """Live Music Archive: the band's own LMA collection (the band gave the archive permission).
-Taper's Section: for taper-friendly bands with no LMA collection. It goes up to Community Audio tagged taperssection,
-and the LMA's admins move it into the Taper's Section."""
+tip = """Where the show goes, from the band's look-up on the Live Music Archive (not a choice).
+Live Music Archive: the band has an LMA collection (it gave the archive permission), and its policy notes apply.
+Taper's Section: the band has none. It goes up to Community Audio tagged taperssection, and the LMA's admins move it
+into the Taper's Section."""
 doc = "upload.md#tapers-section"
 
 [upload.keys]
@@ -1014,7 +1015,7 @@ tip = "Remove the saved archive.org keys from the system keychain and clear them
 doc = "upload.md#archive-keys"
 
 [upload.band]
-tip = "Look the band up on the Live Music Archive. LMA uploads need the band's LMA collection (the band gave the archive permission) and show its policy notes; Taper's Section uploads need the band to have none. Also finds the band's usual abbreviation."
+tip = "Look the band up on the Live Music Archive again (TaperTools does it by itself once the band is filled in). A band with an LMA collection goes there, under its policy notes; one without goes to the Taper's Section. Also finds the band's usual abbreviation."
 doc = "upload.md#band-collection"
 
 [upload.collection]
@@ -1042,8 +1043,9 @@ doc = "upload.md#same-show"
 
 [upload.update_details]
 tip = """Fixes an uploaded item's details on archive.org (title, date, venue, source, lineage, taper, setlist, notes)
-to match Show info. Only what differs is changed; the identifier and collection stay as they are. The same checks
-and confirmations as an upload apply."""
+to match Show info. Only what differs is changed; the identifier and collection stay as they are. A Taper's Section
+item missing the subject taperssection gets it added, so the LMA's admins can move it. The same checks and
+confirmations as an upload apply."""
 doc = "upload.md#update-details"
 
 [upload.check]
@@ -1071,8 +1073,21 @@ tip = "The band's permission and limits, from the Rights section of its LMA coll
 doc = "upload.md#policy-notes"
 
 [upload.policy_url]
-tip = "A link to the band's taping and sharing policy (its site, or a post saying so). The Taper's Section only takes taper-friendly bands; the link goes in the item's notes for the LMA's admins."
+tip = "A link to the band's taping and sharing policy (its site, or a post saying so). Optional. The Taper's Section only takes taper-friendly bands; the link goes in the item's notes for the LMA's admins."
 doc = "upload.md#tapers-section"
+
+[upload.subjects]
+tip = """More subjects (tags) for the item, separated by semicolons as on archive.org's form: Team Kansasouri; bluegrass.
+They go after the subject TaperTools always sends: taperssection (Taper's Section) or Live concert (LMA). Kept for
+the next show."""
+doc = "upload.md#identifier"
+
+[upload.web_uploader]
+tip = """Taper's Section only: opens archive.org's own uploader in your browser (the green Upload Files button the
+archive's guide uses) with the identifier, title, creator, date, subjects and the show's details filled in, for
+uploading without S3 keys. Drop the folder's files on the page and click Upload and Create Your Item. A long info
+file is copied to the clipboard to paste into Description."""
+doc = "upload.md#web-uploader"
 
 [upload.lma_run]
 tip = "Check the identifier is free, then upload each file. The item appears on archive.org once it has been processed, which can take minutes to hours. Stop halts it; files already sent stay."

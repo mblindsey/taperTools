@@ -41,6 +41,53 @@
 - The log names each checksum file as it's checked and ends each with a
   summary line.
 
+### Fixed: uploads to the Taper's Section
+Checked step by step against the archive's guide, "Uploading to Taper's
+Section" (`tsupload.pdf` in archive.org's `lmaupload` item).
+- The description is the whole info file, which is too long to send in
+  the headers that go with each file: archive.org could refuse the
+  upload outright. Long details (the description, and long notes) are now
+  written to the item with archive.org's Metadata Write API once the
+  files are in, trying again for about ten minutes while archive.org
+  makes the item. If it still can't, the upload stands and the log says
+  to click **Update details on archive.org** later.
+- The info file used as the description is the one named after the show
+  folder, as Render writes it, not just the first `.txt` (which could be
+  a checksum or fingerprint list).
+- The guide calls tagging essential: tracks missing the artist, title,
+  date or venue tag get a reminder, for the LMA too.
+- An item that went up without the `taperssection` subject can't be moved
+  by the LMA's admins: **Update details on archive.org** now adds it,
+  keeping the item's other subjects.
+- Matched against an item uploaded by hand through archive.org's own
+  uploader: the Taper's Section's only subject is now `taperssection`
+  (no `Live concert`), and its identifier must be etree style, the band's
+  abbreviation then the show date (`wgb2026-12-09`), as the guide asks:
+  it can't change later.
+- **Upload to** is no longer a choice: TaperTools looks the band up on
+  the LMA by itself once Show info has it, and a band with an LMA
+  collection goes there (under its policy notes) while one without goes
+  to the Taper's Section. An uploader who didn't know the band has an LMA
+  collection can't send its show to Community Audio by mistake, and a
+  show the band keeps off the LMA doesn't fall back to the Taper's
+  Section. Only the collection's existence counts for the Taper's
+  Section, not the notes in it, and its taping policy link is now
+  optional (the uploader still confirms the band is taper-friendly).
+- Other recordings of the show are now also looked for anywhere in
+  Community Audio under the band's name, so one uploaded without the
+  `taperssection` subject isn't uploaded again.
+- New: **More subjects** on the Upload tab adds your own subjects
+  (topics), separated by semicolons as on archive.org's form (`Team
+  Kansasouri; bluegrass`), to LMA and Taper's Section uploads alike, and
+  is kept for the next show.
+- New: **Open archive.org's uploader** (Taper's Section only) opens
+  archive.org's own web uploader, the way the guide uploads, with the
+  identifier, title, creator, date, subjects and details filled in, so a
+  show can go up without S3 keys. A long info file is copied to the
+  clipboard to paste into Description.
+- The log and the user guide say where to write (`LMA@archive.org`) to
+  have earlier Community Audio uploads moved, or with questions.
+
 ## 0.1.15
 
 Print case inserts and J-cards for CDs, DVDs, cassettes and DATs as a
