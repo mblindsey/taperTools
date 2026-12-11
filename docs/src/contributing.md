@@ -48,6 +48,16 @@ doesn't exist, or if the code uses a tooltip name missing from
 [mdBook](https://rust-lang.github.io/mdBook/) and run
 `mdbook serve docs --open`.
 
+## Code and pictures from elsewhere {#provenance}
+
+Write the guide and tooltips in your own words, even when an archive.org,
+etree or band page says it well: link to it instead of copying it. The same
+goes for code, pictures and test files: anything taken or translated from
+another project needs its source, version and license named in a comment
+and in `THIRD_PARTY_NOTICES.md`, with its copyright notice kept, and its
+license must fit TaperTools' GPL-3.0-or-later. This applies whether a person
+or an AI assistant wrote the change.
+
 ## Making screenshots {#screenshots}
 
 The guide's pictures are screenshots of the real app. A few environment

@@ -32,6 +32,8 @@ impl Biquad {
 
 /// The two K-weighting stages for a sample rate (the BS.1770 filters,
 /// derived from their analog prototypes as libebur128 does, so any rate works).
+/// The analog prototypes' constants below are libebur128's (© 2011 Jan
+/// Kokemüller, MIT; see THIRD_PARTY_NOTICES.md and licenses/libebur128.txt).
 fn k_weighting(rate: u32) -> [Biquad; 2] {
     let rate = rate as f64;
     let pi = std::f64::consts::PI;

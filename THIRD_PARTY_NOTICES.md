@@ -23,12 +23,16 @@ generated from `Cargo.lock` with `cargo about`; see
 | libvorbis with aoTuV tuning (built by `aotuv_lancer_vorbis_sys`) | © 2003-2021 Aoyumi, © 2002-2020 Xiph.org Foundation | BSD-3-Clause | [licenses/libvorbis-aoTuV.txt](licenses/libvorbis-aoTuV.txt) |
 | libopus (built by `opusic-sys`) | © 2001-2023 Xiph.Org, Skype Limited, Octasic, Jean-Marc Valin, Timothy B. Terriberry, CSIRO, Gregory Maxwell, Mark Borgerding, Erik de Castro Lopo, Mozilla, Amazon | BSD-3-Clause, with the Opus patent grants described in that file | [licenses/libopus.txt](licenses/libopus.txt) |
 | LAME MP3 encoder (built by `mp3lame-sys`) | © the LAME project authors | LGPL-2.0-or-later | [licenses/LAME-LGPL-2.0.txt](licenses/LAME-LGPL-2.0.txt) |
-| libdbus 1.14 (Linux desktop app only, built by `libdbus-sys` for the system keychain) | © Red Hat, Inc. and the D-Bus authors | AFL-2.1 or GPL-2.0-or-later; used here under GPL-2.0-or-later | [LICENSE](LICENSE) |
+| libdbus 1.14 (Linux desktop app only, built by `libdbus-sys` for the system keychain) | © Red Hat, Inc. and the D-Bus authors | AFL-2.1 or GPL-2.0-or-later; used here under GPL-2.0-or-later | [LICENSE](LICENSE) (the GPL branch TaperTools uses, taken as GPL-3.0-or-later) |
 
-LAME is linked statically. The LGPL's relinking requirement is met because
-the complete source of TaperTools, which builds LAME from source, is
-available under the GPL at the address above; you can change LAME and rebuild
-with `cargo build --release`.
+LAME is linked statically. Two sections of its license (the GNU Library
+General Public License, version 2) cover this. Section 3 lets a copy of the
+library be used under the ordinary GNU GPL instead, which TaperTools does:
+the programs are GPL-3.0-or-later, and their complete source, including the
+LAME source they are built from, is available at the address above. And
+section 6(a) asks that a user can change the library and relink the
+program: with that source you can change LAME and rebuild with
+`cargo build --release`.
 
 ## CD burning
 
@@ -47,6 +51,7 @@ Apache-2.0); neither is shipped with TaperTools.
 | Code | Copyright | License | Text |
 | --- | --- | --- | --- |
 | Audacity's `InterpolateAudio.cpp` (the Repair effect), ported to Rust in `crates/taper-core/src/repair.rs` | © Dominic Mazzoni and the Audacity authors | GPL-2.0-or-later; used here under GPL-3.0-or-later | [LICENSE](LICENSE) |
+| libebur128's K-weighting filter constants (the BS.1770 analog prototypes), used in `crates/taper-core/src/dsp.rs` for loudness and ReplayGain | © 2011 Jan Kokemüller | MIT | [licenses/libebur128.txt](licenses/libebur128.txt) |
 
 TaperTools fills in clicks and a rip's problem sectors (`taper repair`,
 Repair clicks and Repair problem spots) with Audacity's least squares
@@ -60,9 +65,9 @@ a repair gives the same file on every system.
 | --- | --- | --- | --- |
 | `ape-decoder` (OMBS.IO) | Reads Monkey's Audio (.ape) | MIT OR Apache-2.0 | Its authors state it is based on the Monkey's Audio SDK by Matthew T. Ashland, which is BSD-3-Clause. That notice is in [licenses/MonkeysAudio-BSD-3-Clause.txt](licenses/MonkeysAudio-BSD-3-Clause.txt). |
 | `oxideav-ape` (Mark Karpeles) | Writes Monkey's Audio | MIT | A clean-room implementation, by its own description. |
-| `oxideav-shorten` (Mark Karpeles) | Writes Shorten (.shn) | MIT | A clean-room implementation from a written specification, by its own description. It contains no code from Tony Robinson's `shorten` program, whose license restricts commercial use. TaperTools reads Shorten, and makes and checks Shorten seek tables, with its own decoder (`crates/taper-core/src/shorten.rs`, GPL-3.0-or-later), which also contains no `shorten` code: its tables are checked against files `shorten` 3.6.1 made. |
+| `oxideav-shorten` (Mark Karpeles) | Writes Shorten (.shn) | MIT | A clean-room implementation from a written specification, by its own description. It contains no code from Tony Robinson's `shorten` program, whose license restricts commercial use. TaperTools reads Shorten, and makes and checks Shorten seek tables, with its own decoder (`crates/taper-core/src/shorten.rs`, GPL-3.0-or-later), which also contains no `shorten` code. Seek tables store `shorten`'s reader state, so the decoder keeps the same state and uses the file format's own names for the format's constants and those fields; its tables are checked against files `shorten` 3.6.1 made. |
 | `alac` (Edward Barnard) | Reads Apple Lossless (ALAC) | MIT OR Apache-2.0 | |
-| `alac-encoder` 0.3.0 (Linus Unnebäck), vendored in `crates/alac-encoder` | Writes Apple Lossless | Apache-2.0 OR MIT | A Rust port of Apple's ALAC encoder, which Apple published under the Apache License 2.0. TaperTools' copy has small changes, listed in its `VENDORED.md`; its license files are in that folder. |
+| `alac-encoder` 0.3.0 (Linus Unnebäck), vendored in `crates/alac-encoder` | Writes Apple Lossless | Apache-2.0 (the crate also offers MIT, but Apple's code it is derived from is Apache-2.0 only) | A Rust port (Copyright (c) 2019 Linus Unnebäck) of Apple's ALAC encoder, Copyright (c) 2011 Apple Inc., which Apple published under the Apache License 2.0. TaperTools' copy has small changes, listed in its `VENDORED.md` with Apple's notice; each changed file says so, and the license files are in that folder. |
 | `oxideav-tta` (Mark Karpeles) | Reads True Audio (.tta) | MIT | |
 | `lofty` | Tags | MIT OR Apache-2.0 | |
 | `zune-heic` (Caleb Etemesi) | Reads phones' HEIC photos, for Upload › Show photos | MIT OR Apache-2.0 OR Zlib | Its own HEIF reader and HEVC decoder, in Rust. JPEG, PNG and GIF photos are read and written with the `image` crate (MIT OR Apache-2.0). |
@@ -71,8 +76,12 @@ a repair gives the same file on every system.
 
 TaperTools hosts VST 3 effect plugins through the `vst3` crate (MIT OR
 Apache-2.0), whose bindings are generated from the headers of the Steinberg
-VST 3 SDK 3.8. Since version 3.8 the VST 3 SDK is published by Steinberg
-under the MIT license. TaperTools contains no VST 2 SDK code.
+VST 3 SDK 3.8.0 (the bindings report `VST 3.8.0`). Since version 3.8.0 the
+VST 3 SDK is published by Steinberg under the MIT license
+(<https://github.com/steinbergmedia/vst3sdk/blob/v3.8.0_build_66/LICENSE.txt>);
+versions 3.7.x and earlier were offered under GPL-3.0 or Steinberg's own
+license instead, and TaperTools uses none of them. TaperTools contains no
+VST 2 SDK code.
 
 VST® is a registered trademark of Steinberg Media Technologies GmbH.
 TaperTools uses the word only to say which plugin format it loads, and does
@@ -171,14 +180,39 @@ The pages in `crates/taper-core/tests/setlist_pages` are short excerpts of
 public show pages, cut down to the parts the readers need, and kept only so
 the readers can be tested offline. They belong to their sites.
 
+## Acknowledgments
+
+TaperTools follows a long line of programs made for tapers, traders and
+people who edit audio, and thanks their developers. Its relationship to
+them is one of three kinds:
+
+- **Inspiration:** xACT, Trader's Little Helper, CD Wave, Exact Audio Copy
+  (EAC) and X Lossless Decoder (XLD) inspired many of TaperTools' features
+  and workflows, and REAPER (Cockos Incorporated) inspired how the Editor
+  works.
+- **Compatibility:** TaperTools deliberately matches the output of shntool's
+  `len`, `hash` (`.st5` files) and `fix` (CD sector boundaries), which the
+  tests check byte for byte against shntool, and reads and writes the
+  formats traders share: `.md5`, `.ffp` and `.sfv` checksum files, cue
+  sheets, and plain-text info files. It does this by implementing the same
+  behavior, not by using these programs' code.
+- **Dependencies:** the third-party code and assets TaperTools actually
+  includes are the libraries, ports and fonts listed above, under their own
+  licenses.
+
+TaperTools is developed independently and contains no source code, icons,
+images or text from xACT, Trader's Little Helper, CD Wave, shntool, EAC,
+XLD or REAPER.
+
 ## Other names
 
-TaperTools is an independent project. It is not affiliated with or endorsed
-by the authors of xACT, Trader's Little Helper, CD Wave or shntool, by
-Steinberg, by the Internet Archive, by setlist.fm, phish.net or any band or
-fan site, or by Dropbox, Google or any other cloud storage provider. Their
-names are used only to say what TaperTools is compatible with or works
-alongside, and remain the property of their owners. TaperTools contains no
-code, icons, images or text from xACT, Trader's Little Helper or CD Wave.
-Where TaperTools matches shntool's output, it does so by reimplementing the
-same documented behavior; shntool (© Jason Jordan) is GPL-2.0-or-later.
+TaperTools is an independent project. It is not affiliated with, sponsored
+by or endorsed by the authors of xACT, Trader's Little Helper, CD Wave,
+shntool, Exact Audio Copy or X Lossless Decoder, by Cockos Incorporated
+(REAPER), by Steinberg, by the Internet Archive, by setlist.fm, phish.net or
+any band or fan site, or by Dropbox, Google or any other cloud storage
+provider. Their names are used only to say what TaperTools is compatible
+with, works alongside or was inspired by, and remain the property of their
+owners. Where TaperTools matches shntool's output, it does so by
+reimplementing the same documented behavior; shntool (© Jason Jordan) is
+GPL-2.0-or-later.

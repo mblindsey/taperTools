@@ -71,7 +71,8 @@ noting, every 100 blocks (about every 0.6 seconds of CD audio), where a player c
 up. Players such as foobar2000 use it to skip around long `.shn` files.
 
 `shorten` 3.x appends one to every file it makes, and so does TaperTools.
-The tables are byte for byte the ones `shorten` 3.6.1 writes. A table can
+The tables are byte for byte the ones `shorten` 3.6.1 writes, made by
+TaperTools' own code, not `shorten`'s. A table can
 also sit in a separate `.skt` file beside the `.shn`, which is how older
 circulations often carry them. Players that don't know about tables just
 ignore them, and they never change the audio or its checksums (`.st5`,

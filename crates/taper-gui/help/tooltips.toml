@@ -347,8 +347,9 @@ tip = "Delete this split, joining its track to the one before. Undo brings it ba
 doc = "editor.md#splits"
 
 [editor.split_set]
-tip = """The track's set. Grey is the setlist's. Pick one, or type another name under the list, and the rest of the
-track's old set moves with it, so one pick places a whole set. ↺ takes it from the setlist again."""
+tip = """The track's set. Grey is the setlist's (or a pick that matches it). Pick one, or type another name under the
+list, and the rest of the track's old set moves with it, so one pick places a whole set. A white set is your own
+pick: ↺ gives it back to the setlist."""
 doc = "editor.md#sets"
 
 [editor.hear_split]
@@ -821,7 +822,7 @@ tip = "Delete this plugin from the chain, with its settings."
 doc = "process.md#plugin-chain"
 
 [process.plugin_settings]
-tip = "The plugin's controls, as sliders, for plugins without a window of their own."
+tip = "The plugin's controls, as sliders. Shown only for a plugin without a window of its own, or whose window won't open."
 doc = "process.md#plugin-settings"
 
 [process.level]
@@ -1577,8 +1578,9 @@ tip = "One line per split, as the info file lists them, with each track's set an
 doc = "show-info.md#tracks"
 
 [show.track_set]
-tip = """The track's set, the same as in the Editor's split list. Grey is the setlist's. Pick one, or type another name
-under the list, and the rest of the track's old set moves with it. ↺ takes it from the setlist again."""
+tip = """The track's set, the same as in the Editor's split list. Grey is the setlist's (or a pick that matches it).
+Pick one, or type another name under the list, and the rest of the track's old set moves with it. A white set is
+your own pick: ↺ gives it back to the setlist."""
 doc = "show-info.md#tracks"
 
 [show.discs]

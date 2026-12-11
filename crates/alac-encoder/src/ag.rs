@@ -1,3 +1,8 @@
+// Derived from Apple's ALAC encoder, Copyright (c) 2011 Apple Inc., licensed
+// under the Apache License, Version 2.0 (see LICENSE-APACHE). Rust port
+// (alac-encoder 0.3.0) Copyright (c) 2019 Linus Unnebäck. Changed for
+// TaperTools: see VENDORED.md.
+
 //! Adaptive Golomb
 
 use core::cmp;

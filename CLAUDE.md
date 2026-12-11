@@ -47,6 +47,17 @@ byte parity.
 - Any new dependency must be compatible with `GPL-3.0-or-later` and pass
   `cargo deny check licenses` (`deny.toml`).
 
+## Code and assets from elsewhere
+Generated code is not presumed original. Never translate or paste code from
+another project (C to Rust included) without saying so: name its source,
+version and license in a comment and in THIRD_PARTY_NOTICES.md, keep its
+copyright and license notices, and check the license fits
+GPL-3.0-or-later; never use code whose license doesn't (such as
+`shorten`'s). When matching another program's behavior or file format,
+work from its documentation, file format and output, and record what the
+tests compare against. The same goes for icons, images, fonts, test data
+and text copied from websites.
+
 ## Tests
 See `TESTING.md`. Generate test audio (`crates/taper-cli/tests/support`);
 never commit recordings. A change that alters an encoder's or audio
