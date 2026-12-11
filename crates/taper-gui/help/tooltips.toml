@@ -822,7 +822,7 @@ tip = "Delete this plugin from the chain, with its settings."
 doc = "process.md#plugin-chain"
 
 [process.plugin_settings]
-tip = "The plugin's controls, as sliders, for plugins without a window of their own."
+tip = "The plugin's controls, as sliders. Shown only for a plugin without a window of its own, or whose window won't open."
 doc = "process.md#plugin-settings"
 
 [process.level]

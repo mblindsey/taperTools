@@ -224,9 +224,12 @@ the Editor plays, and is kept with the plugin (all its settings are saved
 when you close its window, and when you save the [project](projects.md)).
 The FX chain window can be moved outside TaperTools' window too.
 
-**Settings** under a plugin shows its controls as plain sliders, with
-**reset** to go back to the default, for plugins without a window of their
-own (or when you'd rather use sliders).
+A plugin without a window of its own has **Settings** instead: its
+controls as plain sliders, with **reset** to go back to the default.
+**Settings** also shows up if a plugin's window won't open (on Linux
+without X11, say), so it can still be set. A plugin that has a window
+doesn't show the sliders: they'd be the same controls as its window,
+without the layout its maker designed.
 
 Some formats differ a little:
 

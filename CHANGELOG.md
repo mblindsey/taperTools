@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Editor: a plugin with a window is set in its window
+The FX chain no longer lists **Settings** sliders under a plugin that has
+its own window: they were the same controls as the window, without its
+layout, and hard to match up with it. **Open plugin window** is the way
+to set it. Plugins without a window of their own still get the sliders,
+and so does a plugin whose window won't open.
+
 ### Upload: cloud folders found once each, Proton Drive added
 **Cloud folders found** no longer lists the same folder twice when it can
 be reached two ways (on a Mac, `~/OneDrive` is usually a link to
@@ -9,8 +16,8 @@ be reached two ways (on a Mac, `~/OneDrive` is usually a link to
 that an app installed but never signed in leaves behind, and finds Proton
 Drive's folder. Every sync app's folder now shows, whatever the
 service: on a Mac every folder in `~/Library/CloudStorage`, on Windows
-every sync folder apps have registered with Windows. When one service has two accounts, each button names its
-account, for example "OneDrive (Personal)" and "OneDrive (Contoso)".
+every sync folder apps have registered with Windows. When one service
+has two accounts, each button names its account, for example "OneDrive (Personal)" and "OneDrive (Contoso)".
 
 ### Show info and Editor: ↺ only where it changes a set
 A set you picked by hand that is the same as the one the setlist gives
