@@ -230,7 +230,8 @@ WAV, the parts a recorder split at the 2 GB limit, or a polywav), **Show
 info** (the details for the tags and the info file), **Editor** (listen,
 fix the sound, mark the songs), **Render** (write the finished tracks) and
 **Upload** (share them: the Live Music Archive or its Taper's Section, a
-copy to a NAS or a Dropbox / Google Drive / Box / OneDrive folder, or a
+copy to a NAS or a Dropbox / Google Drive / Box / OneDrive / iCloud Drive /
+Proton Drive folder, or a
 .torrent, with photos from the show added to the folder first: phones'
 HEIC photos become JPEGs, shrunk and without their GPS position). Nothing is written
 until you render, and your original files are never changed. **Save project**

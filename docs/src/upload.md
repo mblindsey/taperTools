@@ -7,8 +7,8 @@ folder, this tab shares it. You can:
   taper-friendly bands without an LMA collection, its Taper's Section,
   with the show's details from [Show info](show-info.md);
 - **copy it to another folder**: a NAS, a USB drive, or the folder that
-  Dropbox, Google Drive, Box or OneDrive keeps in sync, so that service's
-  app uploads it for you;
+  Dropbox, Google Drive, Box, OneDrive, iCloud Drive or Proton Drive keeps
+  in sync, so that service's app uploads it for you;
 - **make a .torrent** of it for a tracker such as etree's.
 
 Before any of these you can add **photos from the show** to the folder
@@ -490,14 +490,34 @@ is read back and checked against the original. If files with the same
 names are already there, the copy stops, unless you tick **Replace files
 already there**.
 
-### Dropbox, Google Drive, Box and OneDrive {#cloud-folders}
+### Dropbox, Google Drive, Box, OneDrive, iCloud Drive and Proton Drive {#cloud-folders}
 
-The desktop apps of Dropbox, Google Drive, Box, OneDrive and iCloud Drive
-keep a folder on your computer in sync with your account: anything copied
-in is uploaded by the app. TaperTools looks for those folders where the
-apps put them and shows a button for each one it finds. Click one, then
-**Copy the show folder**. Share the folder from the service's website once
-its app has finished uploading.
+The desktop apps of Dropbox, Google Drive, Box, OneDrive, iCloud Drive and
+Proton Drive keep a folder on your computer in sync with your account:
+anything copied in is uploaded by the app. TaperTools looks for those
+folders where the apps put them and shows a button for each one it finds
+(hover over a button to see its folder). Click one, then **Copy the show
+folder**. Share the folder from the service's website once its app has
+finished uploading.
+
+On a Mac, every sync app of today keeps its folder in
+`~/Library/CloudStorage`, so TaperTools shows a button for every folder
+there, whatever the service (pCloud, MEGA, Sync.com and others too), plus
+iCloud Drive. On Windows and Linux it looks in the usual places in your
+home folder.
+
+Each folder shows once, even when it can be reached two ways (on a Mac,
+`~/OneDrive` and `~/Dropbox` are usually links to the app's folder in
+`~/Library/CloudStorage`). Empty folders are left out: an app that was
+installed but never signed in, such as the OneDrive that comes with
+Microsoft 365, can leave one behind. When you have two accounts with the
+same service, each button names its account, for example **OneDrive
+(Personal)** and **OneDrive (Contoso)**.
+
+A folder is only uploaded while its app is running and signed in. If a
+button shows for a service you no longer use, its folder still holds
+files from when you did; copying there uploads nothing until you open
+that app again.
 
 No button for your service? Install its desktop app and sign in, or pick
 its folder with **Choose…**. TaperTools never asks for your password for

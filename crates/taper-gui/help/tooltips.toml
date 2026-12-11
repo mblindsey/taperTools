@@ -116,7 +116,7 @@ tip = "Choose the finished files' format, bit depth, sample rate and dither, and
 doc = "render.md#render-tab"
 
 [tab.upload]
-tip = "Share the finished show folder: upload it to the Live Music Archive, copy it to a NAS, a drive or your Dropbox / Google Drive / Box / OneDrive folder, or make a .torrent."
+tip = "Share the finished show folder: upload it to the Live Music Archive, copy it to a NAS, a drive or your Dropbox / Google Drive / Box / OneDrive / iCloud Drive / Proton Drive folder, or make a .torrent."
 doc = "upload.md#upload-tab"
 
 [tab.show]
@@ -1099,7 +1099,7 @@ tip = "Look at the folder's files again, after adding or removing some."
 doc = "upload.md#show-folder"
 
 [upload.copy]
-tip = "Copy the show folder to another folder, then check every copied file. Use it for a NAS or USB drive, or your Dropbox, Google Drive, Box or OneDrive folder, which that service's app then uploads."
+tip = "Copy the show folder to another folder, then check every copied file. Use it for a NAS or USB drive, or your Dropbox, Google Drive, Box, OneDrive, iCloud Drive or Proton Drive folder, which that service's app then uploads."
 doc = "upload.md#copy"
 
 [upload.dest]
@@ -1107,7 +1107,7 @@ tip = "The folder to copy into. The show folder is copied inside it, under its o
 doc = "upload.md#copy"
 
 [upload.cloud]
-tip = "Folders that Dropbox, Google Drive, Box, OneDrive or iCloud Drive keep in sync, found on this computer. Click one to copy there."
+tip = "Folders that Dropbox, Google Drive, Box, OneDrive, iCloud Drive or Proton Drive keep in sync, found on this computer (empty ones left out). Click one to copy there."
 doc = "upload.md#cloud-folders"
 
 [upload.overwrite]

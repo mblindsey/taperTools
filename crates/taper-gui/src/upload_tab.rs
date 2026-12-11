@@ -1,7 +1,7 @@
 //! The Upload tab, after Render: share the folder Render made. Upload it to
 //! archive.org (the Live Music Archive, or the Taper's Section for
 //! taper-friendly bands without an LMA collection), copy it to another folder (a NAS, a drive, or a
-//! Dropbox / Google Drive / Box / OneDrive folder, which their apps then
+//! Dropbox / Google Drive / Box / OneDrive / iCloud Drive / Proton Drive folder, which their apps then
 //! upload), or make a .torrent of it.
 //!
 //! The archive.org keys live in the system keychain (see `secrets`), never
@@ -108,7 +108,7 @@ impl App {
         help::heading(ui, "Upload", "tab.upload");
         ui.label(
             "Share the finished show folder. Upload it to archive.org (the Live Music Archive or the Taper's \
-             Section), copy it to another folder (a NAS, a USB drive, or your Dropbox, Google Drive, Box or OneDrive folder), or make a .torrent of it.",
+             Section), copy it to another folder (a NAS, a USB drive, or your Dropbox, Google Drive, Box, OneDrive, iCloud Drive or Proton Drive folder), or make a .torrent of it.",
         );
         let folder = self.upload_folder();
         ui.horizontal(|ui| {
@@ -1266,7 +1266,8 @@ impl App {
     fn copy_section(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         ui.label(
             "Copies the show folder into another folder and checks every file afterwards. Pick your Dropbox, Google \
-             Drive, Box or OneDrive folder and that service's app uploads it for you; or a NAS or drive.",
+             Drive, Box, OneDrive, iCloud Drive or Proton Drive folder and that service's app uploads it for you; or \
+             a NAS or drive.",
         );
         let clouds = self.upload.clouds.get_or_insert_with(upload::cloud_folders).clone();
         ui.horizontal_wrapped(|ui| {
@@ -1280,7 +1281,7 @@ impl App {
         });
         ui.horizontal_wrapped(|ui| {
             if clouds.is_empty() {
-                ui.weak("No Dropbox, Google Drive, Box, OneDrive or iCloud Drive folder found on this computer.")
+                ui.weak("No Dropbox, Google Drive, Box, OneDrive, iCloud Drive or Proton Drive folder found on this computer.")
                     .help("upload.cloud");
             } else {
                 ui.label("Cloud folders found:").help("upload.cloud");

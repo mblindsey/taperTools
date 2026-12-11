@@ -1,6 +1,7 @@
 //! Sharing a finished show folder: upload it to archive.org's Live Music
 //! Archive or its Taper's Section ([`lma`]), copy it to another folder (a NAS, a USB drive, or the folder a
-//! cloud service such as Dropbox, Google Drive, Box or OneDrive keeps in
+//! cloud service such as Dropbox, Google Drive, Box, OneDrive, iCloud Drive or
+//! Proton Drive keeps in
 //! sync, see [`cloud_folders`]), or make a `.torrent` of it
 //! ([`crate::torrent`]).
 //!
@@ -65,59 +66,143 @@ pub fn total_size(folder: &Path, files: &[PathBuf]) -> u64 {
 /// copied into it are uploaded by that app.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CloudFolder {
-    /// The service, e.g. "Dropbox" or "Google Drive".
+    /// The button's label: the service, e.g. "Dropbox" or "Google Drive",
+    /// followed by the account in brackets when the same service has more
+    /// than one folder ("OneDrive (Personal)", "OneDrive (Contoso)").
     pub service: String,
     /// The folder.
     pub path: PathBuf,
 }
 
 /// The cloud sync folders on this computer (Dropbox, Google Drive, Box,
-/// OneDrive, iCloud Drive), found where their apps put them by default.
+/// OneDrive, iCloud Drive, Proton Drive), found where their apps put them
+/// by default.
 pub fn cloud_folders() -> Vec<CloudFolder> {
-    let Some(home) = dirs::home_dir() else { return Vec::new() };
-    let mut found = Vec::new();
-    let mut add = |service: &str, path: PathBuf| {
-        if path.is_dir() && !found.iter().any(|f: &CloudFolder| f.path == path) {
-            found.push(CloudFolder { service: service.into(), path });
-        }
-    };
-    // macOS keeps the newer apps' folders under ~/Library/CloudStorage,
-    // named after the service and the account ("GoogleDrive-me@x.com").
-    if let Ok(entries) = std::fs::read_dir(home.join("Library/CloudStorage")) {
-        let mut names: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
-        names.sort();
-        for p in names {
-            let name = p.file_name().unwrap_or_default().to_string_lossy().to_string();
-            let service = cloud_service_of(&name);
-            if let Some(service) = service {
-                // Google Drive's files are inside "My Drive".
-                let inner = p.join("My Drive");
-                add(service, if inner.is_dir() { inner } else { p });
-            }
-        }
+    match dirs::home_dir() {
+        Some(home) => cloud_folders_in(&home, cfg!(windows)),
+        None => Vec::new(),
     }
-    add("Dropbox", home.join("Dropbox"));
-    add("Google Drive", home.join("Google Drive").join("My Drive"));
-    add("Google Drive", home.join("Google Drive"));
-    add("Google Drive", home.join("My Drive"));
-    add("Box", home.join("Box"));
-    add("Box", home.join("Box Sync"));
-    add("OneDrive", home.join("OneDrive"));
-    add("iCloud Drive", home.join("Library/Mobile Documents/com~apple~CloudDocs"));
-    if cfg!(windows) {
-        // Google Drive for desktop shows up as a drive letter, G: by default.
-        add("Google Drive", PathBuf::from(r"G:\My Drive"));
-    }
-    found
 }
 
-/// The service a `~/Library/CloudStorage` folder belongs to.
-fn cloud_service_of(name: &str) -> Option<&'static str> {
-    let lower = name.to_ascii_lowercase();
-    [("dropbox", "Dropbox"), ("googledrive", "Google Drive"), ("box", "Box"), ("onedrive", "OneDrive")]
-        .into_iter()
-        .find(|(prefix, _)| lower.starts_with(prefix))
-        .map(|(_, service)| service)
+/// [`cloud_folders`] for the home folder `home`.
+///
+/// The same folder is often reachable two ways: on macOS, `~/OneDrive` or
+/// `~/Dropbox` is usually a link to the app's folder under
+/// `~/Library/CloudStorage`. Folders are compared with their links
+/// resolved, so each shows once. Empty folders are left out: they are what
+/// an app leaves behind when it was installed (OneDrive comes with
+/// Microsoft 365) but never signed in, or was signed out, and copying
+/// into one uploads nothing.
+fn cloud_folders_in(home: &Path, windows: bool) -> Vec<CloudFolder> {
+    // (service, account, folder), and each folder with links resolved.
+    let mut found: Vec<(String, Option<String>, PathBuf)> = Vec::new();
+    let mut seen: Vec<PathBuf> = Vec::new();
+    let mut add = |service: String, account: Option<String>, path: PathBuf| {
+        let Ok(real) = std::fs::canonicalize(&path) else { return };
+        if real.is_dir() && !is_empty_dir(&real) && !seen.contains(&real) {
+            seen.push(real);
+            found.push((service, account, path));
+        }
+    };
+    // macOS keeps every current sync app's folder under
+    // ~/Library/CloudStorage (apps using Apple's File Provider must), named
+    // after the app and the account ("GoogleDrive-me@x.com",
+    // "OneDrive-Personal", "ProtonDrive-me@proton.me-folder"), so every
+    // folder there is listed, whatever the service.
+    for p in sorted_entries(&home.join("Library/CloudStorage")) {
+        let name = p.file_name().unwrap_or_default().to_string_lossy().to_string();
+        if name.starts_with('.') {
+            continue;
+        }
+        let (service, account) = cloud_service_of(&name);
+        // Google Drive's files are inside "My Drive", Proton Drive's
+        // inside "My files" on some versions.
+        let inner = ["My Drive", "My files"].iter().map(|d| p.join(d)).find(|d| d.is_dir());
+        add(service, account, inner.unwrap_or(p));
+    }
+    add("Dropbox".into(), None, home.join("Dropbox"));
+    add("Google Drive".into(), None, home.join("Google Drive").join("My Drive"));
+    add("Google Drive".into(), None, home.join("Google Drive"));
+    add("Google Drive".into(), None, home.join("My Drive"));
+    add("Box".into(), None, home.join("Box"));
+    add("Box".into(), None, home.join("Box Sync"));
+    // OneDrive: "OneDrive" for a personal account, "OneDrive - <company>"
+    // for a work or school one.
+    for p in sorted_entries(home) {
+        let name = p.file_name().unwrap_or_default().to_string_lossy().to_string();
+        if name == "OneDrive" {
+            add("OneDrive".into(), None, p);
+        } else if let Some(company) = name.strip_prefix("OneDrive - ") {
+            add("OneDrive".into(), Some(company.trim().to_string()), p);
+        }
+    }
+    add("iCloud Drive".into(), None, home.join("Library/Mobile Documents/com~apple~CloudDocs"));
+    // Proton Drive for Windows: ~/Proton Drive/<account>/My files.
+    for account in sorted_entries(&home.join("Proton Drive")) {
+        let name = account.file_name().unwrap_or_default().to_string_lossy().to_string();
+        add("Proton Drive".into(), Some(name), account.join("My files"));
+    }
+    if windows {
+        // Google Drive for desktop shows up as a drive letter, G: by default.
+        add("Google Drive".into(), None, PathBuf::from(r"G:\My Drive"));
+    }
+    label_cloud_folders(found)
+}
+
+/// Button labels: just the service, unless it has more than one folder,
+/// where each also names its account (or its folder, when the account
+/// isn't known) so the buttons can be told apart.
+fn label_cloud_folders(found: Vec<(String, Option<String>, PathBuf)>) -> Vec<CloudFolder> {
+    let count = |s: &str| found.iter().filter(|f| f.0 == s).count();
+    found
+        .iter()
+        .map(|(service, account, path)| {
+            let service = if count(service) > 1 {
+                let which = account
+                    .clone()
+                    .unwrap_or_else(|| path.file_name().unwrap_or_default().to_string_lossy().to_string());
+                format!("{service} ({which})")
+            } else {
+                service.to_string()
+            };
+            CloudFolder { service, path: path.clone() }
+        })
+        .collect()
+}
+
+/// The entries of `dir`, sorted; none when it can't be read.
+fn sorted_entries(dir: &Path) -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> =
+        std::fs::read_dir(dir).map(|e| e.flatten().map(|e| e.path()).collect()).unwrap_or_default();
+    v.sort();
+    v
+}
+
+/// True for a folder holding nothing but hidden files such as `.DS_Store`.
+fn is_empty_dir(dir: &Path) -> bool {
+    std::fs::read_dir(dir)
+        .map(|mut e| !e.any(|e| e.is_ok_and(|e| !e.file_name().to_string_lossy().starts_with('.'))))
+        .unwrap_or(true)
+}
+
+/// The service a `~/Library/CloudStorage` folder belongs to, and the
+/// account its name carries. macOS names these folders `<app>-<account>`
+/// ("OneDrive-Personal", "GoogleDrive-me@x.com"); any app's folder is
+/// taken, so new services need no change here. Only a few names are
+/// respelled for the button ("GoogleDrive" becomes "Google Drive").
+fn cloud_service_of(name: &str) -> (String, Option<String>) {
+    let (app, rest) = name.split_once('-').unwrap_or((name, ""));
+    // Proton Drive adds "-folder" after the account.
+    let rest = rest.strip_suffix("-folder").unwrap_or(rest).trim();
+    let service = match app {
+        "GoogleDrive" => "Google Drive",
+        "ProtonDrive" => "Proton Drive",
+        "pCloudDrive" => "pCloud Drive",
+        app => app,
+    };
+    // Box names its folder "Box-Box": that's no account.
+    let account = (!rest.is_empty() && rest != app).then(|| rest.to_string());
+    (service.to_string(), account)
 }
 
 /// Copy the show folder `folder` into `dest`, as `dest/<folder's name>`, and
@@ -322,10 +407,64 @@ mod tests {
 
     #[test]
     fn names_cloud_services() {
-        assert_eq!(cloud_service_of("GoogleDrive-me@example.com"), Some("Google Drive"));
-        assert_eq!(cloud_service_of("Dropbox"), Some("Dropbox"));
-        assert_eq!(cloud_service_of("Box-Box"), Some("Box"));
-        assert_eq!(cloud_service_of("OneDrive-Personal"), Some("OneDrive"));
-        assert_eq!(cloud_service_of("Other"), None);
+        let of = |n: &str| {
+            let (s, a) = cloud_service_of(n);
+            (s, a.unwrap_or_default())
+        };
+        let pair = |s: &str, a: &str| (s.to_string(), a.to_string());
+        assert_eq!(of("GoogleDrive-me@example.com"), pair("Google Drive", "me@example.com"));
+        assert_eq!(of("Dropbox"), pair("Dropbox", ""));
+        assert_eq!(of("Box-Box"), pair("Box", ""));
+        assert_eq!(of("OneDrive-Personal"), pair("OneDrive", "Personal"));
+        assert_eq!(of("ProtonDrive-me@proton.me-folder"), pair("Proton Drive", "me@proton.me"));
+        // A service TaperTools has never heard of still shows, by its app's name.
+        assert_eq!(of("MEGA-me@example.com"), pair("MEGA", "me@example.com"));
+    }
+
+    fn mkfile(path: &Path) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, b"x").unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn finds_each_cloud_folder_once_and_skips_empty_ones() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = std::fs::canonicalize(tmp.path()).unwrap();
+        let cs = home.join("Library/CloudStorage");
+        mkfile(&cs.join("OneDrive-Personal/notes.txt"));
+        // ~/OneDrive is a link to the CloudStorage folder, as the app makes it.
+        std::os::unix::fs::symlink(cs.join("OneDrive-Personal"), home.join("OneDrive")).unwrap();
+        mkfile(&cs.join("ProtonDrive-me@proton.me-folder/show.flac"));
+        mkfile(&home.join("Library/Mobile Documents/com~apple~CloudDocs/a.txt"));
+        // Left behind by an app never signed in: only hidden files.
+        mkfile(&home.join("Dropbox/.DS_Store"));
+        std::fs::create_dir_all(home.join("Box")).unwrap();
+        let found = cloud_folders_in(&home, false);
+        let labels: Vec<&str> = found.iter().map(|f| f.service.as_str()).collect();
+        assert_eq!(labels, ["OneDrive", "Proton Drive", "iCloud Drive"]);
+        assert_eq!(found[0].path, cs.join("OneDrive-Personal"));
+    }
+
+    #[test]
+    fn names_the_account_when_a_service_has_two_folders() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = std::fs::canonicalize(tmp.path()).unwrap();
+        mkfile(&home.join("Library/CloudStorage/GoogleDrive-a@example.com/My Drive/x"));
+        mkfile(&home.join("Library/CloudStorage/GoogleDrive-b@example.com/My Drive/x"));
+        mkfile(&home.join("OneDrive/x"));
+        mkfile(&home.join("OneDrive - Contoso/x"));
+        mkfile(&home.join("Proton Drive/me@proton.me/My files/x"));
+        let labels: Vec<String> = cloud_folders_in(&home, false).into_iter().map(|f| f.service).collect();
+        assert_eq!(
+            labels,
+            [
+                "Google Drive (a@example.com)",
+                "Google Drive (b@example.com)",
+                "OneDrive (OneDrive)",
+                "OneDrive (Contoso)",
+                "Proton Drive",
+            ]
+        );
     }
 }

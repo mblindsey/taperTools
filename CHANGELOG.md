@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Upload: cloud folders found once each, Proton Drive added
+**Cloud folders found** no longer lists the same folder twice when it can
+be reached two ways (on a Mac, `~/OneDrive` is usually a link to
+`~/Library/CloudStorage/OneDrive-Personal`), leaves out empty folders
+that an app installed but never signed in leaves behind, and finds Proton
+Drive's folder. On a Mac every sync app's folder in
+`~/Library/CloudStorage` now shows, whatever the service. When one service has two accounts, each button names its
+account, for example "OneDrive (Personal)" and "OneDrive (Contoso)".
+
 ### Show info and Editor: ↺ only where it changes a set
 A set you picked by hand that is the same as the one the setlist gives
 (for example, the rest of Set 1 after picking Soundcheck for the first

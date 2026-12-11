@@ -20,7 +20,8 @@ set of tracks. The tabs run left to right in that order:
    info file.
 5. **[Upload](upload.md)**: share the finished folder. Upload it to the
    Live Music Archive or its Taper's Section, copy it to a NAS or your
-   Dropbox / Google Drive / Box / OneDrive folder, or make a .torrent.
+   Dropbox / Google Drive / Box / OneDrive / iCloud Drive / Proton Drive
+   folder, or make a .torrent.
 
 Last comes **[Tools](tools.md)**, with quick one-off jobs that aren't part
 of a show's path, such as making MP3s from FLACs you made earlier, checking
