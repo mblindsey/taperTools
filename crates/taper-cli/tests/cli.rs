@@ -718,6 +718,40 @@ fn render_trims_the_head_and_tail() {
     assert!(!ok && out.contains("before the start of the show"), "{out}");
 }
 
+/// `taper render --cut FROM-TO` cuts out a set break: the track before
+/// ends at FROM, the next starts at TO, and nothing between is written.
+#[test]
+fn render_cuts_out_a_set_break() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = dir.path().join("cfg");
+    let d = dir.path();
+    write_cd_wav(&d.join("show.wav"), 176400 * 8, 3);
+    let args = ["render", "show.wav", "--at", "0:02", "--cut", "0:04-0:06", "-f", "wav", "-d", "out", "-n", "{track}"];
+    let (ok, out) = taper_env(&[&args[..], &["--dry-run"]].concat(), d, &cfg);
+    assert!(ok, "{out}");
+    assert!(out.contains("cut out:   a set break, 0:04.00 to 0:06.00"), "{out}");
+    assert!(out.contains("0:02.00    0:02.00  02.wav"), "{out}");
+    assert!(out.contains("0:06.00    0:02.00  03.wav"), "{out}");
+    let (ok, out) = taper_env(&args, d, &cfg);
+    assert!(ok, "{out}");
+    let pcm = |f: &Path| {
+        let b = std::fs::read(f).unwrap();
+        let at = b.windows(4).position(|w| w == b"data").unwrap();
+        let n = u32::from_le_bytes(b[at + 4..at + 8].try_into().unwrap()) as usize;
+        b[at + 8..at + 8 + n].to_vec()
+    };
+    // Two seconds each: the set break's two are left out. (The render
+    // tests check the samples.)
+    let lens: Vec<usize> = ["01", "02", "03"].iter().map(|t| pcm(&d.join(format!("out/{t}.wav"))).len()).collect();
+    assert_eq!(lens, [176400 * 2; 3]);
+    assert!(!d.join("out/04.wav").exists());
+    let project = std::fs::read_to_string(d.join("out").join("show.ttproj")).unwrap();
+    assert!(project.contains("\"cut_from\": 176400"), "{project}");
+    // A split inside the set break is refused.
+    let (ok, out) = taper_env(&["render", "show.wav", "--at", "0:05", "--cut", "0:04-0:06", "-d", "y"], d, &cfg);
+    assert!(!ok && out.contains("falls inside the set break"), "{out}");
+}
+
 #[test]
 fn tags_cover_and_no_cover() {
     let dir = tempfile::tempdir().unwrap();

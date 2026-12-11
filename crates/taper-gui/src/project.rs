@@ -404,6 +404,7 @@ mod tests {
                 new_disc: true,
                 fade_in: 1.5,
                 fade_out: 0.0,
+                cut_from: Some(44100 * 80),
             },
         ];
         app.show.style.discs = true;
@@ -442,6 +443,7 @@ mod tests {
         assert!(back.show.style.discs);
         assert_eq!(back.show.info_text.as_deref(), Some("typed by hand\n"));
         assert_eq!(back.editor.marks[1].set, "Set 2");
+        assert_eq!(back.editor.marks[1].cut_from, Some(44100 * 80), "the set break cut out");
         assert_eq!(back.render.format, OutputFormat::Mp3);
         assert_eq!(back.render.dither, Dither::Shaped);
     }
