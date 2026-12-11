@@ -46,6 +46,17 @@ layout, and hard to match up with it. **Open plugin window** is the way
 to set it. Plugins without a window of their own still get the sliders,
 and so does a plugin whose window won't open.
 
+### Upload: cloud folders found once each, Proton Drive added
+**Cloud folders found** no longer lists the same folder twice when it can
+be reached two ways (on a Mac, `~/OneDrive` is usually a link to
+`~/Library/CloudStorage/OneDrive-Personal`), leaves out empty folders
+that an app installed but never signed in leaves behind, and finds Proton
+Drive's folder. Every sync app's folder now shows, whatever the
+service: on a Mac every folder in `~/Library/CloudStorage`, on Windows
+every sync folder apps have registered with Windows. When one service
+has two accounts, each button names its account, for example "OneDrive
+(Personal)" and "OneDrive (Contoso)".
+
 ### Show info and Editor: ↺ only where it changes a set
 A set you picked by hand that is the same as the one the setlist gives
 (for example, the rest of Set 1 after picking Soundcheck for the first
