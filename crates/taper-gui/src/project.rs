@@ -209,6 +209,7 @@ impl From<SavedRender> for RenderState {
             bwf_wav: v.bwf_wav,
             pick: false,
             picked: Default::default(),
+            written: Default::default(),
         }
     }
 }

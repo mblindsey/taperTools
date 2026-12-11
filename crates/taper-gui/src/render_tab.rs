@@ -44,6 +44,11 @@ pub(crate) struct RenderState {
     /// The tracks picked, by where they start (the split's frame), so a
     /// pick follows its track when splits are added or removed elsewhere.
     pub picked: std::collections::BTreeSet<u64>,
+    /// The track files Render wrote in this session (canonical paths). A file the next render
+    /// would write over is then the user's own last render, not someone
+    /// else's file: Render still won't replace it unless "Replace files
+    /// already there" is ticked, but says so as a note, not as an error.
+    pub written: std::collections::HashSet<PathBuf>,
 }
 
 /// The bit depths offered, as kept in settings and projects ("32" is
@@ -159,7 +164,13 @@ impl App {
             ui.add_space(4.0);
             let problem = self.render_problem();
             if let Some(p) = &problem {
-                ui.colored_label(crate::theme::error(ui), p);
+                // Tracks this session just rendered are in the way of
+                // rendering them again: a note, since nothing went wrong.
+                if self.blocked_by_own_render() {
+                    ui.label(p);
+                } else {
+                    ui.colored_label(crate::theme::error(ui), p);
+                }
             }
             ui.horizontal(|ui| {
                 if ui
@@ -572,18 +583,43 @@ impl App {
         if only.as_ref().is_some_and(Vec::is_empty) {
             return Some("No tracks picked: tick the ones to render, or choose all of them.".into());
         }
-        if !self.render.overwrite {
-            let folder = self.render_folder()?;
-            let dests = self.planned_dests(&folder);
-            let mut writes = dests.iter().enumerate().filter(|(i, _)| only.as_ref().map_or(true, |o| o.contains(i)));
-            if let Some((_, there)) = writes.find(|(_, d)| d.exists()) {
-                return Some(format!(
-                    "{} is already in the output folder: tick \"Replace files already there\" or choose another folder.",
-                    there.file_name().unwrap_or_default().to_string_lossy()
-                ));
-            }
+        if let Some(there) = self.existing_dest() {
+            let name = there.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            return Some(if self.wrote(&there) {
+                format!(
+                    "Rendered: {name} and the other tracks are in the output folder. To render again, tick \"Replace files already there\" or choose another folder."
+                )
+            } else {
+                format!("{name} is already in the output folder: tick \"Replace files already there\" or choose another folder.")
+            });
         }
         None
+    }
+
+    /// The first track file Render would write that is already there, when
+    /// "Replace files already there" is off.
+    fn existing_dest(&self) -> Option<PathBuf> {
+        if self.render.overwrite {
+            return None;
+        }
+        let only = self.picked_tracks(&self.editor.marks);
+        let folder = self.render_folder()?;
+        let dests = self.planned_dests(&folder);
+        let mut writes = dests.into_iter().enumerate().filter(|(i, _)| only.as_ref().map_or(true, |o| o.contains(i)));
+        writes.find(|(_, d)| d.exists()).map(|(_, d)| d)
+    }
+
+    /// Render is held back only by track files this session's own render
+    /// wrote (see `RenderState::written`), not by anyone else's files.
+    pub(crate) fn blocked_by_own_render(&self) -> bool {
+        self.existing_dest().is_some_and(|d| self.wrote(&d))
+    }
+
+    /// This session's render wrote `path`. Both sides are compared as the
+    /// file system names them, so a folder spelled another way (case or
+    /// separators on Windows, a link elsewhere) still matches.
+    fn wrote(&self, path: &Path) -> bool {
+        std::fs::canonicalize(path).is_ok_and(|p| self.render.written.contains(&p))
     }
 
     /// Render in the background: the same steps as `taper render` on the
@@ -641,6 +677,7 @@ impl App {
             match res {
                 Ok(rep) => {
                     r.line(format!("{} tracks written to {}", rep.tracks.len(), rep.folder.display()));
+                    r.send(Msg::Rendered(rep.tracks.iter().map(|t| t.path.clone()).collect()));
                     rep.ok
                 }
                 Err(e) => {
