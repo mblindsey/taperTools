@@ -85,6 +85,7 @@ pub mod checksum;
 pub mod clip;
 pub mod cue;
 pub mod disc;
+pub mod divide;
 pub mod discimport;
 pub mod dsp;
 pub mod effects;

@@ -7,6 +7,10 @@
 //! track in and out on its own, as set by dragging on the Editor's
 //! waveform; the show's fade in and out ([`ProcessOptions::fade_in`] and
 //! [`ProcessOptions::fade_out`]) then fall at the trimmed start and end.
+//! It can also cut out a set break between two tracks ([`Edit::gaps`]):
+//! the audio there is read and run through the chain, so the processing
+//! runs on as if nothing were cut, but it isn't written, measured or
+//! counted as a track.
 
 use std::path::{Path, PathBuf};
 
@@ -27,6 +31,9 @@ pub enum Phase {
     /// Going through track `n` (0-based), which isn't one of the tracks
     /// picked to write (see [`Edit::only`]).
     Passing(usize),
+    /// Going through a set break that is cut out before track `n`
+    /// (0-based; see [`Edit::gaps`]).
+    Cutting(usize),
 }
 
 /// One track written.
@@ -55,6 +62,11 @@ const CHUNK: usize = 16384;
 pub struct Edit {
     /// Where each track after the first starts, ascending.
     pub cuts: Vec<u64>,
+    /// A set break cut out before each cut, in step with `cuts` (a cut
+    /// past the end of the list has none): `Some(g)` leaves out the audio
+    /// from `g` up to the cut, so the track before ends at `g`. `g` is
+    /// after the cut before (or the start) and before this cut.
+    pub gaps: Vec<Option<u64>>,
     /// The show starts here: everything before it is left out (0 keeps
     /// the whole head). The first track starts here.
     pub start: u64,
@@ -86,6 +98,40 @@ impl Edit {
     /// Whether track `i` is written.
     pub fn writes(&self, i: usize) -> bool {
         self.only.as_ref().map_or(true, |o| o.contains(&i))
+    }
+
+    /// Where the set break before cut `k` (0-based) starts, if one is cut out.
+    fn gap(&self, k: usize) -> Option<u64> {
+        self.gaps.get(k).copied().flatten()
+    }
+
+    /// The edit as pieces of the recording one after another: each track,
+    /// and each cut-out set break as a piece of its own between two. Gives
+    /// the pieces' edit (cuts and fades) and, for each piece, the track it
+    /// is (`None` for a set break).
+    fn pieces(&self) -> Result<(Edit, Vec<Option<usize>>)> {
+        let mut cuts = Vec::with_capacity(self.cuts.len() * 2);
+        let mut fades = vec![self.fades.first().copied().unwrap_or_default()];
+        let mut track = vec![Some(0)];
+        for (k, &c) in self.cuts.iter().enumerate() {
+            if let Some(g) = self.gap(k) {
+                let before = if k == 0 { self.start } else { self.cuts[k - 1] };
+                if g <= before || g >= c {
+                    return Err(Error::msg(format!(
+                        "a cut set break must start after the split before it and end at a split \
+                         (it runs from frame {g} to {c}, and the split before is at frame {before})"
+                    )));
+                }
+                cuts.push(g);
+                fades.push((0.0, 0.0));
+                track.push(None);
+            }
+            cuts.push(c);
+            fades.push(self.fades.get(k + 1).copied().unwrap_or_default());
+            track.push(Some(k + 1));
+        }
+        let edit = Edit { cuts, gaps: Vec::new(), start: self.start, end: self.end, fades, only: None };
+        Ok((edit, track))
     }
 }
 
@@ -245,8 +291,10 @@ impl Feed {
     }
 }
 
-/// Write the tracks straight from the source files' PCM bytes (joined end
-/// to end), for a render that changes nothing. `bounds[0]` frames of a
+/// Write the pieces straight from the source files' PCM bytes (joined end
+/// to end), for a render that changes nothing: piece `i` runs from
+/// `bounds[i]` to `bounds[i + 1]` and goes to `dests[i]` when `writes(i)`
+/// (the others are read past). `bounds[0]` frames of a
 /// trimmed head are skipped; with `to_eof` the last track runs on to the
 /// end of the files, otherwise it stops at the last bound.
 #[allow(clippy::too_many_arguments)]
@@ -258,6 +306,7 @@ fn render_copy(
     spec: &OutputSpec,
     dests: &[PathBuf],
     writes: &dyn Fn(usize) -> bool,
+    phase: &dyn Fn(usize) -> Phase,
     meta: &dyn Fn(usize, bool) -> Option<RecorderMeta>,
     mut progress: impl FnMut(Phase, u64, u64) -> Result<()>,
 ) -> Result<Vec<RenderedTrack>> {
@@ -311,7 +360,7 @@ fn render_copy(
                     return Err(Error::msg("the recording ended before the last split"));
                 }
                 frames += n;
-                progress(Phase::Passing(i), (bounds[i] + frames).min(total), total)?;
+                progress(phase(i), (bounds[i] + frames).min(total), total)?;
             }
             continue;
         }
@@ -329,7 +378,7 @@ fn render_copy(
                 }
                 w.write(&buf[..(whole * align) as usize])?;
                 frames += whole;
-                progress(Phase::Writing(i), (bounds[i] + frames).min(total), total)?;
+                progress(phase(i), (bounds[i] + frames).min(total), total)?;
             }
             if !open_end && frames < len {
                 return Err(Error::msg("the recording ended before the last split"));
@@ -346,6 +395,52 @@ fn render_copy(
         });
     }
     Ok(written)
+}
+
+/// Copy pieces of a recording's files (joined end to end) into new WAV
+/// files, sample for sample, as Broadcast WAVs that keep the recorder's
+/// metadata (each with its own time reference). Piece `i` runs from
+/// `bounds[i]` to `bounds[i + 1]` (frames, exact: nothing is snapped to CD
+/// sectors) and goes to `dests[i]`, or is read past when that's `None`.
+/// With `to_eof` the last piece runs on to the end of the files. Existing
+/// files are never replaced. `progress` hears [`Phase::Writing`] with each
+/// written piece's place among the written ones.
+pub fn copy_pieces(
+    files: &[PathBuf],
+    bounds: &[u64],
+    to_eof: bool,
+    dests: &[Option<PathBuf>],
+    progress: impl FnMut(Phase, u64, u64) -> Result<()>,
+) -> Result<Vec<RenderedTrack>> {
+    if bounds.len() != dests.len() + 1 || bounds.windows(2).any(|w| w[1] < w[0]) {
+        return Err(Error::msg("the pieces to copy are out of order"));
+    }
+    let first = files.first().ok_or_else(|| Error::msg("nothing to copy"))?;
+    let out = crate::audio::open(first)?.format();
+    let spec = OutputSpec { format: crate::format::OutputFormat::Wav, keep_meta: crate::bwf::KeepMeta::All, ..Default::default() };
+    let source = RecorderMeta::read_joined(files).ok().flatten();
+    let meta = |i: usize, same_audio: bool| {
+        source.as_ref().map(|m| {
+            m.for_output(&Segment {
+                start: bounds[i] as i64,
+                frames: bounds[i + 1] - bounds[i],
+                format: out,
+                same_audio,
+                same_channels: true,
+            })
+        })
+    };
+    let paths: Vec<PathBuf> = dests.iter().map(|d| d.clone().unwrap_or_default()).collect();
+    let writes = |i: usize| dests[i].is_some();
+    let phase = |i: usize| {
+        let k = dests[..i].iter().filter(|d| d.is_some()).count();
+        if writes(i) {
+            Phase::Writing(k)
+        } else {
+            Phase::Cutting(k)
+        }
+    };
+    render_copy(files, out, bounds, to_eof, &spec, &paths, &writes, &phase, &meta, progress)
 }
 
 /// A position in the recording (`in_rate`) as an output frame (`out_rate`).
@@ -465,24 +560,35 @@ pub fn render_edit(
     let out = feed.stage.out_format(staged, &chain);
     out.validate().map_err(|m| Error::format(&layout[0][0], m))?;
     let total = feed.stage.total;
-    let bounds = bounds(edit, staged.sample_rate, out, total)?;
+    // From here on the recording is in pieces: the tracks, and the set
+    // breaks cut out between them, which are read but never written.
+    let tracks = edit.cuts.len() + 1;
+    let (pieces, track_of) = edit.pieces()?;
+    let bounds = bounds(&pieces, staged.sample_rate, out, total)?;
     let n = bounds.len() - 1;
     // Without a trimmed tail the last track runs to the end of the audio.
     let to_eof = bounds[n] == total;
-    let envelope = Envelope::new(opts, edit, &bounds, out.sample_rate);
+    let envelope = Envelope::new(opts, &pieces, &bounds, out.sample_rate);
     drop(feed);
 
     // Never write over a source file, or two tracks to one file.
     let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
     let inputs: Vec<PathBuf> = layout.iter().flatten().map(|p| real(p)).collect();
-    if let Some(bad) = edit.only.iter().flatten().find(|&&i| i >= n) {
-        return Err(Error::msg(format!("there's no track {}: the show has {n}", bad + 1)));
+    if let Some(bad) = edit.only.iter().flatten().find(|&&i| i >= tracks) {
+        return Err(Error::msg(format!("there's no track {}: the show has {tracks}", bad + 1)));
     }
     if edit.only.as_ref().is_some_and(|o| o.is_empty()) {
         return Err(Error::msg("no tracks picked to render"));
     }
-    let writes = |i: usize| edit.writes(i);
-    let dests: Vec<PathBuf> = (0..n).map(&dest).collect();
+    let writes = |i: usize| track_of[i].is_some_and(|t| edit.writes(t));
+    // What piece `i` is, for `progress`: a track written or passed, or a
+    // set break cut out before the next track.
+    let phase = |i: usize| match track_of[i] {
+        Some(t) if edit.writes(t) => Phase::Writing(t),
+        Some(t) => Phase::Passing(t),
+        None => Phase::Cutting(track_of.get(i + 1).copied().flatten().unwrap_or(i)),
+    };
+    let dests: Vec<PathBuf> = track_of.iter().map(|t| t.map(&dest).unwrap_or_default()).collect();
     for (i, d) in dests.iter().enumerate().filter(|(i, _)| writes(*i)) {
         if inputs.contains(&real(d)) {
             return Err(Error::msg(format!(
@@ -526,7 +632,7 @@ pub fn render_edit(
     // 8-24-bit audio and 32-bit float, but not for 32-bit integer or 64-bit
     // float sources.
     if opts.is_noop() && !edit.has_fades() && layout.len() == 1 && out == staged {
-        return render_copy(&layout[0], out, &bounds, to_eof, spec, &dests, &writes, &meta, progress);
+        return render_copy(&layout[0], out, &bounds, to_eof, spec, &dests, &writes, &phase, &meta, progress);
     }
 
     // How many frames of track `i` to ask for next, `done` of `len` written.
@@ -567,8 +673,11 @@ pub fn render_edit(
                 envelope.apply(bounds[i] + done, &mut buf, out.channels as usize);
                 lm.process(&buf);
                 tp.process(&buf);
-                show_lm.process(&buf);
-                show_tp.process(&buf);
+                // A set break cut out isn't part of the show's level.
+                if track_of[i].is_some() {
+                    show_lm.process(&buf);
+                    show_tp.process(&buf);
+                }
                 done += got as u64;
                 progress(Phase::Measuring, (bounds[i] + done).min(total), total)?;
             }
@@ -601,7 +710,7 @@ pub fn render_edit(
         let open_end = to_eof && i + 1 == n;
         let len = bounds[i + 1] - bounds[i];
         let gain = 10f64.powf(gains[i] / 20.0);
-        let phase = if writes(i) { Phase::Writing(i) } else { Phase::Passing(i) };
+        let phase = phase(i);
         let mut frames = 0u64;
         loop {
             let want = want(i, frames, len);
@@ -909,6 +1018,118 @@ mod tests {
     }
 
     #[test]
+    fn a_cut_set_break_is_left_out_bit_for_bit() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = dir.path().join("show.wav");
+        let all = wav(&a, fmt(2), 0, 50_000, 100);
+        let out = dir.path().join("out");
+        // Set 1 to 20,000; a set break from there to 30,000; set 2 in two
+        // tracks. The splits are all on CD sectors from the start.
+        let edit =
+            Edit { cuts: vec![588 * 20, 588 * 51, 588 * 70], gaps: vec![None, Some(588 * 34)], ..Default::default() };
+        let mut phases = Vec::new();
+        let made = render_edit(
+            &[vec![a.clone()]],
+            &plain(),
+            &edit,
+            &spec(&out, OutputFormat::Flac),
+            |i| out.join(format!("t{i}.flac")),
+            |p, _, _| {
+                if phases.last() != Some(&p) {
+                    phases.push(p);
+                }
+                Ok(())
+            },
+        )
+        .unwrap();
+        let names: Vec<String> =
+            made.iter().map(|t| t.path.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        assert_eq!(names, ["t0.flac", "t1.flac", "t2.flac", "t3.flac"], "the set break is no track");
+        assert_eq!(made[1].frames, 588 * 14, "track 2 ends where the set break starts");
+        let kept: Vec<u8> = made.iter().flat_map(|t| read(&t.path)).collect();
+        let want = [&all[..588 * 34 * 4], &all[588 * 51 * 4..]].concat();
+        assert_eq!(kept, want, "everything but the set break, sample for sample");
+        assert_eq!(
+            phases,
+            [Phase::Writing(0), Phase::Writing(1), Phase::Cutting(2), Phase::Writing(2), Phase::Writing(3)]
+        );
+    }
+
+    #[test]
+    fn a_cut_set_break_is_not_measured_or_picked() {
+        // A loud set break (applause, the PA) would turn the show down if
+        // it were measured; cut out, it changes nothing.
+        let dir = tempfile::tempdir().unwrap();
+        let quiet = dir.path().join("quiet.wav");
+        let loud = dir.path().join("loud.wav");
+        let q = wav(&quiet, fmt(2), 0, 30_000, 20);
+        // The middle third of the loud one is full scale (on CD sectors,
+        // where the splits land).
+        let (a, b) = (588 * 17, 588 * 34);
+        let mut w: Box<dyn PcmWrite> = Box::new(crate::wav::WavWriter::create(&loud, fmt(2)).unwrap());
+        let mut data = q[..a * 4].to_vec();
+        data.extend((0..(b - a) * 2).flat_map(|i| (if i % 4 < 2 { 32000i16 } else { -32000 }).to_le_bytes()));
+        data.extend_from_slice(&q[b * 4..]);
+        w.write(&data).unwrap();
+        w.finish().unwrap();
+        let opts = ProcessOptions { normalize: Some(Normalize::Peak(-1.0)), ..plain() };
+        let edit = Edit { cuts: vec![b as u64], gaps: vec![Some(a as u64)], ..Default::default() };
+        let mut gains = Vec::new();
+        for f in [&quiet, &loud] {
+            let out = dir.path().join(f.file_stem().unwrap());
+            let made = render_edit(
+                &[vec![f.to_path_buf()]],
+                &opts,
+                &edit,
+                &spec(&out, OutputFormat::Wav),
+                |i| out.join(format!("t{i}.wav")),
+                |_, _, _| Ok(()),
+            )
+            .unwrap();
+            assert_eq!(made.len(), 2);
+            gains.push(made[0].gain_db);
+        }
+        assert!((gains[0] - gains[1]).abs() < 1e-9, "the same gain either way: {gains:?}");
+        // Track numbers skip the set break: there are two tracks.
+        let out = dir.path().join("picked");
+        let only = Edit { only: Some(vec![1]), ..edit.clone() };
+        let made = render_edit(
+            &[vec![quiet.clone()]],
+            &plain(),
+            &only,
+            &spec(&out, OutputFormat::Wav),
+            |i| out.join(format!("t{i}.wav")),
+            |_, _, _| Ok(()),
+        )
+        .unwrap();
+        assert_eq!(made.len(), 1);
+        assert_eq!(read(&made[0].path), q[b * 4..]);
+        let three = Edit { only: Some(vec![2]), ..edit.clone() };
+        let err = render_edit(
+            &[vec![quiet.clone()]],
+            &plain(),
+            &three,
+            &spec(&out, OutputFormat::Wav),
+            |i| out.join(format!("x{i}.wav")),
+            |_, _, _| Ok(()),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("the show has 2"), "{err}");
+        // A set break that doesn't start between two splits is refused.
+        let bad = Edit { cuts: vec![20_000], gaps: vec![Some(25_000)], ..Default::default() };
+        let err = render_edit(
+            &[vec![quiet.clone()]],
+            &plain(),
+            &bad,
+            &spec(&out, OutputFormat::Wav),
+            |i| out.join(format!("y{i}.wav")),
+            |_, _, _| Ok(()),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("set break"), "{err}");
+    }
+
+    #[test]
     fn picked_tracks_come_out_as_in_a_whole_render() {
         // Both paths: a straight copy, and processing with normalization
         // (one gain for the whole show), a 48 kHz to 44.1 kHz resample
@@ -931,7 +1152,7 @@ mod tests {
                 start: 500,
                 end: None,
                 fades: vec![(0.0, 0.0), (0.0, 0.1)],
-                only: None,
+                ..Default::default()
             };
             let whole = dir.path().join(format!("{name}-whole"));
             let made = render_edit(
@@ -1033,8 +1254,13 @@ mod tests {
         // The show runs 1 s to 9 s with a 0.5 s fade at each end; track 1
         // fades out over its last 0.2 s and track 2 in over its first 0.1 s.
         let opts = ProcessOptions { fade_in: 0.5, fade_out: 0.5, fade_curve: FadeCurve::Linear, ..plain() };
-        let edit =
-            Edit { cuts: vec![4000], start: 1000, end: Some(9000), fades: vec![(0.0, 0.2), (0.1, 0.0)], only: None };
+        let edit = Edit {
+            cuts: vec![4000],
+            start: 1000,
+            end: Some(9000),
+            fades: vec![(0.0, 0.2), (0.1, 0.0)],
+            ..Default::default()
+        };
         let out = dir.path().join("out");
         let made = render_edit(
             &[vec![a.clone()]],
@@ -1091,7 +1317,7 @@ mod tests {
     #[test]
     fn splits_outside_the_trims_are_refused() {
         let out = fmt(2);
-        let edit = |cuts: &[u64], start, end| Edit { cuts: cuts.to_vec(), start, end, fades: Vec::new(), only: None };
+        let edit = |cuts: &[u64], start, end| Edit { cuts: cuts.to_vec(), start, end, ..Default::default() };
         let e = bounds(&edit(&[500], 1000, None), 44100, out, 100_000).unwrap_err();
         assert!(e.to_string().contains("before the start of the show"), "{e}");
         let e = bounds(&edit(&[90_000], 0, Some(80_000)), 44100, out, 100_000).unwrap_err();

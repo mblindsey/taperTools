@@ -1,5 +1,27 @@
 # Changes
 
+## Unreleased
+
+The Editor cuts out a set break left running in the middle of a show, and
+splits a recording of more than one band into a show for each.
+
+### Added
+- **Cut set break** (B key, or **Cut out as a set break** in a track's
+  **…** menu): the track between two splits becomes a set break that Render
+  leaves out, as it does a trimmed head or tail. It is darkened behind a
+  bracket you can drag, gets a **cut** row in the split list, and gets no
+  file or track number. It isn't measured for normalizing. Double-click the
+  bracket (or press B in it, or **Put back**) to make it a track again.
+  Projects save it, and the info file's seed notes mention it.
+- `taper render --cut FROM-TO` cuts out a set break from the command line.
+- **Split into shows…**: put a split between the opener and the headliner
+  (a set break cut out there is left out of both), give each show its
+  band and date, and each part is copied sample for sample into a new
+  Broadcast WAV in a folder named the way Render names show folders
+  (`goose2026-11-04`), with a project beside it carrying its splits,
+  processing, render settings and show details. Open one right away or
+  later; Render then makes its show folder inside it.
+
 ## 0.1.17
 
 TaperTools' credits are complete: the third-party notices now credit

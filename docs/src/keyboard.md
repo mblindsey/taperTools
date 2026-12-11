@@ -23,6 +23,7 @@ These work when you're not typing in a box.
 | C / Shift+C | Next / previous clip |
 | Delete or Backspace | Delete the selected split |
 | [ / ] | Trim the show's start / end at the playhead |
+| B | Cut out the track the playhead is in as a set break (in a set break: put it back) |
 | Left / Right arrow | Move the playhead, or nudge the selected split by one CD frame (Shift: one second) |
 | Option+Left / Right (Alt+Left / Right off a Mac) | Go to the previous / next split, and select it; also while playing |
 | Home / End, or Cmd+Left / Right (Ctrl+Left / Right off a Mac) | Go to the start / end of the show (the trims, when it's trimmed); press again for the start / end of the recording |
@@ -30,4 +31,4 @@ These work when you're not typing in a box.
 | - | Zoom out |
 | Mouse wheel | Zoom in and out |
 | Drag the playhead | Scrub: hear the audio follow the drag, at its speed and in its direction (with **Scrub** on) |
-| Double-click the waveform | Add a split (on a trim bracket or fade square: clear it) |
+| Double-click the waveform | Add a split (on a trim bracket or fade square: clear it; on a set break's bracket: put it back) |

@@ -104,7 +104,8 @@ impl Recording {
 /// Where a track starts (in frames of the recording), its name, and its
 /// own fades: the Editor's handles beside each split (seconds; 0 is none).
 /// `fade_in` is at the track's start and `fade_out` at its end, which is
-/// the next split (or the show's end).
+/// the next split (or the show's end), or where a set break cut out before
+/// the next split starts (see `cut_from`).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Mark {
@@ -124,6 +125,11 @@ pub struct Mark {
     pub fade_in: f64,
     #[serde(skip_serializing_if = "is_zero")]
     pub fade_out: f64,
+    /// A set break cut out just before this split: Render leaves out the
+    /// audio from this frame up to the split, and the track before ends
+    /// here. It lies after the split before (never on the first split).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cut_from: Option<u64>,
 }
 
 fn is_zero(v: &f64) -> bool {
@@ -159,6 +165,12 @@ impl Mark {
     /// A split with no name yet.
     pub fn at(frame: u64) -> Mark {
         Mark { frame, ..Default::default() }
+    }
+
+    /// Where the track before this split ends: where a set break cut out
+    /// before it starts, or the split itself.
+    pub fn end_of_previous(&self) -> u64 {
+        self.cut_from.filter(|&c| c < self.frame).unwrap_or(self.frame)
     }
 }
 
@@ -1120,14 +1132,28 @@ impl Project {
         moved
     }
 
-    /// The splits, always starting with one at the very beginning.
+    /// The splits, always starting with one at the very beginning. A set
+    /// break cut out before a split is kept only when it lies after the
+    /// split before (a hand-edited project could say otherwise).
     pub fn marks(&self) -> Vec<Mark> {
         let mut m = self.splits.clone();
         m.sort_by_key(|m| m.frame);
         if m.first().map_or(true, |m| m.frame != 0) {
             m.insert(0, Mark::default());
         }
+        m[0].cut_from = None;
+        for i in 1..m.len() {
+            let before = m[i - 1].frame;
+            if m[i].cut_from.is_some_and(|c| c <= before || c >= m[i].frame) {
+                m[i].cut_from = None;
+            }
+        }
         m
+    }
+
+    /// How many set breaks are cut out.
+    pub fn cut_set_breaks(&self) -> usize {
+        self.marks().iter().filter(|m| m.cut_from.is_some()).count()
     }
 
     /// The tracks Render will write, with their lengths (0 when the
@@ -1145,7 +1171,7 @@ impl Project {
         (0..marks.len())
             .map(|i| {
                 let a = if i == 0 { self.trim.start.max(marks[0].frame) } else { marks[i].frame };
-                let b = marks.get(i + 1).map_or(end, |m| m.frame).max(a);
+                let b = marks.get(i + 1).map_or(end, Mark::end_of_previous).max(a);
                 let m = &marks[i];
                 PlannedTrack {
                     title: m.title.clone(),
@@ -1176,6 +1202,11 @@ impl Project {
             (true, false) => notes.push(format!("Faded in at the start of the show ({})", secs(pr.fade_in))),
             (false, true) => notes.push(format!("Faded out at the end of the show ({})", secs(pr.fade_out))),
             (false, false) => {}
+        }
+        match self.cut_set_breaks() {
+            0 => {}
+            1 => notes.push("A set break cut out".into()),
+            n => notes.push(format!("{n} set breaks cut out")),
         }
         let edges =
             self.marks().iter().map(|m| (m.fade_in > 0.0) as usize + (m.fade_out > 0.0) as usize).sum::<usize>();
@@ -1265,12 +1296,13 @@ impl Project {
         notes
     }
 
-    /// How Render cuts the recording: the splits, the trims and each
-    /// track's own fades.
+    /// How Render cuts the recording: the splits, the trims, the set
+    /// breaks cut out and each track's own fades.
     pub fn edit(&self) -> render::Edit {
         let marks = self.marks();
         render::Edit {
             cuts: marks.iter().skip(1).map(|m| m.frame).collect(),
+            gaps: marks.iter().skip(1).map(|m| m.cut_from).collect(),
             start: self.trim.start,
             end: self.trim.end,
             fades: marks.iter().map(|m| (m.fade_in, m.fade_out)).collect(),
@@ -1534,6 +1566,7 @@ pub fn render_tracks(
                     Phase::Measuring => "Measuring levels…".to_string(),
                     Phase::Writing(i) => format!("Writing {}", dests[i].display()),
                     Phase::Passing(i) => format!("Passing track {} (not picked)", i + 1),
+                    Phase::Cutting(i) => format!("Passing the set break cut out before track {}", i + 1),
                 }));
             }
             progress(phase, done, total)
@@ -2294,6 +2327,44 @@ mod tests {
         assert!(render(&again, None, |_| {}, |_, _, _| Ok(())).unwrap().ok);
         // The originals are untouched.
         assert_eq!(audio::info(&a).unwrap().data_len, 44100 * 3 * 4);
+    }
+
+    #[test]
+    fn a_cut_set_break_is_no_track() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = dir.path().join("show.wav");
+        wav(&a, 44100 * 8, 1);
+        // Set 1 (two tracks), a set break from 0:04 to 0:06, set 2.
+        let p = Project {
+            recording: Recording::file(&a),
+            splits: vec![
+                Mark { title: "One".into(), ..Mark::at(0) },
+                Mark { title: "Two".into(), ..Mark::at(44100 * 2) },
+                Mark { title: "Three".into(), cut_from: Some(44100 * 4), ..Mark::at(44100 * 6) },
+            ],
+            show: Show { artist: "The Band".into(), date: "2024-05-04".into(), ..Default::default() },
+            ..Default::default()
+        };
+        let planned: Vec<f64> = p.planned_tracks().iter().map(|t| t.seconds).collect();
+        assert_eq!(planned, [2.0, 2.0, 2.0]);
+        assert_eq!(p.edit().gaps, [None, Some(44100 * 4)]);
+        assert!(p.seed_notes(None).contains(&"A set break cut out".to_string()));
+        let r = render(&p, None, |_| {}, |_, _, _| Ok(())).unwrap();
+        assert!(r.ok);
+        let names: Vec<String> =
+            r.tracks.iter().map(|t| t.path.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        assert_eq!(names, ["band2024-05-04t01.flac", "band2024-05-04t02.flac", "band2024-05-04t03.flac"]);
+        assert!(r.tracks.iter().all(|t| t.frames == 44100 * 2));
+        assert_eq!(tags::read(&r.tracks[2].path).unwrap().track_total, Some(3));
+        let info = std::fs::read_to_string(r.folder.join("band2024-05-04.txt")).unwrap();
+        assert!(info.contains("Three") && info.contains("A set break cut out"), "{info}");
+        // Saved and opened again, the set break is still cut out.
+        let back = Project::open(&r.folder.join(format!("2024-05-04 The Band.{EXT}"))).unwrap();
+        assert_eq!(back.marks()[2].cut_from, Some(44100 * 4));
+        // One that doesn't lie after the split before is dropped.
+        let mut odd = p.clone();
+        odd.splits[2].cut_from = Some(44100);
+        assert_eq!(odd.marks()[2].cut_from, None);
     }
 
     #[test]

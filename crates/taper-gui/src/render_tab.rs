@@ -627,6 +627,7 @@ impl App {
                             Phase::Measuring => "Measuring levels (pass 1 of 2)".to_string(),
                             Phase::Writing(i) => format!("Writing track {} of {tracks}", i + 1),
                             Phase::Passing(i) => format!("Passing track {} of {tracks} (not picked)", i + 1),
+                            Phase::Cutting(i) => format!("Passing the set break cut out before track {}", i + 1),
                         });
                     }
                     if rate > 0 {

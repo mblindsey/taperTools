@@ -4,8 +4,10 @@ The Editor is where the show is made to sound right and cut into
 tracks. It shows the waveform (a picture of the sound: tall where it's loud,
 flat where it's quiet), lets you listen, set up the
 [processing](process.md) (fades, the track mixer, EQ, plugins and level),
-mark where each track starts, and [trim and fade](#trims) the ends of the
-show and of single tracks.
+mark where each track starts, [trim and fade](#trims) the ends of the
+show and of single tracks, [cut out a set break](#set-breaks) left running
+in the middle, and [split a recording of more than one band](#split-into-shows)
+into a show for each.
 
 **Nothing here changes a file.** Everything you do is a plan that
 [Render](render.md) carries out, writing new files; your recording stays as
@@ -385,12 +387,100 @@ applied when you render, not while you play.
 On the command line, `taper render --start TIME --end TIME` trims a show
 the same way, and a project's trims and fades are rendered as saved.
 
+## Cutting out a set break {#set-breaks}
+
+![A set break cut out between two splits: darkened behind its bracket, with its own row in the split list](images/editor-set-break.png)
+
+Recorders are often left running through the set break, or between the
+opening band and the headliner. That stretch is in the middle of the
+recording, so the trims can't reach it; cut it out instead. It works like
+trimming the head or tail, but between two splits:
+
+1. Put a split where the set break starts (just after the applause for the
+   last song of the set) and one where it ends (just before the next set
+   starts). The stretch between them is a track for now.
+2. Put the playhead anywhere in it and press **Cut set break** (B key), or
+   choose **Cut out as a set break** from that track's **…** menu in the
+   split list.
+
+The set break is darkened on the waveform and the overview, like a trim,
+and Render leaves it out: the track before it ends at its bracket, the next
+track starts at the split after it, and it gets no file and no track
+number, so the tracks are still numbered 01, 02, 03 straight through. It
+isn't measured for [normalizing](process.md#level) either, so a loud PA or
+crowd between sets doesn't turn the show down. The split list shows it as
+a **cut** row between the two sets, with its start and length.
+
+To change it:
+
+- **Drag its bracket** to move where it starts, and drag the split after it
+  to move where it ends. With **Snap to CD frames** on, both land on a CD
+  frame.
+- **Put it back**: double-click its bracket, press **Put back set break** (B
+  again) with the playhead in it, or press **Put back** on its row in the
+  split list. It comes back as a track of its own.
+- **Delete the split after it**, and the set break goes back into the track
+  before, which then runs on to the next split.
+
+A set break can't be the first or last track: use the [trims](#trims) for
+the head and tail. [Undo](#undo) takes back cutting one out or putting it
+back. The info file's seed notes say a set break was cut out.
+
+On the command line, `taper render --cut FROM-TO` cuts out a set break
+the same way (`--cut 52:10-69:45`; repeat it for more than one), and a
+project's set breaks are rendered as saved.
+
+## Split into shows (more than one band) {#split-into-shows}
+
+![Split into shows: the split to divide at, and each show's band, date and folder](images/editor-split-into-shows.png)
+
+When one recording holds more than one band's set, often a long run of
+files the recorder started at 2 GB or 4 GB and the Editor joins end to end,
+each band should be a show of its own, with its own folder, info file and
+tracks. **Split into shows…** does that:
+
+1. Put a split where one band's set ends and the next begins. If the
+   changeover between them should go too, [cut it out](#set-breaks) first:
+   a set break cut out just before the split you divide at is left out of
+   both shows.
+2. Press **Split into shows…**. The split nearest the playhead (or the
+   selected one) is ticked; tick more for three bands or more.
+3. Give each show its **band** and the **date** it was played (the date
+   starts as Show info's, since the bands usually played the same night).
+   TaperTools doesn't know who played yet, so this is up to you. Each
+   show's **folder** is named from them the way Render names show folders,
+   with the [folder pattern](render.md#file-names) and the band's
+   abbreviation (`goose2026-11-04`), without the format. Type over it to
+   name it yourself.
+4. Check **Make the folders in** (Render's **Save in**, or the recording's
+   folder), and press **Split into 2 shows**.
+
+For each show, TaperTools makes its folder and copies that part of the
+recording into it, sample for sample, as one WAV (named after the folder;
+with more than one track side by side, one WAV per track). The recorder's
+metadata comes along, with the time each part starts. Beside it goes the
+show's [project](projects.md): the splits that fall in that part (moved to
+start from its beginning, with their names, fades and set breaks), the
+processing and render settings, and Show info's details (venue, source,
+lineage, taper and the rest) with that show's band and date. Another
+band's show doesn't keep the setlist. The trims are left out, and so is
+the changeover if you cut it out. Your recording isn't changed, and a
+folder that already has files in it isn't used.
+
+When it's done, **Open** one of the shows to work on it now, or press
+**Later** and open each one when you're ready with
+[Open project](projects.md). Each goes through the usual steps from there:
+names from its own setlist, processing, then [Render](render.md), which
+makes the show's folder (`goose2026-11-04.flac24`, say) inside the part's
+folder, next to its WAV.
+
 ## Undo {#undo}
 
 **Undo** (Cmd+Z on a Mac, Ctrl+Z elsewhere) takes back the last change to
 the splits, trims and fades: adding, deleting, moving, nudging or importing
 splits, accepting a [suggested split](#suggested-splits) (or all of them),
-or dragging, setting or clearing a trim or a fade. **Redo** (Shift+Cmd+Z / Shift+Ctrl+Z) puts it back.
+dragging, setting or clearing a trim or a fade, or cutting out a
+[set break](#set-breaks) or putting one back. **Redo** (Shift+Cmd+Z / Shift+Ctrl+Z) puts it back.
 Typing in the title boxes has its own undo while the box is selected.
 
 ## Finding gaps {#finding-gaps}
