@@ -48,6 +48,7 @@ mod setlist_sources;
 mod shntool;
 mod show;
 mod theme;
+mod tracks;
 mod upload_tab;
 mod verify;
 use help::HelpExt;
