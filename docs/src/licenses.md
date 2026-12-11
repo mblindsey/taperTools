@@ -10,7 +10,7 @@ TaperTools), which version you have and where it came from:
   info** puts all of that on the clipboard, ready to paste into a bug report;
 - links to the **source code** on GitHub, this version's **release notes**,
   the **issue list** for reporting a problem, and this guide;
-- the copyright and license notices, with buttons that show the **License**
+- the copyright and license notices, under the Team Kansasouri slogan, with buttons that show the **License**
   and the **Third-party notices** right in the window, with no internet
   needed;
 - the **Privacy** and **No warranty** notes below.
@@ -25,14 +25,19 @@ About panel instead, with the version, build, copyright and the same links.
 TaperTools is free software: you can use, share and change it under the
 [GNU General Public License, version 3 or later](https://github.com/mblindsey/tapertools/blob/main/LICENSE).
 Its source code is at <https://github.com/mblindsey/tapertools>.
-Copyright © 2026–2027 Team Kansasouri.
+Copyright © 2026 Michael B Lindsey.
+
+**TEAM KANSASOURI - ARCHIVING SINCE 1997**
 
 TaperTools is built on the work of other projects, whose licenses all allow
 this:
 
 - **Codecs:** libFLAC, libogg, libvorbis (aoTuV), libopus and WavPack (BSD
   licenses), LAME (LGPL), and Rust decoders and encoders for Monkey's Audio,
-  Shorten, TTA and Apple Lossless (MIT and Apache-2.0).
+  Shorten, TTA and Apple Lossless (MIT and Apache-2.0; the Apple Lossless
+  encoder is derived from Apple's own, © 2011 Apple Inc.).
+- **Loudness:** the K-weighting filter constants of libebur128 (MIT), for
+  ReplayGain.
 - **Plugins:** VST 3 hosting through the `vst3` crate, made from Steinberg's
   VST 3 SDK (MIT), and CLAP hosting through the `clap-sys` crate, made from
   the CLAP headers (MIT). Audio Units are hosted through macOS's own
@@ -46,6 +51,20 @@ this:
 The full list, with every license text, is in
 [THIRD_PARTY_NOTICES.md](https://github.com/mblindsey/tapertools/blob/main/THIRD_PARTY_NOTICES.md)
 and comes with each release. On the command line, `taper licenses` prints it.
+
+### Acknowledgments {#acknowledgments}
+
+TaperTools thanks the developers of xACT, Trader's Little Helper, CD Wave,
+Exact Audio Copy (EAC) and X Lossless Decoder (XLD), whose features and
+workflows inspired many of its own, and Cockos, whose REAPER inspired how
+the [Editor](editor.md) works. It is
+also deliberately compatible with shntool's `len`, `hash` and `fix` and with
+the checksum, cue and info files traders share, by doing the same things
+rather than by using these programs' code.
+
+TaperTools is developed independently and contains none of their code. It
+isn't affiliated with, sponsored by or endorsed by any of them or their
+developers.
 
 ## Privacy {#privacy}
 

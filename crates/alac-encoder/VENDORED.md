@@ -1,9 +1,39 @@
 # alac-encoder, vendored
 
 This is [alac-encoder](https://crates.io/crates/alac-encoder) 0.3.0 by Linus
-Unnebäck, a Rust port of Apple's open-source ALAC encoder, licensed
-Apache-2.0 OR MIT (see `LICENSE-APACHE` and `LICENSE-MIT`). Apple's original
-is Apache-2.0.
+Unnebäck, a Rust port of Apple's open-source ALAC encoder. TaperTools uses
+this copy under the Apache License 2.0 only (see below). The published crate
+offers Apache-2.0 OR MIT (`LICENSE-APACHE` and `LICENSE-MIT`), but Apple's
+original is Apache-2.0.
+
+## Apple's notice
+
+Apple's source files carry this notice, which the Apache License asks every
+copy of a work derived from them to keep:
+
+```
+Copyright (c) 2011 Apple Inc. All rights reserved.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+```
+
+Since the port is derived from Apple's Apache-2.0 code, TaperTools uses this
+copy under the Apache License 2.0 (which GPL-3.0 accepts), not under the MIT
+option of the published crate. Each source file names Apple's copyright and
+Linus Unnebäck's (for the port, as in `LICENSE-APACHE` and `LICENSE-MIT`,
+kept unchanged from the crate) and says that TaperTools changed it, as the
+Apache License asks of changed files. Neither Apple's ALAC release nor the
+crate has a `NOTICE` file, so there is none to carry on.
 
 TaperTools keeps its own copy because the published crate only accepts
 16-bit input. Changes from 0.3.0:

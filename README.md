@@ -80,7 +80,7 @@ system warns you once:
 | Test files | `taper test FILES` | Full decode with MD5 check (FLAC, WavPack, APE); a SHN's seek table is checked against its audio |
 | Checksum files | `taper checksum create -t md5\|ffp\|st5\|sfv FILES` | `.st5` matches `shntool hash -m` |
 | Verify checksum files | `taper checksum verify FILES` | In the app, Tools › Checksums and checks lists each file as OK or FAILED with a summary; pick checksum files or a show folder, or drop checksum files on the window |
-| Fix sector boundary errors | `taper fix FILES -d OUTDIR` | Output is byte-identical to `shntool fix` (`--forward` = `-f`, `--nearest` = `-u`, `--no-pad` = `-n`) |
+| Fix sector boundary errors | `taper fix FILES -d OUTDIR` | Output is byte-identical to `shntool fix`, from TaperTools' own code, not shntool's (`--forward` = `-f`, `--nearest` = `-u`, `--no-pad` = `-n`) |
 | Check for SBEs | `taper fix --check FILES` | |
 | Join | `taper join FILES -o show.flac` | Pads CD audio to a sector boundary like `shntool join` |
 | Split | `taper split FILE --cue show.cue` | Also `--points FILE`, `--at 3:12.37 ...`, `--every 10` (minutes); names with `-n "%n %t"` |
@@ -90,7 +90,7 @@ system warns you once:
 | Trim silence | `taper trim FILES [--sector-aligned]` | |
 | Pad | `taper pad FILES [--begin]` | |
 | Strip headers | `taper strip FILES` | Canonical 44-byte WAV header, extra chunks (recorder metadata too) removed |
-| Shorten seek tables | `taper skt add\|check\|remove FILES` | The tables players use to jump around a `.shn`, byte-identical to `shorten` 3.6.1's: appended to the file (`add`, like `shorten -k`) or in a `.skt` beside it (`add --skt`, like `shorten -s`); `remove` is `shorten -e`. `taper info` shows which a file has |
+| Shorten seek tables | `taper skt add\|check\|remove FILES` | The tables players use to jump around a `.shn`, byte-identical to `shorten` 3.6.1's, from TaperTools' own code, not `shorten`'s: appended to the file (`add`, like `shorten -k`) or in a `.skt` beside it (`add --skt`, like `shorten -s`); `remove` is `shorten -e`. `taper info` shows which a file has |
 | Torrents | `taper torrent create FOLDER -t URL [--private]`, `taper torrent info`, `taper torrent verify` | |
 | Tags | `taper tags show\|set\|copy\|remove FILES` | FLAC, WavPack, APE, MP3, M4A, Ogg, Opus, WAV, AIFF. Album art (`--cover`, `--no-cover`), taper fields (`--venue`, `--source`, `--lineage`, `--taper`, `--field KEY=VALUE`), `--number`, `--titles FILE`, `--from-cue` |
 | ReplayGain | `taper replaygain FILES [-n]` | ReplayGain 2.0 (EBU R128 loudness); album gain per folder |
@@ -484,8 +484,10 @@ to main releases nothing. Pushing a `v*` tag by hand still works too.
 ## License
 
 TaperTools is free software under the GNU General Public License, version 3
-or later (GPL-3.0-or-later). See [LICENSE](LICENSE). Copyright © 2026–2027
-Team Kansasouri.
+or later (GPL-3.0-or-later). See [LICENSE](LICENSE). Copyright © 2026
+Michael B Lindsey.
+
+**TEAM KANSASOURI - ARCHIVING SINCE 1997**
 
 In the desktop app, **Help › About TaperTools** shows the version and build,
 links to this repository, and the license, third-party notices, privacy
@@ -501,11 +503,13 @@ allow this: libFLAC, libogg, libvorbis (aoTuV), libopus and WavPack (BSD),
 LAME (LGPL), Rust codecs for Monkey's Audio, Shorten, TTA and Apple Lossless
 (MIT / Apache-2.0; the Monkey's Audio decoder is based on Matthew T. Ashland's
 BSD-licensed SDK; the ALAC encoder is a lightly changed copy of the
-`alac-encoder` crate, a port of Apple's Apache-licensed encoder), VST 3
+`alac-encoder` crate, a port of Apple's Apache-licensed encoder, © 2011
+Apple Inc.), VST 3
 bindings made from Steinberg's MIT-licensed VST 3 SDK, CLAP bindings made
 from the MIT-licensed CLAP headers, the repair method of Audacity's Repair
 effect (ported from its GPL-2.0-or-later `InterpolateAudio.cpp`, used under
-GPL-3.0-or-later), the egui toolkit and its fonts, and several hundred Rust
+GPL-3.0-or-later), libebur128's K-weighting filter constants for loudness
+(MIT), the egui toolkit and its fonts, and several hundred Rust
 crates.
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists them with their
 copyright notices, the [licenses](licenses/) folder holds the license texts
@@ -515,10 +519,18 @@ every Rust crate. All three come with each release, and `taper licenses`
 prints the notices. CI runs `cargo deny check licenses` so a dependency
 under a license that doesn't fit GPL-3.0 can't slip in.
 
-TaperTools is an independent project, not affiliated with or endorsed by the
-authors of xACT, Trader's Little Helper, CD Wave or shntool. It contains none
-of their code, icons, images or text; where it matches shntool's output it
-does so by reimplementing the same behavior. VST® is a registered trademark
-of Steinberg Media Technologies GmbH. setlist.fm, phish.net, the Internet
+**Acknowledgments.** TaperTools thanks the developers of xACT, Trader's
+Little Helper, CD Wave, Exact Audio Copy (EAC) and X Lossless Decoder (XLD),
+whose features and workflows inspired many of its own, and Cockos, whose
+REAPER inspired how the Editor works.
+It is also deliberately compatible with shntool's `len`, `hash` and `fix`
+and with the checksum, cue and info files traders share: it matches them by
+implementing the same behavior, not by using these programs' code.
+
+TaperTools is developed independently and is not affiliated with, sponsored
+by or endorsed by any of these programs or their developers, including
+Cockos Incorporated. It contains none of their code, icons, images or text. VST® is a registered trademark
+of Steinberg Media Technologies GmbH. REAPER, setlist.fm, phish.net, the Internet
 Archive and the cloud storage services named here are trademarks of their
-owners and are named only to say what TaperTools works with.
+owners and are named only to say what TaperTools works with or was
+inspired by.

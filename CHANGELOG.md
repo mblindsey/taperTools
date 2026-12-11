@@ -2,6 +2,43 @@
 
 ## Unreleased
 
+### Third-party notices
+A licensing review of TaperTools' own code and files found two credits
+missing, now added to the third-party notices, the README and the guide:
+- The Apple Lossless encoder is derived from Apple's encoder: its copy now
+  keeps Apple's copyright and license notice (© 2011 Apple Inc.,
+  Apache-2.0), and each changed file says so, as the Apache License asks.
+- The loudness meter's K-weighting filter constants come from libebur128
+  (© 2011 Jan Kokemüller, MIT); its license text is in the licenses folder.
+
+THIRD_PARTY_LICENSES.html is regenerated (it still named version 0.1.14),
+and each license in it now has its own link target (several shared one).
+The contributing guide says how to credit code, pictures and text taken
+from elsewhere.
+
+The notices also cite the LGPL sections that allow LAME's static linking
+(3 and 6(a)) and the VST 3 SDK version and license file the plugin
+bindings come from. `repair.rs` names Audacity's copyright at its top. The
+README and guide say, next to each byte-for-byte match with shntool or
+`shorten`, that TaperTools does it with its own code. The license checks
+no longer accept the Unlicense: every crate that offers it also offers MIT.
+
+The third-party notices, the README and the guide have a new
+Acknowledgments section. It thanks the programs that inspired TaperTools
+(xACT, Trader's Little Helper, CD Wave, Exact Audio Copy, X Lossless Decoder
+and, for the Editor, REAPER) and says what TaperTools is compatible with
+(shntool's `len`, `hash` and `fix`, and the checksum, cue and info files
+traders share). It also says that TaperTools
+includes none of their code and isn't affiliated with them.
+
+### Copyright and credit
+The copyright line now names the program's author: Copyright © 2026
+Michael B Lindsey. The About window, the macOS About panel, the README and
+the guide carry the slogan "TEAM KANSASOURI - ARCHIVING SINCE 1997".
+
+### App icon
+The DAT cassette's label now reads TM-KSMO instead of DT-60.
+
 ### Editor: a plugin with a window is set in its window
 The FX chain no longer lists **Settings** sliders under a plugin that has
 its own window: they were the same controls as the window, without its
