@@ -471,4 +471,96 @@ fn track_specs_parse() {
     assert!("0".parse::<Track>().is_err());
     assert!("1,pan=2".parse::<Track>().is_err());
     assert!("1,wobble".parse::<Track>().is_err());
+
+    // A stereo track, heard as mono.
+    let t: Track = "3+4,mono".parse().unwrap();
+    assert_eq!((t.channel, t.right, t.mono), (2, Some(3), true));
+    assert_eq!(t.channel_text(), "3+4");
+    assert!("3+3".parse::<Track>().is_err());
+    assert!("0+1".parse::<Track>().is_err());
+}
+
+#[test]
+fn a_stereo_track_is_the_pair_as_recorded() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("st.wav");
+    stereo_test_file(&f);
+    let (_, a) = read_float(&f);
+    let mix = |t: Track| {
+        let opts = ProcessOptions { mixer: Some(Mixer { tracks: vec![t], mono: false }), ..Default::default() };
+        read_float(&run(std::slice::from_ref(&f), &opts, dir.path())[0].output).1
+    };
+    // Balanced in the centre (or not panned): left stays left, right right,
+    // exactly as two hard-panned mono tracks would have it.
+    assert_eq!(mix(Track::stereo(0, 1)), a);
+    assert_eq!(mix(Track { pan: None, ..Track::stereo(0, 1) }), a);
+    // Its EQ runs on both sides: +6 dB low shelf lifts the left's 100 Hz
+    // and leaves the right's 3 kHz.
+    let mut t = Track::stereo(0, 1);
+    t.eq.push("low-shelf:300:+6".parse().unwrap());
+    let (l, r) = peaks(&mix(t)[4800..]);
+    assert!((l / 0.3 - 2.0).abs() < 0.05, "{l}");
+    assert!((r - 0.2).abs() < 0.002, "{r}");
+    // The pan is a balance: halfway right halves the left, keeps the right.
+    let (l, r) = peaks(&mix(Track { pan: Some(0.5), ..Track::stereo(0, 1) }));
+    assert!((l - 0.15).abs() < 0.002 && (r - 0.2).abs() < 0.002, "{l} {r}");
+    // Swapped channels swap the sides.
+    let b = mix(Track::stereo(1, 0));
+    assert!(a.chunks_exact(2).zip(b.chunks_exact(2)).all(|(x, y)| x[0] == y[1] && x[1] == y[0]));
+}
+
+#[test]
+fn a_stereo_track_heard_as_mono_is_the_average_in_the_centre() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("lr.wav");
+    write_float(&f, 48_000, 2, 100, |_, c| if c == 0 { 0.6 } else { 0.2 });
+    let mix = |tracks: Vec<Track>| {
+        let opts = ProcessOptions { mixer: Some(Mixer { tracks, mono: false }), ..Default::default() };
+        read_float(&run(std::slice::from_ref(&f), &opts, dir.path())[0].output).1
+    };
+    let v = mix(vec![Track { mono: true, pan: None, ..Track::stereo(0, 1) }]);
+    // (0.6 + 0.2) / 2 = 0.4, centred at -3 dB each side.
+    let want = 0.4 * std::f32::consts::FRAC_1_SQRT_2;
+    assert!((v[0] - want).abs() < 1e-6 && (v[1] - want).abs() < 1e-6, "{} {}", v[0], v[1]);
+    // Panned hard left, all of it on the left.
+    let v = mix(vec![Track { mono: true, pan: Some(-1.0), ..Track::stereo(0, 1) }]);
+    assert!((v[0] - 0.4).abs() < 1e-6 && v[1] == 0.0, "{} {}", v[0], v[1]);
+    // Mono tracks made mono sit in the centre when not panned.
+    let v = mix(vec![Track { mono: true, ..Track::new(0) }, Track { mono: true, ..Track::new(1) }]);
+    assert!((v[0] - 0.8 * std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-6 && (v[0] - v[1]).abs() < 1e-7);
+}
+
+#[test]
+fn a_track_channel_past_the_input_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("st.wav");
+    stereo_test_file(&f);
+    let opts =
+        ProcessOptions { mixer: Some(Mixer { tracks: vec![Track::stereo(0, 2)], mono: false }), ..Default::default() };
+    let spec = OutputSpec { dir: Some(dir.path().join("out")), overwrite: true, ..Default::default() };
+    let e = effects::process(&[f], &opts, |_| Ok(spec.clone()), |f, s| s.path_for(f, ""), |_| Ok(())).unwrap_err();
+    assert!(e.to_string().contains("channel 3"), "{e}");
+}
+
+#[test]
+fn grouped_tracks_take_the_groups_plugins() {
+    let info = |id: &str| taper_core::plugins::PluginInfo {
+        format: taper_core::plugins::Format::Clap,
+        path: PathBuf::new(),
+        id: id.into(),
+        name: id.into(),
+        vendor: String::new(),
+        category: String::new(),
+    };
+    let slot = |id: &str| taper_core::plugins::PluginSlot::new(info(id));
+    let groups = vec![effects::FxGroup { name: "Omnis".into(), plugins: vec![slot("comp")], fx_bypass: true }];
+    let own = Track { plugins: vec![slot("eq")], ..Track::new(0) };
+    let grouped = Track { group: Some(0), ..own.clone() };
+    let lost = Track { group: Some(7), ..own.clone() };
+    let out = effects::with_groups(&[own.clone(), grouped, lost], &groups);
+    assert_eq!(out[0], own);
+    assert_eq!(out[1].plugins[0].plugin.id, "comp");
+    assert!(out[1].fx_bypass);
+    // A group that doesn't exist leaves the track's own.
+    assert_eq!(out[2].plugins[0].plugin.id, "eq");
 }

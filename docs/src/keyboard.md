@@ -35,3 +35,5 @@ These work when you're not typing in a box.
 | Right-drag or middle-drag the waveform | Grab the view and slide it, for a mouse without a wheel |
 | Drag the playhead | Scrub: hear the audio follow the drag, at its speed and in its direction (with **Scrub** on) |
 | Double-click the waveform | Add a split (on a trim bracket or fade square: clear it) |
+| Click a track's header or name | [Pick the track](editor.md#picking-tracks); Cmd-click / Ctrl-click adds or removes one, Shift-click picks a run |
+| Right-click a track | The tracks' menu: group them to share FX, join or split stereo tracks, make them mono |

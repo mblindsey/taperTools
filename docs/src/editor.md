@@ -114,8 +114,9 @@ The Editor is laid out like a recording program's main window:
 - the **processing** panel on the left: [fades, the track mixer, EQ,
   plugins and level](process.md);
 - the **track lanes** in the middle: one horizontal lane per channel of the
-  recording, with its controls at the left end and its waveform to the right
-  (with the [trims and fades](#trims) drawn over it);
+  recording, with its track's controls at the left end (a stereo track's
+  cover both its lanes) and its waveform to the right (with the
+  [trims and fades](#trims) drawn over it);
 - the **mixer** docked along the bottom, with a strip for each track and one
   for the master (the mix that goes into your files);
 - the **split list** on the right (the tracks Render will write).
@@ -140,18 +141,124 @@ mixer stays off and the recording plays as it was made.
 
 ### Track lanes {#track-lanes}
 
-Each lane starts with the track's number, colour and name, then:
+A stereo file's left and right are one **stereo track**, numbered with both
+its channels (`1+2`) and named after the file; every other channel (a mono
+file, or a channel of a multitrack recorder's file) is a track of its own.
+See [Tracks for each source](#track-setup) to split, join, group and make
+tracks mono.
+
+Each track starts with its number, colour and name, then:
 
 - **M** (mute) leaves the track out of the mix; its waveform dims.
 - **S** (solo) plays only the soloed tracks; the others dim.
 - **Ø** flips the track's [polarity](process.md#polarity).
 - The **knob** is the pan: where the track sits between left and right. Drag
   it up or right to move right, down or left to move left; hold Shift for
-  fine steps, and double-click it for the centre.
+  fine steps, and double-click it for the centre. On a stereo track it is a
+  **balance**: turned toward one side, it turns the other side down, and in
+  the centre each side stays where it was recorded.
 - The **dB** box is the track's level. Drag it or type a value.
 - **FX** opens the track's [effect chain](#fx-chains); the number on it says
-  how many plugins it has. The power button beside it turns the whole chain
-  on or off.
+  how many plugins it has. On a track in an [FX group](#fx-groups) it says
+  **G1** (**G2**...) instead, in the group's colour, and opens the group's
+  chain. The power button beside it turns the whole chain on or off.
+
+### Tracks for each source {#track-setup}
+
+Many shows are recorded as a **matrix**: several stereo sources side by
+side, say a soundboard feed, a pair of cardioids and a pair of omnis, each
+a stereo file (or a pair of a multitrack recorder's channels). The tracks
+can be set up the way you want to work on them: grouped to share plugins,
+joined into stereo tracks or split into left and right, and made mono.
+
+![A matrix of three stereo sources: the cardioids and the omnis in one FX
+group, the soundboard picked, and the tracks' right-click
+menu](images/editor-track-groups.png)
+
+#### Picking tracks {#picking-tracks}
+
+Click a track's lane header (anywhere that isn't a button), its name plate
+in the mixer dock or its name in the processing panel's track list to pick
+it; it lights up with an outline. **Ctrl-click** (**Cmd-click** on a Mac)
+adds a track or takes it out again, and **Shift-click** picks every track
+from the last one you clicked. Click a picked track on its own to unpick
+it.
+
+**Right-click** any track for what you can do with the picked tracks (a
+track that isn't picked yet becomes the only one). What doesn't apply is
+greyed out, and pointing at it says why:
+
+- **Group: share one FX chain** and **Ungroup** ([FX groups](#fx-groups));
+- **Join into one stereo track** and **Split into L and R tracks**
+  ([stereo tracks](#stereo-tracks));
+- **Make mono** and **Undo mono** ([mono tracks](#mono-tracks));
+- **Pick all tracks**.
+
+None of this changes your files: like the rest of the mixer, it's kept in
+the project and applied when you render.
+
+#### FX groups {#fx-groups}
+
+An **FX group** is a set of tracks that share one [effect chain](#fx-chains):
+one EQ for both cardioids, say, one compressor for both omnis and one
+limiter for the soundboard pair, each set once instead of once per track.
+Pick the tracks, right-click and choose **Group: share one FX chain**.
+
+- Their **FX** buttons say **G1** (the next group **G2**, and so on) in the
+  group's colour, and a band in that colour runs down their headers and
+  across the tops of their strips.
+- **G1** on any of them opens the group's chain. Its window lists the
+  tracks that share it, and **Group name** names it.
+- Each track runs its own copy of the plugins on its own sound, with the
+  group's settings: change a setting once and every track in the group
+  follows. The power button beside **G1** turns the group's chain on or off
+  for all of them.
+- A new group starts with the plugins of the first picked track that has
+  any. Other tracks' own plugins are set aside, not lost: they come back
+  when the track leaves the group.
+- Grouping more tracks with a track that is already in a group adds them to
+  that group.
+- **Ungroup** takes the picked tracks out. A track gets its own plugins
+  back, or a copy of the group's if it had none, so it sounds the same. A
+  group with no tracks left goes away.
+
+Levels, pan, mute, solo, polarity and EQ stay each track's own.
+
+#### Stereo tracks {#stereo-tracks}
+
+A **stereo track** is two channels, a left and a right, treated as one:
+one lane header across both lanes, one strip, one fader, one EQ for both
+sides, and plugins that hear its left and right together (a stereo
+compressor reacts to both sides at once, a reverb keeps the image). Its pan
+knob is a **balance**.
+
+- A stereo file opens as a stereo track. To work on its sides separately,
+  right-click it and choose **Split into L and R tracks**: you get a left
+  and a right track, panned hard left and hard right (so they sound the
+  same as before), each with the stereo track's settings and a copy of its
+  plugins.
+- To go the other way, pick two one-channel tracks (usually a pair of mics,
+  or two separate L and R files), right-click and choose **Join into one
+  stereo track**. The track on the lower channel becomes the left. The
+  stereo track keeps the left track's settings, and the right track's EQ,
+  plugins or group where the left has none. "Omni L" and "Omni R" make
+  "Omni".
+- When a stereo track's channels aren't side by side, its header sits on
+  the left lane and the right lane says which track it belongs to (click it
+  to pick that track).
+
+#### Mono tracks {#mono-tracks}
+
+**Make mono** hears the picked tracks as mono, in the centre: a stereo
+track's left and right are averaged into one channel (for a source that is
+really mono, such as a soundboard feed sent to both sides, or a mono mic
+recorded on two channels), and a one-channel track is moved to the centre.
+The track's name shows "· mono", and its pan knob places the mono sound
+anywhere between left and right. **Undo mono** puts the tracks back as
+recorded.
+
+The master strip's **Mono** is different: it makes the whole mix, and so
+your files, one channel.
 
 ### Resizing the lanes {#resize-lanes}
 
@@ -230,7 +337,9 @@ Unit plugins](process.md#plugins). **FX** opens it in a window:
   it was.
 
 A track's plugins get the track as a stereo pair, so stereo effects such as
-reverb work, and the pan then places the result like a balance control. If
+reverb work: a [stereo track's](#stereo-tracks) left and right, or a
+one-channel track's sound on both sides. The pan then places the result
+like a balance control. Tracks in an [FX group](#fx-groups) share one chain. If
 the plugins delay the sound (many look ahead a little), the other tracks are
 delayed to match, so everything stays lined up and the files keep their
 length.

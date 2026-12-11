@@ -305,7 +305,8 @@ when you render. Right-click for Reset layout."""
 doc = "editor.md#mixer-dock"
 
 [mixer.track_name]
-tip = "The track's channel number and name (from the recorder's track names when it saved them)."
+tip = """The track's channel number (3+4 for a stereo track) and name (from the recorder's track names when it saved
+them, or the file's name)."""
 doc = "editor.md#track-lanes"
 
 [mixer.fader]
@@ -339,6 +340,42 @@ doc = "editor.md#fx-chains"
 tip = """Turn the whole effect chain on or off at once, to compare with and without. Each plugin keeps its own
 on/off switch."""
 doc = "editor.md#fx-chains"
+
+[mixer.fx_group]
+tip = """Open the effect chain this track shares with the other tracks of its FX group (G1, G2...): one set of plugins and
+settings for all of them, each track run through its own copy. The power button turns the group's chain on or off."""
+doc = "editor.md#fx-groups"
+
+[tracks.pick]
+tip = """Click to pick this track, Ctrl-click (Cmd-click on a Mac) to add or remove one, Shift-click to pick a run.
+Right-click for what you can do with the picked tracks: group them to share FX, join two into a stereo track, split a
+stereo track, or make them mono."""
+doc = "editor.md#picking-tracks"
+
+[tracks.group]
+tip = """Put the picked tracks in one FX group: they share one effect chain, so one EQ or compressor, set once, works
+on all of them. Their FX buttons then say G1 (or G2...) and open the group's chain."""
+doc = "editor.md#fx-groups"
+
+[tracks.ungroup]
+tip = """Take the picked tracks out of their FX group. Each gets its own chain back, or a copy of the group's if it had
+none, so it sounds the same."""
+doc = "editor.md#fx-groups"
+
+[tracks.join]
+tip = """Make the two picked tracks (usually a mic pair's left and right) one stereo track: one strip, one set of
+settings, and its plugins hear left and right together. The lower channel is the left."""
+doc = "editor.md#stereo-tracks"
+
+[tracks.split]
+tip = """Make a stereo track two tracks, its left and its right, each with the stereo track's settings and a copy of its
+plugins."""
+doc = "editor.md#stereo-tracks"
+
+[tracks.mono]
+tip = """Hear the picked tracks as mono, in the centre: a stereo track's left and right are averaged into one channel.
+Undo mono puts them back as recorded."""
+doc = "editor.md#mono-tracks"
 
 [mixer.fx_chain_on]
 tip = "Turn this whole chain on or off. Off, none of its plugins run; on again, each is as you left it."
@@ -756,6 +793,11 @@ doc = "process.md#mixer-controls"
 [process.pan]
 tip = "Where the channel sits between the left and right speakers. C is centre."
 doc = "process.md#mixer-controls"
+
+[process.balance]
+tip = """A stereo track's balance: turning it toward one side turns the other side down. In the centre (C) each side
+stays where it was recorded."""
+doc = "editor.md#stereo-tracks"
 
 [process.track_eq]
 tip = "EQ for this channel only."

@@ -342,7 +342,7 @@ pub(crate) struct EditorState {
     detail: Option<Detail>,
     detail_rx: Option<Receiver<Detail>>,
     detail_want: Option<(u64, u64)>,
-    message: String,
+    pub(crate) message: String,
     last_width: f32,
     /// Where the waveform was drawn last frame (for the guide's pictures).
     wave_rect: Rect,
@@ -1598,8 +1598,7 @@ impl App {
 
         // ---- the mixer's tracks are the recording's channels
         if let Some(f) = &ed.file {
-            let stale =
-                mix.tracks.is_empty() || mix.tracks.len() != n_ch || mix.tracks.iter().any(|t| t.channel >= n_ch);
+            let stale = !crate::tracks::fit(&mix.tracks, n_ch);
             if stale && ed.tracks_for.as_ref() != Some(&f.rec) {
                 ed.tracks_for = Some(f.rec.clone());
                 crate::processing::make_tracks(mix, &f.rec);
@@ -1791,7 +1790,7 @@ impl App {
         ed.track_meters.resize_with(mix.tracks.len(), Default::default);
         for (t, m) in mix.tracks.iter().zip(&mut ed.track_meters) {
             let heard = !t.mute && (!any_solo || t.solo);
-            let raw = levels.get(t.channel).copied().unwrap_or(0.0);
+            let raw = t.channels().map(|c| levels.get(c).copied().unwrap_or(0.0)).fold(0.0, f32::max);
             let v = match (as_heard, heard) {
                 (true, _) => raw,
                 (false, true) => raw * 10f32.powf(t.gain_db as f32 / 20.0),
@@ -2050,6 +2049,8 @@ impl App {
         let mut title_focus = None;
         let mut open_fx = None;
         let mut mix_changed = false;
+        // Clicks and right-clicks that pick tracks, from the lanes and strips.
+        let mut picks: Vec<(usize, egui::Response)> = Vec::new();
         {
             layout.show(ui, &panes::MIXER, |ui| {
                 // Dark in both themes, like a mixing desk (see theme.rs).
@@ -2091,21 +2092,22 @@ impl App {
                         let n = mix.tracks.len();
                         for i in 0..n {
                             let label = mix.labels.get(i).cloned().unwrap_or_default();
-                            let fx_open = mix.fx_open == Some(crate::processing::FxTarget::Track(i));
-                            let act = crate::mixer::track_strip(
-                                ui,
-                                i,
-                                &label,
-                                &mut mix.tracks[i],
-                                n_ch,
-                                &mut ed.track_meters[i],
-                                fx_open,
-                                h,
-                            );
+                            let target = fx_target(&mix.tracks[i], mix.groups.len(), i);
+                            let look = crate::mixer::TrackLook {
+                                index: i,
+                                label: &label,
+                                total: n_ch,
+                                fx_open: mix.fx_open == Some(target),
+                                selected: mix.selected.contains(&i),
+                                group: mix.tracks[i].group.and_then(|g| Some((g, mix.groups.get_mut(g)?))),
+                            };
+                            let act =
+                                crate::mixer::track_strip(ui, &mut mix.tracks[i], look, &mut ed.track_meters[i], h);
                             mix_changed |= act.changed;
                             if act.open_fx {
-                                open_fx = Some(crate::processing::FxTarget::Track(i));
+                                open_fx = Some(target);
                             }
+                            picks.extend(act.pick.map(|r| (i, r)));
                         }
                     });
                 });
@@ -2623,7 +2625,10 @@ impl App {
                 ui.painter_at(Rect::from_min_max(ov_row.min, Pos2::new(headers.right(), ov_row.bottom()))).text(
                     Pos2::new(ov_row.left() + 8.0, ov_row.center().y),
                     Align2::LEFT_CENTER,
-                    format!("{} track{}", n_ch, if n_ch == 1 { "" } else { "s" }),
+                    match mix.tracks.len() {
+                        n if n == n_ch => format!("{n} track{}", if n == 1 { "" } else { "s" }),
+                        n => format!("{n} track{}, {n_ch} ch", if n == 1 { "" } else { "s" }),
+                    },
                     FontId::proportional(12.0),
                     crate::theme::desk().gray(170),
                 );
@@ -2637,33 +2642,105 @@ impl App {
                 let top = lane_edges[c];
                 let lane_h = lane_edges[c + 1] - top;
                 let r = Rect::from_min_size(Pos2::new(headers.left(), top), Vec2::new(headers.width(), lane_h));
-                let wave_lane = Rect::from_min_max(Pos2::new(rect.left(), top), Pos2::new(rect.right(), top + lane_h));
-                match mix.tracks.iter().position(|t| t.channel == c) {
-                    Some(i) => {
-                        let label = mix.labels.get(i).cloned().unwrap_or_default();
-                        let fx_open = mix.fx_open == Some(crate::processing::FxTarget::Track(i));
-                        let t = &mut mix.tracks[i];
-                        let heard = !t.mute && (!any_solo || t.solo);
-                        let act = crate::mixer::lane_header(ui, r, i, &label, t, n_ch, fx_open, !heard);
-                        mix_changed |= act.changed;
-                        if act.open_fx {
-                            open_fx = Some(crate::processing::FxTarget::Track(i));
-                        }
-                        if !heard {
-                            painter.rect_filled(wave_lane, 0.0, Color32::from_black_alpha(140));
+                let wave_lane = |c: usize| {
+                    Rect::from_min_max(
+                        Pos2::new(rect.left(), lane_edges[c]),
+                        Pos2::new(rect.right(), lane_edges[c + 1]),
+                    )
+                };
+                if let Some(i) = mix.tracks.iter().position(|t| t.channel == c) {
+                    let label = mix.labels.get(i).cloned().unwrap_or_default();
+                    let target = fx_target(&mix.tracks[i], mix.groups.len(), i);
+                    let fx_open = mix.fx_open == Some(target);
+                    let selected = mix.selected.contains(&i);
+                    let t = &mut mix.tracks[i];
+                    // A stereo track's header covers its right lane too, when
+                    // that's the next one down.
+                    let r = match t.right {
+                        Some(rc) if rc == c + 1 => Rect::from_min_max(r.min, Pos2::new(r.right(), lane_edges[c + 2])),
+                        _ => r,
+                    };
+                    let heard = !t.mute && (!any_solo || t.solo);
+                    let look = crate::mixer::TrackLook {
+                        index: i,
+                        label: &label,
+                        total: n_ch,
+                        fx_open,
+                        selected,
+                        group: t.group.and_then(|g| Some((g, mix.groups.get_mut(g)?))),
+                    };
+                    let act = crate::mixer::lane_header(ui, r, t, look, !heard);
+                    mix_changed |= act.changed;
+                    if act.open_fx {
+                        open_fx = Some(target);
+                    }
+                    picks.extend(act.pick.map(|r| (i, r)));
+                    if !heard {
+                        for ch in t.channels() {
+                            painter.rect_filled(wave_lane(ch), 0.0, Color32::from_black_alpha(140));
                         }
                     }
-                    None => {
-                        hp.rect_filled(r, 0.0, crate::theme::desk().gray(30));
-                        hp.text(
-                            r.left_center() + Vec2::new(10.0, 0.0),
-                            Align2::LEFT_CENTER,
-                            format!("{}  not in the mix", c + 1),
-                            FontId::proportional(12.0),
-                            crate::theme::desk().gray(140),
-                        );
+                } else if let Some(i) = mix.tracks.iter().position(|t| t.right == Some(c)) {
+                    if mix.tracks[i].channel + 1 == c {
+                        continue; // under its track's header
                     }
+                    // The right side of a stereo track whose left is
+                    // further away: a note naming the track, which picks
+                    // it like its header does.
+                    let name = mix.labels.get(i).filter(|l| !l.is_empty()).cloned().unwrap_or_default();
+                    let fill = if mix.selected.contains(&i) {
+                        crate::theme::desk().gray(54)
+                    } else {
+                        crate::theme::desk().gray(30)
+                    };
+                    hp.rect_filled(r, 0.0, fill);
+                    hp.rect_filled(
+                        Rect::from_min_size(r.min, Vec2::new(5.0, r.height())),
+                        0.0,
+                        crate::mixer::track_color(i),
+                    );
+                    hp.text(
+                        r.left_center() + Vec2::new(10.0, 0.0),
+                        Align2::LEFT_CENTER,
+                        format!("{}  right side of {} {name}", c + 1, mix.tracks[i].channel_text()),
+                        FontId::proportional(12.0),
+                        crate::theme::desk().gray(170),
+                    );
+                    let resp =
+                        ui.interact(r, ui.scope_id().with(("lane-right", c)), egui::Sense::click()).help("tracks.pick");
+                    picks.push((i, resp));
+                } else {
+                    hp.rect_filled(r, 0.0, crate::theme::desk().gray(30));
+                    hp.text(
+                        r.left_center() + Vec2::new(10.0, 0.0),
+                        Align2::LEFT_CENTER,
+                        format!("{}  not in the mix", c + 1),
+                        FontId::proportional(12.0),
+                        crate::theme::desk().gray(140),
+                    );
                 }
+            }
+        }
+        // Picking tracks, and their right-click menu.
+        let mut track_op = None;
+        for (i, resp) in &picks {
+            if resp.clicked() {
+                let m = ui.input(|inp| inp.modifiers);
+                crate::tracks::click(mix, *i, m);
+            }
+            if resp.secondary_clicked() {
+                crate::tracks::right_click(mix, *i);
+            }
+            resp.context_menu(|ui| {
+                if let Some(op) = crate::tracks::menu(ui, mix) {
+                    track_op = Some(op);
+                }
+            });
+        }
+        if let Some(op) = track_op {
+            let msg = crate::tracks::apply(mix, op, n_ch);
+            if !msg.is_empty() {
+                ed.message = msg;
             }
         }
         if mix_changed {
@@ -2708,6 +2785,14 @@ impl App {
         if ShowFades::of(mix) != ed.show_fades {
             ed.show_fades.put(mix);
         }
+    }
+}
+
+/// The FX chain a track's FX button opens: its group's, when it's in one.
+fn fx_target(t: &taper_core::effects::Track, groups: usize, i: usize) -> crate::processing::FxTarget {
+    match t.group.filter(|&g| g < groups) {
+        Some(g) => crate::processing::FxTarget::Group(g),
+        None => crate::processing::FxTarget::Track(i),
     }
 }
 

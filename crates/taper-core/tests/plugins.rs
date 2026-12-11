@@ -179,6 +179,34 @@ fn track_plugins_run_on_their_own_track() {
 }
 
 #[test]
+fn a_stereo_tracks_plugins_get_its_left_and_right() {
+    use taper_core::effects::{Mixer, Track};
+    let bundle = gain_plugin();
+    let (list, _) = plugins::scan_in_process(std::slice::from_ref(&bundle));
+    let info = list.iter().find(|p| p.path == bundle).expect("gain plugin listed").clone();
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("in.wav");
+    write_float(&f, 2, 50_000, |i, c| ((i % 100) as f32 / 100.0 - 0.5) * if c == 0 { 1.0 } else { -0.5 });
+    let mut slot = PluginSlot::new(info);
+    slot.params.push((0, 0.5));
+    // One plugin on a stereo track halves both sides, each on its own side
+    // (a mono track's plugin would hear its one channel on both).
+    let mut both = Track::stereo(0, 1);
+    both.plugins.push(slot);
+    let opts = ProcessOptions { mixer: Some(Mixer { tracks: vec![both], mono: false }), ..Default::default() };
+    let spec = OutputSpec { dir: Some(dir.path().join("out")), overwrite: true, ..Default::default() };
+    let res =
+        effects::process(std::slice::from_ref(&f), &opts, |_| Ok(spec.clone()), |f, s| s.path_for(f, ""), |_| Ok(()))
+            .unwrap();
+    let a = read_float(&f);
+    let b = read_float(&res[0].output);
+    assert_eq!(a.len(), b.len());
+    for (i, (x, y)) in a.iter().zip(&b).enumerate() {
+        assert!((x * 0.5 - y).abs() < 1e-6, "sample {i}: {} {y}", x * 0.5);
+    }
+}
+
+#[test]
 fn live_preview_keeps_plugins_loaded_between_changes() {
     use taper_core::effects::{Mixer, Track};
     use taper_core::plugins::PluginPool;
