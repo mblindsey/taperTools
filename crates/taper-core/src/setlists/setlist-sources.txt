@@ -11,23 +11,28 @@
 #   artists     = bands it covers, separated by commas (leave it out for
 #                 a site that covers everyone)
 #   site        = the site's address
-#   kind        = link      TaperTools doesn't read the site. An "Open at"
-#                           button opens the show's page in your browser;
-#                           copy the songs in, or paste the page's link
-#                           beside "Look up the setlist".
-#                 songfish  a site built on Songfish (like El Goose), whose
-#                           API TaperTools reads for you
+#   kind        = link      TaperTools doesn't read the site. "Search in
+#                           your browser" opens the show's page there;
+#                           copy the songs in and press "Read pasted
+#                           setlist", or paste the page's link beside
+#                           "Look up the setlist".
+#                 songfish  a site built on Songfish (like All Things
+#                           Umphrey's), whose API TaperTools reads for you
+#                           when the site's robots.txt allows it
 #   show page   = the show's page, with blanks filled in from the show:
 #                 {yyyy} {yy} {mm} {dd} {m} {d} {date} {artist} {artist-slug}
 #                 (1997, 97, 03, 11, 3, 11, 1997-03-11, Widespread%20Panic,
 #                 widespread-panic)
 #   search page = a page to open when there's no page per show
 #   robots.txt  = respect (the usual) or ignore. A site's robots.txt can ask
-#                 programs not to read its pages. TaperTools respects that
-#                 when it reads a link you paste. "ignore" reads it anyway:
-#                 that's your choice, and following the site's terms of use
-#                 is then up to you. Opening a page in your browser is just
-#                 you visiting the site, and needs nothing here.
+#                 programs not to read its pages or use its API.
+#                 TaperTools respects that when it reads a link you paste
+#                 or asks a Songfish site. "ignore" reads it anyway: that's
+#                 your choice, and following the site's terms of use is
+#                 then up to you. Sites behind a bot check, and the etree
+#                 tracker and database, are never read either way. Opening
+#                 a page in your browser is just you visiting the site, and
+#                 needs nothing here.
 #   enabled     = yes or no
 #   notes       = anything you like
 #
@@ -164,10 +169,11 @@ site = https://go-set.net
 kind = link
 # Go Set is a Songfish site, so TaperTools could look its shows up for you,
 # but its robots.txt asks programs not to use its API (/api/). Left as a
-# link, it opens the show for you to copy. Removing the # below has
-# TaperTools ask its API anyway: you're then the one responsible for
-# following the site's terms.
+# link, it opens the show for you to copy. Removing the # from both lines
+# below has TaperTools ask its API anyway: you're then the one responsible
+# for following the site's terms.
 # kind = songfish
+# robots.txt = ignore
 
 # ---- Trading sites. These need a free account: sign up and sign in in
 # your browser once, and the button opens the site signed in.
@@ -187,10 +193,10 @@ site = https://taperssection.com/index.php?board=24.0
 kind = link
 notes = The tapers' forum: its board of shows has posts and setlists found nowhere else; needs a free account
 
-[etree BitTorrent tracker]
-site = http://bt.etree.org
-kind = link
-notes = The etree tracker: each show's torrent carries its info file and setlist; downloading needs a free account
+# The etree BitTorrent tracker (bt.etree.org) is built in: Search in your
+# browser opens its search for the show's date and band. Its robots.txt
+# asks programs to stay off the whole site, so TaperTools never reads it,
+# even with robots.txt = ignore.
 
 [SHNFLAC]
 site = https://www.shnflac.net
@@ -200,7 +206,7 @@ notes = Trading tracker and forum; shows carry their info files; needs a free ac
 [etree database]
 site = https://etreedb.org
 kind = link
-notes = The etree database of shows and their sources (lineage, taper, checksums), often with setlists
+notes = The etree database of shows and their sources (lineage, taper, checksums), often with setlists. Behind a bot check, so TaperTools never reads it: open it and copy the setlist.
 
 # ---- Shared folders. Many shows are shared on Google Drive "to anyone
 # with the link". Drive has no public list of those: a folder can only be

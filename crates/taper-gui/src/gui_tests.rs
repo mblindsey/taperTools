@@ -966,7 +966,8 @@ search page = https://grangetapes.example.org/search?q={artist}+{date}
     taper_core::setlists::user::save_text(text).unwrap();
 }
 
-/// Your own setlist sources: the show's page opens from Show info, and the
+/// Your own setlist sources: the show's page opens from Show info's one
+/// Search in your browser menu, with the etree tracker's search, and the
 /// sources file is edited as a list.
 #[test]
 fn my_setlist_sources() {
@@ -974,26 +975,54 @@ fn my_setlist_sources() {
     let mut h = app();
     made_up_sources();
     made_up_show(&mut h, dir.path());
-    let links =
-        h.state().show.sources.links_for("The Fieldstone Ramblers", taper_core::naming::ShowDate::parse("2024-08-17"));
+    let links = taper_core::setlists::browser_links(
+        &h.state().show.sources.file,
+        "The Fieldstone Ramblers",
+        taper_core::naming::ShowDate::parse("2024-08-17"),
+    );
     assert_eq!(
-        links,
+        links.iter().map(|l| (l.name.as_str(), l.url.as_str())).collect::<Vec<_>>(),
         [
-            ("Fieldstone Archive".to_string(), "https://fieldstone.example.org/shows/2024-08-17".to_string()),
-            (
-                "Grange Hall Tapes".to_string(),
-                "https://grangetapes.example.org/search?q=The%20Fieldstone%20Ramblers+2024-08-17".to_string()
-            ),
+            ("bt.etree.org", "https://bt.etree.org/index.php?searchzzzz=24-08-17&cat=0&incldead=1"),
+            ("Fieldstone Archive", "https://fieldstone.example.org/shows/2024-08-17"),
+            ("Grange Hall Tapes", "https://grangetapes.example.org/search?q=The%20Fieldstone%20Ramblers+2024-08-17"),
         ]
     );
-    // Its button is on the tab, beside the lookup.
-    assert!(h.query_by_label("Open at Fieldstone Archive").is_some());
+    // One menu beside the lookup holds them all.
+    click(&mut h, "Search in your browser");
+    assert!(h.query_by_label("Fieldstone Archive").is_some());
+    assert!(h.query_by_label("bt.etree.org").is_some());
+    h.key_press(egui::Key::Escape);
+    h.run();
     click(&mut h, "My setlist sources");
     click(&mut h, "Add a source");
     assert_eq!(h.state().show.sources.file.sources.len(), 3);
 }
 
-/// Makes the guide's picture of your own setlist sources, into
+/// A torrent's description pasted into the songs box is read into songs
+/// under their sets, with its footnotes added to Notes.
+#[test]
+fn pasted_setlist_is_read() {
+    let mut h = app();
+    click(&mut h, "Show info");
+    h.state_mut().show.setlist_text = "The Fieldstone Ramblers\n2024-08-17\nGrange Hall\n\n\
+        Source: Schoeps > DAT\n\nDisc 1\nSet 1:\nd1t01 - Lantern Road\nd1t02 - Copper Kettle ->\n\
+        d1t03 - Night Ferry *\nE: Last Bus Home\n\n* with Pat on fiddle\n"
+        .into();
+    h.run();
+    // Below the fold: scroll to it as a person would.
+    h.get_by_label("Read pasted setlist").scroll_to_me();
+    h.run();
+    click(&mut h, "Read pasted setlist");
+    let show = &h.state().show;
+    assert_eq!(show.setlist_text, "Set 1:\nLantern Road\nCopper Kettle >\nNight Ferry *\nEncore:\nLast Bus Home");
+    assert_eq!(show.notes, "* with Pat on fiddle");
+    assert_eq!(show.date, "2024-08-17");
+    assert!(show.setlist_note.starts_with("Read 4 songs"), "{}", show.setlist_note);
+}
+
+/// Makes the guide's pictures of your own setlist sources and of Search in
+/// your browser, into
 /// `docs/src/images/`. Run by hand on Linux, then look at it:
 /// `cargo test -p taper-gui docs_my_sources_picture -- --ignored`.
 #[test]
@@ -1020,6 +1049,23 @@ fn docs_my_sources_picture() {
     image::imageops::crop_imm(&img, 0, start, 1000, end - start)
         .to_image()
         .save(images.join("show-info-my-sources.png"))
+        .unwrap();
+    // Search in your browser, open: the etree tracker's search and the
+    // band's own link sources.
+    click(&mut h, "My setlist sources");
+    h.get_by_label("Search in your browser").scroll_to_me();
+    h.run();
+    click(&mut h, "Search in your browser");
+    // The pointer out of the picture, so it doesn't hide the menu's name.
+    let menu = h.get_by_label("Search in your browser").rect();
+    h.hover_at(egui::pos2(1200.0, menu.top()));
+    h.run();
+    let start = top(&h, "Look up the setlist") - 36;
+    let end = top(&h, "Grange Hall Tapes") + 26;
+    let img = h.render().unwrap();
+    image::imageops::crop_imm(&img, 0, start, 900, end - start)
+        .to_image()
+        .save(images.join("show-info-browser.png"))
         .unwrap();
     taper_core::setlists::user::set_folder(None).unwrap();
 }

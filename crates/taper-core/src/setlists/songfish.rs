@@ -27,7 +27,7 @@ pub fn fetch_date(src: &Source, keys: &Keys, date: ShowDate) -> Result<Vec<Setli
                 src.name,
             )?
         }
-        _ => return fetch_site(src.name, src.site, src.artists.first().copied().unwrap_or(""), date),
+        _ => return fetch_site(src.name, src.site, src.artists.first().copied().unwrap_or(""), date, true),
     };
     if text.trim().is_empty() {
         return Ok(Vec::new());
@@ -37,9 +37,11 @@ pub fn fetch_date(src: &Source, keys: &Keys, date: ShowDate) -> Result<Vec<Setli
 
 /// Ask any Songfish site (`site` without a trailing `/`) for every show on a
 /// date: for sources the user adds. `artist` is credited when a row names
-/// none.
-pub fn fetch_site(name: &str, site: &str, artist: &str, date: ShowDate) -> Result<Vec<Setlist>> {
-    let text = fetch::api(&format!("{site}/api/v2/setlists/showdate/{}.json", date.long()), &[], name)?;
+/// none. The site's `robots.txt` is honored when `robots` is set: most
+/// Songfish sites now ask programs not to use their API (`Disallow: /api/`).
+pub fn fetch_site(name: &str, site: &str, artist: &str, date: ShowDate, robots: bool) -> Result<Vec<Setlist>> {
+    let url = format!("{site}/api/v2/setlists/showdate/{}.json", date.long());
+    let text = fetch::api_robots(&url, &[], name, robots)?;
     if text.trim().is_empty() {
         return Ok(Vec::new());
     }

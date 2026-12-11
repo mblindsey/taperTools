@@ -168,11 +168,17 @@ TaperTools contains no API keys. Lookups run only when you ask for one.
   and then asks again. setlist.fm is a trademark of its owner.
 - **phish.net**: you use your own free key from
   <https://phish.net/api/keys>. Info files credit phish.net and link to the show.
-- **Band and fan sites** (elgoose.net, jerrybase.com and others): TaperTools
-  reads them with the user agent `TaperTools`, first checks each site's
-  `robots.txt` and skips pages it disallows, and keeps what it found on your
-  computer so the site is not asked again. Info files link to the page the
-  setlist came from.
+- **Band and fan sites** (jerrybase.com, allthings.umphreys.com and
+  others): TaperTools reads them with the user agent `TaperTools`, first
+  checks each site's `robots.txt` and skips pages and APIs it disallows,
+  stops at a bot check, and keeps what it found on your computer so the
+  site is not asked again. Info files link to the page the setlist came
+  from.
+- **etree BitTorrent tracker** (bt.etree.org): never read. TaperTools only
+  builds a search link that opens in your browser. The band numbers it
+  uses (`crates/taper-core/src/setlists/btetree.rs`) are the tracker's own
+  band list, copied from the band menu on its search page in December
+  2026; they belong to the tracker.
 - **Internet Archive / Live Music Archive**: searches and uploads use
   archive.org's public API with your own account keys.
 

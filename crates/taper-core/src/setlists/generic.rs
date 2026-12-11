@@ -251,7 +251,7 @@ pub(crate) fn set_heading(line: &str) -> Option<(String, String)> {
     Some((name, rest.to_string()))
 }
 
-fn is_notes_heading(line: &str) -> Option<String> {
+pub(crate) fn is_notes_heading(line: &str) -> Option<String> {
     let (head, rest) = line.split_once(':').unwrap_or((line, ""));
     let h = head.trim().to_lowercase();
     matches!(h.as_str(), "notes" | "show notes" | "setlist notes" | "comments" | "footnotes" | "note" | "info")
@@ -260,7 +260,7 @@ fn is_notes_heading(line: &str) -> Option<String> {
 
 /// A song from a line or a piece of one: drop numbering, times and marks;
 /// a trailing `>`, `->` or `→` is a segue.
-fn song(raw: &str) -> Option<Song> {
+pub(crate) fn song(raw: &str) -> Option<Song> {
     let mut s = raw.trim();
     let mut segue = false;
     for m in ["->", ">", "→", "»"] {

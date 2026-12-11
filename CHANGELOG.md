@@ -2,10 +2,35 @@
 
 ## Unreleased
 
-The Editor cuts out a set break left running in the middle of a show, and
-splits a recording of more than one band into a show for each.
+### Setlists: one search, and the sites that keep programs out
+- **Look up the setlist** now asks every site that covers the band in one
+  search, and **Also found at** lists the other sites that have the show,
+  with their song counts, to use instead.
+- **Search in your browser** is one menu, beside the lookup, of the sites
+  TaperTools doesn't read itself, each opened at the show: the etree
+  BitTorrent tracker (bt.etree.org), your own link sources, and any site
+  the lookup couldn't read. It replaces the row of Open at buttons.
+- **bt.etree.org**: its robots.txt asks every program to stay off the site
+  and it's behind a Cloudflare bot check, so TaperTools never reads it.
+  The menu opens the tracker's search for the show's date
+  (`94-05-04`), its band (the tracker's own band list) and torrents with
+  no seeders. The starter list's tracker entry is gone; the built-in one
+  picks the band too.
+- **Read pasted setlist** reads a torrent's description, an info file or a
+  forum post pasted into the songs box: songs under their set headings,
+  segues, footnote marks, and the footnotes and notes added to Notes.
+- Every API call now honors the site's robots.txt, as pages already did.
+  El Goose, KGLW.net, Neighbortunes, Stoopidheads and Melt Base now ask
+  programs not to use their APIs, so they open in your browser instead
+  (All Things Umphrey's still allows it). A Songfish source of your own
+  follows its robots.txt setting.
+- A site that answers with a bot check is no longer read, nor its Wayback
+  Machine copy; the etree tracker and database are never read, not even
+  through a redirect or with `robots.txt = ignore`.
+- `taper setlist` lists the sites to look at in your browser when it finds
+  nothing.
 
-### Added
+### Editor: set breaks and a show for each band
 - **Cut set break** (B key, or **Cut out as a set break** in a track's
   **…** menu): the track between two splits becomes a set break that Render
   leaves out, as it does a trimmed head or tail. It is darkened behind a

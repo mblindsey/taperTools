@@ -287,11 +287,15 @@ enum Cmd {
     /// Fetch a show's setlist from a band or fan site, or setlist.fm
     ///
     /// Sites for the artist are tried first (your own Songfish sources,
-    /// then phish.net, elgoose.net, allthings.umphreys.com, ...), then
+    /// then phish.net, jerrybase.com, allthings.umphreys.com, ...), then
     /// setlist.fm, then the track titles of the show's recording in the
-    /// Live Music Archive. Setlists found are saved on this computer and
-    /// used again. `--url` reads a show page instead, from any site. Your
-    /// own sources are kept in setlist-sources.txt (see --sources).
+    /// Live Music Archive. Sites whose robots.txt asks programs to stay
+    /// away, or that answer with a bot check, aren't read; when nothing is
+    /// found, the sites to look at in your browser are listed (the etree
+    /// tracker's search among them). Setlists found are saved on this
+    /// computer and used again. `--url` reads a show page instead, from any
+    /// site. Your own sources are kept in setlist-sources.txt (see
+    /// --sources).
     Setlist {
         /// The band
         #[arg(required_unless_present_any = ["url", "sources"])]
@@ -3701,6 +3705,14 @@ fn setlist_cmd(
         }
         None => {
             println!("No setlist found for {artist} on {date}.");
+            // Sites TaperTools doesn't read itself: the user opens them.
+            let links = setlists::browser_links(&setlists::user::load(), &artist, Some(date));
+            if !links.is_empty() {
+                println!("\nLook in your browser (copy the setlist, or paste the description into the app):");
+                for l in links {
+                    println!("  {:<24} {}", l.name, l.url);
+                }
+            }
             let Some(days) = nearby.filter(|d| *d > 0) else { return Ok(false) };
             let (found, report) = setlists::lookup_nearby(&opts, &artist, date, days)?;
             for l in report.lines {
