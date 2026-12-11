@@ -10,7 +10,7 @@ TaperTools), which version you have and where it came from:
   info** puts all of that on the clipboard, ready to paste into a bug report;
 - links to the **source code** on GitHub, this version's **release notes**,
   the **issue list** for reporting a problem, and this guide;
-- the copyright and license notices, with buttons that show the **License**
+- the copyright and license notices, under the Team Kansasouri slogan, with buttons that show the **License**
   and the **Third-party notices** right in the window, with no internet
   needed;
 - the **Privacy** and **No warranty** notes below.
@@ -25,7 +25,9 @@ About panel instead, with the version, build, copyright and the same links.
 TaperTools is free software: you can use, share and change it under the
 [GNU General Public License, version 3 or later](https://github.com/mblindsey/tapertools/blob/main/LICENSE).
 Its source code is at <https://github.com/mblindsey/tapertools>.
-Copyright © 2026–2027 Team Kansasouri.
+Copyright © 2026 Michael B Lindsey.
+
+**TEAM KANSASOURI - ARCHIVING SINCE 1997**
 
 TaperTools is built on the work of other projects, whose licenses all allow
 this:

@@ -31,6 +31,11 @@ and, for the Editor, REAPER) and says what TaperTools is compatible with
 traders share). It also says that TaperTools
 includes none of their code and isn't affiliated with them.
 
+### Copyright and credit
+The copyright line now names the program's author: Copyright © 2026
+Michael B Lindsey. The About window, the macOS About panel, the README and
+the guide carry the slogan "TEAM KANSASOURI - ARCHIVING SINCE 1997".
+
 ### App icon
 The DAT cassette's label now reads TM-KSMO instead of DT-60.
 

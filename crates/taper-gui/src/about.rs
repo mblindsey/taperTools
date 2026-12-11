@@ -12,7 +12,10 @@ use eframe::egui;
 use crate::help::HelpExt;
 
 /// The copyright line, shown here, in the macOS About panel and in the guide.
-pub const COPYRIGHT: &str = "Copyright © 2026–2027 Team Kansasouri";
+pub const COPYRIGHT: &str = "Copyright © 2026 Michael B Lindsey";
+/// The taping crew TaperTools is made with, shown under the copyright here,
+/// in the macOS About panel's credits, the README and the guide.
+pub const SLOGAN: &str = "TEAM KANSASOURI - ARCHIVING SINCE 1997";
 const LICENSE: &str = include_str!("../../../LICENSE");
 const NOTICES: &str = include_str!("../../../THIRD_PARTY_NOTICES.md");
 const REPO: &str = env!("CARGO_PKG_REPOSITORY");
@@ -226,6 +229,7 @@ fn contents(ui: &mut egui::Ui, state: &mut AboutState) {
     });
     ui.separator();
     ui.label(COPYRIGHT);
+    ui.label(egui::RichText::new(SLOGAN).small().strong());
     ui.label(
         "TaperTools is free software: you can share it and change it under the GNU General Public \
          License, version 3 or (at your option) any later version. It comes with ABSOLUTELY NO \
@@ -317,7 +321,8 @@ mod tests {
         assert_eq!(image::load_from_memory(ICON_128).unwrap().width(), 128);
     }
 
-    /// The macOS About panel and the guide carry the same copyright line.
+    /// The macOS About panel and the guide carry the same copyright line and
+    /// slogan.
     #[test]
     fn copyright_matches_the_mac_bundle_and_guide() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -325,6 +330,10 @@ mod tests {
             let text = std::fs::read_to_string(root.join(f)).unwrap().replace('\n', " ");
             let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
             assert!(text.contains(COPYRIGHT), "{f} doesn't say {COPYRIGHT:?}");
+        }
+        for f in ["ci/macos/Credits.html", "docs/src/licenses.md", "README.md"] {
+            let text = std::fs::read_to_string(root.join(f)).unwrap();
+            assert!(text.contains(SLOGAN), "{f} doesn't say {SLOGAN:?}");
         }
     }
 }

@@ -484,8 +484,10 @@ to main releases nothing. Pushing a `v*` tag by hand still works too.
 ## License
 
 TaperTools is free software under the GNU General Public License, version 3
-or later (GPL-3.0-or-later). See [LICENSE](LICENSE). Copyright © 2026–2027
-Team Kansasouri.
+or later (GPL-3.0-or-later). See [LICENSE](LICENSE). Copyright © 2026
+Michael B Lindsey.
+
+**TEAM KANSASOURI - ARCHIVING SINCE 1997**
 
 In the desktop app, **Help › About TaperTools** shows the version and build,
 links to this repository, and the license, third-party notices, privacy
