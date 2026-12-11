@@ -36,6 +36,7 @@ impl From<&ProcessState> for SavedProcessing {
             mono: p.mono,
             tracks: p.tracks.clone(),
             labels: p.labels.clone(),
+            groups: p.groups.clone(),
             width_on: p.width_on,
             width: p.width,
             plugins: p.plugins.clone(),
@@ -64,6 +65,8 @@ fn apply_processing(s: SavedProcessing, p: &mut ProcessState) {
     p.mono = s.mono;
     p.tracks = s.tracks;
     p.labels = s.labels;
+    p.groups = s.groups;
+    p.selected.clear();
     p.width_on = s.width_on;
     p.width = s.width;
     p.plugins = s.plugins;

@@ -380,9 +380,11 @@ taper process SD_0001.wav --channels 7,8 -f flac -b 24\n  \
 taper process show.wav --track 1,eq=low-shelf:200:+3 --track 2 --width 1.2\n  \
 taper process aud.flac --recenter --recenter-bands --mono-bass 100\n  \
 taper process --combine left.wav right.wav --track 1,pan=-0.8 --track 2,pan=0.8 -o show.wav\n\n\
-Tracks: --track CH[,pan=P][,gain=DB][,eq=BAND]...[,mute][,solo][,invert] makes channel CH (from 1) a track \
+Tracks: --track CH[,pan=P][,gain=DB][,eq=BAND]...[,mute][,solo][,invert][,mono] makes channel CH (from 1) a track \
 with its own settings, mixed to stereo (or --mono). P is -1 (left) to 1 (right), or L, C, R, L30, R75. \
 Without pan= a channel stays where it is. Channels without a --track are left out. \
+--track 3+4 makes channels 3 and 4 one stereo track (its EQ on both sides, its pan a balance); \
+mono averages them into one channel in the centre (on a one-channel track: centred). \
 With --combine the inputs' channels are numbered one after another.")]
 struct ProcessArgs {
     #[arg(required = true)]
@@ -415,7 +417,7 @@ struct ProcessArgs {
     /// Keep only these channels, e.g. 7,8 or 1-4 (count from 1)
     #[arg(short = 'c', long)]
     channels: Option<Chans>,
-    /// A channel as a track with its own pan, gain, EQ, mute, solo, polarity (repeatable; see below)
+    /// A channel (or a stereo pair, CH+CH) as a track with its own pan, gain, EQ, mute, solo, polarity (repeatable; see below)
     #[arg(short = 't', long, allow_hyphen_values = true)]
     track: Vec<taper_core::effects::Track>,
     /// Mix to mono
