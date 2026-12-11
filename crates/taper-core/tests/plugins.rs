@@ -1,6 +1,6 @@
-//! VST3 and CLAP hosting against a tiny gain plugin built from
-//! crates/test-plugin (one library that is both a VST3 and a CLAP plugin),
-//! and, on macOS, Audio Unit hosting against Apple's own effects.
+//! VST3, CLAP and VST2 hosting against a tiny gain plugin built from
+//! crates/test-plugin (one library that is a VST3, a CLAP and a VST2
+//! plugin), and, on macOS, Audio Unit hosting against Apple's own effects.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -21,6 +21,17 @@ fn gain_plugin() -> PathBuf {
 /// The same library as a single-file .clap.
 fn clap_plugin() -> PathBuf {
     test_plugin_as("Gain.clap")
+}
+
+/// The same library as a VST2 plugin, named as this system names them.
+fn vst2_plugin() -> PathBuf {
+    test_plugin_as(if cfg!(windows) {
+        "Gain.dll"
+    } else if cfg!(target_os = "macos") {
+        "Gain.vst"
+    } else {
+        "Gain.so"
+    })
 }
 
 fn test_plugin_as(name: &str) -> PathBuf {
@@ -334,6 +345,79 @@ fn clap_scan_params_state_and_process() {
     for (x, y) in a.iter().zip(&d) {
         assert!((x * 0.5 - y).abs() < 1e-6, "{x} {y}");
     }
+}
+
+/// VST2: listed with its name, maker and kind; parameters with their text;
+/// settings saved and restored; and in the chain, its gain applied and the
+/// latency it reports only once audio has run made up for.
+#[test]
+fn vst2_scan_params_state_and_process() {
+    let file = vst2_plugin();
+    let (list, failed) = plugins::scan_in_process(std::slice::from_ref(&file));
+    assert!(failed.is_empty(), "{failed:?}");
+    let mine: Vec<_> = list.iter().filter(|p| p.path == file).collect();
+    assert_eq!(mine.len(), 1, "{list:?}");
+    let info = mine[0].clone();
+    assert_eq!(info.name, "Gain (VST2)");
+    assert_eq!(info.vendor, "TaperTools tests");
+    assert_eq!(info.format, plugins::Format::Vst2);
+    assert_eq!(info.id, "5454676E", "TTgn");
+    assert_eq!(plugins::find(file.to_str().unwrap(), &[]).unwrap(), info);
+
+    let mut p = plugins::load(&info).unwrap();
+    let params = p.params();
+    assert_eq!(params.len(), 1);
+    assert_eq!((params[0].name.as_str(), params[0].unit.as_str(), params[0].default), ("Gain", "x", 0.5));
+    assert_eq!(p.param_text(0, 0.5), "1.00 x");
+    p.set_param(0, 0.25);
+    assert_eq!(p.param(0), 0.25);
+    assert_eq!(p.param_text(0, 0.25), "0.50 x");
+    let state = p.save_state().unwrap();
+    assert!(p.ui().is_none(), "no window of its own");
+    drop(p);
+    let mut p = plugins::load(&info).unwrap();
+    assert_eq!(p.param(0), 0.5);
+    p.load_state(&state).unwrap();
+    assert_eq!(p.param(0), 0.25);
+    assert!(p.load_state(b"not ours").is_err());
+    drop(p);
+
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("in.wav");
+    write_float(&f, 2, 10_000, |i, c| ((i % 100) as f32 / 100.0) * if c == 0 { 1.0 } else { -1.0 });
+    let spec = OutputSpec { dir: Some(dir.path().join("out")), overwrite: true, ..Default::default() };
+    let run = |slots: Vec<PluginSlot>| {
+        let opts = ProcessOptions { plugins: slots, ..Default::default() };
+        let res = effects::process(
+            std::slice::from_ref(&f),
+            &opts,
+            |_| Ok(spec.clone()),
+            |f, s| s.path_for(f, ""),
+            |_| Ok(()),
+        )
+        .unwrap();
+        read_float(&res[0].output)
+    };
+    let a = read_float(&f);
+    // Unity gain: the input back, the same length and lined up, though the
+    // plugin delays it 100 samples.
+    assert_eq!(a, run(vec![PluginSlot::new(info.clone())]));
+    // Saved settings (gain 0.5), as a project restores them.
+    let mut slot = PluginSlot::new(info.clone());
+    slot.state = Some(state);
+    let b = run(vec![slot]);
+    assert_eq!(a.len(), b.len());
+    for (x, y) in a.iter().zip(&b) {
+        assert!((x * 0.5 - y).abs() < 1e-6, "{x} {y}");
+    }
+    // A mono file through the stereo plugin comes back mono.
+    let m = dir.path().join("mono.wav");
+    write_float(&m, 1, 5_000, |i, _| (i % 50) as f32 / 50.0);
+    let opts = ProcessOptions { plugins: vec![PluginSlot::new(info)], ..Default::default() };
+    let res =
+        effects::process(std::slice::from_ref(&m), &opts, |_| Ok(spec.clone()), |f, s| s.path_for(f, ""), |_| Ok(()))
+            .unwrap();
+    assert_eq!(read_float(&res[0].output), read_float(&m));
 }
 
 #[test]

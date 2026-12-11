@@ -86,9 +86,27 @@ makes a stereo track from the command line, and `,mono` makes it mono.
   and `/usr/local/lib64/vst3` on Linux (where Fedora installs them).
   Folders are searched six levels deep (was three), for installers that
   nest plugins under vendor, product and version folders.
-- The guide says which plugins TaperTools can't use and why: VST2 (so
-  REAPER's ReaPlugs), effects built into a recording program, and 32-bit
-  plugins.
+- The guide says which plugins TaperTools can't use and why: effects
+  built into a recording program, VST2 instruments and shell plugins, and
+  32-bit plugins.
+
+### VST2 plugins
+- TaperTools now loads **VST2** effect plugins too (REAPER's free ReaPlugs
+  among them), in the Editor's FX chains and with `taper process
+  --plugin`, with their own windows, settings saved in projects, and
+  latency compensated (also for plugins that report their delay only once
+  they've processed some audio).
+- They're found in the usual VST2 folders: the folder installers record in
+  the Windows registry, `VSTPlugins` and `VST2` folders under Program
+  Files, `Plug-Ins/VST` on a Mac and `~/.vst`, `~/.lxvst` and the
+  `vst`/`lxvst` system folders on Linux, plus your own plugin folders,
+  `VST_PATH` and `LXVST_PATH`.
+- Plugins reached through a link inside a plugin folder (as Linux packages
+  install them) are now trusted like the rest of that folder.
+- No code from Steinberg's VST2 SDK or any other project is in it; the
+  guide's new page "How TaperTools' VST2 support was written" says how
+  that was checked, and the interface file is offered under MIT and
+  Apache-2.0 as well, for the test plugin.
 
 ## 0.1.17
 

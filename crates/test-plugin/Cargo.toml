@@ -1,6 +1,6 @@
 [package]
 name = "tapertools-test-plugin"
-description = "A tiny gain plugin (VST3 and CLAP) used only by TaperTools' tests"
+description = "A tiny gain plugin (VST3, CLAP and VST2) used only by TaperTools' tests"
 version = "0.0.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"

@@ -367,7 +367,7 @@ impl App {
             }
 
             ui.separator();
-            help::section(ui, "Plugins (VST3, CLAP, AU)", "process.plugins");
+            help::section(ui, "Plugins (VST3, CLAP, VST2, AU)", "process.plugins");
             ui.horizontal_wrapped(|ui| {
                 ui.checkbox(&mut p.master_fx_on, "Master chain on").help("mixer.fx_chain_on");
                 if ui.button("Open in a window").help("mixer.fx").clicked() {
@@ -733,10 +733,10 @@ fn chain_ui(
                 }
             }
         } else if scanned {
-            ui.label("No effect plugins (VST3, CLAP or Audio Units) found in the plugin folders.");
+            ui.label("No effect plugins (VST3, CLAP, VST2 or Audio Units) found in the plugin folders.");
         } else {
             ui.weak(
-                "Find plugins first: it looks in the standard VST3 and CLAP folders and your own, and for Audio Units on a Mac.",
+                "Find plugins first: it looks in the standard VST3, CLAP and VST2 folders and your own, and for Audio Units on a Mac.",
             );
         }
     });
@@ -990,7 +990,8 @@ fn plugin_folders_ui(ui: &mut egui::Ui, id: &str, busy: bool, error: &mut String
             });
         }
         if ui.add_enabled(!busy, egui::Button::new("Add folder…")).help("process.plugin_folders").clicked() {
-            if let Some(d) = rfd::FileDialog::new().set_title("A folder with VST3 or CLAP plugins").pick_folder() {
+            if let Some(d) = rfd::FileDialog::new().set_title("A folder with VST3, CLAP or VST2 plugins").pick_folder()
+            {
                 match plug::add_user_dir(&d) {
                     Ok(_) => changed = true,
                     Err(e) => *error = e.to_string(),
@@ -999,7 +1000,7 @@ fn plugin_folders_ui(ui: &mut egui::Ui, id: &str, busy: bool, error: &mut String
         }
         ui.add_space(4.0);
         ui.weak("Always searched (greyed out when not on this computer):");
-        let mut formats = vec![plug::Format::Vst3, plug::Format::Clap];
+        let mut formats = vec![plug::Format::Vst3, plug::Format::Clap, plug::Format::Vst2];
         if cfg!(target_os = "macos") {
             formats.push(plug::Format::AudioUnit);
         }

@@ -425,8 +425,16 @@ fn plugin_scan_survives_broken_plugins() {
     std::fs::create_dir(&plugs).unwrap();
     std::fs::copy(gain_plugin(), plugs.join("Gain.vst3")).unwrap();
     std::fs::write(plugs.join("Broken.vst3"), b"not a plugin").unwrap();
-    // The test library is a CLAP plugin too.
+    // The test library is a CLAP plugin too, and a VST2 one.
     std::fs::copy(gain_plugin(), plugs.join("Gain.clap")).unwrap();
+    let vst2 = if cfg!(windows) {
+        "Gain.dll"
+    } else if cfg!(target_os = "macos") {
+        "Gain.vst"
+    } else {
+        "Gain.so"
+    };
+    std::fs::copy(gain_plugin(), plugs.join(vst2)).unwrap();
     std::fs::write(plugs.join("Broken.clap"), b"not a plugin").unwrap();
     let (ok, out) = taper(&["plugins", "list", "-p", plugs.to_str().unwrap()], d);
     assert!(ok, "{out}");
@@ -435,9 +443,12 @@ fn plugin_scan_survives_broken_plugins() {
     assert!(out.contains("Gain (CLAP)") && out.contains("Delayed Gain (CLAP)"), "{out}");
     assert!(out.lines().any(|l| l.contains("Gain (CLAP)") && l.contains("CLAP ")), "{out}");
     assert!(!out.contains("Test Synth"), "instruments aren't listed: {out}");
+    assert!(out.lines().any(|l| l.contains("Gain (VST2)") && l.contains("VST2 ")), "{out}");
     assert!(out.contains("Broken.clap"), "{out}");
     write_cd_wav(&d.join("t.wav"), 2352 * 75, 6);
-    for (bundle, out_name) in [("Gain.vst3", "t-processed.wav"), ("Gain.clap", "t-processed.wav")] {
+    for (bundle, out_name) in
+        [("Gain.vst3", "t-processed.wav"), ("Gain.clap", "t-processed.wav"), (vst2, "t-processed.wav")]
+    {
         let _ = std::fs::remove_file(d.join(out_name));
         let gain = plugs.join(bundle);
         let spec = format!("{}|Gain=0.5", gain.display());
