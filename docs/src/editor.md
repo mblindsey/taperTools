@@ -221,7 +221,9 @@ Unit plugins](process.md#plugins). **FX** opens it in a window:
 - The tick box beside each plugin turns just that one on or off (bypass).
 - **Up** and **Down** change the order, and the trash can deletes it, with
   its settings.
-- **Settings** shows the plugin's controls as sliders.
+- **Open plugin window** shows the plugin's own window, where you set it.
+  A plugin with no window of its own (or whose window won't open) has
+  **Settings** instead: its controls as sliders.
 - **Chain on** (the power button on the strip) turns the whole chain off at
   once, so you can compare with and without, and back on with everything as
   it was.
