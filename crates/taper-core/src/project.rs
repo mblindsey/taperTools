@@ -16,7 +16,7 @@ use crate::audio;
 use crate::bwf::KeepMeta;
 use crate::checksum::{self, ChecksumKind};
 use crate::dsp::Dither;
-use crate::effects::{EqBand, FadeCurve, Mixer, Normalize, ProcessOptions, Track};
+use crate::effects::{EqBand, FadeCurve, FxGroup, Mixer, Normalize, ProcessOptions, Track};
 use crate::error::{Error, IoContext, Result};
 use crate::format::PcmFormat;
 use crate::infofile::{self, InfoStyle, ShowInfo, TrackInfo};
@@ -183,6 +183,8 @@ pub struct Processing {
     pub mono: bool,
     pub tracks: Vec<Track>,
     pub labels: Vec<String>,
+    /// FX groups: tracks that share one plugin chain (see [`Track::group`]).
+    pub groups: Vec<FxGroup>,
     pub width_on: bool,
     pub width: f64,
     pub plugins: Vec<PluginSlot>,
@@ -209,6 +211,7 @@ impl Default for Processing {
             mono: false,
             tracks: Vec::new(),
             labels: Vec::new(),
+            groups: Vec::new(),
             width_on: false,
             width: 1.0,
             plugins: Vec::new(),
@@ -218,6 +221,12 @@ impl Default for Processing {
 }
 
 impl Processing {
+    /// The mixer's tracks as they are mixed: a grouped track with its
+    /// group's plugins.
+    pub fn mixer_tracks(&self) -> Vec<Track> {
+        crate::effects::with_groups(&self.tracks, &self.groups)
+    }
+
     /// The processing chain these settings make. Channels, sample rate, bit
     /// depth and dither are the recording's and the render settings' business.
     pub fn options(&self, recenter: &RecenterSettings) -> std::result::Result<ProcessOptions, String> {
@@ -227,7 +236,7 @@ impl Processing {
         Ok(ProcessOptions {
             channels: None,
             mixer: (self.mixer_on || self.mono).then(|| Mixer {
-                tracks: if self.mixer_on { self.tracks.clone() } else { Vec::new() },
+                tracks: if self.mixer_on { self.mixer_tracks() } else { Vec::new() },
                 mono: self.mono,
             }),
             recenter: recenter.settings(),
@@ -1185,8 +1194,9 @@ impl Project {
         // The mix: only what is heard (unmuted, and soloed when any is).
         let mixing = pr.mixer_on && !pr.tracks.is_empty();
         let solo = pr.tracks.iter().any(|t| t.solo);
+        let mixed = pr.mixer_tracks();
         let heard: Vec<&crate::effects::Track> =
-            pr.tracks.iter().filter(|t| mixing && !t.mute && (!solo || t.solo)).collect();
+            mixed.iter().filter(|t| mixing && !t.mute && (!solo || t.solo)).collect();
         if heard.iter().any(|t| t.gain_db.abs() > 0.05) {
             notes.push("Track levels set in the mixer".into());
         }

@@ -287,11 +287,15 @@ enum Cmd {
     /// Fetch a show's setlist from a band or fan site, or setlist.fm
     ///
     /// Sites for the artist are tried first (your own Songfish sources,
-    /// then phish.net, elgoose.net, allthings.umphreys.com, ...), then
+    /// then phish.net, jerrybase.com, allthings.umphreys.com, ...), then
     /// setlist.fm, then the track titles of the show's recording in the
-    /// Live Music Archive. Setlists found are saved on this computer and
-    /// used again. `--url` reads a show page instead, from any site. Your
-    /// own sources are kept in setlist-sources.txt (see --sources).
+    /// Live Music Archive. Sites whose robots.txt asks programs to stay
+    /// away, or that answer with a bot check, aren't read; when nothing is
+    /// found, the sites to look at in your browser are listed (the etree
+    /// tracker's search among them). Setlists found are saved on this
+    /// computer and used again. `--url` reads a show page instead, from any
+    /// site. Your own sources are kept in setlist-sources.txt (see
+    /// --sources).
     Setlist {
         /// The band
         #[arg(required_unless_present_any = ["url", "sources"])]
@@ -376,9 +380,11 @@ taper process SD_0001.wav --channels 7,8 -f flac -b 24\n  \
 taper process show.wav --track 1,eq=low-shelf:200:+3 --track 2 --width 1.2\n  \
 taper process aud.flac --recenter --recenter-bands --mono-bass 100\n  \
 taper process --combine left.wav right.wav --track 1,pan=-0.8 --track 2,pan=0.8 -o show.wav\n\n\
-Tracks: --track CH[,pan=P][,gain=DB][,eq=BAND]...[,mute][,solo][,invert] makes channel CH (from 1) a track \
+Tracks: --track CH[,pan=P][,gain=DB][,eq=BAND]...[,mute][,solo][,invert][,mono] makes channel CH (from 1) a track \
 with its own settings, mixed to stereo (or --mono). P is -1 (left) to 1 (right), or L, C, R, L30, R75. \
 Without pan= a channel stays where it is. Channels without a --track are left out. \
+--track 3+4 makes channels 3 and 4 one stereo track (its EQ on both sides, its pan a balance); \
+mono averages them into one channel in the centre (on a one-channel track: centred). \
 With --combine the inputs' channels are numbered one after another.")]
 struct ProcessArgs {
     #[arg(required = true)]
@@ -411,7 +417,7 @@ struct ProcessArgs {
     /// Keep only these channels, e.g. 7,8 or 1-4 (count from 1)
     #[arg(short = 'c', long)]
     channels: Option<Chans>,
-    /// A channel as a track with its own pan, gain, EQ, mute, solo, polarity (repeatable; see below)
+    /// A channel (or a stereo pair, CH+CH) as a track with its own pan, gain, EQ, mute, solo, polarity (repeatable; see below)
     #[arg(short = 't', long, allow_hyphen_values = true)]
     track: Vec<taper_core::effects::Track>,
     /// Mix to mono
@@ -3711,6 +3717,14 @@ fn setlist_cmd(
         }
         None => {
             println!("No setlist found for {artist} on {date}.");
+            // Sites TaperTools doesn't read itself: the user opens them.
+            let links = setlists::browser_links(&setlists::user::load(), &artist, Some(date));
+            if !links.is_empty() {
+                println!("\nLook in your browser (copy the setlist, or paste the description into the app):");
+                for l in links {
+                    println!("  {:<24} {}", l.name, l.url);
+                }
+            }
             let Some(days) = nearby.filter(|d| *d > 0) else { return Ok(false) };
             let (found, report) = setlists::lookup_nearby(&opts, &artist, date, days)?;
             for l in report.lines {

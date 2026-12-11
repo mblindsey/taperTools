@@ -108,7 +108,7 @@ system warns you once:
 | MP3-source check | `taper lossy-check FILES` | Finds the brick-wall lowpass that lossy encoders leave behind |
 | Taper profiles | `taper profile set NAME --taper ... --email ... --source ... --lineage ...` | Saved gear and credits fill in info files; also holds your setlist.fm and phish.net API keys (`list`, `show`, `remove`, `path`); archive.org upload keys live only in the system keychain |
 | Band abbreviation | `taper abbr "Grateful Dead" [--online] [--set gd]` | Your list, a built-in list, then the etree wiki's Band Abbreviations page and the Live Music Archive's own item names |
-| Setlist | `taper setlist "Goose" 2023-12-31`, `taper setlist --url LINK`, `taper setlist --sources` | From the band's fan site when TaperTools knows one (phish.net, elgoose.net, jerrybase.com, davematthewsband.com, livefootsteps.org, cure-concerts.de ...), then setlist.fm, then the track titles of the show's recording in the Live Music Archive; or from any show page you link. `--nearby 3` falls back to the band's nearest show, as a guide to what they were playing. Sites of your own go in `setlist-sources.txt` (Show info › My setlist sources), a plain text file in a folder you choose that starts with 32 fan, archive, trading and Usenet sites: the app opens the show's page there for you to copy the songs from. Saved on your computer once found (setlist.fm answers for 7 days, as its terms ask) |
+| Setlist | `taper setlist "Goose" 2023-12-31`, `taper setlist --url LINK`, `taper setlist --sources` | From the band's fan site when TaperTools knows one (phish.net, jerrybase.com, allthings.umphreys.com, davematthewsband.com, livefootsteps.org, cure-concerts.de ...), then setlist.fm, then the track titles of the show's recording in the Live Music Archive; or from any show page you link. In the app one search asks them all and offers each site's setlist. Sites whose robots.txt asks programs to stay away (the etree tracker bt.etree.org, and now El Goose and other Songfish sites' APIs) or that answer with a bot check are never read: **Search in your browser** opens them at the show (the tracker's search by date and band), and **Read pasted setlist** reads a torrent description or info file you paste. `--nearby 3` falls back to the band's nearest show, as a guide to what they were playing. Sites of your own go in `setlist-sources.txt` (Show info › My setlist sources), a plain text file in a folder you choose that starts with 31 fan, archive, trading and Usenet sites. Saved on your computer once found (setlist.fm answers for 7 days, as its terms ask) |
 | Taper naming | `taper name FOLDER --artist ... --date ... [--rename-folder]` | `gd1977-05-08d1t01.flac` tracks and `gd1977-05-08.sbd.miller.flac16` folders (`sts9-2026-11-04` when the abbreviation has a digit, as Render writes); `--two-digit-year`, `-n` previews |
 | Right-click menus | `taper integrate install\|uninstall\|status [--app PATH]` | Adds TaperTools to Finder (Quick Actions), Explorer and Linux file managers: open, lengths, test, verify checksums, encode to FLAC, make .ffp/.md5. Also in the app under Tools. See [the guide](https://mblindsey.github.io/taperTools/right-click.html) |
 | Rip a CD | `taper rip [--offset N] [--find-offset FILE] [--test-drive] [--recovery LEVEL] [--speed X] [--no-slow-down] [--image] [--deemphasize] [--burst] [--check-log LOG] [-f FORMAT] [-d DIR]` | Secure, bit-exact ripping of live music from CD-R and CD-RW, to EAC's standard: every sector read twice and re-read where the reads differ (error recovery levels up to 8 identical reads of 82), cache defeat, C2 error pointers, slowing down where reads keep disagreeing, read offset correction (found from a reference rip), overread into the lead-out, a drive test (C2, accurate stream, cache, overread), slower reads for CD-RW; names and tags from the disc's CD-Text; gaps and hidden audio before track 1 kept (and in the cue sheet); pre-emphasis flagged or removed; a file per track or the whole disc as one image with a cue sheet; a log with test and copy CRCs, peak level and track quality and a checksum, a cue sheet and `.ffp`; problem spots repaired into a copy (`taper repair --log`). Linux, macOS and Windows. For archiving live recordings, not for copying commercial CDs |
@@ -173,12 +173,15 @@ one set, in order:
   16-bit. Going to 24-bit (32-bit float to 24-bit FLAC, say) it's optional:
   the rounding is about 140 dB down, far under any recording's own noise, so
   `tpdf` (the default) and `none` sound the same.
-- **Tracks** (`-t`, repeatable): `-t CH[,pan=P][,gain=DB][,eq=BAND]...[,mute][,solo][,invert]`
+- **Tracks** (`-t`, repeatable): `-t CH[,pan=P][,gain=DB][,eq=BAND]...[,mute][,solo][,invert][,mono]`
   splits a recording into per-channel tracks, each with its own EQ, gain, pan
   (-1 to 1, or L, C, R, L30, R75), polarity, mute and solo, then mixes them back
   to stereo (or `--mono`). The source files are never changed. Without `pan=` a
   channel stays where it is, so `-t 1,eq=low-shelf:200:+3 -t 2` changes only the
   left side of a stereo file. Channels without a `-t` are left out.
+  `-t 3+4` makes channels 3 and 4 one stereo track (its EQ on both sides, its
+  pan a balance), and `,mono` averages a stereo track into one channel in the
+  centre (or centres a one-channel track).
 - **Combine files** (`--combine`): reads the inputs side by side as one
   recording, for example separate left and right mic files, with their channels
   numbered one after another for `-t`. `-o show.flac` names the output.
@@ -281,7 +284,8 @@ given.
 ### Splitting a show into tracks (desktop app)
 
 The Editor tab is laid out like a recording program: one waveform lane per
-track (channel) with mute, solo, polarity, pan, level and FX at its left end, a
+channel, with its track's mute, solo, polarity, pan, level and FX at its left end (a stereo
+file is one stereo track across its two lanes), a
 mixer dock along the bottom (a strip per track plus the master), the
 processing panel (fades, EQ, plugins, level) on the left, and the split list on
 the right (number, set, start, length and title of each track, with a trash
@@ -293,7 +297,12 @@ buttons and name in place and only its fader gets shorter, and nothing in
 the window is ever drawn over anything else. Scroll to zoom, scroll sideways (or
 drag the overview strip) to move, click to place the playhead and press Space to play; Space again stops and puts the playhead back where you started (turn off **Return on stop** to have it stay where it stopped). Drag the playhead to **scrub**: the audio follows your hand like tape on a reel to reel, slow and low or fast and high, backwards when you drag back (turn off **Scrub** to drag silently). While it plays, the
 mixer, every track's and the master's **FX chain** (VST3, CLAP and Audio Unit plugins, switched on
-and off live, picked from a list you can search by name, maker or kind of effect and group by kind or maker), stereo width, EQ and extra gain are heard live. **Recenter
+and off live, picked from a list you can search by name, maker or kind of effect and group by kind or maker),
+stereo width, EQ and extra gain are heard live. For a matrix of several
+sources, pick tracks (click, Ctrl/Cmd-click, Shift-click) and right-click to put them in an
+**FX group** that shares one plugin chain (one EQ for both cardioids, one compressor for both
+omnis), **join** two tracks into one stereo track or **split** a stereo track into L and R,
+or **make them mono**. **Recenter
 stereo** fixes a recording that leans to one side, live while it plays, with a
 gauge showing the lean.
 
@@ -347,9 +356,11 @@ taper torrent create flac16 -t https://tracker.example/announce --private
    step.
 3. **Info files and naming** (done, command line and app): etree-style info
    .txt generation, taper file naming, band abbreviation lookup, setlist
-   lookup from setlist.fm, band fan sites (phish.net, elgoose.net,
-   jerrybase.com and more) and the Live Music Archive, your own setlist
-   sources in a plain text file, saved taper profiles (name, email, gear).
+   lookup from setlist.fm, band fan sites (phish.net, jerrybase.com and
+   more) and the Live Music Archive, your own setlist sources in a plain
+   text file, browser searches for sites that keep programs out (the etree
+   tracker), pasted torrent descriptions, saved taper profiles (name,
+   email, gear).
 4. **Desktop app** (done): tabs that follow the taping workflow (Files,
    Show info, Editor, Render, Upload, plus Tools) with drag and
    drop, a job queue, tooltips with Learn more links into the user guide,

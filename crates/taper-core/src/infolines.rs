@@ -218,6 +218,13 @@ impl Source {
         if pr.mixer_on && !pr.tracks.is_empty() {
             let active = active_tracks(&pr.tracks);
             let hard = |t: &Track, side: f64| t.pan.is_some_and(|p| p * side >= 0.99);
+            // One stereo track, balanced in the centre: the pair as it is.
+            if let [t] = active.as_slice() {
+                if t.right.is_some() && n == 2 && !t.pan.is_some_and(|p| p.abs() >= 0.01) {
+                    let as_lr = if t.channel < t.right.unwrap_or(0) { "as L/R" } else { "as R/L" };
+                    return Some(if t.mono { "L/R folded to mono".into() } else { as_lr.into() });
+                }
+            }
             if let [a, b] = active.as_slice() {
                 if a.channel != b.channel && n == 2 {
                     if hard(a, -1.0) && hard(b, 1.0) {

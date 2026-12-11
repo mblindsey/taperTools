@@ -231,6 +231,89 @@ fn editor_in_light_mode() {
     editor_in_theme(crate::theme::Choice::Light, "light_editor_recording");
 }
 
+/// A matrix show's tracks set up from their right-click menu, as a taper
+/// would: a stereo file split into L and R and joined again, tracks picked
+/// with Ctrl/Cmd-click and grouped to share one FX chain, and made mono.
+#[test]
+fn tracks_are_split_joined_grouped_and_made_mono_from_their_menu() {
+    let dir = tempfile::tempdir().unwrap();
+    let files: Vec<PathBuf> = ["SBD", "Cardioids"].iter().map(|n| dir.path().join(format!("{n}.wav"))).collect();
+    for (i, f) in files.iter().enumerate() {
+        cd_wav(f, 44100 * 3, 7 + i as u32);
+    }
+    let mut h = app();
+    add_files(&mut h, &files[..1]);
+    click(&mut h, "Editor");
+    // The two files side by side, as one recording.
+    h.state_mut().editor.set_recording(crate::editor::Recording {
+        layout: files.iter().map(|f| vec![f.clone()]).collect(),
+        channels: None,
+    });
+    run_until(&mut h, "the tracks", |a| a.process.tracks.len() == 2);
+    // Each stereo file is one stereo track, named after the file.
+    let p = &h.state().process;
+    assert_eq!(p.labels, ["SBD", "Cardioids"]);
+    assert_eq!((p.tracks[1].channel, p.tracks[1].right), (2, Some(3)));
+    assert!(!p.mixer_on);
+
+    // Right-click the cardioids' name: split them into L and R.
+    h.get_by_label("Cardioids").click_secondary();
+    h.run();
+    assert_eq!(h.state().process.selected, [1].into());
+    assert!(h.get_by_label("Join into one stereo track").accesskit_node().is_disabled());
+    click(&mut h, "Split into L and R tracks");
+    let p = &h.state().process;
+    assert!(p.mixer_on);
+    assert_eq!(p.labels, ["SBD", "Cardioids L", "Cardioids R"]);
+    assert_eq!(p.tracks.iter().map(|t| t.channel).collect::<Vec<_>>(), [0, 2, 3]);
+    assert_eq!(p.selected, [1, 2].into());
+
+    // Both picked: one FX group for the two.
+    h.get_by_label("Cardioids R").click_secondary();
+    h.run();
+    click(&mut h, "Group: share one FX chain");
+    let p = &h.state().process;
+    assert_eq!(p.groups.len(), 1);
+    assert_eq!((p.tracks[1].group, p.tracks[2].group, p.tracks[0].group), (Some(0), Some(0), None));
+    // Either one's G1 button opens the group's chain.
+    h.get_all_by_label("G1").next().unwrap().click();
+    h.run();
+    assert_eq!(h.state().process.fx_open, Some(crate::processing::FxTarget::Group(0)));
+    h.state_mut().process.fx_open = None;
+    h.run();
+
+    // Pick the soundboard alone, then add a cardioid with Ctrl/Cmd: the
+    // soundboard is stereo, so they can't be joined.
+    h.get_by_label("SBD").click();
+    h.run();
+    assert_eq!(h.state().process.selected, [0].into());
+    h.get_by_label("Cardioids L").click_modifiers(egui::Modifiers::COMMAND);
+    h.run();
+    assert_eq!(h.state().process.selected, [0, 1].into());
+    h.get_by_label("SBD").click_secondary();
+    h.run();
+    assert!(h.get_by_label("Join into one stereo track").accesskit_node().is_disabled());
+    click(&mut h, "Make mono");
+    let p = &h.state().process;
+    assert!(p.tracks[0].mono && p.tracks[1].mono && !p.tracks[2].mono);
+
+    // Mono tracks say so after their names.
+    assert!(h.query_by_label("SBD · mono").is_some());
+
+    // The cardioids joined again: one stereo track, still in the group.
+    h.get_by_label("Cardioids L · mono").click();
+    h.run();
+    h.get_by_label("Cardioids R").click_modifiers(egui::Modifiers::COMMAND);
+    h.run();
+    h.get_by_label("Cardioids R").click_secondary();
+    h.run();
+    click(&mut h, "Join into one stereo track");
+    let p = &h.state().process;
+    assert_eq!(p.labels, ["SBD", "Cardioids"]);
+    assert_eq!((p.tracks[1].channel, p.tracks[1].right, p.tracks[1].group), (2, Some(3), Some(0)));
+    assert!(crate::tracks::fit(&p.tracks, 4));
+}
+
 #[test]
 fn editor_in_silver_deck() {
     editor_in_theme(crate::theme::Choice::SilverDeck, "retro_silver_deck");
@@ -966,7 +1049,8 @@ search page = https://grangetapes.example.org/search?q={artist}+{date}
     taper_core::setlists::user::save_text(text).unwrap();
 }
 
-/// Your own setlist sources: the show's page opens from Show info, and the
+/// Your own setlist sources: the show's page opens from Show info's one
+/// Search in your browser menu, with the etree tracker's search, and the
 /// sources file is edited as a list.
 #[test]
 fn my_setlist_sources() {
@@ -974,26 +1058,54 @@ fn my_setlist_sources() {
     let mut h = app();
     made_up_sources();
     made_up_show(&mut h, dir.path());
-    let links =
-        h.state().show.sources.links_for("The Fieldstone Ramblers", taper_core::naming::ShowDate::parse("2024-08-17"));
+    let links = taper_core::setlists::browser_links(
+        &h.state().show.sources.file,
+        "The Fieldstone Ramblers",
+        taper_core::naming::ShowDate::parse("2024-08-17"),
+    );
     assert_eq!(
-        links,
+        links.iter().map(|l| (l.name.as_str(), l.url.as_str())).collect::<Vec<_>>(),
         [
-            ("Fieldstone Archive".to_string(), "https://fieldstone.example.org/shows/2024-08-17".to_string()),
-            (
-                "Grange Hall Tapes".to_string(),
-                "https://grangetapes.example.org/search?q=The%20Fieldstone%20Ramblers+2024-08-17".to_string()
-            ),
+            ("bt.etree.org", "https://bt.etree.org/index.php?searchzzzz=24-08-17&cat=0&incldead=1"),
+            ("Fieldstone Archive", "https://fieldstone.example.org/shows/2024-08-17"),
+            ("Grange Hall Tapes", "https://grangetapes.example.org/search?q=The%20Fieldstone%20Ramblers+2024-08-17"),
         ]
     );
-    // Its button is on the tab, beside the lookup.
-    assert!(h.query_by_label("Open at Fieldstone Archive").is_some());
+    // One menu beside the lookup holds them all.
+    click(&mut h, "Search in your browser");
+    assert!(h.query_by_label("Fieldstone Archive").is_some());
+    assert!(h.query_by_label("bt.etree.org").is_some());
+    h.key_press(egui::Key::Escape);
+    h.run();
     click(&mut h, "My setlist sources");
     click(&mut h, "Add a source");
     assert_eq!(h.state().show.sources.file.sources.len(), 3);
 }
 
-/// Makes the guide's picture of your own setlist sources, into
+/// A torrent's description pasted into the songs box is read into songs
+/// under their sets, with its footnotes added to Notes.
+#[test]
+fn pasted_setlist_is_read() {
+    let mut h = app();
+    click(&mut h, "Show info");
+    h.state_mut().show.setlist_text = "The Fieldstone Ramblers\n2024-08-17\nGrange Hall\n\n\
+        Source: Schoeps > DAT\n\nDisc 1\nSet 1:\nd1t01 - Lantern Road\nd1t02 - Copper Kettle ->\n\
+        d1t03 - Night Ferry *\nE: Last Bus Home\n\n* with Pat on fiddle\n"
+        .into();
+    h.run();
+    // Below the fold: scroll to it as a person would.
+    h.get_by_label("Read pasted setlist").scroll_to_me();
+    h.run();
+    click(&mut h, "Read pasted setlist");
+    let show = &h.state().show;
+    assert_eq!(show.setlist_text, "Set 1:\nLantern Road\nCopper Kettle >\nNight Ferry *\nEncore:\nLast Bus Home");
+    assert_eq!(show.notes, "* with Pat on fiddle");
+    assert_eq!(show.date, "2024-08-17");
+    assert!(show.setlist_note.starts_with("Read 4 songs"), "{}", show.setlist_note);
+}
+
+/// Makes the guide's pictures of your own setlist sources and of Search in
+/// your browser, into
 /// `docs/src/images/`. Run by hand on Linux, then look at it:
 /// `cargo test -p taper-gui docs_my_sources_picture -- --ignored`.
 #[test]
@@ -1020,6 +1132,23 @@ fn docs_my_sources_picture() {
     image::imageops::crop_imm(&img, 0, start, 1000, end - start)
         .to_image()
         .save(images.join("show-info-my-sources.png"))
+        .unwrap();
+    // Search in your browser, open: the etree tracker's search and the
+    // band's own link sources.
+    click(&mut h, "My setlist sources");
+    h.get_by_label("Search in your browser").scroll_to_me();
+    h.run();
+    click(&mut h, "Search in your browser");
+    // The pointer out of the picture, so it doesn't hide the menu's name.
+    let menu = h.get_by_label("Search in your browser").rect();
+    h.hover_at(egui::pos2(1200.0, menu.top()));
+    h.run();
+    let start = top(&h, "Look up the setlist") - 36;
+    let end = top(&h, "Grange Hall Tapes") + 26;
+    let img = h.render().unwrap();
+    image::imageops::crop_imm(&img, 0, start, 900, end - start)
+        .to_image()
+        .save(images.join("show-info-browser.png"))
         .unwrap();
     taper_core::setlists::user::set_folder(None).unwrap();
 }
@@ -1444,7 +1573,8 @@ fn docs_editor_pictures() {
     let plugs = test_plugins();
     let s = h.state_mut();
     s.process.tracks[0].plugins = plugs
-        .into_iter()
+        .iter()
+        .cloned()
         .enumerate()
         .map(|(i, plugin)| taper_core::plugins::PluginSlot { plugin, state: None, params: Vec::new(), bypass: i == 1 })
         .collect();
@@ -1624,6 +1754,86 @@ fn docs_editor_pictures() {
         "editor-keep-names.png",
         Some(egui::Rect::from_min_max(egui::pos2(left, top), egui::pos2(1360.0, bottom))),
     );
+}
+
+/// Makes the guide's picture of a matrix show's tracks
+/// (`docs/src/images/editor-track-groups.png`): three stereo sources, the
+/// cardioids and the omnis split into L and R and each pair in an FX
+/// group, and the soundboard picked with the tracks' right-click menu
+/// open. Run by hand on Linux, then look at it:
+/// `cargo test -p taper-gui docs_track_groups_picture -- --ignored`.
+#[test]
+#[ignore]
+fn docs_track_groups_picture() {
+    let dir = tempfile::tempdir().unwrap();
+    let songs = [65, 59, 62, 54];
+    let files: Vec<PathBuf> =
+        ["SBD", "Cardioids", "Omnis"].iter().map(|n| dir.path().join(format!("{n}.wav"))).collect();
+    for f in &files {
+        songs_wav(f, 2, &songs);
+    }
+    let mut h = app();
+    h.set_size(egui::vec2(1360.0, 900.0));
+    open_in_editor(&mut h, &files[0]);
+    h.state_mut().editor.set_recording(crate::editor::Recording {
+        layout: files.iter().map(|f| vec![f.clone()]).collect(),
+        channels: None,
+    });
+    let start = Instant::now();
+    while !h.state().editor.settled() || h.state().process.tracks.len() != 3 {
+        assert!(start.elapsed() < Duration::from_secs(600), "timed out waiting for the waveform");
+        h.step();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    h.run();
+    click(&mut h, "Fit");
+    // A plugin in each group's chain, only listed (nothing plays, so
+    // nothing loads it).
+    let plugin = |name: &str| {
+        taper_core::plugins::PluginSlot::new(taper_core::plugins::PluginInfo {
+            format: taper_core::plugins::Format::Clap,
+            path: dir.path().join(format!("{name}.clap")),
+            id: format!("example.{name}"),
+            name: name.into(),
+            vendor: String::new(),
+            category: String::new(),
+        })
+    };
+    let s = h.state_mut();
+    s.editor.marks = marks(&songs, &["Opening Jam", "Cold Rain Waltz", "Highway Song", "Long Way Home"]);
+    s.show.artist = "The Band".into();
+    s.show.date = "2024-08-17".into();
+    s.show.venue = "Riverside Hall".into();
+    s.process.selected = [1, 2].into();
+    crate::tracks::apply(&mut s.process, crate::tracks::TrackOp::Split, 6);
+    for (pick, name, fx) in [([1, 2], "Cardioids", "EQ"), ([3, 4], "Omnis", "Compressor")] {
+        s.process.selected = pick.into();
+        crate::tracks::apply(&mut s.process, crate::tracks::TrackOp::Group, 6);
+        let g = s.process.groups.len() - 1;
+        s.process.groups[g].name = name.into();
+        s.process.groups[g].plugins = vec![plugin(fx)];
+    }
+    s.process.selected.clear();
+    s.editor.message.clear();
+    h.run();
+    // Right-clicked in the empty corner of the soundboard's header, so the
+    // menu opens over the waveform and leaves the other headers in view.
+    let head = h.get_by_label("1+2").rect();
+    let at = head.left_top() + egui::vec2(150.0, 62.0);
+    h.hover_at(at);
+    h.run();
+    for pressed in [true, false] {
+        h.event(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+        h.run();
+    }
+    h.hover_at(h.get_by_label("Split into L and R tracks").rect().center());
+    h.run();
+    picture(&mut h, "editor-track-groups.png", None);
 }
 
 /// Adds the recorder's marks to a WAV: a `cue ` chunk with a label for

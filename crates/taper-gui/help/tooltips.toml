@@ -295,7 +295,8 @@ when you render. Right-click for Reset layout."""
 doc = "editor.md#mixer-dock"
 
 [mixer.track_name]
-tip = "The track's channel number and name (from the recorder's track names when it saved them)."
+tip = """The track's channel number (3+4 for a stereo track) and name (from the recorder's track names when it saved
+them, or the file's name)."""
 doc = "editor.md#track-lanes"
 
 [mixer.fader]
@@ -329,6 +330,42 @@ doc = "editor.md#fx-chains"
 tip = """Turn the whole effect chain on or off at once, to compare with and without. Each plugin keeps its own
 on/off switch."""
 doc = "editor.md#fx-chains"
+
+[mixer.fx_group]
+tip = """Open the effect chain this track shares with the other tracks of its FX group (G1, G2...): one set of plugins and
+settings for all of them, each track run through its own copy. The power button turns the group's chain on or off."""
+doc = "editor.md#fx-groups"
+
+[tracks.pick]
+tip = """Click to pick this track, Ctrl-click (Cmd-click on a Mac) to add or remove one, Shift-click to pick a run.
+Right-click for what you can do with the picked tracks: group them to share FX, join two into a stereo track, split a
+stereo track, or make them mono."""
+doc = "editor.md#picking-tracks"
+
+[tracks.group]
+tip = """Put the picked tracks in one FX group: they share one effect chain, so one EQ or compressor, set once, works
+on all of them. Their FX buttons then say G1 (or G2...) and open the group's chain."""
+doc = "editor.md#fx-groups"
+
+[tracks.ungroup]
+tip = """Take the picked tracks out of their FX group. Each gets its own chain back, or a copy of the group's if it had
+none, so it sounds the same."""
+doc = "editor.md#fx-groups"
+
+[tracks.join]
+tip = """Make the two picked tracks (usually a mic pair's left and right) one stereo track: one strip, one set of
+settings, and its plugins hear left and right together. The lower channel is the left."""
+doc = "editor.md#stereo-tracks"
+
+[tracks.split]
+tip = """Make a stereo track two tracks, its left and its right, each with the stereo track's settings and a copy of its
+plugins."""
+doc = "editor.md#stereo-tracks"
+
+[tracks.mono]
+tip = """Hear the picked tracks as mono, in the centre: a stereo track's left and right are averaged into one channel.
+Undo mono puts them back as recorded."""
+doc = "editor.md#mono-tracks"
 
 [mixer.fx_chain_on]
 tip = "Turn this whole chain on or off. Off, none of its plugins run; on again, each is as you left it."
@@ -746,6 +783,11 @@ doc = "process.md#mixer-controls"
 [process.pan]
 tip = "Where the channel sits between the left and right speakers. C is centre."
 doc = "process.md#mixer-controls"
+
+[process.balance]
+tip = """A stereo track's balance: turning it toward one side turns the other side down. In the centre (C) each side
+stays where it was recorded."""
+doc = "editor.md#stereo-tracks"
 
 [process.track_eq]
 tip = "EQ for this channel only."
@@ -1490,8 +1532,16 @@ tip = "The songs, one per line. Looked up online when the show is there, or type
 doc = "show-info.md#setlist"
 
 [show.lookup]
-tip = "Get the setlist and show notes online by artist and date (or from the link). Your Songfish sources and the band and fan sites are tried first, then setlist.fm, then the track titles of the show's recording in the Live Music Archive. Only empty boxes are filled in."
+tip = "Get the setlist and show notes online by artist and date (or from the link). One search asks every site that covers the band and lets programs read it: your Songfish sources and the band and fan sites, then setlist.fm, then the track titles of the show's recording in the Live Music Archive. The first one found fills the songs; the others are offered beside it. Only empty boxes are filled in."
 doc = "show-info.md#setlist"
+
+[show.also_found]
+tip = "Other sites that have this show. Click one to use its setlist instead: it replaces the songs and credits that site."
+doc = "show-info.md#setlist"
+
+[show.read_pasted]
+tip = "Paste a torrent's description, an info file or a forum post into the songs box, then press this: it keeps the songs under their set headings, segues and footnote marks, and adds the footnotes and notes to Notes."
+doc = "show-info.md#paste"
 
 [show.setlist_url]
 tip = "Optional: paste the show's page on setlist.fm, phish.net, jerrybase.com, a band's own site or another setlist page to read the songs from it instead of searching."
@@ -1502,8 +1552,8 @@ tip = "Nothing for this date? Look up the same band's shows up to 3 days before 
 doc = "show-info.md#nearby"
 
 [show.open_at]
-tip = "Open this show's page at one of your own setlist sources, in your browser. Copy the songs into the box below, or paste the page's link beside Look up the setlist."
-doc = "show-info.md#my-sources"
+tip = "Sites TaperTools doesn't read itself, opened in your browser at this show's page or search: the etree tracker (bt.etree.org), your own link sources, and any site the lookup couldn't read. Copy the setlist or the torrent's description into the songs box, then press Read pasted setlist."
+doc = "show-info.md#browser"
 
 [show.sources]
 tip = "Setlist sites of your own: add a fan site TaperTools doesn't know, and open the show there with one click. Kept in a plain text file you can also edit in any text editor; it starts with 32 fan, archive, trading and Usenet sites."

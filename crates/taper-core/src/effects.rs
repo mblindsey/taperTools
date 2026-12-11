@@ -336,14 +336,31 @@ impl std::str::FromStr for Normalize {
 
 // ---------------------------------------------------------------- mixer
 
-/// One input channel as a track with its own EQ, effect plugins, gain,
-/// polarity, pan, mute and solo. Nothing changes in the source file: tracks
-/// are mixed into the output.
+/// One input channel (a mono track) or two (a stereo track) with its own
+/// EQ, effect plugins, gain, polarity, pan, mute and solo. Nothing changes
+/// in the source file: tracks are mixed into the output.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Track {
-    /// Input channel, 0-based. When several files are combined, their
-    /// channels are numbered one after another (file 1 L, file 1 R, file 2...).
+    /// Input channel, 0-based (the left one of a stereo track). When
+    /// several files are combined, their channels are numbered one after
+    /// another (file 1 L, file 1 R, file 2...).
     pub channel: usize,
+    /// The right channel of a stereo track: its two channels go through the
+    /// track's EQ and plugins as a real stereo pair, and the pan is a
+    /// balance control. `None` for a mono track.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub right: Option<usize>,
+    /// Hear the track as mono: a stereo track's two channels are averaged
+    /// into one, and the track sits in the centre unless panned (a mono
+    /// track already is one channel, so only its pan is affected).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mono: bool,
+    /// The FX group the track is in (an index into the project's groups):
+    /// its plugins are then the group's, shared with the group's other
+    /// tracks. Resolved by [`with_groups`] before mixing; the mixer itself
+    /// runs each track's own `plugins`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<usize>,
     /// Label for lists (optional).
     pub name: String,
     /// Level change in dB.
@@ -360,9 +377,10 @@ pub struct Track {
     /// EQ on this track only (before it is panned into the mix).
     pub eq: Vec<EqBand>,
     /// Effect plugins on this track only, in order, after its EQ. They get
-    /// the track as a stereo pair (the channel on both sides), so stereo
-    /// effects like reverb work; their output is then panned like a balance
-    /// control. Latency is compensated across all tracks.
+    /// the track as a stereo pair (a mono track's channel on both sides, a
+    /// stereo track's left and right), so stereo effects like reverb work;
+    /// their output is then panned like a balance control. Latency is
+    /// compensated across all tracks.
     pub plugins: Vec<crate::plugins::PluginSlot>,
     /// Turn the track's whole plugin chain off (each plugin keeps its own
     /// bypass switch too).
@@ -374,6 +392,9 @@ impl Track {
     pub fn new(channel: usize) -> Track {
         Track {
             channel,
+            right: None,
+            mono: false,
+            group: None,
             name: String::new(),
             gain_db: 0.0,
             pan: None,
@@ -386,32 +407,109 @@ impl Track {
         }
     }
 
+    /// A stereo track of input channels `left` and `right`, balanced in
+    /// the centre: each side stays where it is.
+    pub fn stereo(left: usize, right: usize) -> Track {
+        Track { right: Some(right), pan: Some(0.0), ..Track::new(left) }
+    }
+
     /// Whether any of the track's plugins will run.
     pub fn has_active_fx(&self) -> bool {
         !self.fx_bypass && self.plugins.iter().any(|p| !p.bypass)
     }
+
+    /// Whether the track has two channels (it may still be heard as mono).
+    pub fn is_stereo(&self) -> bool {
+        self.right.is_some()
+    }
+
+    /// The input channels the track uses: one, or a stereo track's two.
+    pub fn channels(&self) -> impl Iterator<Item = usize> {
+        std::iter::once(self.channel).chain(self.right)
+    }
+
+    /// Where the track sits when not panned, among `total` input channels:
+    /// a stereo track or a mono one made mono in the centre, otherwise as
+    /// [`Mixer::default_pan`] has it.
+    pub fn default_pan(&self, total: usize) -> f64 {
+        if self.right.is_some() || self.mono {
+            0.0
+        } else {
+            Mixer::default_pan(self.channel, total)
+        }
+    }
+
+    /// `3` for a mono track, `3+4` for a stereo one (counted from 1).
+    pub fn channel_text(&self) -> String {
+        match self.right {
+            Some(r) => format!("{}+{}", self.channel + 1, r + 1),
+            None => format!("{}", self.channel + 1),
+        }
+    }
+}
+
+/// Tracks that share one plugin chain: one setting of each plugin for all
+/// of them (each track still runs its own copy, on its own sound). For a
+/// matrix recording, say, one EQ for both cardioids and one compressor for
+/// both omnis.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct FxGroup {
+    /// Shown on the tracks' FX buttons and the chain's window.
+    pub name: String,
+    pub plugins: Vec<crate::plugins::PluginSlot>,
+    /// The whole chain off.
+    pub fx_bypass: bool,
+}
+
+/// The tracks as the mixer runs them: each track in a group gets the
+/// group's plugins and chain switch in place of its own. A track whose
+/// group doesn't exist keeps its own.
+pub fn with_groups(tracks: &[Track], groups: &[FxGroup]) -> Vec<Track> {
+    tracks
+        .iter()
+        .map(|t| match t.group.and_then(|g| groups.get(g)) {
+            Some(g) => Track { plugins: g.plugins.clone(), fx_bypass: g.fx_bypass, ..t.clone() },
+            None => t.clone(),
+        })
+        .collect()
 }
 
 impl std::str::FromStr for Track {
     type Err = String;
-    /// `CH[,pan=P][,gain=DB][,mute][,solo][,invert][,eq=BAND]...[,name=N]`
+    /// `CH[+CH2][,pan=P][,gain=DB][,mute][,solo][,invert][,mono][,eq=BAND]...[,name=N]`
     /// with CH counted from 1 and P from −1 (left) to 1 (right), or L, C, R.
-    /// Example: `2,pan=0.3,gain=-2,eq=low-shelf:200:+3,eq=hp:60`.
+    /// `CH+CH2` is a stereo track (CH left, CH2 right), whose pan is a
+    /// balance. Example: `2,pan=0.3,gain=-2,eq=low-shelf:200:+3,eq=hp:60`,
+    /// or `3+4,mono`.
     fn from_str(s: &str) -> std::result::Result<Self, String> {
         let mut parts = s.split(',').map(str::trim).filter(|p| !p.is_empty());
         let first = parts.next().ok_or("empty track")?;
         let ch = first.strip_prefix("ch=").unwrap_or(first);
-        let ch: usize = ch.parse().map_err(|_| format!("track {s:?} must start with a channel number"))?;
-        if ch == 0 {
-            return Err("channels count from 1".into());
-        }
-        let mut t = Track::new(ch - 1);
+        let number = |c: &str| -> std::result::Result<usize, String> {
+            let c: usize = c.trim().parse().map_err(|_| format!("track {s:?} must start with a channel number"))?;
+            if c == 0 {
+                return Err("channels count from 1".into());
+            }
+            Ok(c - 1)
+        };
+        let mut t = match ch.split_once('+') {
+            Some((l, r)) => {
+                let (l, r) = (number(l)?, number(r)?);
+                if l == r {
+                    return Err(format!("a stereo track needs two different channels, not {}+{}", l + 1, r + 1));
+                }
+                Track { right: Some(r), ..Track::new(l) }
+            }
+            None => Track::new(number(ch)?),
+        };
         for p in parts {
             let (k, v) = p.split_once('=').unwrap_or((p, ""));
             match (k.to_ascii_lowercase().as_str(), v) {
                 ("mute", "") => t.mute = true,
                 ("solo", "") => t.solo = true,
                 ("invert" | "phase" | "polarity", "") => t.invert = true,
+                ("mono", "") => t.mono = true,
                 ("pan", v) => t.pan = Some(parse_pan(v)?),
                 ("gain", v) => {
                     t.gain_db = v
@@ -424,7 +522,7 @@ impl std::str::FromStr for Track {
                 ("name", v) => t.name = v.to_string(),
                 _ => {
                     return Err(format!(
-                        "unknown track setting {p:?} (use pan=, gain=, eq=, name=, mute, solo, invert)"
+                        "unknown track setting {p:?} (use pan=, gain=, eq=, name=, mute, solo, invert, mono)"
                     ))
                 }
             }
@@ -480,10 +578,16 @@ impl Mixer {
 /// One track as the mixer runs it.
 struct MixTrack {
     channel: usize,
+    /// A stereo track's right channel.
+    right: Option<usize>,
+    /// A stereo track heard as mono: its two channels averaged.
+    fold: bool,
     /// Gain to the left and right outputs (level, polarity and pan).
     gl: f64,
     gr: f64,
     eq: Vec<Biquad>,
+    /// The same EQ for a stereo track's right channel.
+    eq_r: Vec<Biquad>,
     /// The track's plugins (stereo), when it has any running.
     fx: Option<crate::plugins::Chain>,
     /// Delay that lines this track up with the slowest plugin chain, as
@@ -494,6 +598,29 @@ struct MixTrack {
     /// Highest level since the meters last looked (after EQ, plugins and
     /// level, before pan).
     peak: f32,
+}
+
+impl MixTrack {
+    /// The track's left and right input for one frame, after its EQ: a mono
+    /// track's channel on both sides, a stereo track's two channels, or
+    /// their average on both sides when it's heard as mono.
+    fn input(&mut self, frame: &[f32]) -> (f64, f64) {
+        let mut x = frame[self.channel] as f64;
+        for b in self.eq.iter_mut() {
+            x = b.run(x);
+        }
+        let Some(r) = self.right else { return (x, x) };
+        let mut y = frame[r] as f64;
+        for b in self.eq_r.iter_mut() {
+            y = b.run(y);
+        }
+        if self.fold {
+            let m = (x + y) * 0.5;
+            (m, m)
+        } else {
+            (x, y)
+        }
+    }
 }
 
 struct MixState {
@@ -526,11 +653,8 @@ impl MixState {
         let any_solo = list.iter().any(|t| t.solo);
         let mut tracks = Vec::new();
         for t in list {
-            if t.channel >= in_ch {
-                return Err(Error::msg(format!(
-                    "track channel {} doesn't exist (the input has {in_ch})",
-                    t.channel + 1
-                )));
+            if let Some(c) = t.channels().find(|&c| c >= in_ch) {
+                return Err(Error::msg(format!("track channel {} doesn't exist (the input has {in_ch})", c + 1)));
             }
             for b in &t.eq {
                 b.check(rate).map_err(Error::msg)?;
@@ -538,15 +662,22 @@ impl MixState {
             if t.mute || (any_solo && !t.solo) {
                 continue;
             }
-            let pan = t.pan.unwrap_or_else(|| Mixer::default_pan(t.channel, in_ch)).clamp(-1.0, 1.0);
-            // Constant power: hard left is 1/0, centre −3 dB each side.
-            let theta = (pan + 1.0) * std::f64::consts::FRAC_PI_4;
+            let pan = t.pan.unwrap_or_else(|| t.default_pan(in_ch)).clamp(-1.0, 1.0);
             let g = 10f64.powf(t.gain_db / 20.0) * if t.invert { -1.0 } else { 1.0 };
-            // Exact zeros at the extremes, so hard-panned pairs don't leak.
-            let (gl, gr) = match pan {
-                p if p <= -1.0 => (1.0, 0.0),
-                p if p >= 1.0 => (0.0, 1.0),
-                _ => (theta.cos(), theta.sin()),
+            let fold = t.mono && t.right.is_some();
+            let (gl, gr) = if t.right.is_some() && !fold {
+                // A stereo track's pan is a balance: the far side is turned
+                // down, and in the centre each side stays as it is.
+                (1.0 - pan.max(0.0), 1.0 + pan.min(0.0))
+            } else {
+                // Constant power: hard left is 1/0, centre −3 dB each side.
+                let theta = (pan + 1.0) * std::f64::consts::FRAC_PI_4;
+                // Exact zeros at the extremes, so hard-panned pairs don't leak.
+                match pan {
+                    p if p <= -1.0 => (1.0, 0.0),
+                    p if p >= 1.0 => (0.0, 1.0),
+                    _ => (theta.cos(), theta.sin()),
+                }
             };
             let fx = if let Some(pool) = live.as_deref_mut() {
                 // Loaded even when switched off, so switching is instant.
@@ -566,9 +697,12 @@ impl MixState {
             };
             tracks.push(MixTrack {
                 channel: t.channel,
+                right: t.right,
+                fold,
                 gl: g * gl,
                 gr: g * gr,
                 eq: t.eq.iter().map(|b| b.biquad(rate)).collect(),
+                eq_r: if t.right.is_some() { t.eq.iter().map(|b| b.biquad(rate)).collect() } else { Vec::new() },
                 fx,
                 delay: Default::default(),
                 level: g.abs(),
@@ -599,13 +733,10 @@ impl MixState {
             for frame in input.chunks_exact(self.in_ch) {
                 let (mut l, mut r) = (0.0, 0.0);
                 for t in &mut self.tracks {
-                    let mut x = frame[t.channel] as f64;
-                    for b in t.eq.iter_mut() {
-                        x = b.run(x);
-                    }
-                    t.peak = t.peak.max((x.abs() * t.level) as f32);
+                    let (x, y) = t.input(frame);
+                    t.peak = t.peak.max((x.abs().max(y.abs()) * t.level) as f32);
                     l += x * t.gl;
-                    r += x * t.gr;
+                    r += y * t.gr;
                 }
                 self.push(l, r, out);
             }
@@ -617,11 +748,8 @@ impl MixState {
             // EQ, then the track as a stereo pair through its plugins.
             self.stereo.clear();
             for frame in input.chunks_exact(self.in_ch) {
-                let mut x = frame[t.channel] as f64;
-                for b in t.eq.iter_mut() {
-                    x = b.run(x);
-                }
-                self.stereo.extend([x as f32, x as f32]);
+                let (x, y) = t.input(frame);
+                self.stereo.extend([x as f32, y as f32]);
             }
             if let Some(chain) = &mut t.fx {
                 chain.process(&mut self.stereo)?;
@@ -1048,7 +1176,7 @@ impl Stage {
     }
 
     /// The recentering processor, when it's on (for its lean readout).
-    /// Each mixed track's input channel and its highest level since the last
+    /// Each mixed track's input channel (a stereo track's left one) and its highest level since the last
     /// call (after its EQ, plugins and level; before pan). Muted and
     /// soloed-out tracks aren't listed. `None` without the mixer.
     pub(crate) fn take_track_peaks(&mut self) -> Option<Vec<(usize, f32)>> {

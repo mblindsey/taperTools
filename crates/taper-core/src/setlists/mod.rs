@@ -14,8 +14,14 @@
 //!
 //! Sites with an API are read through it. Fan sites with only web pages
 //! have a [reader each](pages) that knows the site's layout; any other page
-//! goes to the generic reader. Every page reader first checks the site's
-//! `robots.txt`.
+//! goes to the generic reader. Every page and API call first checks the
+//! site's `robots.txt`, and a bot check stops it ([`fetch`]).
+//!
+//! Sites that keep programs out are opened in the user's browser instead
+//! ([`browser_links`], [`Search::browser`]): the etree tracker's search
+//! ([`btetree`]), the user's link sources, and any site a lookup couldn't
+//! read. What the user copies there is pasted into the songs box and read
+//! by [`pasted`].
 //!
 //! Users add sites of their own in a plain text file ([`user`]), and can
 //! turn built-in ones off there. Built-in sources stay in code: most need a
@@ -25,10 +31,12 @@
 //! API key (setlist.fm, phish.net) use the user's own free key.
 
 pub mod archive;
+pub mod btetree;
 pub mod cache;
 pub mod fetch;
 pub mod generic;
 pub mod pages;
+pub mod pasted;
 pub mod songfish;
 pub mod user;
 
@@ -348,6 +356,19 @@ impl Source {
         })
     }
 
+    /// The page to open in a browser when the site can't be read
+    /// automatically: a Songfish site's year of shows, setlist.fm's search
+    /// for the artist, otherwise the site.
+    pub fn browse_link(&self, artist: &str, date: ShowDate) -> Option<String> {
+        Some(match self.kind {
+            Kind::Songfish => format!("{}/setlists/{}", self.site, date.year),
+            Kind::PhishNet => format!("https://phish.net/setlists/?year={}", date.year),
+            Kind::SetlistFm => user::fill("https://www.setlist.fm/search?query={artist}", artist, Some(date)),
+            Kind::Page => self.site.to_string(),
+            Kind::Archive => return None,
+        })
+    }
+
     /// Whether the source can be used with these keys.
     pub fn usable(&self, keys: &Keys) -> bool {
         self.key.map_or(true, |k| keys.get(k).is_some())
@@ -450,52 +471,165 @@ fn lookup_raw(opts: &Options, artist: &str, date: ShowDate) -> Result<(Option<Se
     let mut report = Report::default();
     let mine = opts.user_sources();
     for c in candidates(opts, &mine, artist)? {
-        let (id, name, age) = match c {
-            Candidate::Built(s) => (s.id.to_string(), s.name.to_string(), max_age(s)),
-            Candidate::User(u) => (u.id(), u.name.clone(), None),
-        };
-        let key = cache::lookup_key(&id, artist, date);
-        if !opts.no_cache && !opts.refresh {
-            if let Some(v) = cache::load_fresh(&key, age) {
-                if let Some(first) = v.into_iter().next() {
-                    report.lines.push(format!("{name}: using the copy saved on this computer"));
-                    return Ok((Some(first), report));
-                }
-            }
-        }
-        let found = match c {
-            Candidate::Built(s) => {
-                if !s.usable(&opts.keys) {
-                    let k = s.key.unwrap();
-                    report.lines.push(format!(
-                        "{}: skipped (no API key; get a free one at {})",
-                        s.name,
-                        k.signup_url()
-                    ));
-                    continue;
-                }
-                s.find(&opts.keys, artist, date)
-            }
-            Candidate::User(u) => u.find(artist, date).map(|mut v| {
-                v.sort_by_key(|s| norm(&s.artist) != norm(artist));
-                v
-            }),
-        };
-        match found {
-            Ok(v) if !v.is_empty() => {
-                if !opts.no_cache {
-                    if let Err(e) = cache::save(&key, &v) {
-                        report.lines.push(format!("note: couldn't save a copy: {e}"));
-                    }
-                }
-                report.lines.push(format!("{name}: found {}", v[0].url));
-                return Ok((v.into_iter().next(), report));
-            }
-            Ok(_) => report.lines.push(format!("{name}: nothing for {artist} on {date}")),
-            Err(e) => report.lines.push(format!("{name}: {e}")),
+        if let Asked::Found(v) = ask(opts, &c, artist, date, &mut report) {
+            return Ok((v.into_iter().next(), report));
         }
     }
     Ok((None, report))
+}
+
+/// What asking one source gave.
+enum Asked {
+    /// Its shows on the date, the artist asked for first.
+    Found(Vec<Setlist>),
+    /// Nothing on that date there.
+    Nothing,
+    /// It wasn't asked (no API key).
+    Skipped,
+    /// It couldn't be read: down, or it keeps programs out.
+    Failed,
+}
+
+/// Ask one source (its saved copy first), saying what happened in `report`.
+fn ask(opts: &Options, c: &Candidate, artist: &str, date: ShowDate, report: &mut Report) -> Asked {
+    let (id, name, age) = match c {
+        Candidate::Built(s) => (s.id.to_string(), s.name.to_string(), max_age(s)),
+        Candidate::User(u) => (u.id(), u.name.clone(), None),
+    };
+    let key = cache::lookup_key(&id, artist, date);
+    if !opts.no_cache && !opts.refresh {
+        if let Some(v) = cache::load_fresh(&key, age).filter(|v| !v.is_empty()) {
+            report.lines.push(format!("{name}: using the copy saved on this computer"));
+            return Asked::Found(v);
+        }
+    }
+    let found = match c {
+        Candidate::Built(s) => {
+            if !s.usable(&opts.keys) {
+                let k = s.key.unwrap();
+                report.lines.push(format!("{}: skipped (no API key; get a free one at {})", s.name, k.signup_url()));
+                return Asked::Skipped;
+            }
+            s.find(&opts.keys, artist, date)
+        }
+        Candidate::User(u) => u.find(artist, date).map(|mut v| {
+            v.sort_by_key(|s| norm(&s.artist) != norm(artist));
+            v
+        }),
+    };
+    match found {
+        Ok(v) if !v.is_empty() => {
+            if !opts.no_cache {
+                if let Err(e) = cache::save(&key, &v) {
+                    report.lines.push(format!("note: couldn't save a copy: {e}"));
+                }
+            }
+            report.lines.push(format!("{name}: found {}", v[0].url));
+            Asked::Found(v)
+        }
+        Ok(_) => {
+            report.lines.push(format!("{name}: nothing for {artist} on {date}"));
+            Asked::Nothing
+        }
+        Err(e) => {
+            report.lines.push(format!("{name}: {e}"));
+            Asked::Failed
+        }
+    }
+}
+
+/// A page to open in the user's browser, for a site TaperTools doesn't
+/// (or can't) read itself.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BrowserLink {
+    /// The site, as people know it.
+    pub name: String,
+    /// The show's page, or the site's search for it.
+    pub url: String,
+    /// Why it's opened by hand, for a tooltip.
+    pub why: String,
+}
+
+/// What one search found: a setlist from every site that had the show,
+/// and the sites to look at in the browser.
+#[derive(Clone, Debug, Default)]
+pub struct Search {
+    /// One setlist per site that had the show, in the order the sites were
+    /// asked (band and fan sites first). Each site's other shows that day
+    /// (side projects, guests) are left out.
+    pub found: Vec<Setlist>,
+    /// Sites that couldn't be read automatically (their `robots.txt` asks
+    /// programs not to, or a bot check stopped the lookup), to open in the
+    /// browser instead.
+    pub browser: Vec<BrowserLink>,
+    /// What was tried.
+    pub report: Report,
+}
+
+/// One search, many sites: ask every source that covers the artist (not
+/// only until one has the show), so their setlists can be compared, and
+/// list the ones that couldn't be read for the browser. Add
+/// [`browser_links`] for the sites that are only ever opened by hand.
+pub fn search(opts: &Options, artist: &str, date: ShowDate) -> Result<Search> {
+    let mut out = Search::default();
+    let mine = opts.user_sources();
+    for c in candidates(opts, &mine, artist)? {
+        let before = out.report.lines.len();
+        match ask(opts, &c, artist, date, &mut out.report) {
+            Asked::Found(v) => out.found.extend(v.into_iter().next().map(Setlist::without_controls)),
+            Asked::Failed => {
+                let why = out.report.lines.get(before).cloned().unwrap_or_default();
+                let link = match c {
+                    Candidate::Built(s) => s.browse_link(artist, date).map(|u| (s.name.to_string(), u)),
+                    Candidate::User(u) => {
+                        let site = u.site();
+                        (!site.is_empty()).then(|| (u.name.clone(), format!("{site}/setlists/{}", date.year)))
+                    }
+                };
+                if let Some((name, url)) = link {
+                    out.browser.push(BrowserLink { name, url, why: crate::online::without_controls(&why) });
+                }
+            }
+            Asked::Nothing | Asked::Skipped => {}
+        }
+    }
+    out.report = out.report.without_controls();
+    Ok(out)
+}
+
+/// The sites always opened by hand for a show, with no lookup: the etree
+/// BitTorrent tracker's search ([`btetree`]), when there's a date, then the
+/// user's own link sources for the artist ([`user::UserSource::open_link`]).
+/// A user's own entry for the tracker is left out: the built-in search
+/// also picks the band.
+pub fn browser_links(mine: &user::SourcesFile, artist: &str, date: Option<ShowDate>) -> Vec<BrowserLink> {
+    let mut out = Vec::new();
+    if artist.trim().is_empty() {
+        return out;
+    }
+    if let Some(d) = date.filter(|d| d.month > 0 && d.day > 0) {
+        out.push(BrowserLink {
+            name: "bt.etree.org".into(),
+            url: btetree::search_url(artist, d),
+            why: format!(
+                "Searches the etree tracker for torrents dated {}{}, seeded or not. Open the show's torrent and \
+                 copy its description into the songs box, then press Read pasted setlist. TaperTools never \
+                 reads the tracker itself: its robots.txt asks programs to stay away.",
+                btetree::date_words(d),
+                if btetree::category(artist).is_some() { format!(" in {artist}") } else { String::new() }
+            ),
+        });
+    }
+    for s in mine.sources.iter().filter(|s| s.enabled && s.kind == user::UserKind::Link && s.covers(artist)) {
+        if fetch::host(s.site()).is_some_and(|h| h.ends_with("bt.etree.org")) {
+            continue;
+        }
+        if let Some(url) = s.open_link(artist, date) {
+            let why = if s.notes.trim().is_empty() { "One of your setlist sources".into() } else { s.notes.clone() };
+            out.push(BrowserLink { name: s.name.clone(), url, why });
+        }
+    }
+    out
 }
 
 /// The user's source that reads `url`: their Songfish site for its host

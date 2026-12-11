@@ -2,6 +2,55 @@
 
 ## Unreleased
 
+### Setlists: one search, and the sites that keep programs out
+- **Look up the setlist** now asks every site that covers the band in one
+  search, and **Also found at** lists the other sites that have the show,
+  with their song counts, to use instead.
+- **Search in your browser** is one menu, beside the lookup, of the sites
+  TaperTools doesn't read itself, each opened at the show: the etree
+  BitTorrent tracker (bt.etree.org), your own link sources, and any site
+  the lookup couldn't read. It replaces the row of Open at buttons.
+- **bt.etree.org**: its robots.txt asks every program to stay off the site
+  and it's behind a Cloudflare bot check, so TaperTools never reads it.
+  The menu opens the tracker's search for the show's date
+  (`94-05-04`), its band (the tracker's own band list) and torrents with
+  no seeders. The starter list's tracker entry is gone; the built-in one
+  picks the band too.
+- **Read pasted setlist** reads a torrent's description, an info file or a
+  forum post pasted into the songs box: songs under their set headings,
+  segues, footnote marks, and the footnotes and notes added to Notes.
+- Every API call now honors the site's robots.txt, as pages already did.
+  El Goose, KGLW.net, Neighbortunes, Stoopidheads and Melt Base now ask
+  programs not to use their APIs, so they open in your browser instead
+  (All Things Umphrey's still allows it). A Songfish source of your own
+  follows its robots.txt setting.
+- A site that answers with a bot check is no longer read, nor its Wayback
+  Machine copy; the etree tracker and database are never read, not even
+  through a redirect or with `robots.txt = ignore`.
+- `taper setlist` lists the sites to look at in your browser when it finds
+  nothing.
+
+### Editor: tracks for each source
+For a matrix of several stereo sources (a soundboard, a pair of cardioids,
+a pair of omnis), the Editor's tracks can now be set up per source. Click a
+track's lane header, mixer strip name or processing-panel row to pick it
+(Ctrl/Cmd-click adds one, Shift-click a run), then right-click:
+- **Group: share one FX chain** puts the picked tracks in an FX group: one
+  plugin chain, set once, runs on each of them (one EQ for both cardioids,
+  one compressor for both omnis). Their FX buttons say G1, G2... in the
+  group's colour; **Ungroup** gives each its own chain back.
+- **Join into one stereo track** makes two one-channel tracks one stereo
+  track: one header across both lanes, one strip, one EQ, and plugins that
+  hear left and right together; its pan is a balance. **Split into L and R
+  tracks** does the opposite.
+- **Make mono** hears tracks as mono in the centre (a stereo track's two
+  sides averaged); **Undo mono** puts them back.
+
+A stereo file now opens as one stereo track (it mixes exactly as its hard
+left and hard right tracks did). Projects keep their groups, stereo tracks
+and mono switches, and `taper render` uses them. `taper process -t 3+4`
+makes a stereo track from the command line, and `,mono` makes it mono.
+
 ### Finding plugins
 - The Editor's plugin list has a search box: type part of a plugin's name,
   its maker or a kind of effect, and only the plugins that match stay in
