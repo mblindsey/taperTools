@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Editor: a plugin with a window is set in its window
+The FX chain no longer lists **Settings** sliders under a plugin that has
+its own window: they were the same controls as the window, without its
+layout, and hard to match up with it. **Open plugin window** is the way
+to set it. Plugins without a window of their own still get the sliders,
+and so does a plugin whose window won't open.
+
 ### Show info and Editor: ↺ only where it changes a set
 A set you picked by hand that is the same as the one the setlist gives
 (for example, the rest of Set 1 after picking Soundcheck for the first

@@ -586,8 +586,8 @@ impl App {
 }
 
 /// Rows of EQ bands with add/remove buttons.
-/// A plugin chain: add, reorder, bypass and remove plugins, and set their
-/// parameters. Returns true when the person asked to look for plugins.
+/// A plugin chain: add, reorder, bypass and remove plugins, open their own
+/// windows, and show sliders for those without one. Returns true when the person asked to look for plugins.
 #[allow(clippy::too_many_arguments)]
 fn chain_ui(
     ui: &mut egui::Ui,
@@ -627,14 +627,17 @@ fn chain_ui(
                 if let Some(info) = available.get(*pick).cloned() {
                     match plug::load(&info) {
                         Ok(inst) => {
+                            error.clear();
                             // Show its own window straight away, as recording programs do.
                             if inst.ui().is_some() {
-                                let _ = open_window(place, slots.len(), &info, inst.as_ref(), windows);
+                                if let Err(e) = open_window(place, slots.len(), &info, inst.as_ref(), windows) {
+                                    window_failed(ui, place, &info);
+                                    *error = e.to_string();
+                                }
                             }
                             slots.push(PluginSlot::new(info));
                             live.resize_with(slots.len() - 1, || None);
                             live.push(Some(inst));
-                            error.clear();
                         }
                         Err(e) => *error = e.to_string(),
                     }
@@ -693,8 +696,15 @@ fn chain_ui(
         };
         if inst.ui().is_some() && ui.button("Open plugin window").help("process.plugin_window").clicked() {
             if let Err(e) = open_window(place, i, &slot.plugin, inst.as_ref(), windows) {
+                window_failed(ui, place, &slot.plugin);
                 *error = e.to_string();
             }
+        }
+        // A plugin's own window is the way to set it. The plain sliders are
+        // only for a plugin that has no window, or whose window wouldn't
+        // open (on Linux without X11, say): without them it couldn't be set.
+        if inst.ui().is_some() && !has_window_failed(ui, place, &slot.plugin) {
+            continue;
         }
         let settings = egui::CollapsingHeader::new("Settings").id_salt(("plugset", id, i)).show(ui, |ui| {
             egui::Grid::new(("plugparams", id, i)).show(ui, |ui| {
@@ -741,6 +751,20 @@ fn chain_ui(
         live.swap(a, b);
     }
     scan
+}
+
+/// Where we note that a plugin's own window wouldn't open, for this run.
+fn window_failed_id(place: &str, plugin: &PluginInfo) -> egui::Id {
+    egui::Id::unique(("plugwinfailed", place, &plugin.id))
+}
+
+/// Note that `plugin`'s window wouldn't open, so its sliders show instead.
+fn window_failed(ui: &egui::Ui, place: &str, plugin: &PluginInfo) {
+    ui.ctx().data_mut(|d| d.insert_temp(window_failed_id(place, plugin), true));
+}
+
+fn has_window_failed(ui: &egui::Ui, place: &str, plugin: &PluginInfo) -> bool {
+    ui.ctx().data(|d| d.get_temp::<bool>(window_failed_id(place, plugin)).unwrap_or(false))
 }
 
 /// A plugin's own window that is showing, and which slot it belongs to.
