@@ -1,6 +1,15 @@
 # Changes
 
-## Unreleased
+## 0.1.18
+
+TaperTools now hosts VST2 effect plugins, written without Steinberg's SDK
+or any other project's code, and finds plugins in folders you add, with a
+search box and grouping in the plugin list. The Editor sets up tracks per
+source (shared FX groups, stereo join and split, mono), cuts out set breaks
+and splits an all-day recording into a show for each band, and zooms and
+moves around without a mouse wheel. Setlist lookup asks every site in one
+search and reads pasted setlists, and the etree tracker opens in your
+browser. Render no longer reports a finished render as an error.
 
 ### Editor: zoom and move around with or without a mouse wheel
 - **Right-drag or middle-drag** the waveform to slide the view earlier or
@@ -17,15 +26,6 @@
   every way to zoom and move, by mouse, trackpad and keyboard.
 - A recording opened before the Editor was first shown now fits the
   waveform's real width, rather than showing only its first part.
-
-### Fixes
-- **Render** no longer shows a finished render as an error. Once the tracks
-  were written, the check for files already in the output folder found
-  them and said so in red above the button, under the log that reported
-  the render done. Tracks the render just wrote now get a plain note
-  ("Rendered: … To render again, tick Replace files already there or
-  choose another folder"); files TaperTools didn't write are still flagged
-  in red, and Render still never writes over anything unless asked.
 
 ### Setlists: one search, and the sites that keep programs out
 - **Look up the setlist** now asks every site that covers the band in one
@@ -132,6 +132,15 @@ makes a stereo track from the command line, and `,mono` makes it mono.
   guide's new page "How TaperTools' VST2 support was written" says how
   that was checked, and the interface file is offered under MIT and
   Apache-2.0 as well, for the test plugin.
+
+### Fixes
+- **Render** no longer shows a finished render as an error. Once the tracks
+  were written, the check for files already in the output folder found
+  them and said so in red above the button, under the log that reported
+  the render done. Tracks the render just wrote now get a plain note
+  ("Rendered: … To render again, tick Replace files already there or
+  choose another folder"); files TaperTools didn't write are still flagged
+  in red, and Render still never writes over anything unless asked.
 
 ## 0.1.17
 

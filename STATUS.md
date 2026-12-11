@@ -1,6 +1,7 @@
 # TaperTools status
 
-Updated for the 0.1.11 release (December 2026). The next coordinator reads
+Updated for the 0.1.18 release (December 2026); the sections below 0.1.11
+were not rewritten in between. The next coordinator reads
 this with SPEC.md and CLAUDE.md. Details of each release are in CHANGELOG.md.
 
 ## Done
@@ -27,6 +28,15 @@ this with SPEC.md and CLAUDE.md. Details of each release are in CHANGELOG.md.
   longer in profiles, RustSec advisory workflow). Bugs: #77, #79, #80,
   #82, #84, #86-#92 (Shorten LPC, ALAC, ripping re-reads, burning,
   naming, Show info, CLI, polywav, GUI).
+- **0.1.12-0.1.17**: see CHANGELOG.md.
+- **0.1.18** (pre-release): VST2 effect hosting with no SDK code (#133);
+  your own plugin folders and plugin search (#130); Editor FX groups,
+  stereo join/split and mono (#132); set-break cuts and Split into shows
+  (#131); zoom/pan without a wheel (#135); one setlist search and
+  bt.etree.org in the browser (#129); Render's finished-render error
+  fixed (#134). A CI run stuck in the queue since 0.1.17 held main's
+  concurrency group, so every main CI run was cancelled until it was
+  cancelled by hand; check for one if main's CI stops reporting.
 
 ## In flight
 - None. Merged branches remain on the remote; delete them.
