@@ -517,7 +517,9 @@ of the C libraries and fonts, and
 [THIRD_PARTY_LICENSES.html](THIRD_PARTY_LICENSES.html) has the license of
 every Rust crate. All three come with each release, and `taper licenses`
 prints the notices. CI runs `cargo deny check licenses` so a dependency
-under a license that doesn't fit GPL-3.0 can't slip in.
+under a license that doesn't fit GPL-3.0 can't slip in, checks that
+THIRD_PARTY_LICENSES.html matches `Cargo.lock`, and checks that the
+vendored WavPack and libburn sources are still the unaltered releases.
 
 **Acknowledgments.** TaperTools thanks the developers of xACT, Trader's
 Little Helper, CD Wave, Exact Audio Copy (EAC) and X Lossless Decoder (XLD),

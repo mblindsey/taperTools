@@ -129,6 +129,32 @@ jobs:
       - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:
           command: check licenses
+      # The vendored C libraries are unaltered upstream releases: every file
+      # must match the SHA-256 recorded beside it (see each VENDORED.md).
+      - name: Vendored sources are unaltered
+        run: sha256sum --quiet -c crates/taper-core/vendor/wavpack.sha256 crates/libburn-sys/vendor.sha256
+
+  # THIRD_PARTY_LICENSES.html is generated from Cargo.lock by cargo-about
+  # (ci/about.toml). This fails when the committed copy is out of date, so
+  # the license list that ships with releases can't drift. Not a required
+  # check: installing cargo-about takes a few minutes.
+  license-list:
+    name: License list is current
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install cargo-about
+        run: cargo install cargo-about --locked --version 0.9.3 --features cli
+      - name: THIRD_PARTY_LICENSES.html matches Cargo.lock
+        run: |
+          cargo about generate -c ci/about.toml ci/about.hbs -o "$RUNNER_TEMP/licenses.html"
+          if ! cmp -s THIRD_PARTY_LICENSES.html "$RUNNER_TEMP/licenses.html"; then
+            echo "::error file=THIRD_PARTY_LICENSES.html::Out of date. Regenerate it: cargo about generate -c ci/about.toml ci/about.hbs -o THIRD_PARTY_LICENSES.html"
+            diff THIRD_PARTY_LICENSES.html "$RUNNER_TEMP/licenses.html" | head -60
+            exit 1
+          fi
 
   # One job per platform rather than a matrix: a matrix job skipped by `if:`
   # reports under its unexpanded name, so the required "Test (macos-latest)"
