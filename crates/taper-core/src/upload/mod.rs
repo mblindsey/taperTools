@@ -78,10 +78,58 @@ pub struct CloudFolder {
 /// OneDrive, iCloud Drive, Proton Drive), found where their apps put them
 /// by default.
 pub fn cloud_folders() -> Vec<CloudFolder> {
-    match dirs::home_dir() {
-        Some(home) => cloud_folders_in(&home, cfg!(windows)),
-        None => Vec::new(),
+    let Some(home) = dirs::home_dir() else { return Vec::new() };
+    let registered = if cfg!(windows) { windows_sync_roots() } else { Vec::new() };
+    cloud_folders_in(&home, &registered, cfg!(windows))
+}
+
+/// The sync folders apps have registered with Windows (OneDrive, Dropbox,
+/// Google Drive, Box, iCloud, Proton Drive and any other app using
+/// Windows' Cloud Files API do), read from the registry with `reg query`.
+fn windows_sync_roots() -> Vec<(String, Option<String>, PathBuf)> {
+    let mut cmd = std::process::Command::new("reg");
+    cmd.args(["query", SYNC_ROOT_MANAGER, "/s"]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // CREATE_NO_WINDOW: no console window flashing up.
+        cmd.creation_flags(0x0800_0000);
     }
+    match cmd.output() {
+        Ok(out) if out.status.success() => parse_sync_roots(&String::from_utf8_lossy(&out.stdout)),
+        _ => Vec::new(),
+    }
+}
+
+const SYNC_ROOT_MANAGER: &str = r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\SyncRootManager";
+
+/// Sync folders from `reg query <SyncRootManager> /s`. Each app registers
+/// a key named `<app>!<user's SID>!<account>`; its `UserSyncRoots` subkey
+/// holds the folder, under the user's SID. Every user's folders are
+/// listed there: the caller keeps only folders it can open.
+fn parse_sync_roots(text: &str) -> Vec<(String, Option<String>, PathBuf)> {
+    let mut found = Vec::new();
+    let mut root_id: Option<String> = None;
+    for line in text.lines() {
+        if line.starts_with("HKEY_") {
+            // A key: remember it only if it is a UserSyncRoots subkey.
+            root_id =
+                line.trim_end().strip_suffix(r"\UserSyncRoots").and_then(|k| k.rsplit('\\').next()).map(str::to_string);
+            continue;
+        }
+        let Some(id) = &root_id else { continue };
+        // A value: "    <name>    REG_SZ    <data>".
+        let mut parts = line.trim().splitn(3, "    ");
+        let (Some(_name), Some(kind), Some(data)) = (parts.next(), parts.next(), parts.next()) else { continue };
+        if kind != "REG_SZ" && kind != "REG_EXPAND_SZ" {
+            continue;
+        }
+        let mut fields = id.split('!');
+        let app = fields.next().unwrap_or_default();
+        let account = fields.nth(1).map(str::trim).filter(|a| !a.is_empty()).map(str::to_string);
+        found.push((app_label(app), account, PathBuf::from(data.trim())));
+    }
+    found
 }
 
 /// [`cloud_folders`] for the home folder `home`.
@@ -93,7 +141,9 @@ pub fn cloud_folders() -> Vec<CloudFolder> {
 /// an app leaves behind when it was installed (OneDrive comes with
 /// Microsoft 365) but never signed in, or was signed out, and copying
 /// into one uploads nothing.
-fn cloud_folders_in(home: &Path, windows: bool) -> Vec<CloudFolder> {
+/// `registered` are the folders the system itself lists (Windows' sync
+/// roots), taken first.
+fn cloud_folders_in(home: &Path, registered: &[(String, Option<String>, PathBuf)], windows: bool) -> Vec<CloudFolder> {
     // (service, account, folder), and each folder with links resolved.
     let mut found: Vec<(String, Option<String>, PathBuf)> = Vec::new();
     let mut seen: Vec<PathBuf> = Vec::new();
@@ -104,6 +154,9 @@ fn cloud_folders_in(home: &Path, windows: bool) -> Vec<CloudFolder> {
             found.push((service, account, path));
         }
     };
+    for (service, account, path) in registered {
+        add(service.clone(), account.clone(), path.clone());
+    }
     // macOS keeps every current sync app's folder under
     // ~/Library/CloudStorage (apps using Apple's File Provider must), named
     // after the app and the account ("GoogleDrive-me@x.com",
@@ -194,15 +247,22 @@ fn cloud_service_of(name: &str) -> (String, Option<String>) {
     let (app, rest) = name.split_once('-').unwrap_or((name, ""));
     // Proton Drive adds "-folder" after the account.
     let rest = rest.strip_suffix("-folder").unwrap_or(rest).trim();
-    let service = match app {
-        "GoogleDrive" => "Google Drive",
-        "ProtonDrive" => "Proton Drive",
-        "pCloudDrive" => "pCloud Drive",
-        app => app,
-    };
     // Box names its folder "Box-Box": that's no account.
     let account = (!rest.is_empty() && rest != app).then(|| rest.to_string());
-    (service.to_string(), account)
+    (app_label(app), account)
+}
+
+/// The button label for an app's name as the system gives it: the name
+/// itself, but for a few respelled as their makers write them.
+fn app_label(app: &str) -> String {
+    match app {
+        "GoogleDrive" | "GoogleDriveFS" | "DriveFS" => "Google Drive",
+        "ProtonDrive" => "Proton Drive",
+        "pCloudDrive" => "pCloud Drive",
+        "iCloudDrive" => "iCloud Drive",
+        app => app,
+    }
+    .to_string()
 }
 
 /// Copy the show folder `folder` into `dest`, as `dest/<folder's name>`, and
@@ -421,6 +481,45 @@ mod tests {
         assert_eq!(of("MEGA-me@example.com"), pair("MEGA", "me@example.com"));
     }
 
+    #[test]
+    fn reads_windows_sync_roots() {
+        let text = "\r
+HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\SyncRootManager\\OneDrive!S-1-5-21-1-2-3-1001!Personal\r
+    DisplayNameResource    REG_SZ    OneDrive - Personal\r
+    Flags    REG_DWORD    0x22\r
+\r
+HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\SyncRootManager\\OneDrive!S-1-5-21-1-2-3-1001!Personal\\UserSyncRoots\r
+    S-1-5-21-1-2-3-1001    REG_SZ    C:\\Users\\me\\OneDrive\r
+\r
+HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\SyncRootManager\\ProtonDrive!S-1-5-21-1-2-3-1001!me@proton.me\\UserSyncRoots\r
+    S-1-5-21-1-2-3-1001    REG_SZ    C:\\Users\\me\\Proton Drive\\me\\My files\r
+";
+        let roots = parse_sync_roots(text);
+        assert_eq!(
+            roots,
+            [
+                ("OneDrive".into(), Some("Personal".into()), PathBuf::from(r"C:\Users\me\OneDrive")),
+                (
+                    "Proton Drive".into(),
+                    Some("me@proton.me".into()),
+                    PathBuf::from(r"C:\Users\me\Proton Drive\me\My files")
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn registered_folders_come_first_and_once() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = std::fs::canonicalize(tmp.path()).unwrap();
+        mkfile(&home.join("OneDrive/x"));
+        mkfile(&home.join("Proton Drive/me@proton.me/My files/x"));
+        let registered = [("OneDrive".to_string(), Some("Personal".to_string()), home.join("OneDrive"))];
+        let found = cloud_folders_in(&home, &registered, true);
+        let labels: Vec<&str> = found.iter().map(|f| f.service.as_str()).collect();
+        assert_eq!(labels, ["OneDrive", "Proton Drive"]);
+    }
+
     fn mkfile(path: &Path) {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, b"x").unwrap();
@@ -440,7 +539,7 @@ mod tests {
         // Left behind by an app never signed in: only hidden files.
         mkfile(&home.join("Dropbox/.DS_Store"));
         std::fs::create_dir_all(home.join("Box")).unwrap();
-        let found = cloud_folders_in(&home, false);
+        let found = cloud_folders_in(&home, &[], false);
         let labels: Vec<&str> = found.iter().map(|f| f.service.as_str()).collect();
         assert_eq!(labels, ["OneDrive", "Proton Drive", "iCloud Drive"]);
         assert_eq!(found[0].path, cs.join("OneDrive-Personal"));
@@ -455,7 +554,7 @@ mod tests {
         mkfile(&home.join("OneDrive/x"));
         mkfile(&home.join("OneDrive - Contoso/x"));
         mkfile(&home.join("Proton Drive/me@proton.me/My files/x"));
-        let labels: Vec<String> = cloud_folders_in(&home, false).into_iter().map(|f| f.service).collect();
+        let labels: Vec<String> = cloud_folders_in(&home, &[], false).into_iter().map(|f| f.service).collect();
         assert_eq!(
             labels,
             [

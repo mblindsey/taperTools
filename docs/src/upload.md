@@ -503,8 +503,10 @@ finished uploading.
 On a Mac, every sync app of today keeps its folder in
 `~/Library/CloudStorage`, so TaperTools shows a button for every folder
 there, whatever the service (pCloud, MEGA, Sync.com and others too), plus
-iCloud Drive. On Windows and Linux it looks in the usual places in your
-home folder.
+iCloud Drive. On Windows it shows every sync folder that apps have
+registered with Windows (the folders File Explorer lists on its left),
+again whatever the service. On both, and on Linux, it also looks in the
+usual places in your home folder, such as `Dropbox` and `OneDrive`.
 
 Each folder shows once, even when it can be reached two ways (on a Mac,
 `~/OneDrive` and `~/Dropbox` are usually links to the app's folder in

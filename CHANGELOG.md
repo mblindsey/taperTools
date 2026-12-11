@@ -7,8 +7,9 @@
 be reached two ways (on a Mac, `~/OneDrive` is usually a link to
 `~/Library/CloudStorage/OneDrive-Personal`), leaves out empty folders
 that an app installed but never signed in leaves behind, and finds Proton
-Drive's folder. On a Mac every sync app's folder in
-`~/Library/CloudStorage` now shows, whatever the service. When one service has two accounts, each button names its
+Drive's folder. Every sync app's folder now shows, whatever the
+service: on a Mac every folder in `~/Library/CloudStorage`, on Windows
+every sync folder apps have registered with Windows. When one service has two accounts, each button names its
 account, for example "OneDrive (Personal)" and "OneDrive (Contoso)".
 
 ### Show info and Editor: ↺ only where it changes a set
