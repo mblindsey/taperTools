@@ -11,13 +11,17 @@ missing, now added to the third-party notices, the README and the guide:
 - The loudness meter's K-weighting filter constants come from libebur128
   (© 2011 Jan Kokemüller, MIT); its license text is in the licenses folder.
 
-THIRD_PARTY_LICENSES.html is regenerated (it still named version 0.1.14).
+THIRD_PARTY_LICENSES.html is regenerated (it still named version 0.1.14),
+and each license in it now has its own link target (several shared one).
+The contributing guide says how to credit code, pictures and text taken
+from elsewhere.
 
 The third-party notices, the README and the guide have a new
 Acknowledgments section. It thanks the programs that inspired TaperTools
 (xACT, Trader's Little Helper, CD Wave, Exact Audio Copy, X Lossless Decoder
-and, for the Editor, REAPER) and says which ones TaperTools is compatible
-with (shntool and those programs' files). It also says that TaperTools
+and, for the Editor, REAPER) and says what TaperTools is compatible with
+(shntool's `len`, `hash` and `fix`, and the checksum, cue and info files
+traders share). It also says that TaperTools
 includes none of their code and isn't affiliated with them.
 
 ### App icon

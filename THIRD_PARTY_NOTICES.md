@@ -63,7 +63,7 @@ a repair gives the same file on every system.
 | `oxideav-ape` (Mark Karpeles) | Writes Monkey's Audio | MIT | A clean-room implementation, by its own description. |
 | `oxideav-shorten` (Mark Karpeles) | Writes Shorten (.shn) | MIT | A clean-room implementation from a written specification, by its own description. It contains no code from Tony Robinson's `shorten` program, whose license restricts commercial use. TaperTools reads Shorten, and makes and checks Shorten seek tables, with its own decoder (`crates/taper-core/src/shorten.rs`, GPL-3.0-or-later), which also contains no `shorten` code. Seek tables store `shorten`'s reader state, so the decoder keeps the same state and uses the file format's own names for the format's constants and those fields; its tables are checked against files `shorten` 3.6.1 made. |
 | `alac` (Edward Barnard) | Reads Apple Lossless (ALAC) | MIT OR Apache-2.0 | |
-| `alac-encoder` 0.3.0 (Linus Unnebäck), vendored in `crates/alac-encoder` | Writes Apple Lossless | Apache-2.0 (the crate also offers MIT, but Apple's code it is derived from is Apache-2.0 only) | A Rust port of Apple's ALAC encoder, Copyright (c) 2011 Apple Inc., which Apple published under the Apache License 2.0. TaperTools' copy has small changes, listed in its `VENDORED.md` with Apple's notice; each changed file says so, and the license files are in that folder. |
+| `alac-encoder` 0.3.0 (Linus Unnebäck), vendored in `crates/alac-encoder` | Writes Apple Lossless | Apache-2.0 (the crate also offers MIT, but Apple's code it is derived from is Apache-2.0 only) | A Rust port (Copyright (c) 2019 Linus Unnebäck) of Apple's ALAC encoder, Copyright (c) 2011 Apple Inc., which Apple published under the Apache License 2.0. TaperTools' copy has small changes, listed in its `VENDORED.md` with Apple's notice; each changed file says so, and the license files are in that folder. |
 | `oxideav-tta` (Mark Karpeles) | Reads True Audio (.tta) | MIT | |
 | `lofty` | Tags | MIT OR Apache-2.0 | |
 | `zune-heic` (Caleb Etemesi) | Reads phones' HEIC photos, for Upload › Show photos | MIT OR Apache-2.0 OR Zlib | Its own HEIF reader and HEVC decoder, in Rust. JPEG, PNG and GIF photos are read and written with the `image` crate (MIT OR Apache-2.0). |
@@ -181,14 +181,16 @@ them is one of three kinds:
 - **Inspiration:** xACT, Trader's Little Helper, CD Wave, Exact Audio Copy
   (EAC) and X Lossless Decoder (XLD) inspired many of TaperTools' features
   and workflows, and REAPER (Cockos Incorporated) inspired how the Editor
-  works, as it has many other audio editors.
-- **Compatibility:** TaperTools deliberately matches shntool's output (`len`
-  tables, `hash` checksums, sector boundary fixes) and the checksum, cue and
-  info files these programs write, so tapers' existing files and habits keep
-  working. It does this by implementing the same documented behavior, not by
-  using their code.
-- **Dependencies:** the code TaperTools actually includes is the libraries,
-  ports and fonts listed above, under their own licenses.
+  works.
+- **Compatibility:** TaperTools deliberately matches the output of shntool's
+  `len`, `hash` (`.st5` files) and `fix` (CD sector boundaries), which the
+  tests check byte for byte against shntool, and reads and writes the
+  formats traders share: `.md5`, `.ffp` and `.sfv` checksum files, cue
+  sheets, and plain-text info files. It does this by implementing the same
+  behavior, not by using these programs' code.
+- **Dependencies:** the third-party code and assets TaperTools actually
+  includes are the libraries, ports and fonts listed above, under their own
+  licenses.
 
 TaperTools is developed independently and contains no source code, icons,
 images or text from xACT, Trader's Little Helper, CD Wave, shntool, EAC,

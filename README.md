@@ -520,10 +520,10 @@ under a license that doesn't fit GPL-3.0 can't slip in.
 **Acknowledgments.** TaperTools thanks the developers of xACT, Trader's
 Little Helper, CD Wave, Exact Audio Copy (EAC) and X Lossless Decoder (XLD),
 whose features and workflows inspired many of its own, and Cockos, whose
-REAPER inspired how the Editor works, as it has many other audio editors.
-It is also deliberately compatible with shntool and with the files these
-programs write: it matches their output by implementing the same documented
-behavior, not by using their code.
+REAPER inspired how the Editor works.
+It is also deliberately compatible with shntool's `len`, `hash` and `fix`
+and with the checksum, cue and info files traders share: it matches them by
+implementing the same behavior, not by using these programs' code.
 
 TaperTools is developed independently and is not affiliated with, sponsored
 by or endorsed by any of these programs or their developers, including

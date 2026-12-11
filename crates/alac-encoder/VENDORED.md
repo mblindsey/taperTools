@@ -29,7 +29,10 @@ limitations under the License.
 Since the port is derived from Apple's Apache-2.0 code, TaperTools uses this
 copy under the Apache License 2.0 (which GPL-3.0 accepts), not under the MIT
 option of the published crate. Each source file names Apple's copyright and
-says that TaperTools changed it, as the Apache License asks of changed files.
+Linus Unnebäck's (for the port, as in `LICENSE-APACHE` and `LICENSE-MIT`,
+kept unchanged from the crate) and says that TaperTools changed it, as the
+Apache License asks of changed files. Neither Apple's ALAC release nor the
+crate has a `NOTICE` file, so there is none to carry on.
 
 TaperTools keeps its own copy because the published crate only accepts
 16-bit input. Changes from 0.3.0:

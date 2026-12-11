@@ -55,9 +55,10 @@ and comes with each release. On the command line, `taper licenses` prints it.
 TaperTools thanks the developers of xACT, Trader's Little Helper, CD Wave,
 Exact Audio Copy (EAC) and X Lossless Decoder (XLD), whose features and
 workflows inspired many of its own, and Cockos, whose REAPER inspired how
-the [Editor](editor.md) works, as it has many other audio editors. It is
-also deliberately compatible with shntool and with the files these programs
-write, by doing the same things rather than by using their code.
+the [Editor](editor.md) works. It is
+also deliberately compatible with shntool's `len`, `hash` and `fix` and with
+the checksum, cue and info files traders share, by doing the same things
+rather than by using these programs' code.
 
 TaperTools is developed independently and contains none of their code. It
 isn't affiliated with, sponsored by or endorsed by any of them or their
