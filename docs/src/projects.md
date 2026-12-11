@@ -6,8 +6,8 @@ TaperTools, come back, fix something and render again without starting over:
 - the files on the Files tab, and how the recording is put together (which
   files are joined end to end, which play side by side, which polywav
   channels);
-- the splits, with every track's name, performer and fades, and the
-  trimmed head and tail;
+- the splits, with every track's name, performer and fades, the
+  trimmed head and tail, and the [set breaks cut out](editor.md#set-breaks);
 - the processing: fades, the track mixer, EQ, plugins (with all their
   settings), recentering, stereo width and level;
 - the Show info details and setlist, and which profile is used;
@@ -16,6 +16,11 @@ TaperTools, come back, fix something and render again without starting over:
 
 The audio itself isn't in the project, only where the files are. A project
 is a small text file ending in `.ttproj`.
+
+When one recording holds more than one band, the Editor's
+[Split into shows](editor.md#split-into-shows) saves a project for each
+band, in its own folder beside its part of the audio; open each one as
+below.
 
 ## Saving and opening {#saving-and-opening}
 
@@ -88,7 +93,7 @@ folder, `-n` and `--folder` the [file and folder name
 patterns](render.md#file-names), `--abbr` and `--extra` the abbreviation
 and [Name extra](show-info.md#name-extra), `--set-numbers` set numbers in
 track names, `-b` and `-r` the bit depth and sample rate, `--start` and
-`--end` the trims, `--force` replaces tracks already there. Everything else (the splits and
+`--end` the trims, `--cut` adds a set break to cut out, `--force` replaces tracks already there. Everything else (the splits and
 their fades, the processing, the show details) comes from the project;
 change those in the app.
 

@@ -157,6 +157,8 @@ enum Msg {
     RipProblems(PathBuf),
     /// One checksum file's results, for Tools › Checksums and checks.
     Checked(verify::ChecksumCheck),
+    /// The projects Split into shows saved, to offer to open one.
+    Divided(Vec<PathBuf>),
 }
 
 struct Job {
@@ -463,6 +465,10 @@ struct App {
     background_pointer: help::BackgroundPointer,
     /// The About window (Help › About TaperTools).
     about: about::AboutState,
+    /// The Editor's Split into shows window, while it's open.
+    divide: Option<editor::DivideForm>,
+    /// The shows Split into shows saved, while it offers to open one.
+    divided: Option<editor::Divided>,
 }
 
 impl App {
@@ -557,6 +563,8 @@ impl App {
             editor_prefs: editor::Prefs::load(),
             background_pointer: Default::default(),
             about: Default::default(),
+            divide: None,
+            divided: None,
         };
         app.apply_profile_layout();
         app
@@ -716,6 +724,7 @@ impl App {
                 }
                 Msg::RipProblems(log) => self.cd.last_problems = Some(log),
                 Msg::Checked(c) => self.verify.results.push(c),
+                Msg::Divided(projects) => self.divided = Some(editor::Divided { projects }),
                 Msg::Done { ok } => finished = Some(ok),
             }
         }

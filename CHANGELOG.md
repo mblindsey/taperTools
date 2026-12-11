@@ -67,6 +67,24 @@ left and hard right tracks did). Projects keep their groups, stereo tracks
 and mono switches, and `taper render` uses them. `taper process -t 3+4`
 makes a stereo track from the command line, and `,mono` makes it mono.
 
+### Editor: set breaks and a show for each band
+- **Cut set break** (B key, or **Cut out as a set break** in a track's
+  **…** menu): the track between two splits becomes a set break that Render
+  leaves out, as it does a trimmed head or tail. It is darkened behind a
+  bracket you can drag, gets a **cut** row in the split list, and gets no
+  file or track number. It isn't measured for normalizing. Double-click the
+  bracket (or press B in it, or **Put back**) to make it a track again.
+  Projects save it, and the info file's seed notes mention it.
+- `taper render --cut FROM-TO` cuts out a set break from the command line.
+- **Split into shows…**: put a split between the opener and the headliner,
+  or between every act of a festival stage recorded all day (**Every
+  split** ticks them all; a set break cut out there is left out), give each show its
+  band and date, and each part is copied sample for sample into a new
+  Broadcast WAV in a folder named the way Render names show folders
+  (`goose2026-11-04`), with a project beside it carrying its splits,
+  processing, render settings and show details. Open one right away or
+  later; Render then makes its show folder inside it.
+
 ### Finding plugins
 - The Editor's plugin list has a search box: type part of a plugin's name,
   its maker or a kind of effect, and only the plugins that match stay in
@@ -84,9 +102,27 @@ makes a stereo track from the command line, and `,mono` makes it mono.
   and `/usr/local/lib64/vst3` on Linux (where Fedora installs them).
   Folders are searched six levels deep (was three), for installers that
   nest plugins under vendor, product and version folders.
-- The guide says which plugins TaperTools can't use and why: VST2 (so
-  REAPER's ReaPlugs), effects built into a recording program, and 32-bit
-  plugins.
+- The guide says which plugins TaperTools can't use and why: effects
+  built into a recording program, VST2 instruments and shell plugins, and
+  32-bit plugins.
+
+### VST2 plugins
+- TaperTools now loads **VST2** effect plugins too (REAPER's free ReaPlugs
+  among them), in the Editor's FX chains and with `taper process
+  --plugin`, with their own windows, settings saved in projects, and
+  latency compensated (also for plugins that report their delay only once
+  they've processed some audio).
+- They're found in the usual VST2 folders: the folder installers record in
+  the Windows registry, `VSTPlugins` and `VST2` folders under Program
+  Files, `Plug-Ins/VST` on a Mac and `~/.vst`, `~/.lxvst` and the
+  `vst`/`lxvst` system folders on Linux, plus your own plugin folders,
+  `VST_PATH` and `LXVST_PATH`.
+- Plugins reached through a link inside a plugin folder (as Linux packages
+  install them) are now trusted like the rest of that folder.
+- No code from Steinberg's VST2 SDK or any other project is in it; the
+  guide's new page "How TaperTools' VST2 support was written" says how
+  that was checked, and the interface file is offered under MIT and
+  Apache-2.0 as well, for the test plugin.
 
 ## 0.1.17
 

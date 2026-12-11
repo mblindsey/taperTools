@@ -235,7 +235,7 @@ enum Cmd {
         #[arg(short, long)]
         list: bool,
     },
-    /// List effect plugins (VST3, CLAP, and Audio Units on macOS) and their parameters (use them with `taper process --plugin`)
+    /// List effect plugins (VST3, CLAP, VST2, and Audio Units on macOS) and their parameters (use them with `taper process --plugin`)
     #[command(subcommand)]
     Plugins(PluginsCmd),
     /// Work with polyphonic WAV files from multitrack recorders (ISO tracks)
@@ -423,7 +423,7 @@ struct ProcessArgs {
     /// Mix to mono
     #[arg(long)]
     mono: bool,
-    /// Effect plugin, VST3, CLAP or Audio Unit (repeatable, in order): "NAME|PARAM=VALUE|..." with values 0-1; see `taper plugins`
+    /// Effect plugin, VST3, CLAP, VST2 or Audio Unit (repeatable, in order): "NAME|PARAM=VALUE|..." with values 0-1; see `taper plugins`
     #[arg(long, allow_hyphen_values = true)]
     plugin: Vec<String>,
     /// Stereo width: 0 mono, 1 unchanged, 1.5 wider, up to 3
@@ -509,6 +509,10 @@ struct RenderArgs {
     /// Trim the tail: the show (and its last track) ends here
     #[arg(long)]
     end: Option<String>,
+    /// Cut out a set break, FROM-TO (e.g. 52:10-69:45): the track before ends at FROM and the
+    /// next starts at TO (a split is added there). Repeat for more than one
+    #[arg(long, value_name = "FROM-TO")]
+    cut: Vec<String>,
     /// A text file with one track name per line (end a name with > for a segue)
     #[arg(long)]
     titles: Option<PathBuf>,
@@ -630,12 +634,12 @@ enum PluginsCmd {
     },
     /// Show a plugin's parameters, with IDs and current values
     Params {
-        /// Plugin name, ID, or bundle path ending in .vst3 or .clap
+        /// Plugin name, ID, or bundle path ending in .vst3, .clap or .vst (or a VST2 .dll/.so)
         plugin: String,
     },
     /// Show every folder searched for plugins: your own, then the standard ones
     Folders,
-    /// Add a folder of your own to search for VST3 and CLAP plugins (kept in the settings)
+    /// Add a folder of your own to search for VST3, CLAP and VST2 plugins (kept in the settings)
     AddFolder {
         /// The folder
         folder: PathBuf,
@@ -2980,6 +2984,34 @@ fn render_project(a: &RenderArgs) -> Result<taper_core::project::Project> {
             p.trim.end = Some(parse(e).context("--end")?);
         }
     }
+    if !a.cut.is_empty() {
+        let first = p.recording.first().ok_or_else(|| anyhow!("the project has no recording"))?;
+        let fmt = audio::info(first)?.format;
+        let block = fmt.block_align() as u64;
+        let parse = |l: &str| parse_split_point(l, fmt).map(|b| b / block).map_err(|e| anyhow!(e));
+        let mut marks = p.marks();
+        for c in &a.cut {
+            let (from, to) =
+                c.split_once('-').ok_or_else(|| anyhow!("--cut {c}: give it as FROM-TO, e.g. 52:10-69:45"))?;
+            let (from, to) = (parse(from.trim()).context("--cut")?, parse(to.trim()).context("--cut")?);
+            if from >= to {
+                bail!("--cut {c}: the set break must end after it starts");
+            }
+            let i = match marks.iter().position(|m| m.frame == to) {
+                Some(i) => i,
+                None => {
+                    marks.push(Mark::at(to));
+                    marks.sort_by_key(|m| m.frame);
+                    marks.iter().position(|m| m.frame == to).unwrap_or(0)
+                }
+            };
+            if i == 0 || from <= marks[i - 1].frame || from < p.trim.start {
+                bail!("--cut {c}: a split (or the start trim) falls inside the set break; move or remove it");
+            }
+            marks[i].cut_from = Some(from);
+        }
+        p.splits = marks;
+    }
     if let Some(t) = &a.titles {
         let text = std::fs::read_to_string(t).with_context(|| t.display().to_string())?;
         let mut names = text.lines().map(str::trim);
@@ -3094,7 +3126,7 @@ fn render_project(a: &RenderArgs) -> Result<taper_core::project::Project> {
 }
 
 fn render_cmd(a: RenderArgs) -> Result<bool> {
-    use taper_core::project::{self, Note};
+    use taper_core::project::{self, Mark, Note};
     let p = render_project(&a)?;
     let store = Store::load()?;
     let profile = match &p.profile {
@@ -3133,8 +3165,11 @@ fn render_cmd(a: RenderArgs) -> Result<bool> {
             println!("trimmed:   the show runs {} to {}", len(p.trim.start), len(show_end));
         }
         for (i, (m, path)) in marks.iter().zip(p.track_paths(&folder)).enumerate() {
+            if let Some(c) = m.cut_from {
+                println!("cut out:   a set break, {} to {}", len(c), len(m.frame));
+            }
             let start = if i == 0 { m.frame.max(p.trim.start) } else { m.frame };
-            let end = marks.get(i + 1).map_or(show_end, |n| n.frame);
+            let end = marks.get(i + 1).map_or(show_end, Mark::end_of_previous);
             let picked = a.tracks.as_ref().map_or(true, |t| t.0.contains(&i));
             println!(
                 "{:>9}  {:>9}  {}{}",
@@ -3202,6 +3237,9 @@ fn render_cmd(a: RenderArgs) -> Result<bool> {
                     taper_core::render::Phase::Writing(i) => format!("Writing track {} of {tracks}", i + 1),
                     taper_core::render::Phase::Passing(i) => {
                         format!("Passing track {} of {tracks} (not picked)", i + 1)
+                    }
+                    taper_core::render::Phase::Cutting(i) => {
+                        format!("Passing the set break cut out before track {}", i + 1)
                     }
                 });
             }
@@ -3309,7 +3347,7 @@ fn plugins_cmd(c: PluginsCmd) -> Result<bool> {
 fn print_plugin_folders() {
     use taper_core::plugins;
     let yours = plugins::user_dirs();
-    let mut formats = vec![plugins::Format::Vst3, plugins::Format::Clap];
+    let mut formats = vec![plugins::Format::Vst3, plugins::Format::Clap, plugins::Format::Vst2];
     if cfg!(target_os = "macos") {
         formats.push(plugins::Format::AudioUnit);
     }

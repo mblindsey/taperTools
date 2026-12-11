@@ -15,8 +15,9 @@ install.
 There are two programs: `taper`, the command-line tool, and `tapertools`, the
 desktop app. The app follows the taping workflow: **Files** (add the
 recording), **Show info** (the show's details for the tags and the info
-file), **Editor** (split it into tracks, trim the head and tail, with
-fades, a track mixer, EQ and VST® 3, CLAP and Audio Unit plugins), **Render** (write the finished tracks with tags,
+file), **Editor** (split it into tracks, trim the head and tail, cut out a
+set break, split a recording of two bands into two shows, with
+fades, a track mixer, EQ and VST® 3, CLAP, VST2 and Audio Unit plugins), **Render** (write the finished tracks with tags,
 checksums and an info file) and **Upload** (the Live Music Archive or its
 Taper's Section, a NAS or cloud folder, or a torrent), plus **Tools** for
 one-off jobs.
@@ -97,7 +98,7 @@ system warns you once:
 | Resample | `taper resample FILES -r 44100 -b 16 [--dither shaped]` | High-quality sinc resampler; dither `none`, `rpdf`, `tpdf` (default) or `shaped` (noise-shaped) |
 | Render a show | `taper render show.ttproj`, `taper render PARTS... --at 4:12 9:30 --titles songs.txt` | The app's Render in one command: joins a recorder's 2 GB parts, applies the processing, cuts the tracks and writes them with tags, `.ffp`, info file and a project file. See [Rendering a show](#rendering-a-show) |
 | Fades, EQ, normalize | `taper process FILES --fade-in 3 --fade-out 8 --eq highpass:40 --normalize lufs:-16 --true-peak -1` | See [Mastering a set](#mastering-a-set) |
-| VST3, CLAP and Audio Unit plugins | `taper plugins list`, `taper plugins params NAME`, `taper plugins add-folder FOLDER`, `taper process FILES --plugin "NAME\|PARAM=0.5"` | Effect plugins in the processing chain, with latency compensated |
+| VST3, CLAP, VST2 and Audio Unit plugins | `taper plugins list`, `taper plugins params NAME`, `taper plugins add-folder FOLDER`, `taper process FILES --plugin "NAME\|PARAM=0.5"` | Effect plugins in the processing chain, with latency compensated |
 | Loudness and peaks | `taper levels FILES [-c 7,8]` | Integrated LUFS, sample peak and true peak (dBTP) per file and for the set |
 | Clipping | `taper clips FILES [--list]` | Clips (3+ samples in a row at full scale), sample and true peak, and inter-sample overs per channel; `--list` gives each clip's time. Exits 1 if any file clips |
 | Polywav ISO tracks | `taper polywav info FILE`, `taper polywav split FILE [-c 1,2] [-g 7,8]` | Channel names from iXML, levels per channel; mono ISO files or stereo pairs |
@@ -185,24 +186,25 @@ one set, in order:
 - **Combine files** (`--combine`): reads the inputs side by side as one
   recording, for example separate left and right mic files, with their channels
   numbered one after another for `-t`. `-o show.flac` names the output.
-- **Plugins** (`--plugin`, repeatable, in order): VST3 and CLAP effect
+- **Plugins** (`--plugin`, repeatable, in order): VST3, CLAP and VST2 effect
   plugins from the standard folders, your own plugin folders (`taper plugins
   add-folder FOLDER`, or **Plugin folders** in the app), `TAPERTOOLS_PLUGIN_PATH`,
-  `VST3_PATH` or `CLAP_PATH`, and on macOS the installed Audio Units, as
+  `VST3_PATH`, `CLAP_PATH`, `VST_PATH` or `LXVST_PATH`, and on macOS the installed Audio Units, as
   `"NAME|PARAM=VALUE|..."` with values from 0 to 1. `taper plugins params
   NAME` lists a plugin's parameters. NAME is the plugin's name or ID, or the
-  path of its bundle ending in `.vst3` or `.clap`; a plain name is never
+  path of its bundle or library (`.vst3`, `.clap`, `.vst`, `.dll`, `.so`); a plain name is never
   looked for as a folder where the command runs. In the app, each plugin opens in its own
   window with its real interface (macOS, Windows and Linux; an Audio Unit
   without one of its own gets Apple's generic view), with sliders as a
-  fallback. Only VST3 and CLAP plugins in the standard folders, your own
+  fallback. Only VST3, CLAP and VST2 plugins in the standard folders, your own
   plugin folders, `TAPERTOOLS_PLUGIN_PATH`, or a bundle or folder you name
   (`-p`) are loaded,
   never one a project file points at elsewhere; Audio Units are only ever
   taken from macOS's own list of installed ones. Each file goes through the
   plugins on its own, so a reverb tail doesn't carry from one track into the
-  next; join first if you need that. VST2 isn't supported (its SDK is no
-  longer licensed). The Linux command-line build is fully static and can't
+  next; join first if you need that. VST2 support contains no code from
+  Steinberg's VST2 SDK (no longer licensed) or any other project; see
+  [How the VST2 support was written](docs/src/vst2-provenance.md). The Linux command-line build is fully static and can't
   load plugins: use the desktop app there.
 - **Stereo width** (`-w`): 0 is mono, 1 as recorded, above 1 wider (mid/side).
 - **Recenter** (`--recenter[=PERCENT]`): automatically pulls an off-center
@@ -274,7 +276,7 @@ Each comes with tags, an `.ffp` and a
 project file to open in the app; `--md5`, `--write-cue`, `--no-info`,
 `--no-tags` and `--no-project` change what goes with them, and `--force`
 replaces tracks already there. `--start` and `--end` trim the head and tail
-off the show. `--tracks 3,7` writes only those tracks, exactly as a whole
+off the show, and `--cut FROM-TO` cuts out a set break in the middle. `--tracks 3,7` writes only those tracks, exactly as a whole
 render would (to redo a fixed song in the show's folder). Settings that don't apply to the format take no effect, as on
 the app's Render tab: MP3, Ogg and Opus get the audio at full precision (no
 `-b` or `--dither`), Opus always runs at 48 kHz (no `-r`), the `.ffp` is
@@ -297,7 +299,7 @@ buttons and name in place and only its fader gets shorter, and nothing in
 the window is ever drawn over anything else. Scroll to zoom, scroll sideways (Shift+wheel, or
 drag the overview strip, or right- or middle-drag the waveform, so a mouse
 without a wheel can too) to move, Page Up / Page Down and F to move and fit from the keyboard, click to place the playhead and press Space to play; Space again stops and puts the playhead back where you started (turn off **Return on stop** to have it stay where it stopped). Drag the playhead to **scrub**: the audio follows your hand like tape on a reel to reel, slow and low or fast and high, backwards when you drag back (turn off **Scrub** to drag silently). While it plays, the
-mixer, every track's and the master's **FX chain** (VST3, CLAP and Audio Unit plugins, switched on
+mixer, every track's and the master's **FX chain** (VST3, CLAP, VST2 and Audio Unit plugins, switched on
 and off live, picked from a list you can search by name, maker or kind of effect and group by kind or maker),
 stereo width, EQ and extra gain are heard live. For a matrix of several
 sources, pick tracks (click, Ctrl/Cmd-click, Shift-click) and right-click to put them in an
@@ -314,7 +316,11 @@ brackets at the ends of the waveform (or press [ and ] at the playhead) to
 trim off the tape that ran before and after the show, and the small squares
 inside them, or beside a split, to fade the show or a single track in and
 out; the fades are drawn as curves over the lanes, and Undo takes any of it
-back. A cue sheet
+back. A set break left running between two splits is cut out the same way
+(**Cut set break**, B), and a recording of the opener and the headliner
+(or a festival stage's whole day of acts) is divided into a show for each with **Split into shows…**: each gets its own
+folder, its part of the audio copied sample for sample into a new WAV, and
+its own project. A cue sheet
 next to the file is loaded automatically; **Import cue…** and **Export cue…**
 read and write single-file cue sheets. The Render tab writes one file per
 track, named the etree way (`goose2026-11-04t01.flac`); titles go in the
@@ -352,7 +358,7 @@ taper torrent create flac16 -t https://tracker.example/announce --private
    TTA, ALAC; MP3, Opus, Vorbis; 32- and 64-bit float; tag editing with
    album art; ReplayGain, de-emphasis, resampling, batch rename, MP3-source
    detection; fades, EQ, LUFS/true-peak normalization, dither, polywav ISO
-   tracks; VST3, CLAP and Audio Unit plugins; recorder metadata
+   tracks; VST3, CLAP, VST2 and Audio Unit plugins; recorder metadata
    (Broadcast WAV, iXML, marks, timecode) and RF64 kept through every
    step.
 3. **Info files and naming** (done, command line and app): etree-style info
@@ -383,7 +389,8 @@ taper torrent create flac16 -t https://tracker.example/announce --private
    recentering, peak meters and clip finding, split markers, suggested
    splits in the gaps between songs (applause included) for you to accept
    or dismiss, trimming the head and tail and fading the show or single
-   tracks by dragging on the waveform, cue sheet import/export, resizable
+   tracks by dragging on the waveform, cutting out set breaks, splitting a
+   recording of more than one band into separate shows, cue sheet import/export, resizable
    panes, track controls, overview strip and lanes that remember their
    size. Long SHN, APE and TTA recordings are read and written as they
    stream, without holding the whole show in memory.
@@ -521,7 +528,8 @@ BSD-licensed SDK; the ALAC encoder is a lightly changed copy of the
 `alac-encoder` crate, a port of Apple's Apache-licensed encoder, © 2011
 Apple Inc.), VST 3
 bindings made from Steinberg's MIT-licensed VST 3 SDK, CLAP bindings made
-from the MIT-licensed CLAP headers, the repair method of Audacity's Repair
+from the MIT-licensed CLAP headers (VST2 hosting is TaperTools' own, with
+no SDK or other project's code), the repair method of Audacity's Repair
 effect (ported from its GPL-2.0-or-later `InterpolateAudio.cpp`, used under
 GPL-3.0-or-later), libebur128's K-weighting filter constants for loudness
 (MIT), the egui toolkit and its fonts, and several hundred Rust

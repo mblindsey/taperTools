@@ -153,15 +153,19 @@ energy from the stage, air handling, wind and mic handling that you barely
 hear but that makes the recording seem quieter and muddier. It's safe on
 almost every audience recording.
 
-## Plugins (VST3, CLAP, Audio Units) {#plugins}
+## Plugins (VST3, CLAP, VST2, Audio Units) {#plugins}
 
 Plugins are add-on effects (compressors, de-noisers, reverbs, EQs) made by
-other companies. TaperTools loads them in three formats: **VST3**, which most
-audio software uses; **CLAP**, a newer open format; and on a Mac **Audio
-Units** (AU), Apple's own, which includes the effects that come with macOS.
-You can add them to the processing chain. They run after the EQ. The list
-shows each plugin's format after its name, so a plugin installed as both
-VST3 and CLAP appears twice; either works.
+other companies. TaperTools loads them in four formats: **VST3**, which most
+audio software uses; **CLAP**, a newer open format; **VST2**, the older
+format many plugins (REAPER's free ReaPlugs among them) still come in; and
+on a Mac **Audio Units** (AU), Apple's own, which includes the effects that
+come with macOS. You can add them to the processing chain. They run after
+the EQ. The list shows each plugin's format after its name, so a plugin
+installed as both VST3 and VST2 appears twice; either works, and the VST3
+or CLAP one is the better choice when you have it.
+[How TaperTools' VST2 support was written](vst2-provenance.md) explains
+where its VST2 code comes from.
 
 ### Finding plugins {#finding-plugins}
 
@@ -170,16 +174,27 @@ format's own documentation names, and in the folders inside them:
 
 - Windows: `C:\Program Files\Common Files\VST3` and
   `C:\Program Files\Common Files\CLAP`, and for plugins installed for you
-  alone, `VST3` and `CLAP` in `%LOCALAPPDATA%\Programs\Common`
-- macOS: `/Library/Audio/Plug-Ins/VST3`, `/Library/Audio/Plug-Ins/CLAP`
-  and the same two under `~/Library/Audio/Plug-Ins`, plus
+  alone, `VST3` and `CLAP` in `%LOCALAPPDATA%\Programs\Common`. VST2
+  plugins have no single standard folder on Windows: TaperTools looks in the
+  folder installers record in the registry
+  (`HKEY_LOCAL_MACHINE\SOFTWARE\VST`, `VSTPluginsPath`), then
+  `C:\Program Files\VSTPlugins`, `C:\Program Files\Steinberg\VSTPlugins`,
+  `C:\Program Files\Common Files\VST2` and
+  `C:\Program Files\Common Files\Steinberg\VST2`. If yours are anywhere
+  else (REAPER asks where to put ReaPlugs), add that folder as one of your
+  own, below.
+- macOS: `/Library/Audio/Plug-Ins/VST3`, `/Library/Audio/Plug-Ins/CLAP`,
+  `/Library/Audio/Plug-Ins/VST` (VST2) and the same three under
+  `~/Library/Audio/Plug-Ins`, plus
   `/Network/Library/Audio/Plug-Ins/VST3`; Audio Units come from
   macOS's own list of installed ones (those in
   `/Library/Audio/Plug-Ins/Components`, `~/Library/Audio/Plug-Ins/Components`
   and the ones apps bring, macOS's own effects among them)
 - Linux: `~/.vst3`, `/usr/lib64/vst3`, `/usr/lib/vst3`,
   `/usr/local/lib64/vst3`, `/usr/local/lib/vst3`, and `~/.clap`,
-  `/usr/lib/clap`, `/usr/local/lib/clap`
+  `/usr/lib/clap`, `/usr/local/lib/clap`; for VST2, `~/.vst`, `~/.lxvst`,
+  and `vst` and `lxvst` in `/usr/lib64`, `/usr/lib`, `/usr/local/lib64` and
+  `/usr/local/lib`
 
 #### Your own plugin folders {#plugin-folders}
 
@@ -193,9 +208,10 @@ command line, `taper plugins add-folder FOLDER`, `taper plugins
 remove-folder FOLDER` and `taper plugins folders` do the same.
 
 The `TAPERTOOLS_PLUGIN_PATH` environment variable also adds folders
-(several separated as in `PATH`); `VST3_PATH` and `CLAP_PATH` work too.
+(several separated as in `PATH`); `VST3_PATH`, `CLAP_PATH`, `VST_PATH`
+and `LXVST_PATH` work too.
 
-TaperTools loads VST3 and CLAP plugins only from these folders: a project
+TaperTools loads VST3, CLAP and VST2 plugins only from these folders: a project
 that names a plugin anywhere else (say, one from someone else pointing into
 the show folder) gets a message instead, so opening a project can't run a
 program you didn't install. So add only folders you install plugins into,
@@ -205,14 +221,18 @@ of installed ones, by name, never from a file a project points at. See
 
 #### Plugins TaperTools can't use {#plugins-not-found}
 
-- **VST2 plugins** (`.dll` files in a `VSTPlugins` or `VST2` folder on
-  Windows, `.vst` bundles in `Plug-Ins/VST` on a Mac) aren't supported:
-  Steinberg no longer licenses the VST2 SDK. Many plugins come in VST3 or
-  CLAP too; install that version.
 - **Effects built into a recording program**, such as REAPER's ReaEQ and
-  ReaComp or Logic's Channel EQ, are part of that program and only work
-  inside it. (REAPER's free ReaPlugs download for Windows is VST2, so it
-  isn't found either.)
+  ReaComp inside REAPER, or Logic's Channel EQ, are part of that program and
+  only work inside it. REAPER's free ReaPlugs download is a separate set of
+  VST2 plugins, and those do work: point TaperTools at the folder you
+  installed them in if it isn't one of the folders above.
+- **VST2 instruments and shell plugins**: TaperTools loads VST2 effects. A
+  VST2 instrument (a synthesizer) isn't listed, and a "shell" library that
+  holds many plugins in one file (as some makers' bundles do) is skipped
+  with a note in the log; install those plugins' VST3 version instead.
+- **The oldest VST plugins**, from the first version of the format, which
+  can only add their sound to what's already in the output instead of
+  replacing it, aren't loaded.
 - **32-bit plugins** (in `C:\Program Files (x86)`) can't be loaded by
   64-bit TaperTools.
 

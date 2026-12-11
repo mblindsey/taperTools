@@ -1,13 +1,15 @@
-//! Audio plugins (VST3 and CLAP, plus Audio Units on macOS) as effects in
-//! the processing chain. Each format has its own module ([`vst3`],
-//! [`clap`], `au`); they share the [`Plugin`] and [`PluginUi`] traits, the
+//! Audio plugins (VST3, CLAP and VST2, plus Audio Units on macOS) as
+//! effects in the processing chain. Each format has its own module
+//! ([`vst3`], [`clap`], [`vst2`], `au`); they share the [`Plugin`] and [`PluginUi`] traits, the
 //! helper processes, the trusted-path rule and the plugin windows
 //! (`window`). Plugins run offline: as fast as the computer
 //! allows, in blocks, with their latency compensated so track lengths don't
 //! change.
 //!
-//! VST2 isn't supported: Steinberg no longer licenses its SDK. VST3 has been
-//! MIT licensed since version 3.8; CLAP is MIT licensed.
+//! VST3 has been MIT licensed since version 3.8; CLAP is MIT licensed.
+//! Steinberg no longer licenses the VST2 SDK, so VST2 support is written
+//! from TaperTools' own description of the interface ([`vst2::abi`]), with
+//! no SDK code.
 //!
 //! # How plugins are kept from crashing TaperTools
 //!
@@ -33,6 +35,7 @@ use crate::error::{Error, IoContext, Result};
 #[cfg(target_os = "macos")]
 pub mod au;
 pub mod clap;
+pub mod vst2;
 pub mod vst3;
 mod window;
 
@@ -46,6 +49,8 @@ pub enum Format {
     /// Apple Audio Units (macOS only), found through the system's list of
     /// installed components rather than by file.
     AudioUnit,
+    /// VST 2.4 (`.dll` on Windows, `.vst` bundles on macOS, `.so` on Linux).
+    Vst2,
 }
 
 impl Format {
@@ -55,6 +60,7 @@ impl Format {
             Format::Vst3 => "VST3",
             Format::Clap => "CLAP",
             Format::AudioUnit => "AU",
+            Format::Vst2 => "VST2",
         }
     }
 }
@@ -72,7 +78,8 @@ pub struct PluginInfo {
     pub format: Format,
     /// Bundle or library path (for Audio Units, the component path).
     pub path: PathBuf,
-    /// Class ID (VST3, as hex), plugin ID (CLAP) or type/subtype/maker (AU).
+    /// Class ID (VST3, as hex), plugin ID (CLAP), type/subtype/maker (AU) or
+    /// registered four-character ID (VST2, as hex).
     pub id: String,
     /// The plugin's name as it reports it.
     pub name: String,
@@ -253,6 +260,11 @@ pub fn default_dirs(format: Format) -> Vec<PathBuf> {
     match format {
         Format::Vst3 => v.extend(env_paths("VST3_PATH")),
         Format::Clap => v.extend(env_paths("CLAP_PATH")),
+        // The names Linux recording programs use for VST2 folders.
+        Format::Vst2 => {
+            v.extend(env_paths("VST_PATH"));
+            v.extend(env_paths("LXVST_PATH"));
+        }
         Format::AudioUnit => {}
     }
     // Audio Units come from macOS's own list, not from folders.
@@ -274,13 +286,21 @@ pub fn default_dirs(format: Format) -> Vec<PathBuf> {
 /// - CLAP: the search paths listed in the comment at the top of
 ///   `include/clap/entry.h` in the CLAP repository (free-audio/clap), plus
 ///   `/usr/local/lib/clap`, where plugins built from source install.
+/// - VST2: no document defines these, so they're the folders installers and
+///   recording programs use by convention: on Windows the folder in the
+///   registry's `HKEY_LOCAL_MACHINE\SOFTWARE\VST\VSTPluginsPath`, then
+///   `VSTPlugins` and `Steinberg\VSTPlugins` in `Program Files`, and `VST2`
+///   and `Steinberg\VST2` in `Common Files`; on macOS `Plug-Ins/VST` in
+///   both Library folders; on Linux `vst` and `lxvst` in the home folder
+///   (as `.vst` and `.lxvst`) and in each `lib` folder.
 /// - Audio Units: the two `Components` folders. TaperTools doesn't search
 ///   them itself: it asks macOS for every installed unit, which includes
 ///   the ones inside apps and macOS's own.
 ///
-/// Plugins that come built into a recording program (REAPER's ReaPlugs,
-/// Logic's own effects) are part of that program and can't be loaded by
-/// others, so their folders aren't searched.
+/// Effects built into a recording program (REAPER's ReaEQ and ReaComp,
+/// Logic's own) are part of that program and can't be loaded by others, so
+/// their folders aren't searched. (REAPER's separate ReaPlugs download for
+/// Windows is VST2, and installs into a VST2 folder.)
 pub fn standard_dirs(format: Format) -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = Vec::new();
     let home = dirs::home_dir().unwrap_or_default();
@@ -322,11 +342,41 @@ pub fn standard_dirs(format: Format) -> Vec<PathBuf> {
                 v.push("/usr/local/lib/clap".into());
             }
         }
+        Format::Vst2 => {
+            if cfg!(target_os = "macos") {
+                v.push(home.join("Library/Audio/Plug-Ins/VST"));
+                v.push("/Library/Audio/Plug-Ins/VST".into());
+            } else if cfg!(windows) {
+                #[cfg(windows)]
+                v.extend(vst2::registry_dir());
+                if let Some(p) = std::env::var_os("ProgramFiles") {
+                    let p = PathBuf::from(p);
+                    v.push(p.join("VSTPlugins"));
+                    v.push(p.join("Steinberg").join("VSTPlugins"));
+                }
+                if let Some(c) = std::env::var_os("CommonProgramFiles") {
+                    let c = PathBuf::from(c);
+                    v.push(c.join("VST2"));
+                    v.push(c.join("Steinberg").join("VST2"));
+                }
+            } else {
+                v.push(home.join(".vst"));
+                v.push(home.join(".lxvst"));
+                for lib in ["/usr/lib64", "/usr/lib", "/usr/local/lib64", "/usr/local/lib"] {
+                    v.push(Path::new(lib).join("vst"));
+                    v.push(Path::new(lib).join("lxvst"));
+                }
+            }
+        }
         Format::AudioUnit => {
             v.push(home.join("Library/Audio/Plug-Ins/Components"));
             v.push("/Library/Audio/Plug-Ins/Components".into());
         }
     }
+    // The same folder can come twice (the registry's is often one of the
+    // usual ones).
+    let mut seen = std::collections::HashSet::new();
+    v.retain(|d| seen.insert(d.clone()));
     v
 }
 
@@ -436,6 +486,13 @@ pub fn bundles(extra: &[PathBuf]) -> Vec<PathBuf> {
         bundles.extend(extra.iter().filter(|p| has_ext(p, ext)).cloned());
         bundles.extend(find_bundles(&dirs, ext));
     }
+    // VST2 plugins are plain libraries (or `.vst` bundles), so every
+    // library in a VST2 folder or one of the person's own is tried; those
+    // that turn out not to be plugins are left out quietly.
+    let mut dirs: Vec<PathBuf> = extra.iter().filter(|p| p.is_dir()).cloned().collect();
+    dirs.extend(default_dirs(Format::Vst2));
+    bundles.extend(extra.iter().filter(|p| vst2::is_candidate(p) && !p.is_dir()).cloned());
+    bundles.extend(vst2::find(&dirs));
     dedup_paths(&mut bundles);
     // Audio Units come from macOS's own list, read (like a bundle) in a
     // helper of its own.
@@ -448,8 +505,8 @@ pub fn bundles(extra: &[PathBuf]) -> Vec<PathBuf> {
 /// Stands in [`bundles`]' list for macOS's list of installed Audio Units.
 pub const AUDIO_UNITS: &str = "(macOS Audio Units)";
 
-/// The effect plugins in one bundle or file: CLAP for `.clap`, VST3
-/// otherwise (and every Audio Unit for [`AUDIO_UNITS`]).
+/// The effect plugins in one bundle or file: CLAP for `.clap`, VST3 for
+/// `.vst3`, VST2 otherwise (and every Audio Unit for [`AUDIO_UNITS`]).
 fn list_bundle(path: &Path) -> Result<Vec<PluginInfo>> {
     #[cfg(target_os = "macos")]
     if path == Path::new(AUDIO_UNITS) {
@@ -457,8 +514,10 @@ fn list_bundle(path: &Path) -> Result<Vec<PluginInfo>> {
     }
     if has_ext(path, "clap") {
         clap::list(path)
-    } else {
+    } else if has_ext(path, "vst3") {
         vst3::list(path)
+    } else {
+        vst2::list(path)
     }
 }
 
@@ -942,14 +1001,15 @@ fn dedup_paths(v: &mut Vec<PathBuf>) {
 /// Find a plugin by name (case-insensitive, whole or unique prefix), ID, or
 /// bundle path.
 ///
-/// Only a query ending in `.vst3` or `.clap` is taken as a bundle path. A
+/// Only a query ending in `.vst3`, `.clap`, `.vst` (or this system's
+/// library extension, for VST2) is taken as a bundle path. A
 /// plain name is never looked for as a folder in the current directory:
 /// `taper process --plugin "Some Plugin"` run inside a downloaded show
 /// folder mustn't load a library someone left there under that name.
 pub fn find(query: &str, extra: &[PathBuf]) -> Result<PluginInfo> {
     let as_path = PathBuf::from(query);
     allow_paths(extra);
-    if (has_ext(&as_path, "vst3") || has_ext(&as_path, "clap")) && as_path.exists() {
+    if (has_ext(&as_path, "vst3") || has_ext(&as_path, "clap") || vst2::is_candidate(&as_path)) && as_path.exists() {
         // A bundle named outright: open just that one.
         allow_paths(std::slice::from_ref(&as_path));
         let list = list_bundle(&as_path)?;
@@ -980,12 +1040,20 @@ static ALLOWED: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new(
 
 /// Trust the plugin bundles in `paths` (bundles or folders the person chose)
 /// for the rest of the run, as if they were in a standard plugin folder.
+///
+/// Each is kept both as named and as its real path, so a plugin reached
+/// through a link inside it is matched by the name it was found under even
+/// when the folder's own path goes through a link (as macOS's `/var` and
+/// `/tmp` do, into `/private`).
 pub fn allow_paths(paths: &[PathBuf]) {
     let mut allowed = ALLOWED.lock().unwrap_or_else(|e| e.into_inner());
     for p in paths {
-        let p = std::fs::canonicalize(p).unwrap_or_else(|_| p.clone());
-        if !allowed.contains(&p) {
-            allowed.push(p);
+        let real = std::fs::canonicalize(p).ok();
+        let named = p.is_absolute().then(|| p.clone());
+        for p in [real, named].into_iter().flatten() {
+            if !allowed.contains(&p) {
+                allowed.push(p);
+            }
         }
     }
 }
@@ -1009,15 +1077,27 @@ pub fn is_trusted_path(path: &Path, format: Format) -> bool {
 /// The plugin at `path` with every link resolved, if [`is_trusted_path`].
 /// The plugin is then loaded from this resolved path, so a link swapped
 /// after the check can't send the load somewhere else.
+///
+/// A plugin counts as inside a plugin folder when its resolved path is, or
+/// when the path as named is: absolute, with no `..`, under a plugin
+/// folder. The second case is for links inside plugin folders, which
+/// Linux packages use (Debian's and Ubuntu's IEM plugins are a link in
+/// `/usr/lib/vst` to their real folder). Whoever put a link in a plugin
+/// folder installed it there, just as with a plugin; a project can't add
+/// one.
 fn trusted_path(path: &Path, format: Format) -> Option<PathBuf> {
-    let path = std::fs::canonicalize(path).ok()?;
-    let canon = |d: &PathBuf| std::fs::canonicalize(d).ok();
-    let standard = default_dirs(format).iter().filter_map(canon).collect::<Vec<_>>();
-    let allowed = ALLOWED.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    standard.iter().chain(allowed.iter()).any(|d| path.starts_with(d)).then_some(path)
+    let resolved = std::fs::canonicalize(path).ok()?;
+    let mut dirs = default_dirs(format);
+    dirs.extend(ALLOWED.lock().unwrap_or_else(|e| e.into_inner()).iter().cloned());
+    let canon: Vec<PathBuf> = dirs.iter().filter_map(|d| std::fs::canonicalize(d).ok()).collect();
+    if canon.iter().any(|d| resolved.starts_with(d)) {
+        return Some(resolved);
+    }
+    let plain = path.is_absolute() && !path.components().any(|c| c == std::path::Component::ParentDir);
+    (plain && dirs.iter().chain(canon.iter()).any(|d| d.is_absolute() && path.starts_with(d))).then_some(resolved)
 }
 
-/// Load a plugin instance. Only VST3 and CLAP plugins in the plugin folders
+/// Load a plugin instance. Only VST3, CLAP and VST2 plugins in the plugin folders
 /// (see [`is_trusted_path`]) and installed Audio Units are loaded.
 pub fn load(info: &PluginInfo) -> Result<Box<dyn Plugin>> {
     let mut info = info.clone();
@@ -1045,6 +1125,7 @@ fn create(info: &PluginInfo) -> Result<Box<dyn Plugin>> {
     match info.format {
         Format::Vst3 => Ok(Box::new(vst3::Vst3Plugin::load(info)?)),
         Format::Clap => Ok(Box::new(clap::ClapPlugin::load(info)?)),
+        Format::Vst2 => Ok(Box::new(vst2::Vst2Plugin::load(info)?)),
         #[cfg(target_os = "macos")]
         Format::AudioUnit => Ok(Box::new(au::AuPlugin::load(info)?)),
         #[allow(unreachable_patterns)]
@@ -1648,9 +1729,42 @@ mod tests {
         assert!(!is_trusted_path(&bundle, Format::Vst3));
         let e = load(&info).err().expect("refused").to_string();
         assert!(e.contains("outside the plugin folders"), "{e}");
+        // Not by going up out of a plugin folder, either.
+        let up = default_dirs(Format::Vst3)[0]
+            .join("..")
+            .join("..")
+            .join(dir.path().strip_prefix("/").unwrap_or(dir.path()));
+        assert!(!is_trusted_path(&up, Format::Vst3), "{}", up.display());
         // Named by the person (`-p`): trusted.
         allow_paths(&[dir.path().to_path_buf()]);
         assert!(is_trusted_path(&bundle, Format::Vst3));
+    }
+
+    /// A link in a plugin folder to a plugin installed elsewhere (as Linux
+    /// packages make) is trusted like the plugin folder; the folder it
+    /// points into isn't, by any other path.
+    #[cfg(unix)]
+    #[test]
+    fn links_in_plugin_folders_are_followed() {
+        let top = tempfile::tempdir().unwrap();
+        let (real, store) = (top.path().join("real"), top.path().join("store"));
+        std::fs::create_dir_all(&real).unwrap();
+        std::fs::create_dir_all(&store).unwrap();
+        let bundle = real.join("Real.clap");
+        std::fs::write(&bundle, b"not a plugin").unwrap();
+        std::os::unix::fs::symlink(&real, store.join("vendor")).unwrap();
+        // The plugin folder is itself named through a link, as anything in
+        // macOS's `/var` or `/tmp` is (they're links into `/private`).
+        let plugins = top.path().join("plugins");
+        std::os::unix::fs::symlink(&store, &plugins).unwrap();
+        let via_link = plugins.join("vendor").join("Real.clap");
+        assert!(!is_trusted_path(&bundle, Format::Clap));
+        assert!(!is_trusted_path(&via_link, Format::Clap));
+        // As if `plugins` were one of the person's own plugin folders.
+        allow_paths(std::slice::from_ref(&plugins));
+        assert!(is_trusted_path(&via_link, Format::Clap));
+        assert_eq!(trusted_path(&via_link, Format::Clap), std::fs::canonicalize(&bundle).ok());
+        assert!(!is_trusted_path(&bundle, Format::Clap), "only through the plugin folder");
     }
 
     #[test]

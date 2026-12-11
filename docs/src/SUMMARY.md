@@ -30,4 +30,5 @@
 - [Glossary](glossary.md)
 - [Keyboard shortcuts](keyboard.md)
 - [About, license and privacy](licenses.md)
+  - [How the VST2 support was written](vst2-provenance.md)
 - [Editing this guide and the tooltips](contributing.md)

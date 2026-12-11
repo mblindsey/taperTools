@@ -11,8 +11,15 @@
 //! handles beside each split (and inside each trim) set how long a track,
 //! or the show, fades in and out. They are drawn as gain curves over the
 //! lanes and carried out by Render ([`taper_core::render::Edit`]).
+//!
+//! A set break left running between two splits can be cut out the same
+//! way: the track between them becomes a darkened stretch with a bracket
+//! at its start ([`Mark::cut_from`]), which Render reads past and never
+//! writes. And a recording holding more than one band's set can be split
+//! into separate shows, each a project of its own (see `divide`).
 
 mod clipscan;
+mod divide;
 mod levels;
 pub(crate) mod meter;
 mod peaks;
@@ -27,6 +34,7 @@ use std::sync::mpsc::{channel, Receiver};
 
 use super::*;
 use clipscan::ClipJob;
+pub(crate) use divide::{DivideForm, Divided};
 use eframe::egui::{Align2, Color32, FontId, PointerButton, Pos2, Rect, Sense, Stroke, Vec2};
 use levels::LevelJob;
 use meter::{Meter, CLIP_RED};
@@ -281,6 +289,9 @@ enum Handle {
     /// A track's own fade in and fade out (squares beside its splits).
     TrackIn(usize),
     TrackOut(usize),
+    /// Where the set break cut out before split `i` starts (a bracket;
+    /// the split is where it ends).
+    CutStart(usize),
 }
 
 /// The longest show fade the processing panel takes, seconds.
@@ -605,21 +616,90 @@ impl EditorState {
         self.file.as_ref().map_or(0, |f| self.trim.end_in(f.frames))
     }
 
-    /// Where track `i` starts and ends (frames), after the trims.
+    /// Where track `i` starts and ends (frames), after the trims and
+    /// before a set break cut out after it.
     fn track_span(&self, i: usize) -> (u64, u64) {
         let start = if i == 0 { self.marks[0].frame.max(self.trim.start) } else { self.marks[i].frame };
-        let end = self.marks.get(i + 1).map_or(self.show_end(), |n| n.frame);
+        let end = self.marks.get(i + 1).map_or(self.show_end(), Mark::end_of_previous);
         (start, end.max(start))
     }
 
-    /// How far split `i` may move: between its neighbours (or the trims),
-    /// a CD frame clear of each.
+    /// How far split `i` may move: between its neighbours (or the trims,
+    /// or the set breaks cut out on either side), a CD frame clear of each.
     fn split_range(&self, i: usize, rate: u32) -> (f64, f64) {
         let unit = cd_frame(rate);
-        let before = if i == 1 { self.marks[0].frame.max(self.trim.start) } else { self.marks[i - 1].frame };
-        let after = self.marks.get(i + 1).map_or(self.show_end(), |n| n.frame);
+        let before = match self.marks[i].cut_from {
+            Some(c) => c,
+            None if i == 1 => self.marks[0].frame.max(self.trim.start),
+            None => self.marks[i - 1].frame,
+        };
+        let after = self.marks.get(i + 1).map_or(self.show_end(), Mark::end_of_previous);
         let lo = before as f64 + unit;
         (lo, (after as f64 - unit).max(lo))
+    }
+
+    /// The set breaks cut out: (split, where the cut starts, where it ends).
+    fn cuts(&self) -> Vec<(usize, u64, u64)> {
+        self.marks.iter().enumerate().filter_map(|(i, m)| m.cut_from.map(|c| (i, c, m.frame))).collect()
+    }
+
+    /// The split whose cut-out set break `frame` is in, if any.
+    fn cut_at(&self, frame: u64) -> Option<usize> {
+        self.cuts().into_iter().find(|&(_, a, b)| frame >= a && frame < b).map(|(i, _, _)| i)
+    }
+
+    /// Cut out track `i` as a set break: Render leaves it out, the track
+    /// before ends where it started, and the track after starts where it
+    /// ended. Not the first or last track: those are what the trims are for.
+    pub(crate) fn cut_track(&mut self, i: usize) {
+        let n = self.marks.len();
+        if i == 0 || i + 1 >= n {
+            self.message = if n < 3 {
+                "To cut out a set break, put a split where it starts and one where it ends, then put the \
+                 playhead between them."
+                    .into()
+            } else if i == 0 {
+                "That's the first track: use Trim start ([) to leave out the head.".into()
+            } else {
+                "That's the last track: use Trim end (]) to leave out the tail.".into()
+            };
+            return;
+        }
+        self.checkpoint();
+        let gone = self.marks.remove(i);
+        // A set break already cut out just before it grows to take this one.
+        let from = gone.cut_from.unwrap_or(gone.frame);
+        self.marks[i].cut_from = Some(from);
+        self.selected = None;
+        self.name_offer = None;
+        let rate = self.file.as_ref().map_or(44100, |f| f.format.sample_rate);
+        let what = format!("Cut out the set break from {} to {}", clock(from, rate), clock(self.marks[i].frame, rate));
+        self.message = match gone.title.trim() {
+            "" => format!("{what}; Render leaves it out"),
+            t => format!("{what}, and its name \"{t}\" with it; Render leaves it out"),
+        };
+    }
+
+    /// "Cut set break" (B): put back the set break the playhead is in, or
+    /// cut out the track it's in.
+    pub(crate) fn cut_or_restore_at_playhead(&mut self) {
+        let at = self.position();
+        if let Some(i) = self.cut_at(at) {
+            self.restore_cut(i);
+        } else if !self.marks.is_empty() {
+            let i = (0..self.marks.len()).rev().find(|&i| self.marks[i].frame <= at).unwrap_or(0);
+            self.cut_track(i);
+        }
+    }
+
+    /// Put back the set break cut out before split `i`, as a track of its own.
+    pub(crate) fn restore_cut(&mut self, i: usize) {
+        let Some(from) = self.marks.get(i).and_then(|m| m.cut_from) else { return };
+        self.checkpoint();
+        self.marks[i].cut_from = None;
+        self.marks.insert(i, Mark::at(from));
+        self.selected = Some(i);
+        self.message = format!("Put back the set break as track {:02}", i + 1);
     }
 
     /// Each trim and fade handle: what it is, the edge it belongs to (a
@@ -636,9 +716,13 @@ impl EditorState {
         ];
         for i in 1..self.marks.len() {
             let at = self.marks[i].frame as f64;
-            let (a, _) = self.track_span(i - 1);
+            let (a, out_at) = self.track_span(i - 1);
+            let out_at = out_at as f64;
             let (_, b) = self.track_span(i);
-            v.push((Handle::TrackOut(i - 1), at, (at - self.marks[i - 1].fade_out * r).max(a as f64)));
+            if let Some(c) = self.marks[i].cut_from {
+                v.push((Handle::CutStart(i), c as f64, c as f64));
+            }
+            v.push((Handle::TrackOut(i - 1), out_at, (out_at - self.marks[i - 1].fade_out * r).max(a as f64)));
             v.push((Handle::TrackIn(i), at, (at + self.marks[i].fade_in * r).min(b as f64)));
         }
         v
@@ -653,7 +737,7 @@ impl EditorState {
         match h {
             Handle::TrimStart => {
                 // Up to the first split (or the end), a CD frame short.
-                let limit = self.marks.get(1).map_or(end, |m| m.frame) as f64 - unit;
+                let limit = self.marks.get(1).map_or(end, Mark::end_of_previous) as f64 - unit;
                 self.trim.start = self.snap_frame(frame.clamp(0.0, limit.max(0.0)), rate).min(limit.max(0.0) as u64);
             }
             Handle::TrimEnd => {
@@ -679,6 +763,13 @@ impl EditorState {
                 let (a, b) = self.track_span(i);
                 self.marks[i].fade_out = round_fade((b as f64 - frame).clamp(0.0, (b - a) as f64) / r);
             }
+            Handle::CutStart(i) if i > 0 && i < self.marks.len() => {
+                // Between the start of the track before and the split, a
+                // CD frame clear of each.
+                let lo = self.track_span(i - 1).0 as f64 + unit;
+                let hi = (self.marks[i].frame as f64 - unit).max(lo);
+                self.marks[i].cut_from = Some(self.snap_frame(frame.clamp(lo, hi), rate).clamp(lo as u64, hi as u64));
+            }
             _ => {}
         }
     }
@@ -692,6 +783,14 @@ impl EditorState {
             Handle::ShowOut => self.show_fades.set_out(0.0),
             Handle::TrackIn(i) => self.marks.get_mut(i).into_iter().for_each(|m| m.fade_in = 0.0),
             Handle::TrackOut(i) => self.marks.get_mut(i).into_iter().for_each(|m| m.fade_out = 0.0),
+            Handle::CutStart(i) => {
+                // `restore_cut` keeps its own undo step; the double-click
+                // has already made one.
+                if self.undo.last() == Some(&self.snapshot()) {
+                    self.undo.pop();
+                }
+                self.restore_cut(i)
+            }
         }
     }
 
@@ -701,7 +800,7 @@ impl EditorState {
         let Some(total) = self.file.as_ref().map(|f| f.frames) else { return };
         let frame = self.snap_frame(frame as f64, rate);
         let ok = if start {
-            frame < self.marks.get(1).map_or(self.show_end(), |m| m.frame)
+            frame < self.marks.get(1).map_or(self.show_end(), Mark::end_of_previous)
         } else {
             frame > self.marks.last().map_or(0, |m| m.frame).max(self.trim.start)
         };
@@ -730,6 +829,10 @@ impl EditorState {
             self.message = "That's in the trimmed part, which Render leaves out: move the trim first.".into();
             return;
         }
+        if self.cuts().iter().any(|&(_, a, b)| frame >= a && frame <= b) {
+            self.message = "That's in a set break that's cut out: put it back first (double-click its bracket).".into();
+            return;
+        }
         self.checkpoint();
         self.marks.push(Mark::at(frame));
         self.selected = Some(self.marks.len() - 1);
@@ -741,10 +844,15 @@ impl EditorState {
             if i > 0 && i < self.marks.len() {
                 self.checkpoint();
                 // The track's title and fade in go with it; the previous
-                // track runs on, and fades out where this one did.
+                // track runs on, and fades out where this one did. A set
+                // break cut out before it goes too: the track runs on
+                // through it.
                 let gone = self.marks.remove(i);
                 self.marks[i - 1].fade_out = gone.fade_out;
                 self.offer_names_in_order(i, gone.title);
+                if gone.cut_from.is_some() {
+                    self.message += ", and the set break cut out before it is back in the track before";
+                }
             }
         }
     }
@@ -947,6 +1055,12 @@ impl EditorState {
     #[cfg(test)]
     pub(crate) fn playhead(&self) -> u64 {
         self.position()
+    }
+
+    /// Put the playhead at `frame` (for the tests).
+    #[cfg(test)]
+    pub(crate) fn set_playhead(&mut self, frame: u64) {
+        self.seek(frame);
     }
 
     /// The middle of a track's fade-in square, for a fade that ends at
@@ -1438,6 +1552,8 @@ impl App {
         let show = &mut self.show;
         let layout = &mut self.layout;
         let prefs = &mut self.editor_prefs;
+        // "Split into shows…" was pressed (its window opens at the end).
+        let mut open_divide = false;
         // The show's fades are the panel's; dragging them on the waveform
         // (or undoing) changes this copy, which goes back at the end.
         ed.show_fades = ShowFades::of(mix);
@@ -1637,6 +1753,9 @@ impl App {
             if trim_start || trim_end {
                 let at = ed.position();
                 ed.trim_at(trim_start, at, rate);
+            }
+            if ctx.input(|i| i.key_pressed(egui::Key::B) && !i.modifiers.command) {
+                ed.cut_or_restore_at_playhead();
             }
             let (accept, dismiss) = ctx.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::X)));
             if accept {
@@ -1913,6 +2032,20 @@ impl App {
                 ed.checkpoint();
                 ed.trim = Trim::default();
             }
+            let in_cut = ed.cut_at(ed.position()).is_some();
+            let label = if in_cut { "Put back set break (B)" } else { "Cut set break (B)" };
+            if ui.add_enabled(ed.file.is_some(), egui::Button::new(label)).help("editor.cut_set_break").clicked() {
+                ed.cut_or_restore_at_playhead();
+            }
+            ui.separator();
+            if ui
+                .add_enabled(ed.file.is_some() && ed.marks.len() > 1, egui::Button::new("Split into shows…"))
+                .help("editor.split_into_shows")
+                .on_disabled_hover_text("Put a split where one band's set ends and the next begins first.")
+                .clicked()
+            {
+                open_divide = true;
+            }
             ui.separator();
             if ui.button("Import cue…").help("editor.import_cue").clicked() {
                 let dir = ed.rec.first().and_then(|p| p.parent().map(Path::to_path_buf));
@@ -2046,6 +2179,9 @@ impl App {
         let mut name_op: Option<(usize, NameOp)> = None;
         let mut jump = None;
         let mut delete = None;
+        // A track to cut out as a set break (true), or the set break before
+        // a split to put back (false).
+        let mut cut_op: Option<(usize, bool)> = None;
         let mut title_focus = None;
         let mut open_fx = None;
         let mut mix_changed = false;
@@ -2247,8 +2383,29 @@ impl App {
                         // After the trims: track 1 starts at the trimmed start.
                         let spans: Vec<(u64, u64)> = (0..ed.marks.len()).map(|i| ed.track_span(i)).collect();
                         let songs = &songs;
+                        let last = ed.marks.len().saturating_sub(1);
                         for (i, m) in ed.marks.iter_mut().enumerate() {
                             let (start, end) = spans[i];
+                            // A set break cut out before this track: a row
+                            // of its own, with no number (it's no track).
+                            if let Some(c) = m.cut_from {
+                                ui.weak("cut");
+                                ui.weak("");
+                                ui.label(egui::RichText::new(clock(c, rate)).monospace().weak());
+                                ui.label(
+                                    egui::RichText::new(clock(m.frame.saturating_sub(c), rate)).monospace().weak(),
+                                );
+                                ui.weak("set break, cut out (not rendered)").help("editor.cut_set_break");
+                                if ui
+                                    .small_button("Put back")
+                                    .help("editor.cut_set_break")
+                                    .on_hover_text("Make the set break a track again")
+                                    .clicked()
+                                {
+                                    cut_op = Some((i, false));
+                                }
+                                ui.end_row();
+                            }
                             let sel = ed.selected == Some(i);
                             if ui.selectable_label(sel, format!("{:02}", i + 1)).clicked() {
                                 jump = Some(i);
@@ -2307,6 +2464,17 @@ impl App {
                                         .clicked()
                                     {
                                         name_op = Some((i, NameOp::Remove));
+                                        ui.close();
+                                    }
+                                    if ui
+                                        .add_enabled(i > 0 && i < last, egui::Button::new("Cut out as a set break"))
+                                        .help("editor.cut_set_break")
+                                        .on_disabled_hover_text(
+                                            "The first and last tracks are trimmed instead: Trim start and Trim end.",
+                                        )
+                                        .clicked()
+                                    {
+                                        cut_op = Some((i, true));
                                         ui.close();
                                     }
                                     ui.separator();
@@ -2452,7 +2620,7 @@ impl App {
         let near_trim = |ed: &EditorState, p: Pos2| -> Option<Handle> {
             ed.handles(rate)
                 .into_iter()
-                .filter(|(h, _, _)| matches!(h, Handle::TrimStart | Handle::TrimEnd))
+                .filter(|(h, _, _)| matches!(h, Handle::TrimStart | Handle::TrimEnd | Handle::CutStart(_)))
                 .map(|(h, _, at)| (h, (x_of(ed, at) - p.x).abs()))
                 .filter(|&(_, d)| d <= 5.0)
                 .min_by(|a, b| a.1.total_cmp(&b.1))
@@ -2779,12 +2947,21 @@ impl App {
             ed.selected = Some(i);
             ed.delete_selected();
         }
+        match cut_op {
+            Some((i, true)) => ed.cut_track(i),
+            Some((i, false)) => ed.restore_cut(i),
+            None => {}
+        }
         if let Some(i) = title_focus {
             ed.selected = Some(i);
         }
         if ShowFades::of(mix) != ed.show_fades {
             ed.show_fades.put(mix);
         }
+        if open_divide {
+            self.open_divide();
+        }
+        self.divide_window(ctx);
     }
 }
 
@@ -3019,8 +3196,9 @@ fn draw_overview(ed: &EditorState, painter: &egui::Painter, rect: Rect, total: u
     }
     drop(peaks);
     let fx = |frame: f64| rect.left() + (frame / total.max(1) as f64 * w as f64) as f32;
-    // The trimmed head and tail, darkened.
-    for (a, b) in [(0, ed.trim.start), (ed.trim.end_in(total), total)] {
+    // The trimmed head and tail, and the set breaks cut out, darkened.
+    let cuts = ed.cuts().into_iter().map(|(_, a, b)| (a, b));
+    for (a, b) in [(0, ed.trim.start), (ed.trim.end_in(total), total)].into_iter().chain(cuts) {
         if b > a {
             let r = Rect::from_min_max(Pos2::new(fx(a as f64), rect.top()), Pos2::new(fx(b as f64), rect.bottom()));
             painter.rect_filled(r, 0.0, Color32::from_black_alpha(170));
@@ -3078,7 +3256,7 @@ fn handle_rect(h: Handle, x: f32, rect: Rect) -> Option<Rect> {
     let left = match h {
         Handle::ShowIn | Handle::TrackIn(_) => x,
         Handle::ShowOut | Handle::TrackOut(_) => x - SIZE,
-        Handle::TrimStart | Handle::TrimEnd => return None,
+        Handle::TrimStart | Handle::TrimEnd | Handle::CutStart(_) => return None,
     };
     Some(Rect::from_min_size(Pos2::new(left, top), Vec2::splat(SIZE)))
 }
@@ -3104,8 +3282,12 @@ fn draw_edits(
     let ch = f.format.channels.max(1) as usize;
     let end = ed.trim.end_in(f.frames);
 
-    // The trimmed parts.
-    for (a, b) in [(0, ed.trim.start), (end, f.frames)] {
+    // The trimmed parts, and the set breaks cut out.
+    let cuts = ed.cuts();
+    let parts = [(0, ed.trim.start, "trimmed"), (end, f.frames, "trimmed")]
+        .into_iter()
+        .chain(cuts.iter().map(|&(_, a, b)| (a, b, "set break")));
+    for (a, b, label) in parts {
         let (xa, xb) = (x_of(a as f64).max(wave.left()), x_of(b as f64).min(wave.right()));
         if b > a && xb > xa {
             painter.rect_filled(
@@ -3117,7 +3299,7 @@ fn draw_edits(
                 painter.text(
                     Pos2::new((xa + xb) / 2.0, wave.top() + 4.0),
                     Align2::CENTER_TOP,
-                    "trimmed",
+                    label,
                     FontId::proportional(11.0),
                     crate::theme::desk().trim.gamma_multiply(0.7),
                 );
@@ -3131,8 +3313,9 @@ fn draw_edits(
         let (a, b, rising) = match h {
             Handle::ShowIn | Handle::TrackIn(_) => (edge, at, true),
             Handle::ShowOut | Handle::TrackOut(_) => (at, edge, false),
-            Handle::TrimStart | Handle::TrimEnd => {
-                // A bracket: [ at the start, ] at the end.
+            Handle::TrimStart | Handle::TrimEnd | Handle::CutStart(_) => {
+                // A bracket: [ at the start, ] at the end and where a set
+                // break cut out starts (the track before ends there).
                 let x = x_of(at);
                 if x < rect.left() - 10.0 || x > rect.right() + 10.0 {
                     continue;
@@ -3202,6 +3385,11 @@ fn draw_edits(
         Handle::ShowOut => format!("show fades out over {secs:.2} s"),
         Handle::TrackIn(i) => format!("track {} fades in over {secs:.2} s", i + 1),
         Handle::TrackOut(i) => format!("track {} fades out over {secs:.2} s", i + 1),
+        Handle::CutStart(i) => format!(
+            "set break cut out from {} to {} (drag; double-click to put it back)",
+            clock(at as u64, rate),
+            clock(ed.marks.get(i).map_or(0, |m| m.frame), rate)
+        ),
     };
     let x = x_of(at);
     let right_side = matches!(h, Handle::TrimStart | Handle::ShowIn | Handle::TrackIn(_));
@@ -3509,6 +3697,65 @@ mod tests {
         assert_eq!(ed.trim, Trim::default());
         ed.redo();
         assert_eq!(ed.trim, Trim { start: 3 * s, end: Some(55 * s) });
+    }
+
+    #[test]
+    fn a_set_break_is_cut_out_between_two_splits_and_put_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut ed = opened(dir.path());
+        let s = 44100u64;
+        for at in [10, 25, 35, 50] {
+            ed.marks.push(Mark::at(at * s));
+        }
+        ed.marks[2].title = "set break".into();
+        // The first and last tracks are the trims' job.
+        ed.cut_track(0);
+        ed.cut_track(4);
+        assert_eq!(ed.marks.len(), 5);
+        assert!(ed.message.contains("Trim end"), "{}", ed.message);
+        // The playhead in 25-35 s: that track is cut out.
+        ed.seek(30 * s);
+        ed.cut_or_restore_at_playhead();
+        assert_eq!(
+            ed.marks.iter().map(|m| (m.frame, m.cut_from)).collect::<Vec<_>>(),
+            [(0, None), (10 * s, None), (35 * s, Some(25 * s)), (50 * s, None)]
+        );
+        assert!(ed.message.contains("set break"), "{}", ed.message);
+        // Track 2 ends where the set break starts.
+        let planned = ed.planned_tracks();
+        assert!((planned[1].seconds - 15.0).abs() < 1e-9, "{planned:?}");
+        assert_eq!(ed.cut_at(30 * s), Some(2));
+        // No split inside it; the bracket stays between the splits.
+        ed.add_mark(30 * s);
+        assert_eq!(ed.marks.len(), 4);
+        ed.checkpoint();
+        ed.drag_handle(Handle::CutStart(2), 5.0 * s as f64, 44100);
+        assert_eq!(ed.marks[2].cut_from, Some(10 * s + 588));
+        ed.drag_handle(Handle::CutStart(2), 40.0 * s as f64, 44100);
+        assert_eq!(ed.marks[2].cut_from, Some(35 * s - 588));
+        ed.drag_handle(Handle::CutStart(2), 24.0 * s as f64, 44100);
+        assert_eq!(ed.marks[2].cut_from, Some(24 * s));
+        // The split after it can't move back into it.
+        let (lo, _) = ed.split_range(2, 44100);
+        assert_eq!(lo, (24 * s + 588) as f64);
+        // Track 2's fade out ends at the bracket.
+        let out = ed.handles(44100).into_iter().find(|(h, _, _)| *h == Handle::TrackOut(1)).unwrap();
+        assert_eq!(out.1, (24 * s) as f64);
+        // B in the set break puts it back, as a track.
+        ed.seek(30 * s);
+        ed.cut_or_restore_at_playhead();
+        assert_eq!(
+            ed.marks.iter().map(|m| (m.frame, m.cut_from)).collect::<Vec<_>>(),
+            [(0, None), (10 * s, None), (24 * s, None), (35 * s, None), (50 * s, None)]
+        );
+        ed.undo();
+        assert_eq!(ed.marks[2].cut_from, Some(24 * s));
+        // Deleting the split after it gives the set break back to the track before.
+        ed.selected = Some(2);
+        ed.delete_selected();
+        assert_eq!(ed.marks.len(), 3);
+        assert!(ed.marks.iter().all(|m| m.cut_from.is_none()));
+        assert!(ed.message.contains("set break"), "{}", ed.message);
     }
 
     #[test]

@@ -222,8 +222,11 @@ python3 ci/disc-image-test.py target/debug/taper
 
 Some things can't be stood in for, and are worth checking by hand before a
 release: a real CD drive and worn or scratched discs (ripping and import's
-re-reads), your own VST 3, CLAP and Audio Unit plugins (the tests use a
-small gain plugin built from `crates/test-plugin`), audio playback through
+re-reads), your own VST 3, CLAP, VST2 and Audio Unit plugins (the tests
+use a small gain plugin built from `crates/test-plugin`; VST2 support was
+also checked by hand with real Linux plugins, listed in
+`docs/src/vst2-provenance.md`, and is worth trying on Windows and macOS
+with plugins such as REAPER's ReaPlugs), audio playback through
 real speakers or headphones, uploads to the Live Music Archive and cloud
 folders, file and folder pickers (the tests set what a picker would
 return), and the desktop app on a real screen (high-DPI scaling, system
