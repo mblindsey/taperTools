@@ -213,15 +213,25 @@ tip = "Hear the audio while you drag the playhead, like rocking the reels of a t
 doc = "editor.md#scrubbing"
 
 [editor.zoom_in]
-tip = "Show less time across the window for a closer look (+ key, or scroll the mouse wheel)."
+tip = """Show less time across the window for a closer look, around the playhead (+ key).
+Or scroll the mouse wheel over the waveform (Ctrl+wheel works too), or pinch or swipe up and down on a trackpad."""
 doc = "editor.md#zooming"
 
 [editor.zoom_out]
-tip = "Show more time across the window (- key)."
+tip = "Show more time across the window, around the playhead (- key, or scroll the wheel the other way)."
 doc = "editor.md#zooming"
 
 [editor.fit]
-tip = "Fit the whole recording in the window."
+tip = "Fit the whole recording in the window (F key)."
+doc = "editor.md#zooming"
+
+[editor.overview]
+tip = """The whole recording, with the part in view outlined. Click or drag here to move the view.
+On the waveform, drag with the right or middle mouse button to move it, or use Shift+wheel, a trackpad's sideways swipe, or Page Up / Page Down."""
+doc = "editor.md#zooming"
+
+[editor.waveform]
+tip = "Zooming and moving around the waveform, with or without a mouse wheel."
 doc = "editor.md#zooming"
 
 [editor.audition]

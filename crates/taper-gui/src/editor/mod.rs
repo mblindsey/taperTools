@@ -27,7 +27,7 @@ use std::sync::mpsc::{channel, Receiver};
 
 use super::*;
 use clipscan::ClipJob;
-use eframe::egui::{Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, Vec2};
+use eframe::egui::{Align2, Color32, FontId, PointerButton, Pos2, Rect, Sense, Stroke, Vec2};
 use levels::LevelJob;
 use meter::{Meter, CLIP_RED};
 use peaks::PeakJob;
@@ -323,6 +323,14 @@ pub(crate) struct EditorState {
     dragging: Option<usize>,
     /// A trim or fade handle being dragged.
     dragging_handle: Option<Handle>,
+    /// The view is being grabbed and moved with the right or middle button.
+    panning: bool,
+    /// Fit the view to the waveform's width the next time it's drawn: a
+    /// recording opened before the waveform's width was known.
+    fit_pending: bool,
+    /// The view was moved by hand while playing: don't pull it back to the
+    /// playhead until the playhead comes into view again.
+    follow_paused: bool,
     pub(crate) snap: bool,
     audition: bool,
     player: Option<Player>,
@@ -388,6 +396,9 @@ impl Default for EditorState {
             selected: None,
             dragging: None,
             dragging_handle: None,
+            panning: false,
+            fit_pending: false,
+            follow_paused: false,
             snap: true,
             audition: true,
             player: None,
@@ -515,6 +526,31 @@ impl EditorState {
         self.clamp_view(width);
         self.view_start = at - anchor_x as f64 * self.fpp;
         self.clamp_view(width);
+    }
+
+    /// Where the Zoom buttons and keys zoom around, in pixels from the
+    /// waveform's left edge: the playhead when it's in view (click where you
+    /// want a closer look, then zoom), otherwise the middle of the view.
+    fn zoom_anchor(&self, width: f32) -> f32 {
+        let x = ((self.position() as f64 - self.view_start) / self.fpp) as f32;
+        if (0.0..=width).contains(&x) {
+            x
+        } else {
+            width / 2.0
+        }
+    }
+
+    /// Move the view by `screens` widths (negative: back in time), as Page
+    /// Up / Page Down do. A tenth of a screen overlaps, to keep your place.
+    fn pan_screens(&mut self, screens: f64, width: f32) {
+        self.pan_by(screens * 0.9 * self.fpp * width as f64, width);
+    }
+
+    /// Move the view by `frames` (negative: back in time), by hand.
+    fn pan_by(&mut self, frames: f64, width: f32) {
+        self.view_start += frames;
+        self.clamp_view(width);
+        self.follow_paused = true;
     }
 
     fn seek(&mut self, frame: u64) {
@@ -858,6 +894,7 @@ impl EditorState {
                 self.clear_suggestions();
                 self.meter.reset();
                 self.fit(self.last_width);
+                self.fit_pending = true;
                 self.message = String::new();
                 // Splits past the end (the recording got shorter) go.
                 self.marks.retain(|m| m.frame == 0 || m.frame < frames);
@@ -897,6 +934,13 @@ impl EditorState {
             f.peaks.finished.load(std::sync::atomic::Ordering::Relaxed)
                 && f.clips.result.lock().unwrap_or_else(|e| e.into_inner()).is_some()
         }) && !self.finding
+    }
+
+    /// The first frame in view, frames per pixel and where the waveform is
+    /// drawn (for the tests).
+    #[cfg(test)]
+    pub(crate) fn view(&self) -> (f64, f64, Rect) {
+        (self.view_start, self.fpp, self.wave_rect)
     }
 
     /// Where the playhead is, in frames (for the tests).
@@ -1602,6 +1646,14 @@ impl App {
             if dismiss {
                 ed.answer_suggestion(false);
             }
+            let (page_up, page_down, fit) = ctx.input(|i| {
+                let plain = !i.modifiers.command && !i.modifiers.alt;
+                (
+                    i.key_pressed(egui::Key::PageUp),
+                    i.key_pressed(egui::Key::PageDown),
+                    plain && i.key_pressed(egui::Key::F),
+                )
+            });
             let (space, m, del, left, right, home, end, plus, minus, shift, next_clip, alt, cmd) = ctx.input(|i| {
                 (
                     i.key_pressed(egui::Key::Space),
@@ -1667,12 +1719,21 @@ impl App {
             if home || end {
                 ed.go_to_edge(end, rate);
             }
+            // Zoom and move the view without a mouse wheel: + and - zoom
+            // around the playhead, Page Up / Page Down (Fn+Up / Down on a
+            // Mac laptop) move a screen back or on, and F fits the show.
             let w = ed.last_width;
             if plus {
-                ed.zoom(0.5, w / 2.0, w);
+                ed.zoom(0.5, ed.zoom_anchor(w), w);
             }
             if minus {
-                ed.zoom(2.0, w / 2.0, w);
+                ed.zoom(2.0, ed.zoom_anchor(w), w);
+            }
+            if page_up || page_down {
+                ed.pan_screens(if page_up { -1.0 } else { 1.0 }, w);
+            }
+            if fit {
+                ed.fit(w);
             }
         }
 
@@ -1692,10 +1753,10 @@ impl App {
             ui.separator();
             let w = ed.last_width;
             if ui.button("Zoom in").help("editor.zoom_in").clicked() {
-                ed.zoom(0.5, w / 2.0, w);
+                ed.zoom(0.5, ed.zoom_anchor(w), w);
             }
             if ui.button("Zoom out").help("editor.zoom_out").clicked() {
-                ed.zoom(2.0, w / 2.0, w);
+                ed.zoom(2.0, ed.zoom_anchor(w), w);
             }
             if ui.button("Fit").help("editor.fit").clicked() {
                 ed.fit(w);
@@ -2298,7 +2359,8 @@ impl App {
         let overview_h = layout.divider_fit(&panes::OVERVIEW, area.height());
         let (ov_row, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), overview_h), Sense::hover());
         let ov_rect = Rect::from_min_max(Pos2::new(ov_row.left() + header_w, ov_row.top()), ov_row.max);
-        let ov_resp = ui.interact(ov_rect, ui.scope_id().with("overview"), Sense::click_and_drag());
+        let ov_resp =
+            ui.interact(ov_rect, ui.scope_id().with("overview"), Sense::click_and_drag()).help("editor.overview");
         let lanes_h = (ui.available_height() - 2.0).max(40.0);
         let (lanes, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), lanes_h), Sense::hover());
         let rect = Rect::from_min_max(Pos2::new(lanes.left() + header_w, lanes.top()), lanes.max);
@@ -2326,18 +2388,30 @@ impl App {
             ed.last_width = width;
             ed.clamp_view(width);
         }
+        if std::mem::take(&mut ed.fit_pending) {
+            ed.fit(width);
+        }
         ed.clamp_view(width);
 
-        // Overview: click or drag to move the view.
+        // Overview: click or drag (any button) to move the view.
         if ov_resp.clicked() || ov_resp.dragged() {
             if let Some(p) = ov_resp.interact_pointer_pos() {
                 let at = (p.x - ov_rect.left()) as f64 / ov_rect.width() as f64 * total as f64;
                 ed.view_start = at - ed.fpp * width as f64 / 2.0;
                 ed.clamp_view(width);
+                ed.follow_paused = true;
             }
         }
 
-        // Zoom (wheel, pinch, ctrl/cmd+wheel) and pan (horizontal scroll).
+        // Zoom (wheel, pinch, Ctrl/Cmd+wheel) and pan (horizontal scroll:
+        // a trackpad's sideways swipe, a tilt wheel, or Shift+wheel, which
+        // egui turns sideways). Without a wheel: right- or middle-drag to
+        // pan (below), the overview strip, and the Zoom buttons and keys.
+        if resp.contains_pointer() {
+            // F1 over the waveform opens the guide at zooming and moving
+            // (no tooltip: it would follow the pointer around the lanes).
+            crate::help::mark_hovered(ctx, "editor.waveform");
+        }
         if resp.hovered() {
             let (scroll, zoom, pointer) = ctx.input(|i| (i.smooth_scroll_delta, i.zoom_delta(), i.pointer.hover_pos()));
             let ax = pointer.map_or(width / 2.0, |p| p.x - rect.left());
@@ -2348,8 +2422,7 @@ impl App {
                 ed.zoom((-(scroll.y as f64) / 200.0).exp(), ax, width);
             }
             if scroll.x != 0.0 {
-                ed.view_start -= scroll.x as f64 * ed.fpp;
-                ed.clamp_view(width);
+                ed.pan_by(-(scroll.x as f64) * ed.fpp, width);
             }
         }
 
@@ -2387,7 +2460,23 @@ impl App {
             fade_square(ed, p).or_else(|| if near_mark(ed, p.x).is_some() { None } else { near_trim(ed, p) })
         };
 
-        if resp.drag_started() {
+        // Right- or middle-drag grabs the view and moves it, like a hand on
+        // the page, for a mouse without a wheel (or a sideways scroll).
+        // A right-click that doesn't move is left for right-click menus.
+        let pan_button = resp.drag_started_by(PointerButton::Secondary) || resp.drag_started_by(PointerButton::Middle);
+        if pan_button && ed.dragging.is_none() && ed.dragging_handle.is_none() {
+            ed.panning = true;
+        }
+        let panned = ed.panning;
+        if ed.panning {
+            if resp.dragged() {
+                ed.pan_by(-(resp.drag_delta().x as f64) * ed.fpp, width);
+            }
+            ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+            if resp.drag_stopped() || !resp.dragged() {
+                ed.panning = false;
+            }
+        } else if resp.drag_started() {
             // Where the button went down, not where the drag was noticed.
             let origin = ctx.input(|i| i.pointer.press_origin()).or(resp.interact_pointer_pos());
             if let Some(p) = origin {
@@ -2413,7 +2502,7 @@ impl App {
                 }
             }
         }
-        if resp.dragged() {
+        if resp.dragged() && !ed.panning {
             if let Some(p) = resp.interact_pointer_pos() {
                 let f = frame_at(ed, p.x);
                 match (ed.dragging_handle, ed.dragging) {
@@ -2436,7 +2525,7 @@ impl App {
                 }
             }
         }
-        if resp.drag_stopped() {
+        if resp.drag_stopped() && !panned {
             let moved_something = ed.dragging.take().is_some() | ed.dragging_handle.take().is_some();
             if moved_something {
                 // A drag that ended where it began leaves nothing to undo.
@@ -2493,16 +2582,24 @@ impl App {
             }
         }
 
-        // Follow the playhead while playing.
+        // Follow the playhead while playing, unless the view was moved
+        // away by hand: then from when the playhead is back in view.
         let pos = ed.position();
         let playing = ed.player.as_ref().is_some_and(|p| p.is_playing());
-        if playing {
+        if playing && !ed.panning {
             let span = ed.fpp * width as f64;
-            if (pos as f64) > ed.view_start + span || (pos as f64) < ed.view_start {
+            let in_view = (ed.view_start..=ed.view_start + span).contains(&(pos as f64));
+            if in_view {
+                ed.follow_paused = false;
+            }
+            if !in_view && !ed.follow_paused {
                 ed.view_start = pos as f64 - span * 0.05;
                 ed.clamp_view(width);
             }
             ctx.request_repaint();
+        } else {
+            // Play again and the view goes to the playhead.
+            ed.follow_paused = false;
         }
 
         ed.want_detail(width);

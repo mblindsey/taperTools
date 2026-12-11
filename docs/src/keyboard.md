@@ -26,8 +26,12 @@ These work when you're not typing in a box.
 | Left / Right arrow | Move the playhead, or nudge the selected split by one CD frame (Shift: one second) |
 | Option+Left / Right (Alt+Left / Right off a Mac) | Go to the previous / next split, and select it; also while playing |
 | Home / End, or Cmd+Left / Right (Ctrl+Left / Right off a Mac) | Go to the start / end of the show (the trims, when it's trimmed); press again for the start / end of the recording |
-| + or = | Zoom in |
+| + or = | Zoom in (around the playhead when it's in view) |
 | - | Zoom out |
-| Mouse wheel | Zoom in and out |
+| F | Fit the whole show in the window |
+| Page Up / Page Down (Fn+Up / Down on a Mac laptop) | Move the view nine tenths of a screen earlier / later |
+| Mouse wheel, Ctrl+wheel, or a trackpad's up / down swipe or pinch | Zoom in and out around the pointer |
+| Shift+wheel, a tilt wheel, or a trackpad's sideways swipe | Move the view earlier / later |
+| Right-drag or middle-drag the waveform | Grab the view and slide it, for a mouse without a wheel |
 | Drag the playhead | Scrub: hear the audio follow the drag, at its speed and in its direction (with **Scrub** on) |
 | Double-click the waveform | Add a split (on a trim bracket or fade square: clear it) |
