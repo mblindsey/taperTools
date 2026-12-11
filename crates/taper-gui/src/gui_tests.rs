@@ -1365,6 +1365,136 @@ fn picture(h: &mut Harness<'static, App>, name: &str, part: Option<egui::Rect>) 
     img.save(images.join(name)).unwrap();
 }
 
+/// A set break cut out between two splits, then the recording split into
+/// two shows (an opener and a headliner) through the Editor's buttons:
+/// each show's folder gets its part of the audio, sample for sample, and a
+/// project that opens with its own splits.
+#[test]
+fn a_set_break_is_cut_out_and_two_bands_become_two_shows() {
+    let dir = tempfile::tempdir().unwrap();
+    let songs = [6, 5, 4, 6, 5];
+    let f = dir.path().join("night.wav");
+    songs_wav(&f, 2, &songs);
+    let mut h = app();
+    open_in_editor(&mut h, &f);
+    let s = 44100u64;
+    h.state_mut().editor.marks = marks(&songs, &["Opener 1", "Opener 2", "", "Headliner 1", "Headliner 2"]);
+    h.state_mut().show.date = "2026-11-04".into();
+    // The changeover (11 s to 15 s): the playhead in it, B's button.
+    h.state_mut().editor.set_playhead(13 * s);
+    h.run();
+    click(&mut h, "Cut set break (B)");
+    let cut: Vec<(u64, Option<u64>)> = h.state().editor.marks.iter().map(|m| (m.frame, m.cut_from)).collect();
+    assert_eq!(cut, [(0, None), (6 * s, None), (15 * s, Some(11 * s)), (21 * s, None)]);
+    assert_eq!(h.state().project(None).planned_tracks().len(), 4, "the set break is no track");
+    // Split into shows at the set break: the split after it is picked.
+    h.state_mut().editor.set_playhead(15 * s);
+    h.run();
+    click(&mut h, "Split into shows…");
+    let form = h.state().divide.clone().expect("the window is open");
+    assert_eq!(form.picked(), [2]);
+    assert_eq!(form.parts.len(), 2);
+    assert_eq!(form.parts[0].date, "2026-11-04", "the date starts as Show info's");
+    // A festival stage: every split at once, a show for each act.
+    click(&mut h, "Every split");
+    let every = h.state().divide.clone().unwrap();
+    assert_eq!(every.picked(), [1, 2, 3]);
+    assert_eq!(every.parts.len(), 4);
+    {
+        let f = h.state_mut().divide.as_mut().unwrap();
+        f.at = form.at.clone();
+        f.parts.truncate(2);
+    }
+    h.run();
+    {
+        let a = h.state_mut();
+        let form = a.divide.as_mut().unwrap();
+        form.parts[0].band = "Grateful Dead".into();
+        form.parts[1].band = "Hollow Pines".into();
+        form.parent = dir.path().to_path_buf();
+        a.refresh_folder_names();
+    }
+    h.run();
+    let names: Vec<String> = h.state().divide.as_ref().unwrap().parts.iter().map(|p| p.folder.clone()).collect();
+    assert_eq!(names, ["gd2026-11-04", "hp2026-11-04"], "named the way Render names show folders");
+    click(&mut h, "Split into 2 shows");
+    let log = finish_job(&mut h);
+    assert!(log.contains("2 shows saved"), "{log}");
+    let projects = h.state().divided.clone().expect("it offers to open one").projects;
+    assert_eq!(projects.len(), 2);
+    // Sample for sample: the opener up to the set break, the headliner after it.
+    let pcm = |p: &Path| {
+        let mut r = taper_core::audio::open(p).unwrap();
+        let mut v = vec![0u8; r.data_len() as usize];
+        let n = taper_core::audio::read_full(r.as_mut(), &mut v).unwrap();
+        v.truncate(n);
+        v
+    };
+    let all = pcm(&f);
+    let b = 4usize;
+    assert_eq!(pcm(&dir.path().join("gd2026-11-04/gd2026-11-04.wav")), all[..11 * 44100 * b]);
+    assert_eq!(pcm(&dir.path().join("hp2026-11-04/hp2026-11-04.wav")), all[15 * 44100 * b..]);
+    // Open the headliner's: its own recording, band and splits.
+    let hp = projects.iter().find(|p| p.to_string_lossy().contains("Hollow Pines")).unwrap().clone();
+    let k = projects.iter().position(|p| *p == hp).unwrap();
+    h.query_all_by_label("Open").nth(k).unwrap().click();
+    h.run();
+    let a = h.state();
+    assert!(a.divided.is_none());
+    assert_eq!(a.show.artist, "Hollow Pines");
+    assert_eq!(a.editor.recording().first(), Some(&dir.path().join("hp2026-11-04/hp2026-11-04.wav")));
+    let frames: Vec<u64> = a.editor.marks.iter().map(|m| m.frame).collect();
+    assert_eq!(frames, [0, 6 * s]);
+    assert_eq!(a.editor.marks[0].title, "Headliner 1");
+}
+
+/// Makes the guide's pictures of a set break cut out and of Split into
+/// shows, into `docs/src/images/`. Run by hand on Linux, then look at them:
+/// `cargo test -p taper-gui docs_set_break_pictures -- --ignored`.
+#[test]
+#[ignore]
+fn docs_set_break_pictures() {
+    let dir = tempfile::tempdir().unwrap();
+    let songs = [48, 52, 46, 70, 55, 50, 58];
+    let f = dir.path().join("2026-11-04 night.wav");
+    songs_wav(&f, 2, &songs);
+    let mut h = app();
+    h.set_size(egui::vec2(1360.0, 768.0));
+    open_in_editor(&mut h, &f);
+    let s = h.state_mut();
+    s.editor.marks =
+        marks(&songs, &["Lantern Road", "Cold Creek", "Paper Moon", "", "Harbor Lights", "Old Mill Waltz", "Ferryman"]);
+    s.show.artist = "The Hollow Pines".into();
+    s.show.date = "2026-11-04".into();
+    s.show.venue = "Granary Hall".into();
+    let at = (48 + 52 + 46 + 30) * 44100;
+    s.editor.set_playhead(at);
+    h.run();
+    click(&mut h, "Cut set break (B)");
+    h.state_mut().editor.set_playhead(0);
+    h.hover_at(egui::pos2(900.0, 700.0));
+    h.run();
+    h.event(egui::Event::PointerGone);
+    h.run();
+    picture(&mut h, "editor-set-break.png", None);
+
+    // Split into shows at the end of the set break: an opener and the
+    // headliner.
+    h.state_mut().editor.set_playhead((48 + 52 + 46 + 70) * 44100);
+    h.run();
+    click(&mut h, "Split into shows…");
+    {
+        let a = h.state_mut();
+        let form = a.divide.as_mut().unwrap();
+        form.parts[0].band = "Lantern Road Band".into();
+        form.parts[1].band = "The Hollow Pines".into();
+        form.parent = PathBuf::from("/Users/taper/Shows");
+        a.refresh_folder_names();
+    }
+    h.run();
+    picture(&mut h, "editor-split-into-shows.png", None);
+}
+
 /// Made-up plugins from made-up makers, of several kinds, for the plugin
 /// list's tests and pictures. They're never loaded.
 fn made_up_plugins() -> Vec<taper_core::plugins::PluginInfo> {

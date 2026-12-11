@@ -412,6 +412,22 @@ doc = "editor.md#trims"
 tip = "Put the trimmed head and tail back: the show runs the whole recording again."
 doc = "editor.md#trims"
 
+[editor.cut_set_break]
+tip = """Cut out a set break (B key): with a split where the set break starts and one where it ends, put the
+playhead between them and press this. Render leaves that stretch out, as it does a trimmed head or tail:
+the track before ends at its bracket and the next track starts at the split. Drag the bracket to move its
+start, drag the split to move its end, and double-click the bracket (or press B with the playhead in it)
+to put it back. Your recording isn't changed."""
+doc = "editor.md#set-breaks"
+
+[editor.split_into_shows]
+tip = """One recording with more than one band on it (the opener and the headliner, or a festival stage
+recorded all day): put a split where each band's set ends and the next begins, then press this (Every split
+ticks them all). Each part becomes a show of its own: a folder named from
+the band and date you give, holding that part of the recording copied sample for sample into a new WAV, and a
+project to carry on with. Your recording isn't changed."""
+doc = "editor.md#split-into-shows"
+
 [editor.redo]
 tip = "Put back a change you undid (Shift+Cmd+Z on a Mac, Shift+Ctrl+Z elsewhere)."
 doc = "editor.md#undo"

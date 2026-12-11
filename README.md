@@ -15,7 +15,8 @@ install.
 There are two programs: `taper`, the command-line tool, and `tapertools`, the
 desktop app. The app follows the taping workflow: **Files** (add the
 recording), **Show info** (the show's details for the tags and the info
-file), **Editor** (split it into tracks, trim the head and tail, with
+file), **Editor** (split it into tracks, trim the head and tail, cut out a
+set break, split a recording of two bands into two shows, with
 fades, a track mixer, EQ and VST® 3, CLAP, VST2 and Audio Unit plugins), **Render** (write the finished tracks with tags,
 checksums and an info file) and **Upload** (the Live Music Archive or its
 Taper's Section, a NAS or cloud folder, or a torrent), plus **Tools** for
@@ -275,7 +276,7 @@ Each comes with tags, an `.ffp` and a
 project file to open in the app; `--md5`, `--write-cue`, `--no-info`,
 `--no-tags` and `--no-project` change what goes with them, and `--force`
 replaces tracks already there. `--start` and `--end` trim the head and tail
-off the show. `--tracks 3,7` writes only those tracks, exactly as a whole
+off the show, and `--cut FROM-TO` cuts out a set break in the middle. `--tracks 3,7` writes only those tracks, exactly as a whole
 render would (to redo a fixed song in the show's folder). Settings that don't apply to the format take no effect, as on
 the app's Render tab: MP3, Ogg and Opus get the audio at full precision (no
 `-b` or `--dither`), Opus always runs at 48 kHz (no `-r`), the `.ffp` is
@@ -314,7 +315,11 @@ brackets at the ends of the waveform (or press [ and ] at the playhead) to
 trim off the tape that ran before and after the show, and the small squares
 inside them, or beside a split, to fade the show or a single track in and
 out; the fades are drawn as curves over the lanes, and Undo takes any of it
-back. A cue sheet
+back. A set break left running between two splits is cut out the same way
+(**Cut set break**, B), and a recording of the opener and the headliner
+(or a festival stage's whole day of acts) is divided into a show for each with **Split into shows…**: each gets its own
+folder, its part of the audio copied sample for sample into a new WAV, and
+its own project. A cue sheet
 next to the file is loaded automatically; **Import cue…** and **Export cue…**
 read and write single-file cue sheets. The Render tab writes one file per
 track, named the etree way (`goose2026-11-04t01.flac`); titles go in the
@@ -383,7 +388,8 @@ taper torrent create flac16 -t https://tracker.example/announce --private
    recentering, peak meters and clip finding, split markers, suggested
    splits in the gaps between songs (applause included) for you to accept
    or dismiss, trimming the head and tail and fading the show or single
-   tracks by dragging on the waveform, cue sheet import/export, resizable
+   tracks by dragging on the waveform, cutting out set breaks, splitting a
+   recording of more than one band into separate shows, cue sheet import/export, resizable
    panes, track controls, overview strip and lanes that remember their
    size. Long SHN, APE and TTA recordings are read and written as they
    stream, without holding the whole show in memory.

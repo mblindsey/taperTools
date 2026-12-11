@@ -51,6 +51,24 @@ left and hard right tracks did). Projects keep their groups, stereo tracks
 and mono switches, and `taper render` uses them. `taper process -t 3+4`
 makes a stereo track from the command line, and `,mono` makes it mono.
 
+### Editor: set breaks and a show for each band
+- **Cut set break** (B key, or **Cut out as a set break** in a track's
+  **…** menu): the track between two splits becomes a set break that Render
+  leaves out, as it does a trimmed head or tail. It is darkened behind a
+  bracket you can drag, gets a **cut** row in the split list, and gets no
+  file or track number. It isn't measured for normalizing. Double-click the
+  bracket (or press B in it, or **Put back**) to make it a track again.
+  Projects save it, and the info file's seed notes mention it.
+- `taper render --cut FROM-TO` cuts out a set break from the command line.
+- **Split into shows…**: put a split between the opener and the headliner,
+  or between every act of a festival stage recorded all day (**Every
+  split** ticks them all; a set break cut out there is left out), give each show its
+  band and date, and each part is copied sample for sample into a new
+  Broadcast WAV in a folder named the way Render names show folders
+  (`goose2026-11-04`), with a project beside it carrying its splits,
+  processing, render settings and show details. Open one right away or
+  later; Render then makes its show folder inside it.
+
 ### Finding plugins
 - The Editor's plugin list has a search box: type part of a plugin's name,
   its maker or a kind of effect, and only the plugins that match stay in
