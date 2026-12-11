@@ -1449,6 +1449,134 @@ fn picture(h: &mut Harness<'static, App>, name: &str, part: Option<egui::Rect>) 
     img.save(images.join(name)).unwrap();
 }
 
+/// Made-up plugins from made-up makers, of several kinds, for the plugin
+/// list's tests and pictures. They're never loaded.
+fn made_up_plugins() -> Vec<taper_core::plugins::PluginInfo> {
+    use taper_core::plugins::{Format, PluginInfo};
+    [
+        ("Clearwater EQ", "Riverbend Audio", "Fx|EQ", Format::Vst3),
+        ("Riverbend Comp", "Riverbend Audio", "Fx|Dynamics", Format::Vst3),
+        ("Riverbend Master Limiter", "Riverbend Audio", "Fx|Dynamics|Mastering", Format::Vst3),
+        ("Hall Verb", "Lantern Sound", "audio-effect|reverb|stereo", Format::Clap),
+        ("Tape Echo", "Lantern Sound", "audio-effect|delay", Format::Clap),
+        ("Room Tone", "Lantern Sound", "Fx", Format::AudioUnit),
+        ("De-Hiss", "Quiet Room Labs", "Fx|Restoration", Format::Vst3),
+        ("Declick", "Quiet Room Labs", "Fx|Restoration", Format::Vst3),
+        ("Loudness Meter", "Quiet Room Labs", "Fx|Analyzer", Format::Vst3),
+        ("Shelf EQ", "", "audio-effect|equalizer", Format::Clap),
+    ]
+    .into_iter()
+    .map(|(name, vendor, category, format)| PluginInfo {
+        format,
+        path: PathBuf::new(),
+        id: name.to_lowercase(),
+        name: name.into(),
+        vendor: vendor.into(),
+        category: category.into(),
+    })
+    .collect()
+}
+
+/// The Editor with the made-up plugins found, and the master chain's
+/// plugin list open.
+fn plugin_list_open() -> Harness<'static, App> {
+    let mut h = app();
+    click(&mut h, "Editor");
+    let s = h.state_mut();
+    s.process.available = made_up_plugins();
+    s.process.scanned = true;
+    h.run();
+    h.get_by_value("Clearwater EQ by Riverbend Audio (VST3)").click();
+    h.run_steps(4);
+    h
+}
+
+/// The plugin list narrows as you type: by name, by maker, by kind, and
+/// Enter picks the first one left.
+#[test]
+fn plugin_list_narrows_as_you_type() {
+    let mut h = plugin_list_open();
+    let shown = |h: &Harness<'static, App>| -> Vec<String> {
+        made_up_plugins().iter().map(|p| p.to_string()).filter(|t| h.query_all_by_label(t).count() > 0).collect()
+    };
+    assert_eq!(shown(&h).len(), 10, "everything, before typing");
+    // Grouped by kind: a plugin of two kinds is under both.
+    assert_eq!(h.query_all_by_label("Riverbend Master Limiter by Riverbend Audio (VST3)").count(), 2);
+    assert!(h.query_by_label("Other effects").is_some(), "Room Tone reports no kind");
+
+    h.event(egui::Event::Text("river".into()));
+    h.run_steps(3);
+    let s = shown(&h);
+    assert!(s.len() == 3 && s.iter().all(|t| t.contains("Riverbend")), "{s:?}");
+    assert!(h.query_by_label("3 of 10 plugins").is_some());
+
+    // More letters, fewer plugins.
+    h.event(egui::Event::Text("bend master".into()));
+    h.run_steps(3);
+    assert_eq!(shown(&h), ["Riverbend Master Limiter by Riverbend Audio (VST3)"]);
+
+    // A kind the plugins report themselves.
+    for _ in 0.."riverbend master".len() {
+        h.key_press(egui::Key::Backspace);
+    }
+    h.event(egui::Event::Text("restoration".into()));
+    h.run_steps(3);
+    assert_eq!(shown(&h).len(), 2, "{:?}", shown(&h));
+
+    // Enter picks the first one shown, and closes the list.
+    h.key_press(egui::Key::Enter);
+    h.run_steps(3);
+    assert!(h.query_by_value("De-Hiss by Quiet Room Labs (VST3)").is_some(), "picked");
+    assert!(h.query_by_label("Declick by Quiet Room Labs (VST3)").is_none(), "the list closed");
+}
+
+/// Makes the guide's plugin list pictures (`docs/src/images/plugin-list-*.png`
+/// and `plugin-folders.png`). Run by hand on Linux, then look at them:
+/// `cargo test -p taper-gui docs_plugin_pictures -- --ignored`.
+#[test]
+#[ignore]
+fn docs_plugin_pictures() {
+    let park = |h: &mut Harness<'static, App>| {
+        h.event(egui::Event::PointerGone);
+        h.run();
+    };
+    // The whole list, grouped by kind.
+    let mut h = plugin_list_open();
+    park(&mut h);
+    let at = h.get_by_value("Clearwater EQ by Riverbend Audio (VST3)").rect().min;
+    let part = egui::Rect::from_min_size(at - egui::vec2(110.0, 30.0), egui::vec2(370.0, 485.0));
+    picture(&mut h, "plugin-list-kinds.png", Some(part));
+    // Searching by maker, grouped by maker.
+    h.get_by_label("maker").click();
+    h.run_steps(3);
+    h.get_all_by_role(egui::accesskit::Role::TextInput).last().unwrap().focus();
+    h.run_steps(2);
+    h.event(egui::Event::Text("lantern".into()));
+    h.run_steps(4);
+    park(&mut h);
+    picture(&mut h, "plugin-list-search.png", Some(egui::Rect::from_min_size(part.min, egui::vec2(370.0, 240.0))));
+
+    // Plugin folders, with one of your own, in a made-up home folder.
+    // SAFETY: this test is run by itself (it's ignored otherwise).
+    unsafe { std::env::set_var("HOME", "/home/taper") };
+    let mine = std::env::temp_dir().join("Taper Plugins");
+    std::fs::create_dir_all(&mine).unwrap();
+    taper_core::plugins::add_user_dir(&mine).unwrap();
+    let mut h = app();
+    click(&mut h, "Editor");
+    h.state_mut().process.scanned = true;
+    h.run();
+    click(&mut h, "Plugin folders");
+    park(&mut h);
+    let at = h.get_by_label("Plugin folders").rect().min;
+    picture(
+        &mut h,
+        "plugin-folders.png",
+        Some(egui::Rect::from_min_size(at - egui::vec2(30.0, 62.0), egui::vec2(470.0, 340.0))),
+    );
+    taper_core::plugins::remove_user_dir(&mine).unwrap();
+}
+
 /// Makes the guide's Editor pictures that show the split list, into
 /// `docs/src/images/`. Run by hand on Linux, then look at them:
 /// `cargo test -p taper-gui docs_editor_pictures -- --ignored`.
