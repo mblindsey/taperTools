@@ -212,10 +212,11 @@ Most of the guide's own pictures (`docs/src/images/`) are made by hand
 (see the guide's [contributing page](docs/src/contributing.md#screenshots)):
 these tests show when the app changed, which is the reminder to update
 them. The Show info, Render, Editor, retro theme, Upload (archive.org),
-progress window and checksum check pictures come from ignored tests,
+progress window, checksum check and shntool len pictures come from ignored tests,
 `docs_show_info_pictures`, `docs_editor_pictures`, `docs_theme_pictures`,
 `docs_upload_pictures`, `docs_upload_photos_picture`,
-`docs_progress_picture` and `docs_verify_picture`, run by hand.
+`docs_progress_picture`, `docs_verify_picture` and `docs_shntool_picture`,
+run by hand.
 
 ### Disc image {#disc-image}
 
