@@ -1,6 +1,6 @@
 # TaperTools status
 
-Updated for the 0.1.18 release (December 2026); the sections below 0.1.11
+Updated for the 0.1.19 release (December 2026); the sections below 0.1.11
 were not rewritten in between. The next coordinator reads
 this with SPEC.md and CLAUDE.md. Details of each release are in CHANGELOG.md.
 
@@ -37,9 +37,19 @@ this with SPEC.md and CLAUDE.md. Details of each release are in CHANGELOG.md.
   fixed (#134). A CI run stuck in the queue since 0.1.17 held main's
   concurrency group, so every main CI run was cancelled until it was
   cancelled by hand; check for one if main's CI stops reporting.
+- **0.1.19** (pre-release): accessibility foundation, screen readers via
+  AccessKit, named controls, WCAG AA contrast, focus ring (#146); DSD to
+  PCM (#139); Wave64, CAF and AU (#137); MP3, AAC, Ogg and Opus along set
+  paths (#140); AAC encoding through the system encoder on Mac and
+  Windows (#141); recorder split facts (#142); README rework (#143);
+  acknowledgements (#144). The rest of the "workflow obvious and
+  accessible" plan follows #146.
 
 ## In flight
-- None. Merged branches remain on the remote; delete them.
+- "Make the workflow obvious and accessible" thread: further PRs after
+  #146.
+- PR #145, the overview demo video made from the repo (open).
+- Merged branches remain on the remote; delete them.
 
 ## Follow-ups from 0.1.11
 - Hand-test on real hardware: macOS burn capacity units (BR-37, kept
