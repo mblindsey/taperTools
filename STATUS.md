@@ -1,6 +1,6 @@
 # TaperTools status
 
-Updated for the 0.1.19 release (December 2026); the sections below 0.1.11
+Updated for the 0.1.20 release (December 2026); the sections below 0.1.11
 were not rewritten in between. The next coordinator reads
 this with SPEC.md and CLAUDE.md. Details of each release are in CHANGELOG.md.
 
@@ -44,12 +44,15 @@ this with SPEC.md and CLAUDE.md. Details of each release are in CHANGELOG.md.
   Windows (#141); recorder split facts (#142); README rework (#143);
   acknowledgements (#144). The rest of the "workflow obvious and
   accessible" plan follows #146.
+- **0.1.20** (pre-release): the rest of the "workflow obvious and
+  accessible" plan: Settings window and text size (#148, shipped in
+  0.1.19), numbered steps with one main button and Upload's Send to
+  (#149), pre-render check (#150), High contrast theme (#151), Editor
+  screen reader and keyboard use, 24 px mixer controls (#152); demo video
+  made from the repo (#145).
 
 ## In flight
-- "Make the workflow obvious and accessible" thread: further PRs after
-  #146.
-- PR #145, the overview demo video made from the repo (open).
-- Merged branches remain on the remote; delete them.
+- None. Merged branches remain on the remote; delete them.
 
 ## Follow-ups from 0.1.11
 - Hand-test on real hardware: macOS burn capacity units (BR-37, kept
@@ -67,19 +70,15 @@ this with SPEC.md and CLAUDE.md. Details of each release are in CHANGELOG.md.
 
 ## Next (in priority order)
 There are no GitHub issues yet; the IDs below are from the review triage.
-1. Accessible labels: many checkboxes, text boxes, sliders and combo boxes
-   have their label beside them, so screen readers can't name them.
-   egui_kittest's accessibility check is switched off until fixed (#50).
-   Offered, not started.
-2. Network-share safety: fail closed on shares with no atomic no-replace
+1. Network-share safety: fail closed on shares with no atomic no-replace
    move (K-1); do checks, temp create and rename relative to one folder
    handle (K-2).
-3. Plugin hosting: re-read latency after `restartComponent` (P14), Windows
+2. Plugin hosting: re-read latency after `restartComponent` (P14), Windows
    mixed-DPI windows (P10), X11 resize read-back (P13).
-4. Shorten parity in CI: SPEC.md requires output byte-identical to the
+3. Shorten parity in CI: SPEC.md requires output byte-identical to the
    original `shorten`; add it to `reference.rs`.
-5. Library diagnostics channel so `taper-core` stops using `eprintln!` (L3).
-6. Smaller deferred items: VST3 threading, symlink reads, project version,
+4. Library diagnostics channel so `taper-core` stops using `eprintln!` (L3).
+5. Smaller deferred items: VST3 threading, symlink reads, project version,
    MSRV, `cargo audit` (FU-3..5); path canonicalization on Windows/macOS
    (L7); upload retry vs Stop (L9).
 

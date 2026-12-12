@@ -1,6 +1,13 @@
 # Changes
 
-## Unreleased
+## 0.1.20
+
+TaperTools now shows its workflow as numbered steps, 1 Files to 5 Upload,
+each with one main button in a status bar, and Upload has a single Send to.
+Render checks the show first and lists errors, warnings and tips with
+one-click fixes. The Editor works with a screen reader and the keyboard,
+the mixer's controls are larger, and a new High contrast theme meets WCAG
+AAA. A first demo video is made from the repo.
 
 ### Screen readers in the Editor, and 24-pixel mixer controls
 - The waveform reads as the playhead (time, track and title), and with
