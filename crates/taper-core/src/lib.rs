@@ -76,6 +76,7 @@
 //! instead of a crash. `tests/fuzz.rs` checks this by feeding every reader
 //! thousands of damaged files.
 
+pub mod aac;
 pub mod aiff;
 pub mod alac;
 pub mod au;

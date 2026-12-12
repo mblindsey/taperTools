@@ -88,6 +88,10 @@ out exactly as it went in wherever that is the promise:
   source for FLAC and other lossless formats but converted to another
   lossy format or to a marked listening WAV that the Editor and render
   refuse;
+- AAC made through the system's encoder (Mac and Windows) read back by
+  TaperTools' own decoder in line with the source
+  (44.1 kHz stereo as is, 96 kHz mono resampled to 48 kHz), and refused
+  with the reason on Linux;
 - CD tracks with sector boundary errors found, fixed, joined, given a cue
   sheet and split by it again;
 - Shorten files with appended and separate seek tables, converted to FLAC;

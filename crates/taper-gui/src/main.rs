@@ -392,6 +392,7 @@ struct ConvertState {
     mp3: String,
     vorbis_q: f32,
     opus_kbps: u32,
+    aac_kbps: u32,
     ffp: bool,
     md5: bool,
     overwrite: bool,
@@ -536,6 +537,7 @@ impl App {
                 mp3: "V0".into(),
                 vorbis_q: 6.0,
                 opus_kbps: 160,
+                aac_kbps: taper_core::aac::DEFAULT_KBPS,
                 ffp: true,
                 md5: false,
                 overwrite: false,
@@ -1273,6 +1275,7 @@ impl App {
         spec.write.lossy.mp3 = self.convert.mp3.parse::<Mp3Mode>().unwrap_or(Mp3Mode::Vbr(0));
         spec.write.lossy.vorbis_quality = self.convert.vorbis_q;
         spec.write.lossy.opus_kbps = self.convert.opus_kbps;
+        spec.write.lossy.aac_kbps = self.convert.aac_kbps;
         spec.source.dsd.rate = self.convert.dsd_rate;
         spec
     }
@@ -1284,6 +1287,9 @@ impl App {
         // Why Convert's files can't become a format, if they can't (the
         // rules in audio::Source::conversion_problem).
         let problem = |f: OutputFormat| -> Option<String> {
+            if let Some(why) = f.unavailable() {
+                return Some(why.into());
+            }
             if let Some(k) = &lossy {
                 if let Some(p) = audio::Source::Listening(k.clone()).conversion_problem(f) {
                     return Some(format!("{p}. Untick the lossy files to convert the others."));
@@ -1347,6 +1353,11 @@ impl App {
                 OutputFormat::Opus => {
                     ui.label("Opus kbps").help("convert.opus");
                     ui.add(egui::Slider::new(&mut c.opus_kbps, 32..=510)).help("convert.opus");
+                    ui.end_row();
+                }
+                OutputFormat::Aac => {
+                    ui.label("AAC kbps").help("convert.aac");
+                    render_tab::aac_combo(ui, "aac", &mut c.aac_kbps);
                     ui.end_row();
                 }
                 _ => {}
