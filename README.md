@@ -31,8 +31,9 @@ Split, fix, tag, render and upload a show in one free program for Windows, macOS
   [CD Wave](http://www.milosoftware.com/en/index.php?body=cdwave.php). It is
   a new program: none of their code or binaries are included.
 - **Nothing else to install:** every codec is built in (libFLAC, WavPack,
-  LAME, libvorbis, libopus and pure-Rust Monkey's Audio, Shorten, TTA and
-  Apple Lossless). Old SHN, APE and TTA tapes and CD sector boundary
+  LAME, libvorbis, libopus, Symphonia for MP3/AAC/Vorbis decoding, and
+  pure-Rust Monkey's Audio, Shorten, TTA and Apple Lossless; AAC is
+  encoded by the Mac's or Windows' own encoder). Old SHN, APE and TTA tapes and CD sector boundary
   checks are first-class, not afterthoughts.
 - **Two programs, same engine:** `tapertools`, the desktop app, and
   `taper`, the command-line tool for scripts and batches.
@@ -128,8 +129,10 @@ Run `taper --help`, or `taper COMMAND --help`, for every option.
   split into two shows.
 - **Every format tapers meet**: WAV and Broadcast WAV (recorder metadata
   and timecode kept), FLAC, SHN with seek tables, APE, WavPack, TTA, ALAC,
-  AIFF, polywav ISO tracks, 32-bit float, DSD to PCM, and MP3, Ogg Vorbis
-  and Opus listening copies.
+  AIFF, Wave64, CAF, AU, polywav ISO tracks, 32-bit float, DSD to PCM, and
+  MP3, AAC (Mac and Windows), Ogg Vorbis and Opus listening copies, with
+  [clear rules](https://mblindsey.github.io/taperTools/convert.html#what-converts-to-what)
+  on what converts to what.
 - **Integrity first**: `.ffp`, `.md5`, `.st5` and `.sfv` checksums made and
   verified, sector boundary errors found and fixed byte for byte like
   `shntool fix`, full test decodes, and an MP3-source check.
