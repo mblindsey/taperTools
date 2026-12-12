@@ -16,6 +16,10 @@ change is kept at once, in `settings.toml` in TaperTools' settings folder.
   Dark, or one of the retro themes.
 - **Reduce motion** turns off the short slide and fade when menus,
   sections and windows open and close.
+- **Ask before rendering when the check finds something** shows the
+  [pre-render check](render.md#pre-render-check)'s window when it found
+  anything. Turn it off (or tick **Don't show this again** in that window)
+  to render straight away; the findings still go to the log.
 
 ## Text size {#text-size}
 

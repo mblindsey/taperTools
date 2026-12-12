@@ -934,6 +934,38 @@ impl EditorState {
         &self.rec
     }
 
+    /// How many splits don't start on a CD sector boundary (every 1/75
+    /// second: 588 samples at 44.1 kHz).
+    pub(crate) fn marks_off_cd(&self) -> usize {
+        let Some(rate) = self.source_format().map(|f| f.sample_rate) else { return 0 };
+        let unit = cd_frame(rate);
+        self.marks.iter().filter(|m| ((m.frame as f64 / unit).round() * unit).round() as u64 != m.frame).count()
+    }
+
+    /// Moves every split to the nearest CD sector boundary and turns on
+    /// Snap to CD frames, as one step Undo takes back.
+    pub(crate) fn snap_marks_to_cd(&mut self) {
+        let Some(rate) = self.source_format().map(|f| f.sample_rate) else { return };
+        self.checkpoint();
+        self.snap = true;
+        let frames: Vec<u64> = self.marks.iter().map(|m| self.snap_frame(m.frame as f64, rate)).collect();
+        for (m, f) in self.marks.iter_mut().zip(frames) {
+            m.frame = f;
+        }
+        self.message = "Splits moved to CD sector boundaries".into();
+    }
+
+    /// What the clipping check found in the open recording: (clipped
+    /// samples, true peak in dBTP). `None` until the check has finished.
+    pub(crate) fn clip_summary(&self) -> Option<(u64, f64)> {
+        let f = self.file.as_ref()?;
+        let res = f.clips.result.lock().unwrap_or_else(|e| e.into_inner());
+        match res.as_ref() {
+            Some(Ok(r)) => Some((r.clipped_samples(), taper_core::dsp::to_db(r.true_peak()))),
+            _ => None,
+        }
+    }
+
     /// Show another recording, or the same files laid out differently.
     /// Splits are kept when the files are the same ones rearranged (or
     /// some added); a different recording starts over.

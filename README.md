@@ -154,7 +154,9 @@ Run `taper --help`, or `taper COMMAND --help`, for every option.
   [Accessibility](docs/src/accessibility.md)).
 - **Clear steps**: the tabs are numbered 1 to 5 in the order a show goes
   through them, each with one bold main button at the bottom right (Next,
-  Render, Upload); go back and forth as often as you like.
+  Render, Upload); go back and forth as often as you like. Render first
+  checks the show (dither, CD sector boundaries, etree names, missing
+  details and album art) and lists what it finds in the log.
 - **Settings** (Cmd/Ctrl+,): text size, theme, reduce motion, and what
   every new project starts with (see [Settings](docs/src/settings.md)).
 

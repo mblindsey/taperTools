@@ -535,7 +535,7 @@ impl App {
 
     /// The track files Render will write into `folder`, from the name
     /// patterns, the show's sets and discs and the splits' titles.
-    fn planned_dests(&self, folder: &std::path::Path) -> Vec<PathBuf> {
+    pub(crate) fn planned_dests(&self, folder: &std::path::Path) -> Vec<PathBuf> {
         let info = self.show.info(self.current_profile(), &self.editor.planned_tracks(), Default::default());
         let tracks = shared::track_parts(&self.render.naming, &info);
         shared::track_paths(folder, &self.render.naming, &self.name_parts(), &tracks, self.render.format)
