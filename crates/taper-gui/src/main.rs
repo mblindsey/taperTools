@@ -45,6 +45,7 @@ mod render_tab;
 mod rightclick;
 mod secrets;
 mod setlist_sources;
+mod settings;
 mod shntool;
 mod show;
 mod theme;
@@ -510,6 +511,8 @@ struct App {
     layout: panes::Layout,
     /// Light, dark or the system's setting (see [`theme`]).
     appearance: theme::Appearance,
+    /// The Settings window and what it keeps (text size, new projects).
+    settings: settings::Settings,
     /// The editor's own settings, such as Return on stop (see [`editor::Prefs`]).
     editor_prefs: editor::Prefs,
     /// Hides the mouse from egui while another app is in front, so no
@@ -614,14 +617,26 @@ impl App {
             open_section: None,
             layout: Default::default(),
             appearance: theme::Appearance::load(),
+            settings: settings::Settings::load(),
             editor_prefs: editor::Prefs::load(),
             background_pointer: Default::default(),
             about: Default::default(),
             divide: None,
             divided: None,
         };
-        app.apply_profile_layout();
+        // A new project starts from the Settings window's New projects
+        // values (the profile's names still win, as before).
+        app.start_new_project(app.settings.saved.new_project.clone());
         app
+    }
+
+    /// Render's settings and the Recording choice from the Settings
+    /// window's New projects values, then the profile's names and info
+    /// file style, as when it's picked by hand.
+    fn start_new_project(&mut self, new: settings::NewProject) {
+        self.render = new.render.into();
+        self.arrange = new.arrange;
+        self.apply_profile_layout();
     }
 
     fn add_paths(&mut self, paths: Vec<PathBuf>) {
@@ -847,6 +862,7 @@ impl eframe::App for App {
         self.poll_meta(&ctx);
         help::begin_frame(&ctx);
         self.appearance.apply(&ctx);
+        self.settings.apply(&ctx);
         let dropped: Vec<PathBuf> = ctx.input(|i| {
             i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| !p.as_os_str().is_empty()).collect()
         });
@@ -925,6 +941,15 @@ impl eframe::App for App {
                     .response
                     .help("app.help_menu");
                     self.appearance.button(ui).help("app.theme");
+                    let key = if cfg!(target_os = "macos") { "Cmd+," } else { "Ctrl+," };
+                    if ui
+                        .selectable_label(self.settings.open, "Settings")
+                        .on_hover_text(key)
+                        .help("app.settings")
+                        .clicked()
+                    {
+                        self.settings.open = !self.settings.open;
+                    }
                     ui.separator();
                     if ui.button("Save project as…").help("project.save_as").clicked() {
                         self.save_project_as();
@@ -992,6 +1017,11 @@ impl eframe::App for App {
             progress::window(&ctx, job);
         }
         about::window(&ctx, &mut self.about);
+        let current = || settings::NewProject {
+            render: taper_core::project::RenderSettings::from(&self.render),
+            arrange: self.arrange,
+        };
+        self.settings.window(&ctx, &mut self.appearance, current);
         self.layout.track_window(&ctx);
         self.layout.save_if_changed();
         help::end_frame(&ctx, self.tab.help_key());

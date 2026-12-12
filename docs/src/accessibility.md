@@ -31,11 +31,20 @@ number boxes instead.
 - **Space** or **Enter** presses the button or ticks the box you're on.
 - **Cmd+1** to **Cmd+6** (**Ctrl+1** to **Ctrl+6** off a Mac) go straight
   to Files, Show info, Editor, Render, Upload and Tools.
+- **Cmd+,** (**Ctrl+,** off a Mac) opens [Settings](settings.md).
 
 ![The keyboard focus ring on the Show info tab](images/keyboard-focus.png)
 
 All of TaperTools' shortcuts are on the
 [Keyboard shortcuts](keyboard.md) page.
+
+## Text size and motion {#text-size}
+
+**Cmd +** and **Cmd −** (**Ctrl** off a Mac) make all of TaperTools' text
+and controls larger or smaller, from 100% to 200%, and **Cmd 0** puts it
+back; the slider is in [Settings](settings.md#text-size), which also has
+**Reduce motion** to turn off the slide and fade of opening menus and
+sections. TaperTools remembers both.
 
 ## Contrast {#contrast}
 
@@ -54,6 +63,5 @@ change that makes text too faint fails before it reaches you.
 ## Coming next {#coming-next}
 
 - A **High contrast** theme, with stronger borders and text.
-- **Text size**, from 100% to 200%, in a new Settings window.
 - The waveform, mixer and meters made readable and usable with a screen
   reader.

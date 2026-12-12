@@ -121,8 +121,8 @@ to suit you, and so are the parts of the Editor's track lanes. They all work the
 - A pane never takes the room the rest of the window needs. In a small
   window the panes give up room first, and what's inside them wraps or
   scrolls instead of being cut off. Nothing is ever drawn over anything
-  else: in a narrow window **Open project…**, **Save project**, **Theme**
-  and **Help** move to a row of their own under the tabs, and long names
+  else: in a narrow window **Open project…**, **Save project**, **Settings**,
+  **Theme** and **Help** move to a row of their own under the tabs, and long names
   are shortened with "…" (point at one to see all of it).
 - **Right-click Processing, Mixer, Split list or Log** in the Editor's
   **Show:** row and choose **Reset layout** to put every pane, divider and
@@ -147,9 +147,16 @@ TaperTools remembers each pane's and divider's size, which panes you
 closed and the window's size between sessions, in `layout.toml` in its
 settings folder.
 
+## Settings and text size {#settings}
+
+**Settings**, next to **Theme** (or Cmd+, / Ctrl+,), sets the text size
+(100% to 200%; also Cmd/Ctrl + and −, and Cmd/Ctrl 0 to reset), the theme,
+Reduce motion, and what every new project starts with. See
+[Settings](settings.md).
+
 ## Light and dark {#theme}
 
-Click **Theme**, next to **Help** at the top right, to pick how TaperTools
+Click **Theme**, next to **Help** at the top right (or use the same choice in [Settings](settings.md)), to pick how TaperTools
 looks:
 
 - **Match system** (the default): light when your computer is set to
