@@ -76,8 +76,8 @@ system warns you once:
 | Show details | `taper info FILES` | Includes the FLAC MD5 (ffp), and what the recorder wrote: Broadcast WAV (`bext`), iXML, timecode and marks |
 | Encode to FLAC | `taper encode FILES [-l 0-8] [--ffp] [--md5]` | Verifies while encoding; `--ffp`/`--md5` write checksum files per folder |
 | Decode to WAV | `taper decode FILES` | |
-| Convert between formats | `taper convert -f FORMAT FILES` | Reads WAV, AIFF, Wave64, CAF (PCM or Apple Lossless), AU, FLAC, WavPack, APE, SHN, TTA and ALAC (`.m4a`); writes those plus MP3, Ogg Vorbis and Opus. Converts DSD (`.dsf`, `.dff`, `.wsd`, DSD64 to DSD512) to 24-bit PCM at 88.2 or 176.4 kHz (`--dsd-rate`); DSD can't be edited, only converted. Also decodes MP3, AAC (`.m4a`, `.aac`), Ogg Vorbis and Opus, to another lossy format or to a 16-bit "listening" WAV named `.from-mp3.wav` (etc.) and marked inside, which the Editor, render and upload refuse; lossy to FLAC or any lossless format is refused. See [What converts to what](https://mblindsey.github.io/taperTools/convert.html#what-converts-to-what) Tags and album art are copied (not into WAV/AIFF, and Wave64, CAF and AU hold none). SHN files get a seek table appended, as `shorten` does (`--no-seek-table` leaves it out) |
-| Listening copies | `taper convert -f mp3 --mp3 V0 FILES` | MP3 V0-V9 or CBR (gapless LAME tag), `--vorbis-quality`, `--opus-kbps` |
+| Convert between formats | `taper convert -f FORMAT FILES` | Reads WAV, AIFF, Wave64, CAF (PCM or Apple Lossless), AU, FLAC, WavPack, APE, SHN, TTA and ALAC (`.m4a`); writes those plus MP3, Ogg Vorbis, Opus and, on Mac and Windows, AAC (`.m4a`, through the system's own encoder; `--aac-kbps`). Converts DSD (`.dsf`, `.dff`, `.wsd`, DSD64 to DSD512) to 24-bit PCM at 88.2 or 176.4 kHz (`--dsd-rate`); DSD can't be edited, only converted. Also decodes MP3, AAC (`.m4a`, `.aac`), Ogg Vorbis and Opus, to another lossy format or to a 16-bit "listening" WAV named `.from-mp3.wav` (etc.) and marked inside, which the Editor, render and upload refuse; lossy to FLAC or any lossless format is refused. See [What converts to what](https://mblindsey.github.io/taperTools/convert.html#what-converts-to-what). Tags and album art are copied (not into WAV/AIFF, and Wave64, CAF and AU hold none). SHN files get a seek table appended, as `shorten` does (`--no-seek-table` leaves it out) |
+| Listening copies | `taper convert -f mp3 --mp3 V0 FILES` | MP3 V0-V9 or CBR (gapless LAME tag), `--vorbis-quality`, `--opus-kbps`, `--aac-kbps` (Mac and Windows) |
 | Test files | `taper test FILES` | Full decode with MD5 check (FLAC, WavPack, APE); a SHN's seek table is checked against its audio |
 | Checksum files | `taper checksum create -t md5\|ffp\|st5\|sfv FILES` | `.st5` matches `shntool hash -m` |
 | Verify checksum files | `taper checksum verify FILES` | In the app, Tools › Checksums and checks lists each file as OK or FAILED with a summary; pick checksum files or a show folder, or drop checksum files on the window |
@@ -121,7 +121,7 @@ system warns you once:
 
 **32-bit float audio** (common from field recorders such as the Zoom F-series
 and Sound Devices MixPre in 32-bit float mode) is kept exactly in WAV, AIFF-C,
-Wave64, CAF, AU and WavPack, and can be encoded to MP3, Ogg Vorbis or Opus. FLAC, APE, SHN,
+Wave64, CAF, AU and WavPack, and can be encoded to MP3, AAC, Ogg Vorbis or Opus. FLAC, APE, SHN,
 TTA and ALAC can't store float, so convert with `taper resample -b 24` first (TPDF
 dither by default; at 24-bit it's optional, so `--dither none` is just as
 good, see the guide's [Dither](docs/src/render.md#dither-24-bit) page). `taper resample -b 32f` goes the other way. 64-bit float WAV is read
@@ -278,8 +278,8 @@ project file to open in the app; `--md5`, `--write-cue`, `--no-info`,
 replaces tracks already there. `--start` and `--end` trim the head and tail
 off the show, and `--cut FROM-TO` cuts out a set break in the middle. `--tracks 3,7` writes only those tracks, exactly as a whole
 render would (to redo a fixed song in the show's folder). Settings that don't apply to the format take no effect, as on
-the app's Render tab: MP3, Ogg and Opus get the audio at full precision (no
-`-b` or `--dither`), Opus always runs at 48 kHz (no `-r`), the `.ffp` is
+the app's Render tab: MP3, AAC, Ogg and Opus get the audio at full precision (no
+`-b` or `--dither`), Opus always runs at 48 kHz and AAC at 44.1 or 48 kHz (no `-r`), the `.ffp` is
 FLAC's alone, and SHN, TTA, Wave64, CAF and AU get no tags; `taper render` warns when one is
 given.
 
@@ -355,7 +355,7 @@ taper torrent create flac16 -t https://tracker.example/announce --private
 1. **Command-line core** (done): WAV, AIFF and FLAC; checksums; all shntool
    functions (`len` with `--totals` and `--by-disc`); torrents.
 2. **More formats and tags** (done): SHN (with seek tables), APE, WavPack,
-   TTA, ALAC; MP3, Opus, Vorbis; 32- and 64-bit float; tag editing with
+   TTA, ALAC; MP3, Opus, Vorbis, AAC (Mac and Windows); 32- and 64-bit float; tag editing with
    album art; ReplayGain, de-emphasis, resampling, batch rename, MP3-source
    detection; fades, EQ, LUFS/true-peak normalization, dither, polywav ISO
    tracks; VST3, CLAP, VST2 and Audio Unit plugins; recorder metadata

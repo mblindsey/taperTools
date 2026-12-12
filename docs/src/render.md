@@ -56,11 +56,12 @@ command line.
 
 Usually **FLAC**: lossless, about half the size of WAV, and what trading
 sites expect. WAV, AIFF, Wave64, CAF, AU, WavPack, APE, SHN, TTA and ALAC
-(Apple Lossless) are the other lossless formats; MP3, Ogg Vorbis and Opus are lossy, for listening copies only. See
+(Apple Lossless) are the other lossless formats; MP3, AAC (Mac and Windows), Ogg Vorbis and Opus are lossy, for listening copies only. See
 [Output format](convert.md#output-format) for when to use which, and
 [FLAC level](convert.md#flac-level), [MP3 mode](convert.md#mp3-mode),
 [Vorbis quality](convert.md#vorbis-quality) and
-[Opus bit rate](convert.md#opus-bit-rate) for their settings.
+[Opus bit rate](convert.md#opus-bit-rate) and
+[AAC bit rate](convert.md#aac-bit-rate) for their settings.
 
 To make MP3s later from FLACs you've already rendered, use
 [Convert](convert.md) on the Tools tab.
@@ -73,9 +74,9 @@ pick, and the rest take no effect:
 | Setting | Shown for |
 | --- | --- |
 | FLAC level, **.ffp** | FLAC |
-| MP3 mode, Vorbis quality, Opus kbps | MP3, OGG, OPUS (each its own) |
+| MP3 mode, Vorbis quality, Opus kbps, AAC kbps | MP3, OGG, OPUS, AAC (each its own) |
 | [Bit depth](#bit-depth), [Dither](#dither) | the lossless formats |
-| [Sample rate](#sample-rate) | every format but Opus |
+| [Sample rate](#sample-rate) | every format but Opus and AAC |
 | **Write tags from Show info** | every format but SHN, TTA, Wave64, CAF and AU |
 | **Keep recorder metadata (BWF)** | WAV |
 
@@ -102,7 +103,7 @@ lists only the depths it can hold:
 
 When the recording's own depth doesn't fit the format (a 24-bit recording
 as SHN, say), a red line above the button asks you to pick one that does.
-MP3, Ogg Vorbis and Opus have no bit depth: their encoders take the
+MP3, AAC, Ogg Vorbis and Opus have no bit depth: their encoders take the
 processed audio at full precision (32-bit float), so nothing is rounded
 off, or dithered, before encoding. See
 [bit depth](glossary.md#bit-depth).
@@ -111,8 +112,9 @@ off, or dithered, before encoding. See
 
 Samples per second. **44100 Hz** is CD, **48000 Hz** is video and most
 recorders, and 88.2, 96 kHz and up are "high resolution". **same** keeps the
-recording's own. Choose 44100 Hz for CD. Opus has no choice: it always
-encodes at 48 kHz, from the recording's own rate. See
+recording's own. Choose 44100 Hz for CD. Opus and AAC have no choice:
+Opus always encodes at 48 kHz, and AAC at 44.1 kHz (from 88.2 and 176.4 kHz
+recordings) or 48 kHz (from everything else), from the recording's own rate. See
 [sample rate](glossary.md#sample-rate).
 
 ## Dither {#dither}
@@ -130,7 +132,7 @@ almost never notice.
 - **none**: plain rounding.
 
 Dither is only used when going to fewer bits (16 or 24), and only for the
-lossless formats: MP3, Ogg Vorbis and Opus round nothing off. Samples that
+lossless formats: MP3, AAC, Ogg Vorbis and Opus round nothing off. Samples that
 already fit the new bit depth (a 24-bit recording kept at 24-bit with no
 processing, say) are copied exactly, with no dither added.
 
@@ -270,7 +272,7 @@ album art, from the [Show info](show-info.md) tab. Titles leave out the
 footnote marks typed in the info file
 ([what goes into the tags](show-info.md#tag-titles)). Gaps in source, lineage and taper
 are filled from your [profile](profiles.md). Tags, album art included, are
-written for FLAC, WAV, AIFF, APE, WavPack, ALAC, MP3, Ogg and Opus files
+written for FLAC, WAV, AIFF, APE, WavPack, ALAC, AAC, MP3, Ogg and Opus files
 ([where the art goes in each](tags.md#album-art-formats)); SHN, TTA,
 Wave64, CAF and AU get none, so the box isn't shown for them.
 

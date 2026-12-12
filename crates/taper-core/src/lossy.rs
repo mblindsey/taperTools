@@ -59,29 +59,31 @@ pub struct LossyOptions {
     pub vorbis_quality: f32,
     /// Opus bitrate in kbps (VBR target).
     pub opus_kbps: u32,
+    /// AAC bit rate in kbps (see [`crate::aac::bit_rate`]).
+    pub aac_kbps: u32,
 }
 
 impl Default for LossyOptions {
     fn default() -> Self {
-        LossyOptions { mp3: Mp3Mode::Vbr(0), vorbis_quality: 6.0, opus_kbps: 160 }
+        LossyOptions { mp3: Mp3Mode::Vbr(0), vorbis_quality: 6.0, opus_kbps: 160, aac_kbps: crate::aac::DEFAULT_KBPS }
     }
 }
 
 /// Collects whole frames from arbitrary byte chunks and converts them to f32.
-struct SampleBuf {
+pub(crate) struct SampleBuf {
     fmt: PcmFormat,
     block_align: usize,
     pending: Vec<u8>,
-    floats: Vec<f32>,
+    pub(crate) floats: Vec<f32>,
 }
 
 impl SampleBuf {
-    fn new(fmt: PcmFormat) -> SampleBuf {
+    pub(crate) fn new(fmt: PcmFormat) -> SampleBuf {
         SampleBuf { fmt, block_align: fmt.block_align() as usize, pending: Vec::new(), floats: Vec::new() }
     }
 
     /// Converts `data` (plus any leftover partial frame) into `self.floats`.
-    fn push(&mut self, data: &[u8]) {
+    pub(crate) fn push(&mut self, data: &[u8]) {
         self.floats.clear();
         let bps = self.block_align;
         if self.pending.is_empty() {

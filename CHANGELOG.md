@@ -11,6 +11,15 @@ moves around without a mouse wheel. Setlist lookup asks every site in one
 search and reads pasted setlists, and the etree tracker opens in your
 browser. Render no longer reports a finished render as an error.
 
+### AAC listening copies on Mac and Windows
+- Convert and Render can make **AAC** (`.m4a`) files, the format Apple
+  Music, iPhones and most cars play best, at 96 to 192 kbps (256 on a
+  Mac): `taper convert -f aac --aac-kbps 192`. Tags and album art are
+  written, as for ALAC.
+- AAC is encoded by the computer's own encoder (Core Audio on a Mac,
+  Media Foundation on Windows), so TaperTools ships none; on Linux AAC is
+  greyed out with the reason.
+
 ### MP3, AAC, Ogg and Opus convert, along set paths
 - MP3, AAC (`.m4a` and `.aac`), Ogg Vorbis and Opus files can now be
   converted on the Tools tab and with `taper convert`: to another lossy

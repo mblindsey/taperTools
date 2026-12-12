@@ -17,6 +17,7 @@ pub(crate) struct RenderState {
     pub mp3: String,
     pub vorbis_q: f32,
     pub opus_kbps: u32,
+    pub aac_kbps: u32,
     /// "same", "16", "24", "32" or "32f".
     pub bits: String,
     /// Empty for the recording's own rate.
@@ -213,7 +214,15 @@ impl App {
                     .selected_text(r.format.label())
                     .show_ui(ui, |ui| {
                         for f in FORMATS {
-                            ui.selectable_value(&mut r.format, f, f.label());
+                            match f.unavailable() {
+                                None => {
+                                    ui.selectable_value(&mut r.format, f, f.label());
+                                }
+                                Some(why) => {
+                                    ui.add_enabled(false, egui::Button::selectable(r.format == f, f.label()))
+                                        .on_disabled_hover_text(why);
+                                }
+                            }
                         }
                     })
                     .response
@@ -238,6 +247,11 @@ impl App {
                     OutputFormat::Opus => {
                         ui.label("Opus kbps").help("convert.opus");
                         ui.add(egui::Slider::new(&mut r.opus_kbps, 32..=510)).help("convert.opus");
+                        ui.end_row();
+                    }
+                    OutputFormat::Aac => {
+                        ui.label("AAC kbps").help("convert.aac");
+                        aac_combo(ui, "render-aac", &mut r.aac_kbps);
                         ui.end_row();
                     }
                     _ => {}
@@ -548,6 +562,9 @@ impl App {
 
     /// Why Render can't run now, if it can't.
     pub(crate) fn render_problem(&self) -> Option<String> {
+        if let Some(why) = self.render.format.unavailable() {
+            return Some(format!("{why}."));
+        }
         if let Err(e) = self.process_options() {
             return Some(format!("Editor: {e}"));
         }
@@ -690,6 +707,20 @@ impl App {
 }
 
 /// The MP3 mode picker, shared with Tools' Convert.
+/// The AAC bit rates this system's encoder offers (see `taper_core::aac`).
+pub(crate) fn aac_combo(ui: &mut egui::Ui, id: &str, v: &mut u32) {
+    *v = taper_core::aac::bit_rate(*v);
+    egui::ComboBox::from_id_salt(id)
+        .selected_text(format!("{v} kbps"))
+        .show_ui(ui, |ui| {
+            for &k in taper_core::aac::BIT_RATES {
+                ui.selectable_value(v, k, format!("{k} kbps"));
+            }
+        })
+        .response
+        .help("convert.aac");
+}
+
 pub(crate) fn mp3_combo(ui: &mut egui::Ui, id: &str, v: &mut String) {
     egui::ComboBox::from_id_salt(id)
         .selected_text(v.clone())
