@@ -19,8 +19,8 @@ on large batches and old collections.
 ## The main path
 This must work well before anything else:
 1. **Files**: add the recording, usually WAV or Broadcast WAV (bit depth
-   and sample rate vary by show), possibly split by the recorder at 2 GB,
-   or a polywav. Recorder metadata and timecode are kept. Naming convention
+   and sample rate vary by show), possibly split by the recorder into consecutive
+   files (commonly near 2 GB or 4 GB), or a polywav. Recorder metadata and timecode are kept. Naming convention
    follows etree standards.
 2. **Show info**: artist, date, venue, source, lineage, taper, setlist
    (looked up online or pasted).

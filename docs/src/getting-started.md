@@ -5,7 +5,7 @@ set of tracks. The tabs run left to right in that order:
 
 1. **[Files](files.md)**: add what came off the recorder. Usually that's one
    WAV for the whole show, several WAVs because the recorder started a new
-   file at the 2 GB limit, or a multitrack **polywav**. Drag files or whole
+   file at its size limit (often near 2 GB), or a multitrack **polywav**. Drag files or whole
    folders onto the window, or use **Add files…** / **Add folder…**, then
    press **Open in the Editor**.
 2. **[Show info](show-info.md)**: the show's details (artist, date, venue,
@@ -38,8 +38,8 @@ mistake and render again.
 
 ## A typical show {#a-typical-show}
 
-1. Copy the files off your recorder and drop the folder on **Files**. Two
-   files the recorder split at 2 GB are recognised and joined back into one
+1. Copy the files off your recorder and drop the folder on **Files**. Files
+   the recorder split near 2 GB or 4 GB are recognised and joined back into one
    recording. Press **Open in the Editor**.
 2. On **Show info**, pick your [taper profile](profiles.md) (make one the
    first time), check the artist and date, and press **Look up the

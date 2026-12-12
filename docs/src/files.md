@@ -74,20 +74,30 @@ Press **Open in the Editor** (or **Open these N files in the Editor**) when
 the list is ready. Most shows come off the recorder in one of three ways:
 
 - **One WAV for the whole show.** Nothing to choose: open it.
-- **Several WAVs, because the recorder hit the 2 GB limit.** Memory cards
-  formatted FAT32 can't hold a file over 4 GB, and a plain WAV file can't
-  pass 4 GB either, so recorders stop a file just short of 2 GB (some at
-  4 GB) and carry straight on in a new one. (Some recorders write one
-  long [RF64](glossary.md#rf64) file instead, which TaperTools reads too.) The files are one recording, cut at an
-  arbitrary point, often mid-song.
+- **Several WAVs, because the recorder split a long take.** Many recorders
+  start a new file when the one they are writing reaches a size limit,
+  commonly near 2 GB or 4 GB. The size depends on the recorder, its
+  firmware and settings, the file format and the card's filesystem (a file
+  on a FAT32 card, and a plain WAV file, can't reach 4 GB; exFAT cards can
+  hold bigger files, but many recorders still split). Many recorders carry
+  straight on in the new file without losing audio, but not all: some warn
+  that a little may be lost at the split, and some stop recording at the
+  limit instead. (Some recorders write one long
+  [RF64](glossary.md#rf64) file instead, which TaperTools reads too.) The
+  files are one recording, cut at an arbitrary point, often mid-song.
 - **A polywav**: one file holding every input of a multitrack recorder. See
   [Polywav files](polywav.md).
 
-### Files split at the 2 GB limit {#two-gb-parts}
+### Files split at the recorder's size limit {#two-gb-parts}
 
-TaperTools spots these: a file that stopped just under 2 GB or 4 GB is
-followed by the next file in the list with the same format, in the same
-folder. The tab says which files look like one recording.
+TaperTools spots these: a file that stopped just under 2 GB or 4 GB
+(within 64 MB below 2 GiB or 4 GiB) is followed by
+the next file in the list with the same format, in the same folder. The
+tab says which files look like one recording. It's a guess from the file
+size, so check what it found. Parts a recorder split at another size (a
+Korg MR at about 1 GB, or a recorder set to split at 512 MB or 1 GB) aren't
+recognised: put them on one track with the second choice below. [Recorders and split files](recorders.md) lists what common
+recorders do at a split.
 
 When there are several files, choose how they go together:
 
@@ -103,8 +113,11 @@ When there are several files, choose how they go together:
   soundboard recording. They should start at the same moment.
 
 Joined files play as one continuous recording: every sample of every part,
-in order, with nothing added or lost at the join, so there's no click or
-gap. A split can fall anywhere, including mid-song across a join. Files
+in order, with nothing added or lost at the join, so when the recorder
+split cleanly there's no click or gap. TaperTools can't put back audio the
+recorder itself lost at a split (Sony's PCM-A10 and PCM-D10 manuals warn
+about this, for one); if your recorder's manual says it can happen, listen
+across the [join](editor.md#opening-a-recording) in the Editor. A split can fall anywhere, including mid-song across a join. Files
 joined end to end must have the same sample rate, bit depth and number of
 channels; files side by side must share a sample rate.
 

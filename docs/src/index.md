@@ -6,7 +6,7 @@ TaperTools is a free program for people who record live concerts and share
 them. It does the everyday jobs of getting a show from your recorder to a
 torrent or the Live Music Archive:
 
-- **Join** the files a recorder split at the 2 GB limit back into one
+- **Join** the files a recorder split at its size limit back into one
   recording, or pull the channels you want from a multitrack polywav
   ([Files](files.md)).
 - **Improve the sound** with fades, EQ, plugins and loudness, **trim** the

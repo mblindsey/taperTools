@@ -96,7 +96,7 @@ doc = "getting-started.md#the-log"
 # ------------------------------------------------------------------ tabs
 
 [tab.files]
-tip = "Add the recording: one WAV for the whole show, the parts a recorder split at the 2 GB limit, or a polywav. Then choose how the files make up the recording and open it in the Editor."
+tip = "Add the recording: one WAV for the whole show, the parts a recorder split at its size limit, or a polywav. Then choose how the files make up the recording and open it in the Editor."
 doc = "files.md#files-tab"
 
 [tab.editor]
@@ -177,7 +177,7 @@ tip = "How the files on the list make up one recording, for the Editor and Rende
 doc = "files.md#the-recording"
 
 [files.arrange]
-tip = "Automatic: parts a recorder split at the 2 GB limit are joined end to end, and other files sit side by side as tracks. One track: every file end to end, in list order. Separate tracks: each file on its own track, played together. You can change it later in the Editor by dragging files."
+tip = "Automatic: files that stop just under 2 GB or 4 GB are joined end to end with the next, and other files sit side by side as tracks. One track: every file end to end, in list order (also for parts a recorder split at another size, such as 1 GB). Separate tracks: each file on its own track, played together. You can change it later in the Editor by dragging files."
 doc = "files.md#two-gb-parts"
 
 [files.open_in_editor]
@@ -187,7 +187,7 @@ doc = "files.md#the-recording"
 # ------------------------------------------------------------------ Editor tab
 
 [editor.open]
-tip = "Open files that aren't in the Files tab. Parts a recorder split at the 2 GB limit are joined into one track."
+tip = "Open files that aren't in the Files tab. Files that stop just under 2 GB or 4 GB are joined with the next into one track."
 doc = "editor.md#opening-a-recording"
 
 [editor.recording]
@@ -1264,7 +1264,7 @@ tip = "Where the ISO track files go. By default they go next to the polywav."
 doc = "polywav.md#exporting"
 
 [polywav.use_in_editor]
-tip = "Open the ticked channels in the Editor, to process them and split them into tracks. Parts of the same recording split at 2 GB are joined."
+tip = "Open the ticked channels in the Editor, to process them and split them into tracks. Parts of the same recording split at the recorder's size limit are joined."
 doc = "polywav.md#processing-channels"
 
 # ------------------------------------------------------------------ Tools tab: section headings and other tools

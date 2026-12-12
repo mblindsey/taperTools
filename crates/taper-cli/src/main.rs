@@ -470,7 +470,7 @@ struct ProcessArgs {
 
 #[derive(Args)]
 #[command(after_help = "Render does in one pass what the app's Render tab does: it joins the recording's files \
-end to end (sample for sample, as a recorder split them at the 2 GB limit), applies the processing, cuts the \
+end to end (sample for sample, as a recorder split them at its file size limit), applies the processing, cuts the \
 tracks at the splits and writes them, then their tags, checksum files, info file and a project file to open \
 in the app later. The recording's own files are only read.\n\n\
 With a project file, everything comes from the project as the app saved it; the options here change \

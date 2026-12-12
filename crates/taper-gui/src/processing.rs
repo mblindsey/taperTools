@@ -644,7 +644,7 @@ impl App {
                     .set_recording(crate::editor::Recording { layout: vec![track], channels: Some(chosen.clone()) });
                 self.tab = Tab::Editor;
             }
-            ui.weak("Polywav parts split at the 2 GB limit come along too.");
+            ui.weak("Polywav parts the recorder split at its size limit come along too.");
         });
         ui.horizontal_wrapped(|ui| {
             ui.label("ISO tracks as").help("polywav.export");

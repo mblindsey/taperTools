@@ -464,7 +464,7 @@ struct App {
     render: RenderState,
     upload: upload_tab::UploadState,
     arrange: Arrange,
-    /// The Files list's files grouped into recordings (2 GB parts joined),
+    /// The Files list's files grouped into recordings (parts split at the size limit joined),
     /// for the list they were worked out from.
     groups: (Vec<PathBuf>, Vec<Vec<PathBuf>>, u64),
     /// The project file this session was opened from or saved to.
@@ -1078,7 +1078,7 @@ impl App {
     }
 
     /// The Files list grouped into recordings: a file that stopped at the
-    /// 2 GB / 4 GB limit joined with the next (worked out when the list changes).
+    /// size limit (just under 2 GiB or 4 GiB) joined with the next (worked out when the list changes).
     fn file_groups(&mut self) -> Vec<Vec<PathBuf>> {
         let files: Vec<PathBuf> = self.lossless_targets();
         if self.groups.0 != files || self.groups.2 != self.meta_gen {
@@ -1208,7 +1208,7 @@ impl App {
         if !joined.is_empty() {
             for g in &joined {
                 ui.label(format!(
-                    "These look like one recording that the recorder split at the 2 GB limit: {}",
+                    "These look like one recording that the recorder split at its size limit: {}",
                     taper_core::layout::describe_track(g)
                 ));
             }
