@@ -596,6 +596,18 @@ as pre-releases; from `1.0.0` on they are full releases.
 It never moves or replaces a tag: if `v<version>` already exists, a push
 to main releases nothing. Pushing a `v*` tag by hand still works too.
 
+## Acknowledgements
+
+TaperTools thanks these people for being part of the project:
+
+- Brian Price brian@liverecording.org (aka phanophish)
+
+The desktop app shows the same list in **Help › About TaperTools**, and the
+guide has it under
+[Acknowledgements](https://mblindsey.github.io/taperTools/licenses.html#acknowledgements).
+[ACKNOWLEDGEMENTS.md](ACKNOWLEDGEMENTS.md) is the one list they all come
+from, and says how to add someone.
+
 ## License
 
 TaperTools is free software under the GNU General Public License, version 3
@@ -605,7 +617,7 @@ Michael B Lindsey.
 **TEAM KANSASOURI - ARCHIVING SINCE 1997**
 
 In the desktop app, **Help › About TaperTools** shows the version and build,
-links to this repository, and the license, third-party notices, privacy
+links to this repository, and the license, third-party notices, acknowledgements, privacy
 note and no-warranty note, which the guide also has
 ([About, license and privacy](https://mblindsey.github.io/taperTools/licenses.html)).
 In short: TaperTools collects nothing about you and goes online only when

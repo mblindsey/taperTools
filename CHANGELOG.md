@@ -16,6 +16,12 @@
   files, and what it doesn't handle (DAT, MiniDisc, Zaxcom MARF, audio
   interfaces) and why.
 
+### Acknowledgements
+- Help › About TaperTools, the macOS About panel, the README and the guide
+  now thank the people who are part of the project, starting with Brian
+  Price (aka phanophish). They all come from one list,
+  `ACKNOWLEDGEMENTS.md`, which says how to add someone.
+
 ## 0.1.18
 
 TaperTools now hosts VST2 effect plugins, written without Steinberg's SDK

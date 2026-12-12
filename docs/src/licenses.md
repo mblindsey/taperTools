@@ -13,12 +13,25 @@ TaperTools), which version you have and where it came from:
 - the copyright and license notices, under the Team Kansasouri slogan, with buttons that show the **License**
   and the **Third-party notices** right in the window, with no internet
   needed;
+- the **Acknowledgements**: the people TaperTools thanks (see
+  [below](#acknowledgements));
 - the **Privacy** and **No warranty** notes below.
 
 On a Mac, the TaperTools menu's own **About TaperTools** shows the system's
-About panel instead, with the version, build, copyright and the same links.
+About panel instead, with the version, build, copyright, acknowledgements
+and the same links.
 
-![The About window: version and build, links, copyright and license, and the Privacy and No warranty notes](images/about-window.png)
+![The About window: version and build, links, copyright and license, acknowledgements, and the Privacy and No warranty notes](images/about-window.png)
+
+## Acknowledgements {#acknowledgements}
+
+TaperTools thanks these people for being part of the project:
+
+{{#include ../../ACKNOWLEDGEMENTS.md:list}}
+
+The list lives in
+[ACKNOWLEDGEMENTS.md](https://github.com/mblindsey/tapertools/blob/main/ACKNOWLEDGEMENTS.md),
+which also says how to add someone.
 
 ## License {#license}
 

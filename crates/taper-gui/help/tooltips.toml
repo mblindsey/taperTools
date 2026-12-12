@@ -38,7 +38,7 @@ tip = "Open the list of keyboard shortcuts in the guide."
 doc = "keyboard.md#keyboard-shortcuts"
 
 [app.about]
-tip = "Which version of TaperTools this is, where its source code lives, its license and the third-party notices, and how it handles your privacy."
+tip = "Which version of TaperTools this is, where its source code lives, its license and the third-party notices, the people it thanks, and how it handles your privacy."
 doc = "licenses.md#about"
 
 [about.copy]
@@ -68,6 +68,10 @@ doc = "licenses.md#license"
 [about.notices]
 tip = "Show the notices of the libraries, fonts and services TaperTools uses. Every license text is in THIRD_PARTY_LICENSES.html and the licenses folder, online and in each release."
 doc = "licenses.md#license"
+
+[about.acknowledgements]
+tip = "The people TaperTools thanks for being part of the project."
+doc = "licenses.md#acknowledgements"
 
 [app.stop]
 tip = "Stop the job that is running. Files already finished are kept; the one in progress may be left incomplete."
