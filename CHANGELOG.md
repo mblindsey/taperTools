@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Settings window and text size
+- New **Settings** window (the button beside Theme, or Cmd+, / Ctrl+,).
+  **App**: text size, theme and Reduce motion. **New projects**: the
+  Render settings and Recording choice every new project starts with,
+  with "Use this project's settings" and "TaperTools' own". A project you
+  open still keeps its own.
+- Text size from 100% to 200% (WCAG 2.2's Resize Text), with Cmd/Ctrl +
+  and − in 10% steps and Cmd/Ctrl 0 to reset, anywhere in the app. The
+  size is remembered; egui's own unremembered zoom keys are off.
+- Reduce motion turns off the slide and fade of menus and sections.
+- New guide page, [Settings](docs/src/settings.md); Keyboard shortcuts,
+  Accessibility, Getting started and the screenshots show the new button.
+
 ### Accessibility: screen readers, keyboard and contrast
 - Screen readers can now use TaperTools: the app describes its window
   through the system's accessibility interface (AccessKit), for

@@ -33,6 +33,30 @@ doc = "getting-started.md#getting-help"
 tip = "Light or dark, or one of five retro looks. Match system (the default) follows your computer's own light or dark setting, and switches when it does."
 doc = "getting-started.md#theme"
 
+[app.settings]
+tip = "Open Settings: text size, theme, reduce motion, and what new projects start with. Also Cmd+, (Ctrl+, off a Mac)."
+doc = "settings.md#settings"
+
+[settings.app]
+tip = "Your own preferences, for every project: text size, theme and motion."
+doc = "settings.md#app"
+
+[settings.text_size]
+tip = "Make all of TaperTools' text and controls bigger, from 100% to 200%. Cmd + and Cmd − do the same anywhere, and Cmd 0 sets it back (Ctrl off a Mac)."
+doc = "settings.md#text-size"
+
+[settings.reduce_motion]
+tip = "Menus and sections open and close at once, without sliding or fading."
+doc = "settings.md#app"
+
+[settings.new_projects]
+tip = "What the Render tab and the Files tab's Recording choice start with when TaperTools opens. A project you open keeps its own settings. TaperTools' own puts back the values it comes with."
+doc = "settings.md#new-projects"
+
+[settings.use_current]
+tip = "Make the Render tab's settings and the Files tab's Recording choice, as they are now, what every new project starts with."
+doc = "settings.md#new-projects"
+
 [app.keyboard]
 tip = "Open the list of keyboard shortcuts in the guide."
 doc = "keyboard.md#keyboard-shortcuts"

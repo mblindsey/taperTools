@@ -29,6 +29,7 @@
 
 - [Glossary](glossary.md)
 - [Recorders and split files](recorders.md)
+- [Settings](settings.md)
 - [Keyboard shortcuts](keyboard.md)
 - [Accessibility](accessibility.md)
 - [About, license and privacy](licenses.md)

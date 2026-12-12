@@ -149,8 +149,11 @@ Run `taper --help`, or `taper COMMAND --help`, for every option.
   retro themes after old taping gear, and projects (`.ttproj`) that save the
   whole show.
 - **Accessible**: Light and Dark meet WCAG 2.2 AA contrast, every control
-  is named for screen readers, and the keyboard reaches everything (see
+  is named for screen readers, the keyboard reaches everything, and text
+  goes up to 200% (Cmd/Ctrl +) (see
   [Accessibility](docs/src/accessibility.md)).
+- **Settings** (Cmd/Ctrl+,): text size, theme, reduce motion, and what
+  every new project starts with (see [Settings](docs/src/settings.md)).
 
 ## User guide
 
@@ -469,7 +472,8 @@ taper torrent create flac16 -t https://tracker.example/announce --private
    drop, a job queue, tooltips with Learn more links into the user guide,
    light and dark themes that follow the computer's setting (or a fixed
    choice, under Theme) plus five retro themes after old taping gear and
-   screens, and projects (`.ttproj`) that save the whole show. Files joins the
+   screens, a Settings window (text size, reduce motion, new-project
+   defaults), and projects (`.ttproj`) that save the whole show. Files joins the
    parts a recorder split at its size limit and handles polywavs; Render writes tracks, tags,
    checksums, cue sheet and info file in one pass (also `taper render`),
    the info file saying what the show was recorded in (down to the poly

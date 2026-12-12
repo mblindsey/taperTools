@@ -51,6 +51,8 @@ fn app() -> Harness<'static, App> {
     // fonts, so `run` gets some headroom before it calls that a failure.
     let mut h =
         Harness::builder().with_size(egui::vec2(1360.0, 900.0)).with_max_steps(16).build_eframe(|_cc| App::new());
+    // Tests run side by side: none may save settings another one reads.
+    h.state_mut().settings.path = None;
     h.run();
     h
 }
@@ -3021,4 +3023,102 @@ fn docs_accessibility_pictures() {
     h.hover_at(egui::pos2(1350.0, 890.0));
     h.run();
     picture(&mut h, "editor-light.png", None);
+}
+
+/// Cmd+, opens Settings; Cmd + and − change the text size by 10%, kept
+/// between 100% and 200%, and Cmd 0 puts it back.
+#[test]
+fn settings_window_and_text_size_keys() {
+    let mut h = app();
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Comma);
+    h.run();
+    assert!(h.state().settings.open, "Cmd+, didn't open Settings");
+    h.get_by_role_and_label(egui::accesskit::Role::Slider, "Text size");
+    h.get_by_label("Reduce motion");
+    h.get_by_label("Use this project's settings");
+    snapshot(&mut h, "settings_window");
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Comma);
+    h.run();
+    assert!(!h.state().settings.open, "Cmd+, didn't close Settings");
+    click(&mut h, "Settings");
+    assert!(h.state().settings.open, "the Settings button didn't open it");
+    h.key_press(egui::Key::Escape);
+    h.run();
+    assert!(!h.state().settings.open, "Escape didn't close Settings");
+
+    let scale = |h: &Harness<'static, App>| h.state().settings.saved.text_scale;
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Plus);
+    h.run();
+    assert!((scale(&h) - 1.1).abs() < 1e-4, "Cmd+ made it {}", scale(&h));
+    assert!((h.ctx.zoom_factor() - 1.1).abs() < 1e-4);
+    for _ in 0..15 {
+        h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Equals);
+        h.run();
+    }
+    assert!((scale(&h) - 2.0).abs() < 1e-4, "stopped at {}", scale(&h));
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Minus);
+    h.run();
+    assert!((scale(&h) - 1.9).abs() < 1e-4);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Num0);
+    h.run();
+    assert!((scale(&h) - 1.0).abs() < 1e-4);
+    for _ in 0..3 {
+        h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Minus);
+        h.run();
+    }
+    assert!((scale(&h) - 1.0).abs() < 1e-4, "went below 100%");
+}
+
+/// "Use this project's settings" keeps the Render tab's choices for new
+/// projects, and a new App starts from them; TaperTools' own puts the
+/// defaults back.
+#[test]
+fn new_projects_start_from_the_saved_settings() {
+    let mut h = app();
+    h.state_mut().render.flac_level = 3;
+    h.state_mut().arrange = taper_core::project::Arrange::Separate;
+    h.state_mut().settings.open = true;
+    h.run();
+    click(&mut h, "Use this project's settings");
+    let saved = h.state().settings.saved.new_project.clone();
+    assert_eq!(saved.render.flac_level, 3);
+    assert_eq!(saved.arrange, taper_core::project::Arrange::Separate);
+
+    let mut fresh = app();
+    fresh.state_mut().start_new_project(saved);
+    assert_eq!(fresh.state().render.flac_level, 3);
+    assert_eq!(fresh.state().arrange, taper_core::project::Arrange::Separate);
+
+    click(&mut h, "TaperTools' own");
+    assert!(h.state().settings.saved.new_project == crate::settings::NewProject::default());
+}
+
+/// The Settings window for the guide's Settings page:
+/// `cargo test -p taper-gui docs_settings_picture -- --ignored`.
+#[test]
+#[ignore]
+fn docs_settings_picture() {
+    let mut h = app();
+    h.state_mut().settings.open = true;
+    for _ in 0..30 {
+        h.step();
+    }
+    h.run();
+    h.hover_at(egui::pos2(1340.0, 880.0));
+    h.run();
+    // The window and its shadow.
+    let r = h.state().settings.rect.expect("the Settings window").expand(8.0);
+    let img = h.render().unwrap();
+    let ppp = img.width() as f32 / 1360.0;
+    let images = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/src/images");
+    image::imageops::crop_imm(
+        &img,
+        (r.left() * ppp) as u32,
+        (r.top() * ppp) as u32,
+        (r.width() * ppp) as u32,
+        (r.height() * ppp) as u32,
+    )
+    .to_image()
+    .save(images.join("settings-window.png"))
+    .unwrap();
 }
