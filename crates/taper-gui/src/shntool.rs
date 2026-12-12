@@ -144,8 +144,9 @@ impl App {
             ShnOp::Info | ShnOp::Strip => (!files.is_empty(), "Add files on the Files tab"),
             ShnOp::Join => {
                 ui.horizontal(|ui| {
-                    ui.label("Name").help("shntool.join_name");
+                    let l = ui.label("Name").help("shntool.join_name");
                     ui.add(egui::TextEdit::singleline(&mut st.join_name).desired_width(200.0))
+                        .labelled_by(l.id)
                         .help("shntool.join_name");
                 });
                 ui.horizontal(|ui| {
@@ -158,13 +159,14 @@ impl App {
             }
             ShnOp::Split => {
                 ui.horizontal(|ui| {
-                    ui.label("Split at").help("shntool.split_points");
+                    let l = ui.label("Split at").help("shntool.split_points");
                     ui.add_enabled(
                         st.split_cue.is_none(),
                         egui::TextEdit::singleline(&mut st.split_points)
                             .hint_text("e.g. 4:32 9:10.50 15:02.250")
                             .desired_width(260.0),
                     )
+                    .labelled_by(l.id)
                     .help("shntool.split_points");
                 });
                 ui.horizontal(|ui| {
@@ -181,12 +183,13 @@ impl App {
                     }
                 });
                 ui.horizontal(|ui| {
-                    ui.label("Names").help("shntool.split_names");
+                    let l = ui.label("Names").help("shntool.split_names");
                     ui.add(
                         egui::TextEdit::singleline(&mut st.split_names)
                             .hint_text("split-track%n, or %n %t with a cue sheet")
                             .desired_width(260.0),
                     )
+                    .labelled_by(l.id)
                     .help("shntool.split_names");
                 });
                 let has_points = st.split_cue.is_some() || !st.split_points.trim().is_empty();
@@ -203,8 +206,9 @@ impl App {
                     .help("shntool.cue_per_file");
                 if !st.cue_per_file {
                     ui.horizontal(|ui| {
-                        ui.label("Joined file name").help("shntool.cue_name");
+                        let l = ui.label("Joined file name").help("shntool.cue_name");
                         ui.add(egui::TextEdit::singleline(&mut st.join_name).desired_width(200.0))
+                            .labelled_by(l.id)
                             .help("shntool.cue_name");
                         ui.label(".wav");
                     });

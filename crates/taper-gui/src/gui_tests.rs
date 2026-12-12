@@ -43,17 +43,16 @@ fn isolate_settings() {
 /// The app in a window the size the guide's screenshots use.
 fn app() -> Harness<'static, App> {
     isolate_settings();
-    // egui_kittest can also fail a test for a widget a screen reader can't
-    // name (a checkbox or text box whose label sits beside it rather than
-    // in it). The app has many of those today, so that check is off.
+    // Every control a person can use must have a name a screen reader
+    // can read (WCAG 4.1.2): egui_kittest fails the test for any that
+    // hasn't, each time the app settles and before every screenshot.
     // Tall tabs (Show info at 3200 px) can take a few more frames than
     // egui_kittest's default of 4 to settle their layout, more on Windows'
     // fonts, so `run` gets some headroom before it calls that a failure.
-    let mut h = Harness::builder()
-        .with_size(egui::vec2(1360.0, 900.0))
-        .with_max_steps(16)
-        .with_accessibility_check(false)
-        .build_eframe(|_cc| App::new());
+    let mut h =
+        Harness::builder().with_size(egui::vec2(1360.0, 900.0)).with_max_steps(16).build_eframe(|_cc| App::new());
+    // Tests run side by side: none may save settings another one reads.
+    h.state_mut().settings.path = None;
     h.run();
     h
 }
@@ -469,8 +468,11 @@ fn files_tab_lists_what_was_added() {
     let mut h = app();
     add_files(&mut h, &[a, b]);
     assert_eq!(h.state().files.len(), 2);
-    h.get_by_label_contains("tb2024-05-04d1t01.wav");
-    h.get_by_label_contains("tb2024-05-04d1t02.wav");
+    for name in ["tb2024-05-04d1t01.wav", "tb2024-05-04d1t02.wav"] {
+        assert!(h.query_all_by_value(name).next().is_some(), "{name} isn't listed");
+    }
+    // Each file's tick box is named for its file, for a screen reader.
+    h.get_by_label("Select tb2024-05-04d1t01.wav");
     // The SBE in the first file is found.
     assert!(h.state().files[0].meta.as_ref().is_some_and(|m| m.problems.contains("SBE")));
 }
@@ -832,7 +834,8 @@ fn render_shows_only_what_applies_to_the_format() {
         r.ffp = true;
     }
     click(&mut h, "Render");
-    let shown = |h: &Harness<'static, App>, label: &str| h.query_by_label(label).is_some();
+    // A label and the control it names both carry its text.
+    let shown = |h: &Harness<'static, App>, label: &str| h.query_all_by_label(label).next().is_some();
     for l in [".ffp", "Bit depth", "Dither", "Sample rate", "FLAC level", "Write tags from Show info"] {
         assert!(shown(&h, l), "FLAC: {l} missing");
     }
@@ -1108,7 +1111,10 @@ fn docs_show_info_pictures() {
     // Park the pointer where it highlights nothing.
     h.hover_at(egui::pos2(1270.0, 3190.0));
     h.run();
-    let top = |h: &Harness<'static, App>, label: &str| h.get_by_label(label).rect().top() as u32;
+    // The heading, not the box named after it.
+    let top = |h: &Harness<'static, App>, label: &str| {
+        h.query_all_by_label(label).map(|n| n.rect().top() as u32).min().unwrap()
+    };
     let details_end = top(&h, "Album art") - 12;
     let tracks = top(&h, "Tracks") - 8;
     let tracks_end = top(&h, "Info file style") - 6;
@@ -2724,7 +2730,8 @@ fn docs_progress_picture() {
 /// Types `text` into the box to the right of `label`, one key at a time,
 /// as the keyboard sends it (a space is a Space key press and its text).
 fn type_beside(h: &mut Harness<'static, App>, label: &str, text: &str) {
-    let r = h.get_by_label(label).rect();
+    // The label itself, not the box it names.
+    let r = h.get_by_role_and_label(egui::accesskit::Role::Label, label).rect();
     let at = egui::pos2(r.right() + 120.0, r.center().y);
     h.drag_at(at);
     h.run();
@@ -2788,7 +2795,7 @@ fn mixer_strips_never_overlap_when_squeezed() {
                     plate.width() <= crate::mixer::STRIP_W,
                     "{at}: name {name} is wider than its strip ({plate:?})"
                 );
-                for b in ["M", "S", "Ø"] {
+                for b in ["Mute", "Solo", "Invert polarity"] {
                     // This strip's button (the lane headers have them too).
                     let btn = h
                         .query_all_by_label(b)
@@ -2951,6 +2958,171 @@ fn docs_inserts_picture() {
     img.save(images.join("tools-inserts.png")).unwrap();
 }
 
+/// Cmd+1 to Cmd+6 (Ctrl off a Mac) go to the tabs in order, and Tab moves
+/// the keyboard focus onto a control, which the focus ring then marks.
+#[test]
+fn keys_go_to_tabs_and_tab_moves_the_focus() {
+    let mut h = app();
+    for (key, tab) in [
+        (egui::Key::Num2, Tab::Show),
+        (egui::Key::Num3, Tab::Editor),
+        (egui::Key::Num4, Tab::Render),
+        (egui::Key::Num5, Tab::Upload),
+        (egui::Key::Num6, Tab::Tools),
+        (egui::Key::Num1, Tab::Files),
+    ] {
+        h.key_press_modifiers(egui::Modifiers::COMMAND, key);
+        h.run();
+        assert!(h.state().tab == tab, "{key:?} didn't open its tab");
+    }
+    assert!(h.ctx.memory(|m| m.focused()).is_none());
+    h.key_press(egui::Key::Tab);
+    h.run();
+    assert!(h.ctx.memory(|m| m.focused()).is_some(), "Tab focused nothing");
+}
+
+/// Makes the guide's pictures of the Files tab (`files-tab.png`), the
+/// Editor in the light theme (`editor-light.png`) and the keyboard focus
+/// ring (`keyboard-focus.png`). Run by hand on Linux, then look at them:
+/// `cargo test -p taper-gui docs_accessibility_pictures -- --ignored`.
+#[test]
+#[ignore]
+fn docs_accessibility_pictures() {
+    let dir = tempfile::tempdir().unwrap();
+    // A recorder's two parts of one set, as it names them.
+    let parts: Vec<PathBuf> = (1..=2).map(|i| dir.path().join(format!("240504-201500_{i}.wav"))).collect();
+    for (i, p) in parts.iter().enumerate() {
+        cd_wav(p, 44100 * 210, i as u32 + 1);
+    }
+    let mut h = app();
+    add_files(&mut h, &parts);
+    h.state_mut().project_path = Some(dir.path().join("2024-05-04 Old Pine Ramblers.ttproj"));
+    h.hover_at(egui::pos2(1350.0, 890.0));
+    h.run();
+    picture(&mut h, "files-tab.png", None);
+
+    // The focus ring: Tab twice moves the focus onto the Show info tab.
+    for _ in 0..2 {
+        h.key_press(egui::Key::Tab);
+        h.run();
+    }
+    picture(
+        &mut h,
+        "keyboard-focus.png",
+        Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(680.0, 80.0))),
+    );
+
+    let mut h = app();
+    h.state_mut().appearance.choice = crate::theme::Choice::Light;
+    add_files(&mut h, std::slice::from_ref(&parts[0]));
+    click(&mut h, "Editor");
+    for _ in 0..200 {
+        h.step();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    h.hover_at(egui::pos2(1350.0, 890.0));
+    h.run();
+    picture(&mut h, "editor-light.png", None);
+}
+
+/// Cmd+, opens Settings; Cmd + and − change the text size by 10%, kept
+/// between 100% and 200%, and Cmd 0 puts it back.
+#[test]
+fn settings_window_and_text_size_keys() {
+    let mut h = app();
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Comma);
+    h.run();
+    assert!(h.state().settings.open, "Cmd+, didn't open Settings");
+    h.get_by_role_and_label(egui::accesskit::Role::Slider, "Text size");
+    h.get_by_label("Reduce motion");
+    h.get_by_label("Use this project's settings");
+    snapshot(&mut h, "settings_window");
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Comma);
+    h.run();
+    assert!(!h.state().settings.open, "Cmd+, didn't close Settings");
+    click(&mut h, "Settings");
+    assert!(h.state().settings.open, "the Settings button didn't open it");
+    h.key_press(egui::Key::Escape);
+    h.run();
+    assert!(!h.state().settings.open, "Escape didn't close Settings");
+
+    let scale = |h: &Harness<'static, App>| h.state().settings.saved.text_scale;
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Plus);
+    h.run();
+    assert!((scale(&h) - 1.1).abs() < 1e-4, "Cmd+ made it {}", scale(&h));
+    assert!((h.ctx.zoom_factor() - 1.1).abs() < 1e-4);
+    for _ in 0..15 {
+        h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Equals);
+        h.run();
+    }
+    assert!((scale(&h) - 2.0).abs() < 1e-4, "stopped at {}", scale(&h));
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Minus);
+    h.run();
+    assert!((scale(&h) - 1.9).abs() < 1e-4);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Num0);
+    h.run();
+    assert!((scale(&h) - 1.0).abs() < 1e-4);
+    for _ in 0..3 {
+        h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Minus);
+        h.run();
+    }
+    assert!((scale(&h) - 1.0).abs() < 1e-4, "went below 100%");
+}
+
+/// "Use this project's settings" keeps the Render tab's choices for new
+/// projects, and a new App starts from them; TaperTools' own puts the
+/// defaults back.
+#[test]
+fn new_projects_start_from_the_saved_settings() {
+    let mut h = app();
+    h.state_mut().render.flac_level = 3;
+    h.state_mut().arrange = taper_core::project::Arrange::Separate;
+    h.state_mut().settings.open = true;
+    h.run();
+    click(&mut h, "Use this project's settings");
+    let saved = h.state().settings.saved.new_project.clone();
+    assert_eq!(saved.render.flac_level, 3);
+    assert_eq!(saved.arrange, taper_core::project::Arrange::Separate);
+
+    let mut fresh = app();
+    fresh.state_mut().start_new_project(saved);
+    assert_eq!(fresh.state().render.flac_level, 3);
+    assert_eq!(fresh.state().arrange, taper_core::project::Arrange::Separate);
+
+    click(&mut h, "TaperTools' own");
+    assert!(h.state().settings.saved.new_project == crate::settings::NewProject::default());
+}
+
+/// The Settings window for the guide's Settings page:
+/// `cargo test -p taper-gui docs_settings_picture -- --ignored`.
+#[test]
+#[ignore]
+fn docs_settings_picture() {
+    let mut h = app();
+    h.state_mut().settings.open = true;
+    for _ in 0..30 {
+        h.step();
+    }
+    h.run();
+    h.hover_at(egui::pos2(1340.0, 880.0));
+    h.run();
+    // The window and its shadow.
+    let r = h.state().settings.rect.expect("the Settings window").expand(8.0);
+    let img = h.render().unwrap();
+    let ppp = img.width() as f32 / 1360.0;
+    let images = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/src/images");
+    image::imageops::crop_imm(
+        &img,
+        (r.left() * ppp) as u32,
+        (r.top() * ppp) as u32,
+        (r.width() * ppp) as u32,
+        (r.height() * ppp) as u32,
+    )
+    .to_image()
+    .save(images.join("settings-window.png"))
+    .unwrap();
+}
+
 // ------------------------------------------------------------ demo videos
 
 /// Where [`video_overview_frames`] saves its frames, and what it saves.
@@ -2970,8 +3142,8 @@ fn video_app() -> Harness<'static, App> {
         .with_size(egui::vec2(1600.0, 900.0))
         .with_pixels_per_point(1.2)
         .with_max_steps(16)
-        .with_accessibility_check(false)
         .build_eframe(|_cc| App::new());
+    h.state_mut().settings.path = None;
     h.run();
     h
 }
@@ -3173,9 +3345,14 @@ fn video_overview_frames() {
     v.at(&mut h, "files-mp3", "lantern-road.mp3");
     h.state_mut().convert.format = OutputFormat::Opus;
     click(&mut h, "Tools");
-    // Open the format list: the box to the right of its label.
-    let label = h.query_all_by_label("Output format").map(|n| n.rect()).next().unwrap();
-    let pos = egui::pos2(label.right() + 60.0, label.center().y);
+    // Open the format list: the box to the right of its label (both are
+    // named "Output format").
+    let pos = h
+        .query_all_by_label("Output format")
+        .map(|n| n.rect())
+        .max_by(|a, b| a.left().total_cmp(&b.left()))
+        .unwrap()
+        .center();
     h.hover_at(pos);
     for pressed in [true, false] {
         h.event(egui::Event::PointerButton {

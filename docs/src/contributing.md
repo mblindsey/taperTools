@@ -83,6 +83,7 @@ cargo test -p taper-gui docs_upload_pictures -- --ignored
 cargo test -p taper-gui docs_upload_photos_picture -- --ignored
 cargo test -p taper-gui docs_verify_picture -- --ignored
 cargo test -p taper-gui docs_shntool_picture -- --ignored
+cargo test -p taper-gui docs_accessibility_pictures -- --ignored
 ```
 
 The first makes the Show info and Render pictures; the second the Editor
@@ -92,7 +93,9 @@ third the picture of the retro themes; the fourth the Upload tab's
 archive.org pictures (the rules, a band's policy notes and the Taper's
 Section); the fifth the Upload tab's Show photos picture; the sixth the
 picture of a checksum check (Tools › Checksums and checks); the seventh
-Tools › shntool functions running len by disc (also in the README).
+Tools › shntool functions running len by disc (also in the README); the
+eighth the Files tab (also in the README), the Editor in the light theme
+and the keyboard focus ring.
 
 ## Making the demo videos {#videos}
 

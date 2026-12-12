@@ -693,7 +693,7 @@ impl Show {
 }
 
 /// Output formats offered for rendering, lossless first.
-pub const FORMATS: [OutputFormat; 14] = [
+pub const FORMATS: [OutputFormat; 15] = [
     OutputFormat::Flac,
     OutputFormat::Wav,
     OutputFormat::Aiff,
@@ -708,6 +708,7 @@ pub const FORMATS: [OutputFormat; 14] = [
     OutputFormat::Mp3,
     OutputFormat::Ogg,
     OutputFormat::Opus,
+    OutputFormat::Aac,
 ];
 
 /// What Render writes: the files' format and what goes with them.
@@ -720,6 +721,7 @@ pub struct RenderSettings {
     pub mp3: String,
     pub vorbis_quality: f32,
     pub opus_kbps: u32,
+    pub aac_kbps: u32,
     /// "same", "16", "24", "32" or "32f".
     pub bits: String,
     /// Empty for the recording's own rate.
@@ -752,6 +754,7 @@ impl Default for RenderSettings {
             mp3: "V0".into(),
             vorbis_quality: 6.0,
             opus_kbps: 160,
+            aac_kbps: crate::aac::DEFAULT_KBPS,
             bits: "same".into(),
             rate: String::new(),
             dither: Dither::Tpdf,
@@ -849,6 +852,7 @@ impl RenderSettings {
         spec.write.lossy.mp3 = self.mp3.parse::<Mp3Mode>().unwrap_or(Mp3Mode::Vbr(0));
         spec.write.lossy.vorbis_quality = self.vorbis_quality;
         spec.write.lossy.opus_kbps = self.opus_kbps;
+        spec.write.lossy.aac_kbps = self.aac_kbps;
         spec
     }
 

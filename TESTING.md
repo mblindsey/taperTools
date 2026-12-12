@@ -88,6 +88,10 @@ out exactly as it went in wherever that is the promise:
   source for FLAC and other lossless formats but converted to another
   lossy format or to a marked listening WAV that the Editor and render
   refuse;
+- AAC made through the system's encoder (Mac and Windows) read back by
+  TaperTools' own decoder in line with the source
+  (44.1 kHz stereo as is, 96 kHz mono resampled to 48 kHz), and refused
+  with the reason on Linux;
 - CD tracks with sector boundary errors found, fixed, joined, given a cue
   sheet and split by it again;
 - Shorten files with appended and separate seek tables, converted to FLAC;
@@ -167,6 +171,10 @@ TAPERTOOLS_REQUIRE_REFERENCE_TOOLS=1 cargo test -p taper-cli --test reference
 through its accessibility tree the way a person clicks (egui_kittest), and
 renders its frames with wgpu. It checks that:
 
+- every control a person can use has a name a screen reader can read
+  (egui_kittest's accessibility check, run each time the app settles and
+  before every screenshot);
+- Cmd+1 to Cmd+6 open the tabs and Tab moves the keyboard focus;
 - every tab opens and draws, and looks as it did (screenshots in
   `crates/taper-gui/tests/snapshots/`);
 - every section of the Tools tab opens;
@@ -208,13 +216,18 @@ Most of the guide's own pictures (`docs/src/images/`) are made by hand
 (see the guide's [contributing page](docs/src/contributing.md#screenshots)):
 these tests show when the app changed, which is the reminder to update
 them. The Show info, Render, Editor, retro theme, Upload (archive.org),
-progress window, checksum check and shntool len pictures come from ignored tests,
+progress window, checksum check, shntool len, Files tab, light theme and
+focus ring pictures come from ignored tests,
 `docs_show_info_pictures`, `docs_editor_pictures`, `docs_theme_pictures`,
 `docs_upload_pictures`, `docs_upload_photos_picture`,
-`docs_progress_picture`, `docs_verify_picture` and `docs_shntool_picture`,
-run by hand. `video_overview_frames`, also ignored, saves the frames of the
-overview demo video; `docs/video/make_video.py` runs it (see
-[docs/video/README.md](docs/video/README.md)).
+`docs_progress_picture`, `docs_verify_picture`, `docs_shntool_picture` and
+`docs_accessibility_pictures`, run by hand. `video_overview_frames`, also ignored, saves
+the frames of the overview demo video; `docs/video/make_video.py` runs it
+(see [docs/video/README.md](docs/video/README.md)).
+
+The theme's unit tests (`theme.rs`) measure the contrast of every text and
+control colour in Light and Dark against WCAG 2.2 AA (4.5:1 for text, 3:1
+for control edges and the focus ring).
 
 ### Disc image {#disc-image}
 

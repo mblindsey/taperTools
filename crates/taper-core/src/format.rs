@@ -124,6 +124,9 @@ pub enum OutputFormat {
     Au,
     /// Apple's Core Audio Format (`.caf`), written as PCM.
     Caf,
+    /// AAC-LC in an MPEG-4 file (`.m4a`), made by the system's own encoder
+    /// on Mac and Windows (see [`crate::aac`]).
+    Aac,
 }
 
 impl OutputFormat {
@@ -144,6 +147,7 @@ impl OutputFormat {
             OutputFormat::W64 => "w64",
             OutputFormat::Au => "au",
             OutputFormat::Caf => "caf",
+            OutputFormat::Aac => "m4a",
         }
     }
 
@@ -165,6 +169,7 @@ impl OutputFormat {
             OutputFormat::W64 => "W64",
             OutputFormat::Au => "AU",
             OutputFormat::Caf => "CAF",
+            OutputFormat::Aac => "AAC",
         }
     }
 
@@ -182,13 +187,14 @@ impl OutputFormat {
                 | OutputFormat::Mp3
                 | OutputFormat::Ogg
                 | OutputFormat::Opus
+                | OutputFormat::Aac
         )
     }
 
-    /// True for formats that throw information away (MP3, Vorbis, Opus): these
-    /// never get checksums or "lossless" claims.
+    /// True for formats that throw information away (MP3, Vorbis, Opus, AAC):
+    /// these never get checksums or "lossless" claims.
     pub fn is_lossy(&self) -> bool {
-        matches!(self, OutputFormat::Mp3 | OutputFormat::Ogg | OutputFormat::Opus)
+        matches!(self, OutputFormat::Mp3 | OutputFormat::Ogg | OutputFormat::Opus | OutputFormat::Aac)
     }
 
     /// The sample formats Render offers for this format, as (bits, float),
@@ -207,14 +213,24 @@ impl OutputFormat {
             OutputFormat::Ape | OutputFormat::Tta => &[(16, false), (24, false)],
             // Shorten also holds 8-bit, which Render doesn't offer.
             OutputFormat::Shn => &[(16, false)],
-            OutputFormat::Mp3 | OutputFormat::Ogg | OutputFormat::Opus => &[],
+            OutputFormat::Mp3 | OutputFormat::Ogg | OutputFormat::Opus | OutputFormat::Aac => &[],
         }
     }
 
     /// Whether the sample rate can be chosen: not for Opus, which always
-    /// encodes at 48 kHz (any other rate would be resampled twice).
+    /// encodes at 48 kHz, or AAC, at 44.1 or 48 kHz (any other rate would be
+    /// resampled twice).
     pub fn has_rate_choice(&self) -> bool {
-        *self != OutputFormat::Opus
+        !matches!(self, OutputFormat::Opus | OutputFormat::Aac)
+    }
+
+    /// Why this format can't be written on this system, or `None` where it
+    /// can: AAC needs the system's encoder (Mac and Windows).
+    pub fn unavailable(&self) -> Option<&'static str> {
+        match self {
+            OutputFormat::Aac => crate::aac::unavailable(),
+            _ => None,
+        }
     }
 
     /// Whether TaperTools writes tags in this format: all but SHN, TTA,
@@ -239,6 +255,7 @@ impl FromStr for OutputFormat {
             "shn" | "shorten" => Ok(OutputFormat::Shn),
             "tta" => Ok(OutputFormat::Tta),
             "alac" | "m4a" => Ok(OutputFormat::Alac),
+            "aac" => Ok(OutputFormat::Aac),
             "mp3" => Ok(OutputFormat::Mp3),
             "ogg" | "vorbis" => Ok(OutputFormat::Ogg),
             "opus" => Ok(OutputFormat::Opus),
@@ -246,7 +263,7 @@ impl FromStr for OutputFormat {
             "au" | "snd" => Ok(OutputFormat::Au),
             "caf" => Ok(OutputFormat::Caf),
             other => Err(format!(
-                "unknown output format '{other}' (use wav, aiff, w64, caf, au, flac, wv, ape, shn, tta, alac, mp3, ogg or opus)"
+                "unknown output format '{other}' (use wav, aiff, w64, caf, au, flac, wv, ape, shn, tta, alac, mp3, aac, ogg or opus)"
             )),
         }
     }

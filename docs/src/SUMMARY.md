@@ -29,7 +29,9 @@
 
 - [Glossary](glossary.md)
 - [Recorders and split files](recorders.md)
+- [Settings](settings.md)
 - [Keyboard shortcuts](keyboard.md)
+- [Accessibility](accessibility.md)
 - [About, license and privacy](licenses.md)
   - [How the VST2 support was written](vst2-provenance.md)
 - [Editing this guide and the tooltips](contributing.md)

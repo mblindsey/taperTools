@@ -17,6 +17,7 @@ pub(crate) struct RenderState {
     pub mp3: String,
     pub vorbis_q: f32,
     pub opus_kbps: u32,
+    pub aac_kbps: u32,
     /// "same", "16", "24", "32" or "32f".
     pub bits: String,
     /// Empty for the recording's own rate.
@@ -208,21 +209,32 @@ impl App {
             help::section(ui, "File format", "render.format");
             let r = &mut self.render;
             egui::Grid::new("render-format").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
-                ui.label("Format").help("render.format");
+                let l = ui.label("Format").help("render.format");
                 egui::ComboBox::from_id_salt("render-fmt")
                     .selected_text(r.format.label())
                     .show_ui(ui, |ui| {
                         for f in FORMATS {
-                            ui.selectable_value(&mut r.format, f, f.label());
+                            match f.unavailable() {
+                                None => {
+                                    ui.selectable_value(&mut r.format, f, f.label());
+                                }
+                                Some(why) => {
+                                    ui.add_enabled(false, egui::Button::selectable(r.format == f, f.label()))
+                                        .on_disabled_hover_text(why);
+                                }
+                            }
                         }
                     })
                     .response
+                    .labelled_by(l.id)
                     .help("render.format");
                 ui.end_row();
                 match r.format {
                     OutputFormat::Flac => {
-                        ui.label("FLAC level").help("convert.flac_level");
-                        ui.add(egui::Slider::new(&mut r.flac_level, 0..=8)).help("convert.flac_level");
+                        let l = ui.label("FLAC level").help("convert.flac_level");
+                        ui.add(egui::Slider::new(&mut r.flac_level, 0..=8))
+                            .labelled_by(l.id)
+                            .help("convert.flac_level");
                         ui.end_row();
                     }
                     OutputFormat::Mp3 => {
@@ -231,13 +243,20 @@ impl App {
                         ui.end_row();
                     }
                     OutputFormat::Ogg => {
-                        ui.label("Vorbis quality").help("convert.vorbis");
-                        ui.add(egui::Slider::new(&mut r.vorbis_q, -1.0..=10.0).step_by(0.5)).help("convert.vorbis");
+                        let l = ui.label("Vorbis quality").help("convert.vorbis");
+                        ui.add(egui::Slider::new(&mut r.vorbis_q, -1.0..=10.0).step_by(0.5))
+                            .labelled_by(l.id)
+                            .help("convert.vorbis");
                         ui.end_row();
                     }
                     OutputFormat::Opus => {
-                        ui.label("Opus kbps").help("convert.opus");
-                        ui.add(egui::Slider::new(&mut r.opus_kbps, 32..=510)).help("convert.opus");
+                        let l = ui.label("Opus kbps").help("convert.opus");
+                        ui.add(egui::Slider::new(&mut r.opus_kbps, 32..=510)).labelled_by(l.id).help("convert.opus");
+                        ui.end_row();
+                    }
+                    OutputFormat::Aac => {
+                        ui.label("AAC kbps").help("convert.aac");
+                        aac_combo(ui, "render-aac", &mut r.aac_kbps);
                         ui.end_row();
                     }
                     _ => {}
@@ -250,7 +269,7 @@ impl App {
                 // or dither, and Opus always runs at 48 kHz.
                 let depths = r.format.bit_depths();
                 if !depths.is_empty() {
-                    ui.label("Bit depth").help("render.bits");
+                    let l = ui.label("Bit depth").help("render.bits");
                     egui::ComboBox::from_id_salt("render-bits")
                         .selected_text(bits_label(&r.bits))
                         .show_ui(ui, |ui| {
@@ -260,16 +279,16 @@ impl App {
                             }
                         })
                         .response
-                        .help("render.bits");
+                        .labelled_by(l.id).help("render.bits");
                     ui.end_row();
                 }
                 if r.format.has_rate_choice() {
-                    ui.label("Sample rate").help("render.rate");
-                    rate_combo(ui, "render-rate", &mut r.rate, true).help("render.rate");
+                    let l = ui.label("Sample rate").help("render.rate");
+                    rate_combo(ui, "render-rate", &mut r.rate, true).labelled_by(l.id).help("render.rate");
                     ui.end_row();
                 }
                 if !depths.is_empty() {
-                    ui.label("Dither").help("render.dither");
+                    let l = ui.label("Dither").help("render.dither");
                     egui::ComboBox::from_id_salt("render-dither")
                         .selected_text(r.dither.name())
                         .show_ui(ui, |ui| {
@@ -278,7 +297,7 @@ impl App {
                             }
                         })
                         .response
-                        .help("render.dither");
+                        .labelled_by(l.id).help("render.dither");
                     ui.end_row();
                 }
             });
@@ -329,9 +348,10 @@ impl App {
                         }
                     });
                     ui.end_row();
-                    ui.label("Folder name").help("render.folder_names");
+                    let l = ui.label("Folder name").help("render.folder_names");
                     ui.horizontal(|ui| {
                         ui.add(egui::TextEdit::singleline(&mut r.naming.folder_names).desired_width(220.0))
+                            .labelled_by(l.id)
                             .help("render.folder_names");
                         egui::ComboBox::from_id_salt("render-folder-preset")
                             .selected_text("Presets")
@@ -348,13 +368,15 @@ impl App {
                                 }
                             })
                             .response
+                            .accessible_name("Folder name presets")
                             .help("render.folder_names");
                     });
                     ui.end_row();
                 }
-                ui.label("File names").help("render.file_names");
+                let l = ui.label("File names").help("render.file_names");
                 ui.horizontal(|ui| {
                     ui.add(egui::TextEdit::singleline(&mut r.naming.file_names).desired_width(220.0))
+                        .labelled_by(l.id)
                         .help("render.file_names");
                     if ui.button("Standard").help("render.file_names").clicked() {
                         r.naming.file_names = naming::DEFAULT_FILE_NAMES.into();
@@ -548,6 +570,9 @@ impl App {
 
     /// Why Render can't run now, if it can't.
     pub(crate) fn render_problem(&self) -> Option<String> {
+        if let Some(why) = self.render.format.unavailable() {
+            return Some(format!("{why}."));
+        }
         if let Err(e) = self.process_options() {
             return Some(format!("Editor: {e}"));
         }
@@ -690,6 +715,20 @@ impl App {
 }
 
 /// The MP3 mode picker, shared with Tools' Convert.
+/// The AAC bit rates this system's encoder offers (see `taper_core::aac`).
+pub(crate) fn aac_combo(ui: &mut egui::Ui, id: &str, v: &mut u32) {
+    *v = taper_core::aac::bit_rate(*v);
+    egui::ComboBox::from_id_salt(id)
+        .selected_text(format!("{v} kbps"))
+        .show_ui(ui, |ui| {
+            for &k in taper_core::aac::BIT_RATES {
+                ui.selectable_value(v, k, format!("{k} kbps"));
+            }
+        })
+        .response
+        .help("convert.aac");
+}
+
 pub(crate) fn mp3_combo(ui: &mut egui::Ui, id: &str, v: &mut String) {
     egui::ComboBox::from_id_salt(id)
         .selected_text(v.clone())
@@ -699,6 +738,7 @@ pub(crate) fn mp3_combo(ui: &mut egui::Ui, id: &str, v: &mut String) {
             }
         })
         .response
+        .accessible_name("MP3 mode")
         .help("convert.mp3");
 }
 

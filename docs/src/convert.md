@@ -5,7 +5,7 @@ files in another format: a standalone job, separate from rendering a show.
 The usual jobs:
 
 - **WAV to FLAC** for trading and archiving.
-- **FLAC to MP3** (or Ogg or Opus) for listening on a phone or in the car.
+- **FLAC to MP3** (or AAC, Ogg or Opus) for listening on a phone or in the car.
 
 Lossless files (WAV, AIFF, Wave64, CAF, AU, FLAC, WavPack, APE, SHN, TTA
 and Apple Lossless in `.m4a`) convert to any format. DSD and lossy files
@@ -19,7 +19,7 @@ files are left as they are.
 
 | From | Converts to | Can be edited? |
 | --- | --- | --- |
-| **Lossless**: WAV (BWF, RF64), AIFF/AIFF-C, FLAC, ALAC, Wave64, CAF, AU/SND, SHN, WavPack, APE, TTA | Any format: any lossless format, or MP3, Ogg Vorbis or Opus | Yes |
+| **Lossless**: WAV (BWF, RF64), AIFF/AIFF-C, FLAC, ALAC, Wave64, CAF, AU/SND, SHN, WavPack, APE, TTA | Any format: any lossless format, or MP3, AAC (Mac and Windows), Ogg Vorbis or Opus | Yes |
 | **DSD**: DSF, DSDIFF (`.dff`), WSD | Lossless PCM only (24-bit, see [DSD](#dsd)) | No: convert it first |
 | **Lossy**: MP3, AAC (`.m4a`, `.aac`), Ogg Vorbis, Opus | Another lossy format, or a WAV for listening only | No, never |
 
@@ -68,6 +68,7 @@ it.
 | --- | --- |
 | MP3 | Plays everywhere. |
 | Ogg Vorbis | Open format, a little better than MP3 at the same size. |
+| AAC | What Apple Music, iPhones and most phones and cars play best, in an `.m4a` file. **Mac and Windows only** (greyed out elsewhere, with the reason): it's made by the computer's own AAC encoder, Core Audio on a Mac and Media Foundation on Windows, so TaperTools ships none. |
 | Opus | The most efficient: sounds good at the smallest sizes. |
 
 ## DSD {#dsd}
@@ -130,6 +131,16 @@ From -1 (smallest) to 10 (best). 5 or 6 sounds transparent to most people.
 
 In kilobits per second. 128 to 160 kbps is very good for music. Opus sounds
 good at lower bit rates than MP3.
+
+## AAC bit rate {#aac-bit-rate}
+
+96, 128, 160 or 192 kbps, and 256 kbps on a Mac (Windows' encoder stops
+at 192). 192 kbps is very good for music and the default; 256 kbps is what
+Apple sells music at. AAC is encoded at 44.1 kHz (from 88.2 or 176.4 kHz
+recordings) or 48 kHz (from everything else), in mono or stereo; the
+encoder's start-up delay is recorded in the file, so players and TaperTools
+line it up with the original. On the command line: `taper convert -f aac
+--aac-kbps 256`.
 
 ## SHN seek tables {#shn-seek-tables}
 

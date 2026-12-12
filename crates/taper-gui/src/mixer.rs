@@ -97,6 +97,7 @@ pub fn db_text(db: f64) -> String {
 /// A small lit button: dark when off, filled with `color` when on.
 pub fn lit_button(ui: &mut egui::Ui, on: bool, text: &str, color: Color32, size: Vec2) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::accesskit::Role::Button, ui.is_enabled(), text));
     if ui.is_rect_visible(rect) {
         let hover = resp.hovered();
         let fill = match (on, hover) {
@@ -139,6 +140,10 @@ pub fn power_toggle(ui: &mut egui::Ui, on: &mut bool, size: Vec2) -> egui::Respo
         *on = !*on;
         resp.mark_changed();
     }
+    let lit = *on;
+    resp.widget_info(|| {
+        egui::WidgetInfo::selected(egui::accesskit::Role::CheckBox, ui.is_enabled(), lit, "Plugins on")
+    });
     if ui.is_rect_visible(rect) {
         let p = ui.painter();
         let fill = if resp.hovered() { desk().gray(66) } else { desk().gray(52) };
@@ -345,11 +350,12 @@ fn fx_buttons(ui: &mut egui::Ui, t: &mut Track, look: &mut TrackLook, act: &mut 
 
 /// Mute, solo and polarity.
 fn msp_buttons(ui: &mut egui::Ui, t: &mut Track, act: &mut StripAction, size: Vec2) {
-    let r = lit_toggle(ui, &mut t.mute, "M", MUTE_ON, size).help("process.mute");
+    let r = lit_toggle(ui, &mut t.mute, "M", MUTE_ON, size).accessible_name("Mute").help("process.mute");
     act.take(&r);
-    let r = lit_toggle(ui, &mut t.solo, "S", SOLO_ON, size).help("process.solo");
+    let r = lit_toggle(ui, &mut t.solo, "S", SOLO_ON, size).accessible_name("Solo").help("process.solo");
     act.take(&r);
-    let r = lit_toggle(ui, &mut t.invert, "Ø", INVERT_ON, size).help("process.invert");
+    let r =
+        lit_toggle(ui, &mut t.invert, "Ø", INVERT_ON, size).accessible_name("Invert polarity").help("process.invert");
     act.take(&r);
 }
 
@@ -439,6 +445,7 @@ pub fn lane_header(ui: &mut egui::Ui, rect: Rect, t: &mut Track, mut look: Track
                         .fixed_decimals(1)
                         .suffix(" dB"),
                 )
+                .accessible_name(format!("{} gain", look.name(t)))
                 .help("process.gain");
             act.take(&r);
             fx_buttons(ui, t, &mut look, &mut act, 34.0);
@@ -596,6 +603,7 @@ pub fn track_strip(
                 .speed(0.1)
                 .custom_formatter(|v, _| db_text(v)),
         )
+        .accessible_name(format!("{} gain", look.name(t)))
         .help("process.gain");
     act.take(&r);
     ui_foot.horizontal(|ui| {
@@ -658,6 +666,7 @@ pub fn master_strip(
                     .speed(0.1)
                     .custom_formatter(|v, _| format!("{v:+.1} dB")),
             )
+            .accessible_name("Master gain")
             .help("mixer.master_gain");
         act.take(&r);
     });

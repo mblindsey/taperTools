@@ -33,12 +33,36 @@ doc = "getting-started.md#getting-help"
 tip = "Light or dark, or one of five retro looks. Match system (the default) follows your computer's own light or dark setting, and switches when it does."
 doc = "getting-started.md#theme"
 
+[app.settings]
+tip = "Open Settings: text size, theme, reduce motion, and what new projects start with. Also Cmd+, (Ctrl+, off a Mac)."
+doc = "settings.md#settings"
+
+[settings.app]
+tip = "Your own preferences, for every project: text size, theme and motion."
+doc = "settings.md#app"
+
+[settings.text_size]
+tip = "Make all of TaperTools' text and controls bigger, from 100% to 200%. Cmd + and Cmd − do the same anywhere, and Cmd 0 sets it back (Ctrl off a Mac)."
+doc = "settings.md#text-size"
+
+[settings.reduce_motion]
+tip = "Menus and sections open and close at once, without sliding or fading."
+doc = "settings.md#app"
+
+[settings.new_projects]
+tip = "What the Render tab and the Files tab's Recording choice start with when TaperTools opens. A project you open keeps its own settings. TaperTools' own puts back the values it comes with."
+doc = "settings.md#new-projects"
+
+[settings.use_current]
+tip = "Make the Render tab's settings and the Files tab's Recording choice, as they are now, what every new project starts with."
+doc = "settings.md#new-projects"
+
 [app.keyboard]
 tip = "Open the list of keyboard shortcuts in the guide."
 doc = "keyboard.md#keyboard-shortcuts"
 
 [app.about]
-tip = "Which version of TaperTools this is, where its source code lives, its license and the third-party notices, and how it handles your privacy."
+tip = "Which version of TaperTools this is, where its source code lives, its license and the third-party notices, the people it thanks, and how it handles your privacy."
 doc = "licenses.md#about"
 
 [about.copy]
@@ -68,6 +92,10 @@ doc = "licenses.md#license"
 [about.notices]
 tip = "Show the notices of the libraries, fonts and services TaperTools uses. Every license text is in THIRD_PARTY_LICENSES.html and the licenses folder, online and in each release."
 doc = "licenses.md#license"
+
+[about.acknowledgements]
+tip = "The people TaperTools thanks for being part of the project."
+doc = "licenses.md#acknowledgements"
 
 [app.stop]
 tip = "Stop the job that is running. Files already finished are kept; the one in progress may be left incomplete."
@@ -568,9 +596,10 @@ doc = "editor.md#splitting"
 
 [convert.format]
 tip = """The kind of file to make. FLAC is the standard for trading: lossless (sounds identical to the original)
-and about half the size of WAV. W64, CAF and AU are uncompressed, for software that asks for them. MP3, Ogg
-and Opus are much smaller but lossy, for listening copies only. Greyed-out formats are ones the files can't
-become: lossy files never become lossless (except a WAV to listen to), and DSD only becomes lossless."""
+and about half the size of WAV. W64, CAF and AU are uncompressed, for software that asks for them. MP3, AAC,
+Ogg and Opus are much smaller but lossy, for listening copies only. Greyed-out formats are ones the files
+can't become: lossy files never become lossless (except a WAV to listen to), DSD only becomes lossless, and
+AAC is made only on Mac and Windows. Point at one to see why."""
 doc = "convert.md#output-format"
 
 [convert.dsd_rate]
@@ -596,6 +625,10 @@ doc = "convert.md#vorbis-quality"
 [convert.opus]
 tip = "Opus bit rate in kilobits per second. 128 to 160 kbps is very good for music; Opus sounds good at lower rates than MP3."
 doc = "convert.md#opus-bit-rate"
+
+[convert.aac]
+tip = "AAC bit rate. 192 kbps is very good for music; 256 kbps (Mac only) is what Apple sells music at. AAC is made by the system's own encoder, so it's offered on Mac and Windows only."
+doc = "convert.md#aac-bit-rate"
 
 [convert.ffp]
 tip = """Also write an .ffp file per folder: a FLAC fingerprint that lets anyone check the audio is unchanged,
@@ -959,7 +992,8 @@ doc = "render.md#pick-tracks"
 
 [render.format]
 tip = """The kind of file to make. FLAC is the standard for trading: lossless (sounds identical to the original)
-and about half the size of WAV. MP3, Ogg and Opus are much smaller but lossy, for listening copies only."""
+and about half the size of WAV. MP3, AAC, Ogg and Opus are much smaller but lossy, for listening copies only.
+AAC is made by the computer's own encoder, so it's greyed out except on Mac and Windows."""
 doc = "render.md#format"
 
 [render.bits]

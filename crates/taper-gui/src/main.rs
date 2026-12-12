@@ -45,6 +45,7 @@ mod render_tab;
 mod rightclick;
 mod secrets;
 mod setlist_sources;
+mod settings;
 mod shntool;
 mod show;
 mod theme;
@@ -321,7 +322,26 @@ enum Tab {
     Tools,
 }
 
+/// The keys that go to each tab (with Cmd, or Ctrl off a Mac), in [`Tab::ALL`]'s order.
+const TAB_KEYS: [egui::Key; 6] =
+    [egui::Key::Num1, egui::Key::Num2, egui::Key::Num3, egui::Key::Num4, egui::Key::Num5, egui::Key::Num6];
+
 impl Tab {
+    /// The tabs, in the order the tab bar shows them.
+    const ALL: [Tab; 6] = [Tab::Files, Tab::Show, Tab::Editor, Tab::Render, Tab::Upload, Tab::Tools];
+
+    /// The tab's name in the tab bar.
+    fn name(self) -> &'static str {
+        match self {
+            Tab::Files => "Files",
+            Tab::Show => "Show info",
+            Tab::Editor => "Editor",
+            Tab::Render => "Render",
+            Tab::Upload => "Upload",
+            Tab::Tools => "Tools",
+        }
+    }
+
     /// The tab's entry in help/tooltips.toml.
     fn help_key(self) -> &'static str {
         match self {
@@ -392,6 +412,7 @@ struct ConvertState {
     mp3: String,
     vorbis_q: f32,
     opus_kbps: u32,
+    aac_kbps: u32,
     ffp: bool,
     md5: bool,
     overwrite: bool,
@@ -490,6 +511,8 @@ struct App {
     layout: panes::Layout,
     /// Light, dark or the system's setting (see [`theme`]).
     appearance: theme::Appearance,
+    /// The Settings window and what it keeps (text size, new projects).
+    settings: settings::Settings,
     /// The editor's own settings, such as Return on stop (see [`editor::Prefs`]).
     editor_prefs: editor::Prefs,
     /// Hides the mouse from egui while another app is in front, so no
@@ -536,6 +559,7 @@ impl App {
                 mp3: "V0".into(),
                 vorbis_q: 6.0,
                 opus_kbps: 160,
+                aac_kbps: taper_core::aac::DEFAULT_KBPS,
                 ffp: true,
                 md5: false,
                 overwrite: false,
@@ -593,14 +617,26 @@ impl App {
             open_section: None,
             layout: Default::default(),
             appearance: theme::Appearance::load(),
+            settings: settings::Settings::load(),
             editor_prefs: editor::Prefs::load(),
             background_pointer: Default::default(),
             about: Default::default(),
             divide: None,
             divided: None,
         };
-        app.apply_profile_layout();
+        // A new project starts from the Settings window's New projects
+        // values (the profile's names still win, as before).
+        app.start_new_project(app.settings.saved.new_project.clone());
         app
+    }
+
+    /// Render's settings and the Recording choice from the Settings
+    /// window's New projects values, then the profile's names and info
+    /// file style, as when it's picked by hand.
+    fn start_new_project(&mut self, new: settings::NewProject) {
+        self.render = new.render.into();
+        self.arrange = new.arrange;
+        self.apply_profile_layout();
     }
 
     fn add_paths(&mut self, paths: Vec<PathBuf>) {
@@ -826,6 +862,7 @@ impl eframe::App for App {
         self.poll_meta(&ctx);
         help::begin_frame(&ctx);
         self.appearance.apply(&ctx);
+        self.settings.apply(&ctx);
         let dropped: Vec<PathBuf> = ctx.input(|i| {
             i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| !p.as_os_str().is_empty()).collect()
         });
@@ -860,17 +897,18 @@ impl eframe::App for App {
             self.open_project(p, ui.ctx());
         }
 
+        // Cmd+1-6 (Ctrl+1-6 off a Mac) go to the tabs, in their order.
+        let picked = ctx.input_mut(|i| {
+            Tab::ALL.iter().zip(TAB_KEYS).find_map(|(&t, k)| i.consume_key(egui::Modifiers::COMMAND, k).then_some(t))
+        });
+        if let Some(t) = picked {
+            self.tab = t;
+        }
+
         egui::Panel::top("tabs").show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
-                for (t, name) in [
-                    (Tab::Files, "Files"),
-                    (Tab::Show, "Show info"),
-                    (Tab::Editor, "Editor"),
-                    (Tab::Render, "Render"),
-                    (Tab::Upload, "Upload"),
-                    (Tab::Tools, "Tools"),
-                ] {
-                    ui.selectable_value(&mut self.tab, t, name).help(t.help_key());
+                for t in Tab::ALL {
+                    ui.selectable_value(&mut self.tab, t, t.name()).help(t.help_key());
                 }
                 // The project buttons, Theme and Help sit at the right end.
                 // In a window too narrow for them beside the tabs they wrap
@@ -903,6 +941,15 @@ impl eframe::App for App {
                     .response
                     .help("app.help_menu");
                     self.appearance.button(ui).help("app.theme");
+                    let key = if cfg!(target_os = "macos") { "Cmd+," } else { "Ctrl+," };
+                    if ui
+                        .selectable_label(self.settings.open, "Settings")
+                        .on_hover_text(key)
+                        .help("app.settings")
+                        .clicked()
+                    {
+                        self.settings.open = !self.settings.open;
+                    }
                     ui.separator();
                     if ui.button("Save project as…").help("project.save_as").clicked() {
                         self.save_project_as();
@@ -970,9 +1017,15 @@ impl eframe::App for App {
             progress::window(&ctx, job);
         }
         about::window(&ctx, &mut self.about);
+        let current = || settings::NewProject {
+            render: taper_core::project::RenderSettings::from(&self.render),
+            arrange: self.arrange,
+        };
+        self.settings.window(&ctx, &mut self.appearance, current);
         self.layout.track_window(&ctx);
         self.layout.save_if_changed();
         help::end_frame(&ctx, self.tab.help_key());
+        theme::focus_ring(&ctx);
     }
 
     /// Quitting with plugins loaded: end the process here, once eframe has
@@ -1029,8 +1082,8 @@ fn rate_combo(ui: &mut egui::Ui, id: &str, v: &mut String, allow_same: bool) -> 
 
 /// A labelled one-line text box in a grid, with the tooltip `key` on both.
 fn field(ui: &mut egui::Ui, label: &str, key: &str, v: &mut String) {
-    ui.label(label).help(key);
-    ui.add(egui::TextEdit::singleline(v).desired_width(f32::INFINITY)).help(key);
+    let l = ui.label(label).help(key);
+    ui.add(egui::TextEdit::singleline(v).desired_width(f32::INFINITY)).labelled_by(l.id).help(key);
     ui.end_row();
 }
 
@@ -1178,7 +1231,10 @@ impl App {
                 for f in &mut self.files {
                     body.row(20.0, |mut row| {
                         row.col(|ui| {
-                            ui.checkbox(&mut f.selected, "").help("files.select");
+                            let name = f.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                            ui.checkbox(&mut f.selected, "")
+                                .accessible_name(format!("Select {name}"))
+                                .help("files.select");
                         });
                         row.col(|ui| {
                             ui.label(f.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
@@ -1273,6 +1329,7 @@ impl App {
         spec.write.lossy.mp3 = self.convert.mp3.parse::<Mp3Mode>().unwrap_or(Mp3Mode::Vbr(0));
         spec.write.lossy.vorbis_quality = self.convert.vorbis_q;
         spec.write.lossy.opus_kbps = self.convert.opus_kbps;
+        spec.write.lossy.aac_kbps = self.convert.aac_kbps;
         spec.source.dsd.rate = self.convert.dsd_rate;
         spec
     }
@@ -1284,6 +1341,9 @@ impl App {
         // Why Convert's files can't become a format, if they can't (the
         // rules in audio::Source::conversion_problem).
         let problem = |f: OutputFormat| -> Option<String> {
+            if let Some(why) = f.unavailable() {
+                return Some(why.into());
+            }
             if let Some(k) = &lossy {
                 if let Some(p) = audio::Source::Listening(k.clone()).conversion_problem(f) {
                     return Some(format!("{p}. Untick the lossy files to convert the others."));
@@ -1301,7 +1361,7 @@ impl App {
         let current_problem = problem(self.convert.format);
         let c = &mut self.convert;
         egui::Grid::new("convert").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
-            ui.label("Output format").help("convert.format");
+            let l = ui.label("Output format").help("convert.format");
             egui::ComboBox::from_id_salt("fmt")
                 .selected_text(c.format.label())
                 .show_ui(ui, |ui| {
@@ -1318,16 +1378,17 @@ impl App {
                     }
                 })
                 .response
+                .labelled_by(l.id)
                 .help("convert.format");
             ui.end_row();
             match c.format {
                 OutputFormat::Flac => {
-                    ui.label("FLAC level").help("convert.flac_level");
-                    ui.add(egui::Slider::new(&mut c.flac_level, 0..=8)).help("convert.flac_level");
+                    let l = ui.label("FLAC level").help("convert.flac_level");
+                    ui.add(egui::Slider::new(&mut c.flac_level, 0..=8)).labelled_by(l.id).help("convert.flac_level");
                     ui.end_row();
                 }
                 OutputFormat::Mp3 => {
-                    ui.label("MP3 mode").help("convert.mp3");
+                    let l = ui.label("MP3 mode").help("convert.mp3");
                     egui::ComboBox::from_id_salt("mp3")
                         .selected_text(c.mp3.clone())
                         .show_ui(ui, |ui| {
@@ -1336,23 +1397,31 @@ impl App {
                             }
                         })
                         .response
+                        .labelled_by(l.id)
                         .help("convert.mp3");
                     ui.end_row();
                 }
                 OutputFormat::Ogg => {
-                    ui.label("Vorbis quality").help("convert.vorbis");
-                    ui.add(egui::Slider::new(&mut c.vorbis_q, -1.0..=10.0).step_by(0.5)).help("convert.vorbis");
+                    let l = ui.label("Vorbis quality").help("convert.vorbis");
+                    ui.add(egui::Slider::new(&mut c.vorbis_q, -1.0..=10.0).step_by(0.5))
+                        .labelled_by(l.id)
+                        .help("convert.vorbis");
                     ui.end_row();
                 }
                 OutputFormat::Opus => {
-                    ui.label("Opus kbps").help("convert.opus");
-                    ui.add(egui::Slider::new(&mut c.opus_kbps, 32..=510)).help("convert.opus");
+                    let l = ui.label("Opus kbps").help("convert.opus");
+                    ui.add(egui::Slider::new(&mut c.opus_kbps, 32..=510)).labelled_by(l.id).help("convert.opus");
+                    ui.end_row();
+                }
+                OutputFormat::Aac => {
+                    ui.label("AAC kbps").help("convert.aac");
+                    render_tab::aac_combo(ui, "aac", &mut c.aac_kbps);
                     ui.end_row();
                 }
                 _ => {}
             }
             if dsd {
-                ui.label("DSD becomes").help("convert.dsd_rate");
+                let l = ui.label("DSD becomes").help("convert.dsd_rate");
                 let name = |r: Option<u32>| match r {
                     None => "24-bit PCM at the usual rate",
                     Some(88200) => "24-bit PCM, 88.2 kHz",
@@ -1366,6 +1435,7 @@ impl App {
                         }
                     })
                     .response
+                    .labelled_by(l.id)
                     .help("convert.dsd_rate");
                 ui.end_row();
             }
@@ -1674,7 +1744,7 @@ impl App {
         ui.label("Render writes the info file with the tracks. This makes one for a folder of tracks you already have, from the Show info tab's details.");
         pick_dir_button(ui, "Show folder:", "info.folder", &mut self.info.folder);
         ui.horizontal(|ui| {
-            ui.label("Profile:").help("info.profile");
+            let l = ui.label("Profile:").help("info.profile");
             let current = self.selected_profile.clone().unwrap_or_else(|| "(none)".into());
             let before = self.selected_profile.clone();
             egui::ComboBox::from_id_salt("infoprof")
@@ -1686,6 +1756,7 @@ impl App {
                     }
                 })
                 .response
+                .labelled_by(l.id)
                 .help("info.profile");
             // The same choice as on Show info, so it brings the same things.
             if self.selected_profile != before {
@@ -1840,6 +1911,7 @@ impl App {
                     .desired_width(f32::INFINITY)
                     .desired_rows(16),
             )
+            .accessible_name("Info file text")
             .help("info.text");
         });
     }
@@ -1941,12 +2013,13 @@ impl App {
             }
         });
         ui.horizontal(|ui| {
-            ui.label("Repair clicks at").help("tools.repair");
+            let l = ui.label("Repair clicks at").help("tools.repair");
             ui.add(
                 egui::TextEdit::singleline(&mut self.tools.repair_at)
                     .hint_text("1:23.450, 4:56.100+3")
                     .desired_width(200.0),
             )
+            .labelled_by(l.id)
             .help("tools.repair");
             let spots = self.tools.repair_at.clone();
             if ui
@@ -1988,9 +2061,9 @@ impl App {
         });
         ui.separator();
         ui.horizontal(|ui| {
-            ui.label("Resample to").help("tools.resample");
-            rate_combo(ui, "tools-rate", &mut self.tools.rate, false).help("tools.rate");
-            ui.label("at");
+            let l = ui.label("Resample to").help("tools.resample");
+            rate_combo(ui, "tools-rate", &mut self.tools.rate, false).labelled_by(l.id).help("tools.rate");
+            let l = ui.label("at");
             egui::ComboBox::from_id_salt("bits")
                 .selected_text(render_tab::bits_label(&self.tools.bits))
                 .show_ui(ui, |ui| {
@@ -1999,6 +2072,7 @@ impl App {
                     }
                 })
                 .response
+                .labelled_by(l.id)
                 .help("tools.bits");
             if ui
                 .add_enabled(!busy && !files.is_empty(), egui::Button::new("Resample"))
@@ -2020,8 +2094,9 @@ impl App {
         });
         ui.separator();
         ui.horizontal(|ui| {
-            ui.label("Rename pattern").help("tools.rename_pattern");
+            let l = ui.label("Rename pattern").help("tools.rename_pattern");
             ui.add(egui::TextEdit::singleline(&mut self.tools.rename_pattern).desired_width(240.0))
+                .labelled_by(l.id)
                 .help("tools.rename_pattern");
             if ui
                 .add_enabled(!busy && !self.files.is_empty(), egui::Button::new("Rename"))
@@ -2051,11 +2126,15 @@ impl App {
 
     fn torrent_section(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let busy = self.busy();
-        ui.horizontal(|ui| {
-            ui.label("Torrent trackers (one per line)").help("tools.trackers");
-            ui.checkbox(&mut self.tools.private, "private").help("tools.private");
-        });
+        let l = ui
+            .horizontal(|ui| {
+                let l = ui.label("Torrent trackers (one per line)").help("tools.trackers");
+                ui.checkbox(&mut self.tools.private, "private").help("tools.private");
+                l
+            })
+            .inner;
         ui.add(egui::TextEdit::multiline(&mut self.tools.trackers).desired_rows(2).desired_width(f32::INFINITY))
+            .labelled_by(l.id)
             .help("tools.trackers");
         if ui.add_enabled(!busy, egui::Button::new("Create torrent of a folder…")).help("tools.torrent").clicked() {
             if let Some(dir) = rfd::FileDialog::new().pick_folder() {

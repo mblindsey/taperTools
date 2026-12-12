@@ -11,6 +11,48 @@
   app, `python3 docs/video/make_video.py docs/video/overview.toml` makes it
   again. Nothing in it ships with TaperTools.
 
+## 0.1.19
+
+TaperTools converts more formats: DSD (DSF, DSDIFF, WSD) to PCM, Wave64,
+CAF and AU in and out, and MP3, AAC, Ogg Vorbis and Opus files to other
+lossy formats or listening WAVs, never to lossless. Convert and Render make
+AAC listening copies on Mac and Windows with the system's own encoder.
+Screen readers can use the app, every control is named, and Light and Dark
+meet WCAG AA contrast with a visible focus ring. The guide describes
+recorder file splits accurately, and the About window thanks the people who
+helped.
+
+### Settings window and text size
+- New **Settings** window (the button beside Theme, or Cmd+, / Ctrl+,).
+  **App**: text size, theme and Reduce motion. **New projects**: the
+  Render settings and Recording choice every new project starts with,
+  with "Use this project's settings" and "TaperTools' own". A project you
+  open still keeps its own.
+- Text size from 100% to 200% (WCAG 2.2's Resize Text), with Cmd/Ctrl +
+  and − in 10% steps and Cmd/Ctrl 0 to reset, anywhere in the app. The
+  size is remembered; egui's own unremembered zoom keys are off.
+- Reduce motion turns off the slide and fade of menus and sections.
+- New guide page, [Settings](docs/src/settings.md); Keyboard shortcuts,
+  Accessibility, Getting started and the screenshots show the new button.
+
+### Accessibility: screen readers, keyboard and contrast
+- Screen readers can now use TaperTools: the app describes its window
+  through the system's accessibility interface (AccessKit), for
+  VoiceOver, Narrator, NVDA and Orca. It was built without it before.
+- Every button, tick box, menu, slider and text box has a name a screen
+  reader reads out, usually the label beside it. About 60 that had none
+  now do, and the desktop app's tests fail on any control without one.
+- Light and Dark meet WCAG 2.2 AA contrast: hint and help text is
+  brighter (it was about 2.7 to 1, now at least 4.5 to 1), links are
+  darker in Light, and buttons, tick boxes and text boxes have an edge
+  that stands out from the window. A test measures every colour pair.
+- The control with the keyboard focus has a 2-pixel ring around it.
+- Cmd+1 to Cmd+6 (Ctrl off a Mac) go straight to each tab.
+- The Theme menu says the retro themes are for fun and not
+  contrast-checked.
+- New guide page, [Accessibility](docs/src/accessibility.md); the
+  screenshots are redone for the new colours.
+
 ### Recorder file splits described accurately
 - The Files tab, tooltips, user guide and README no longer say every
   recorder splits at 2 GB and carries on without losing audio. Recorders
@@ -25,16 +67,20 @@
   files, and what it doesn't handle (DAT, MiniDisc, Zaxcom MARF, audio
   interfaces) and why.
 
-## 0.1.18
+### Acknowledgements
+- Help › About TaperTools, the macOS About panel, the README and the guide
+  now thank the people who are part of the project, starting with Brian
+  Price (aka phanophish). They all come from one list,
+  `ACKNOWLEDGEMENTS.md`, which says how to add someone.
 
-TaperTools now hosts VST2 effect plugins, written without Steinberg's SDK
-or any other project's code, and finds plugins in folders you add, with a
-search box and grouping in the plugin list. The Editor sets up tracks per
-source (shared FX groups, stereo join and split, mono), cuts out set breaks
-and splits an all-day recording into a show for each band, and zooms and
-moves around without a mouse wheel. Setlist lookup asks every site in one
-search and reads pasted setlists, and the etree tracker opens in your
-browser. Render no longer reports a finished render as an error.
+### AAC listening copies on Mac and Windows
+- Convert and Render can make **AAC** (`.m4a`) files, the format Apple
+  Music, iPhones and most cars play best, at 96 to 192 kbps (256 on a
+  Mac): `taper convert -f aac --aac-kbps 192`. Tags and album art are
+  written, as for ALAC.
+- AAC is encoded by the computer's own encoder (Core Audio on a Mac,
+  Media Foundation on Windows), so TaperTools ships none; on Linux AAC is
+  greyed out with the reason.
 
 ### MP3, AAC, Ogg and Opus convert, along set paths
 - MP3, AAC (`.m4a` and `.aac`), Ogg Vorbis and Opus files can now be
@@ -79,6 +125,17 @@ browser. Render no longer reports a finished render as an error.
   out, as for SHN and TTA.
 - Upload names them (and DSD) as formats neither the Live Music Archive nor
   the Taper's Section takes, and asks for FLAC, as it does for ALAC.
+
+## 0.1.18
+
+TaperTools now hosts VST2 effect plugins, written without Steinberg's SDK
+or any other project's code, and finds plugins in folders you add, with a
+search box and grouping in the plugin list. The Editor sets up tracks per
+source (shared FX groups, stereo join and split, mono), cuts out set breaks
+and splits an all-day recording into a show for each band, and zooms and
+moves around without a mouse wheel. Setlist lookup asks every site in one
+search and reads pasted setlists, and the etree tracker opens in your
+browser. Render no longer reports a finished render as an error.
 
 ### Editor: zoom and move around with or without a mouse wheel
 - **Right-drag or middle-drag** the waveform to slide the view earlier or

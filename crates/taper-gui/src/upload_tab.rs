@@ -550,11 +550,14 @@ impl App {
 
         help::section(ui, "Your archive.org keys", "upload.keys");
         egui::Grid::new("lma-keys").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
-            ui.label("Access key").help("upload.keys");
-            ui.add(egui::TextEdit::singleline(&mut self.upload.keys.access).desired_width(220.0)).help("upload.keys");
+            let l = ui.label("Access key").help("upload.keys");
+            ui.add(egui::TextEdit::singleline(&mut self.upload.keys.access).desired_width(220.0))
+                .labelled_by(l.id)
+                .help("upload.keys");
             ui.end_row();
-            ui.label("Secret key").help("upload.keys");
+            let l = ui.label("Secret key").help("upload.keys");
             ui.add(egui::TextEdit::singleline(&mut self.upload.keys.secret).password(true).desired_width(220.0))
+                .labelled_by(l.id)
                 .help("upload.keys");
             ui.end_row();
         });
@@ -614,8 +617,10 @@ impl App {
                     ui.monospace(&self.upload.collection).help("upload.collection");
                 }
             }
-            ui.label("Abbreviation").help("upload.abbr");
-            ui.add(egui::TextEdit::singleline(&mut self.upload.abbr).desired_width(60.0)).help("upload.abbr");
+            let l = ui.label("Abbreviation").help("upload.abbr");
+            ui.add(egui::TextEdit::singleline(&mut self.upload.abbr).desired_width(60.0))
+                .labelled_by(l.id)
+                .help("upload.abbr");
         });
         if self.show.artist.trim().is_empty() {
             ui.weak("Fill in the artist on Show info first.");
@@ -630,12 +635,13 @@ impl App {
         }
         if ts {
             ui.horizontal(|ui| {
-                ui.label("Band's taping policy").help("upload.policy_url");
+                let l = ui.label("Band's taping policy").help("upload.policy_url");
                 ui.add(
                     egui::TextEdit::singleline(&mut self.upload.policy_url)
                         .hint_text("link to where the band allows taping and sharing")
                         .desired_width(360.0),
                 )
+                .labelled_by(l.id)
                 .help("upload.policy_url");
             });
         } else {
@@ -651,9 +657,10 @@ impl App {
             self.upload.identifier = suggested.clone();
         }
         ui.horizontal(|ui| {
-            ui.label("Identifier").help("upload.identifier");
+            let l = ui.label("Identifier").help("upload.identifier");
             if ui
                 .add(egui::TextEdit::singleline(&mut self.upload.identifier).desired_width(320.0))
+                .labelled_by(l.id)
                 .help("upload.identifier")
                 .changed()
             {
@@ -665,13 +672,14 @@ impl App {
             }
         });
         ui.horizontal(|ui| {
-            ui.label("More subjects").help("upload.subjects");
+            let l = ui.label("More subjects").help("upload.subjects");
             if ui
                 .add(
                     egui::TextEdit::singleline(&mut self.store.upload_subjects)
                         .hint_text("tags, separated by semicolons: Team Kansasouri; bluegrass")
                         .desired_width(360.0),
                 )
+                .labelled_by(l.id)
                 .help("upload.subjects")
                 .lost_focus()
             {
@@ -1314,11 +1322,15 @@ impl App {
 
     fn upload_torrent_section(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         ui.label("Makes a .torrent of the show folder, saved next to it, for trackers such as etree's.");
-        ui.horizontal(|ui| {
-            ui.label("Trackers (one per line)").help("tools.trackers");
-            ui.checkbox(&mut self.tools.private, "private").help("tools.private");
-        });
+        let l = ui
+            .horizontal(|ui| {
+                let l = ui.label("Trackers (one per line)").help("tools.trackers");
+                ui.checkbox(&mut self.tools.private, "private").help("tools.private");
+                l
+            })
+            .inner;
         ui.add(egui::TextEdit::multiline(&mut self.tools.trackers).desired_rows(2).desired_width(f32::INFINITY))
+            .labelled_by(l.id)
             .help("tools.trackers");
         let folder = self.upload_folder();
         if ui
