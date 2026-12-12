@@ -28,6 +28,17 @@
   Upload's [Send to](docs/src/upload.md#send-to); every screenshot is redone,
   and five that were made by hand are now made by the app's tests.
 
+## 0.1.19
+
+TaperTools converts more formats: DSD (DSF, DSDIFF, WSD) to PCM, Wave64,
+CAF and AU in and out, and MP3, AAC, Ogg Vorbis and Opus files to other
+lossy formats or listening WAVs, never to lossless. Convert and Render make
+AAC listening copies on Mac and Windows with the system's own encoder.
+Screen readers can use the app, every control is named, and Light and Dark
+meet WCAG AA contrast with a visible focus ring. The guide describes
+recorder file splits accurately, and the About window thanks the people who
+helped.
+
 ### Settings window and text size
 - New **Settings** window (the button beside Theme, or Cmd+, / Ctrl+,).
   **App**: text size, theme and Reduce motion. **New projects**: the
@@ -78,17 +89,6 @@
   now thank the people who are part of the project, starting with Brian
   Price (aka phanophish). They all come from one list,
   `ACKNOWLEDGEMENTS.md`, which says how to add someone.
-
-## 0.1.18
-
-TaperTools now hosts VST2 effect plugins, written without Steinberg's SDK
-or any other project's code, and finds plugins in folders you add, with a
-search box and grouping in the plugin list. The Editor sets up tracks per
-source (shared FX groups, stereo join and split, mono), cuts out set breaks
-and splits an all-day recording into a show for each band, and zooms and
-moves around without a mouse wheel. Setlist lookup asks every site in one
-search and reads pasted setlists, and the etree tracker opens in your
-browser. Render no longer reports a finished render as an error.
 
 ### AAC listening copies on Mac and Windows
 - Convert and Render can make **AAC** (`.m4a`) files, the format Apple
@@ -142,6 +142,17 @@ browser. Render no longer reports a finished render as an error.
   out, as for SHN and TTA.
 - Upload names them (and DSD) as formats neither the Live Music Archive nor
   the Taper's Section takes, and asks for FLAC, as it does for ALAC.
+
+## 0.1.18
+
+TaperTools now hosts VST2 effect plugins, written without Steinberg's SDK
+or any other project's code, and finds plugins in folders you add, with a
+search box and grouping in the plugin list. The Editor sets up tracks per
+source (shared FX groups, stereo join and split, mono), cuts out set breaks
+and splits an all-day recording into a show for each band, and zooms and
+moves around without a mouse wheel. Setlist lookup asks every site in one
+search and reads pasted setlists, and the etree tracker opens in your
+browser. Render no longer reports a finished render as an error.
 
 ### Editor: zoom and move around with or without a mouse wheel
 - **Right-drag or middle-drag** the waveform to slide the view earlier or
