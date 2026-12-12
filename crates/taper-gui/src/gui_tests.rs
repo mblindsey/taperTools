@@ -646,6 +646,36 @@ fn docs_verify_picture() {
     crop.save(images.join("tools-verify-checksums.png")).unwrap();
 }
 
+/// Makes the picture of Tools › shntool functions running len by disc
+/// (`docs/src/images/tools-shntool-len-by-disc.png`, in the guide and the
+/// README): a two-disc show, a subtotal per disc and the total in the log.
+/// Run by hand on Linux, then look at it:
+/// `cargo test -p taper-gui docs_shntool_picture -- --ignored`.
+#[test]
+#[ignore]
+fn docs_shntool_picture() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut wavs = Vec::new();
+    for (i, (disc, track, secs)) in [(1, 1, 94), (1, 2, 109), (2, 1, 101), (2, 2, 116)].into_iter().enumerate() {
+        let wav = dir.path().join(format!("eb1987-11-20d{disc}t0{track}.wav"));
+        cd_wav(&wav, 44100 * secs, i as u32 + 1);
+        wavs.push(wav);
+    }
+    let mut h = app();
+    add_files(&mut h, &wavs);
+    click(&mut h, "Tools");
+    click(&mut h, "shntool functions (len, info, join, split, cmp, cue, trim, pad, strip)");
+    click(&mut h, "len by disc");
+    click(&mut h, "Run len");
+    finish_job(&mut h);
+    // Move the pointer out of the window, so the picture has none.
+    h.hover_at(egui::pos2(-50.0, -50.0));
+    h.run();
+    let img = h.render().unwrap();
+    let images = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/src/images");
+    img.save(images.join("tools-shntool-len-by-disc.png")).unwrap();
+}
+
 /// Tools › Burn a CD: the Files tab's files burned through the demo burner
 /// (a folder standing in for the disc), checked by reading them back.
 #[test]
