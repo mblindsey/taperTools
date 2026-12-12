@@ -1,6 +1,7 @@
 //! The About window: which version and build this is, where the source code
 //! lives, the copyright and license notices the GPL asks an interactive
-//! program to show, and plain-language privacy and warranty notes.
+//! program to show, the people the project thanks, and plain-language
+//! privacy and warranty notes.
 //!
 //! It opens from Help › About TaperTools on every platform. On macOS the
 //! app menu's own "About TaperTools" shows the system's About panel instead,
@@ -18,6 +19,10 @@ pub const COPYRIGHT: &str = "Copyright © 2026 Michael B Lindsey";
 pub const SLOGAN: &str = "TEAM KANSASOURI - ARCHIVING SINCE 1997";
 const LICENSE: &str = include_str!("../../../LICENSE");
 const NOTICES: &str = include_str!("../../../THIRD_PARTY_NOTICES.md");
+/// The people the project thanks. `ACKNOWLEDGEMENTS.md` is the one list:
+/// this window reads it, the guide includes it, and a test checks that the
+/// README and the macOS About panel say the same.
+const ACKNOWLEDGEMENTS_MD: &str = include_str!("../../../ACKNOWLEDGEMENTS.md");
 const REPO: &str = env!("CARGO_PKG_REPOSITORY");
 
 /// The app icon, a DAT cassette (made by `ci/icons/make_icons.py`).
@@ -182,6 +187,19 @@ What you share is up to you: follow the band's taping and trading policy, and th
 the sites you upload to, such as archive.org's terms of use and the Live Music Archive's \
 rules.";
 
+/// The entries of `ACKNOWLEDGEMENTS.md`'s list, in order: each `- ` line
+/// between its `ANCHOR: list` and `ANCHOR_END: list` comments.
+pub fn acknowledgements() -> Vec<&'static str> {
+    ACKNOWLEDGEMENTS_MD
+        .lines()
+        .skip_while(|l| !l.contains("ANCHOR: list"))
+        .take_while(|l| !l.contains("ANCHOR_END: list"))
+        .filter_map(|l| l.trim().strip_prefix("- "))
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect()
+}
+
 /// Draws the About window while it's open.
 pub fn window(ctx: &egui::Context, state: &mut AboutState) {
     if !state.open {
@@ -256,6 +274,14 @@ fn contents(ui: &mut egui::Ui, state: &mut AboutState) {
         egui::ScrollArea::vertical().max_height(240.0).auto_shrink([false, true]).show(ui, |ui| {
             ui.label(egui::RichText::new(text).monospace().size(11.0));
         });
+    }
+    let thanks = acknowledgements();
+    if !thanks.is_empty() {
+        ui.separator();
+        ui.label(egui::RichText::new("Acknowledgements").strong()).help("about.acknowledgements");
+        for name in thanks {
+            ui.label(name);
+        }
     }
     ui.separator();
     egui::CollapsingHeader::new("Privacy").id_salt("about-privacy").show(ui, |ui| {
@@ -335,5 +361,22 @@ mod tests {
             let text = std::fs::read_to_string(root.join(f)).unwrap();
             assert!(text.contains(SLOGAN), "{f} doesn't say {SLOGAN:?}");
         }
+    }
+
+    /// `ACKNOWLEDGEMENTS.md` is the one list. The README and the macOS About
+    /// panel can't read it, so they carry copies: each must name everyone.
+    #[test]
+    fn acknowledgements_match_the_readme_and_mac_bundle() {
+        let thanks = acknowledgements();
+        assert!(thanks.contains(&"Brian Price brian@liverecording.org (aka phanophish)"), "{thanks:?}");
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        for f in ["README.md", "ci/macos/Credits.html"] {
+            let text = std::fs::read_to_string(root.join(f)).unwrap();
+            for name in &thanks {
+                assert!(text.contains(name), "{f} doesn't thank {name:?}: copy it from ACKNOWLEDGEMENTS.md");
+            }
+        }
+        let guide = std::fs::read_to_string(root.join("docs/src/licenses.md")).unwrap();
+        assert!(guide.contains("{{#include ../../ACKNOWLEDGEMENTS.md:list}}"));
     }
 }
