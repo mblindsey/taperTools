@@ -96,3 +96,19 @@ picture of a checksum check (Tools › Checksums and checks); the seventh
 Tools › shntool functions running len by disc (also in the README); the
 eighth the Files tab (also in the README), the Editor in the light theme
 and the keyboard focus ring.
+
+## Making the demo videos {#videos}
+
+The demo videos are made the same way, from scripts in
+[`docs/video/`](https://github.com/mblindsey/tapertools/tree/main/docs/video):
+a test drives the app on a generated, made-up show and saves its frames, a
+free voice that runs on your computer reads the script, and ffmpeg puts
+them together, with captions and YouTube chapters. After a change to the
+app, run it again:
+
+```sh
+python3 docs/video/make_video.py docs/video/overview.toml
+```
+
+[`docs/video/README.md`](https://github.com/mblindsey/tapertools/blob/main/docs/video/README.md)
+says what it needs and how to write a script.

@@ -221,7 +221,9 @@ focus ring pictures come from ignored tests,
 `docs_show_info_pictures`, `docs_editor_pictures`, `docs_theme_pictures`,
 `docs_upload_pictures`, `docs_upload_photos_picture`,
 `docs_progress_picture`, `docs_verify_picture`, `docs_shntool_picture` and
-`docs_accessibility_pictures`, run by hand.
+`docs_accessibility_pictures`, run by hand. `video_overview_frames`, also ignored, saves
+the frames of the overview demo video; `docs/video/make_video.py` runs it
+(see [docs/video/README.md](docs/video/README.md)).
 
 The theme's unit tests (`theme.rs`) measure the contrast of every text and
 control colour in Light and Dark against WCAG 2.2 AA (4.5:1 for text, 3:1
