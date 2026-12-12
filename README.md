@@ -145,6 +145,9 @@ Run `taper --help`, or `taper COMMAND --help`, for every option.
 - **Right-click menus** in Finder, Explorer and Linux file managers, five
   retro themes after old taping gear, and projects (`.ttproj`) that save the
   whole show.
+- **Accessible**: Light and Dark meet WCAG 2.2 AA contrast, every control
+  is named for screen readers, and the keyboard reaches everything (see
+  [Accessibility](docs/src/accessibility.md)).
 
 ## User guide
 

@@ -25,12 +25,13 @@ impl App {
              there with the right MD5 are kept, so a download that stopped can be run again.",
         );
         ui.horizontal(|ui| {
-            ui.label("Identifier or link").help("tools.iadownload");
+            let l = ui.label("Identifier or link").help("tools.iadownload");
             ui.add(
                 egui::TextEdit::singleline(&mut self.iadl.item)
                     .hint_text("gd1977-05-08.sbd.miller.flac16 or https://archive.org/details/…")
                     .desired_width(420.0),
             )
+            .labelled_by(l.id)
             .help("tools.iadownload");
         });
         let id = iadownload::identifier_of(&self.iadl.item);

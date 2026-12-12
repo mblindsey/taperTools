@@ -580,7 +580,7 @@ impl App {
         egui::ScrollArea::vertical().id_salt("show").auto_shrink(false).show(ui, |ui| {
             help::section(ui, "Taper profile", "show.profile");
             ui.horizontal(|ui| {
-                ui.label("Use profile").help("show.profile");
+                let l = ui.label("Use profile").help("show.profile");
                 let current = self.selected_profile.clone().unwrap_or_else(|| "(none)".into());
                 let before = self.selected_profile.clone();
                 egui::ComboBox::from_id_salt("show-profile")
@@ -592,6 +592,7 @@ impl App {
                         }
                     })
                     .response
+                    .labelled_by(l.id)
                     .help("show.profile");
                 ui.weak("fills Source, Lineage and the credits when they're empty, and adds its lines and notes");
                 // A profile's info file style and names come with it.
@@ -630,7 +631,7 @@ impl App {
             let hint = |v: &Option<String>| v.clone().unwrap_or_default();
             egui::Grid::new("show-grid").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
                 field(ui, "Artist", "show.artist", &mut s.artist);
-                ui.label("Abbreviation").help("show.abbr");
+                let l = ui.label("Abbreviation").help("show.abbr");
                 ui.horizontal(|ui| {
                     let r = ui
                         .add(
@@ -639,6 +640,7 @@ impl App {
                                 .hint_text("goose")
                                 .desired_width(90.0),
                         )
+                        .labelled_by(l.id)
                         .help("show.abbr");
                     if r.changed() {
                         s.abbr_auto = false;
@@ -659,19 +661,20 @@ impl App {
                     }
                 });
                 ui.end_row();
-                ui.label("Name extra").help("show.name_extra");
+                let l = ui.label("Name extra").help("show.name_extra");
                 ui.horizontal(|ui| {
                     ui.add(
                         egui::TextEdit::singleline(&mut s.name_extra)
                             .hint_text("early, late, a mic name")
                             .desired_width(140.0),
                     )
+                    .labelled_by(l.id)
                     .help("show.name_extra");
                     for (label, id, sep) in [
                         ("before", "extra-before", &mut naming.extra_before),
                         ("after", "extra-after", &mut naming.extra_after),
                     ] {
-                        ui.weak(label);
+                        let w = ui.weak(label);
                         egui::ComboBox::from_id_salt(id)
                             .width(56.0)
                             .selected_text(sep.label())
@@ -681,6 +684,7 @@ impl App {
                                 }
                             })
                             .response
+                            .labelled_by(w.id)
                             .help("show.name_extra");
                     }
                     if !sample_track.0.is_empty() {
@@ -688,14 +692,15 @@ impl App {
                     }
                 });
                 ui.end_row();
-                ui.label("Date").help("show.date");
+                let l = ui.label("Date").help("show.date");
                 ui.add(egui::TextEdit::singleline(&mut s.date).hint_text("yyyy-mm-dd").desired_width(f32::INFINITY))
+                    .labelled_by(l.id)
                     .help("show.date");
                 ui.end_row();
                 field(ui, "Venue", "show.venue", &mut s.venue);
                 // archive.org's `coverage`: "City, ST" in the US and Canada,
                 // "City, Country" elsewhere (see taper_core::place).
-                ui.label("City").help("show.city");
+                let l = ui.label("City").help("show.city");
                 ui.vertical(|ui| {
                     let r = ui.add(
                         egui::TextEdit::singleline(&mut s.city)
@@ -705,7 +710,7 @@ impl App {
                     // Not while it's being typed in, so "Ithaca, " isn't
                     // taken for a finished entry.
                     let typing = r.has_focus();
-                    r.help("show.city");
+                    r.labelled_by(l.id).help("show.city");
                     let better = if typing { None } else { taper_core::place::suggest(&s.city) };
                     if let Some(better) = better {
                         ui.horizontal_wrapped(|ui| {
@@ -719,14 +724,15 @@ impl App {
                     }
                 });
                 ui.end_row();
-                ui.label("Album title").help("show.album");
+                let l = ui.label("Album title").help("show.album");
                 let album_hint = format!("{} {}", s.date.trim(), s.venue.trim());
                 ui.add(
                     egui::TextEdit::singleline(&mut s.album)
                         .hint_text(album_hint.trim().to_string())
                         .desired_width(f32::INFINITY),
                 )
-                .help("show.album");
+                .labelled_by(l.id)
+                .labelled_by(l.id).help("show.album");
                 ui.end_row();
                 field(ui, "Genre", "show.genre", &mut s.genre);
                 let p = profile.as_ref();
@@ -748,23 +754,26 @@ impl App {
                     (recorded_label.as_str(), "show.recorded", &mut s.format_recorded, generated.recorded.clone()),
                     (seeded_label.as_str(), "show.seeded", &mut s.format_seeded, generated.seeded.clone()),
                 ] {
-                    ui.label(label).help(key);
+                    let l = ui.label(label).help(key);
                     ui.add(egui::TextEdit::singleline(v).hint_text(h.unwrap_or_default()).desired_width(f32::INFINITY))
+                        .labelled_by(l.id)
                         .help(key);
                     ui.end_row();
                 }
-                ui.label("Extra lines").help("show.extra_lines");
+                let l = ui.label("Extra lines").help("show.extra_lines");
                 ui.add(
                     egui::TextEdit::multiline(&mut s.extra_lines)
                         .hint_text(p.and_then(|p| p.extra_lines.clone()).unwrap_or_else(|| "TEAM NAME, or Key: value".into()))
                         .desired_rows(2)
                         .desired_width(f32::INFINITY),
                 )
+                .labelled_by(l.id)
                 .help("show.extra_lines");
                 ui.end_row();
-                ui.label("Notes").help("show.notes");
+                let l = ui.label("Notes").help("show.notes");
                 ui.vertical(|ui| {
                     ui.add(egui::TextEdit::multiline(&mut s.notes).desired_rows(3).desired_width(f32::INFINITY))
+                        .labelled_by(l.id)
                         .help("show.notes");
                     if let Some(line) = &cursor_note {
                         if ui
@@ -781,11 +790,11 @@ impl App {
                     }
                 });
                 ui.end_row();
-                ui.label("Band site").help("show.band_site");
+                let l = ui.label("Band site").help("show.band_site");
                 ui.horizontal(|ui| {
                     let hint = saved_site.clone().unwrap_or_else(|| "the band's site, or its page for this show".into());
                     ui.add(egui::TextEdit::singleline(&mut s.band_site).hint_text(hint).desired_width(360.0))
-                        .help("show.band_site");
+                        .labelled_by(l.id).help("show.band_site");
                     if s.band_site.trim().is_empty() {
                         if let Some(site) = &saved_site {
                             if ui.button("Use saved").help("show.band_site").clicked() {
@@ -1013,6 +1022,7 @@ impl App {
                         ui.selectable_value(&mut self.show.style.disc_minutes, 74, "74-minute CD-R");
                     })
                     .response
+                    .accessible_name("Disc size")
                     .help("show.disc_size");
                 if ui.button("Suggest discs").help("show.suggest_discs").clicked() {
                     let input: Vec<(f64, Option<&str>, bool)> =
@@ -1112,12 +1122,13 @@ impl App {
                         ("Recorded format label", &mut st.recorded_label),
                         ("Seeded format label", &mut st.seeded_label),
                     ] {
-                        ui.label(label).help("show.labels");
+                        let l = ui.label(label).help("show.labels");
                         ui.add(egui::TextEdit::singleline(v).hint_text("(line left out)").desired_width(200.0))
+                            .labelled_by(l.id)
                             .help("show.labels");
                         ui.end_row();
                     }
-                    ui.label("Track numbers").help("show.track_style");
+                    let l = ui.label("Track numbers").help("show.track_style");
                     egui::ComboBox::from_id_salt("track-label")
                         .selected_text(match st.label {
                             TrackLabel::Dotted => "01. Title",
@@ -1132,9 +1143,10 @@ impl App {
                             ui.selectable_value(&mut st.label, TrackLabel::DiscTrack, "d1t01 Title");
                         })
                         .response
+                        .labelled_by(l.id)
                         .help("show.track_style");
                     ui.end_row();
-                    ui.label("Times").help("show.time_style");
+                    let l = ui.label("Times").help("show.time_style");
                     ui.horizontal(|ui| {
                         egui::ComboBox::from_id_salt("time-style")
                             .selected_text(match st.time {
@@ -1150,6 +1162,7 @@ impl App {
                                 ui.selectable_value(&mut st.time, TimeStyle::None, "none");
                             })
                             .response
+                            .labelled_by(l.id)
                             .help("show.time_style");
                         egui::ComboBox::from_id_salt("time-precision")
                             .selected_text(match st.precision {
@@ -1161,10 +1174,11 @@ impl App {
                                 ui.selectable_value(&mut st.precision, TimePrecision::Frames, "m:ss.ff (CD frames)");
                             })
                             .response
+                            .accessible_name("Time precision")
                             .help("show.time_style");
                     });
                     ui.end_row();
-                    ui.label("On discs").help("show.numbering");
+                    let l = ui.label("On discs").help("show.numbering");
                     egui::ComboBox::from_id_salt("numbering")
                         .selected_text(match st.numbering {
                             Numbering::PerDisc => "numbers restart on each disc",
@@ -1175,9 +1189,10 @@ impl App {
                             ui.selectable_value(&mut st.numbering, Numbering::RunOn, "numbers run on");
                         })
                         .response
+                        .labelled_by(l.id)
                         .help("show.numbering");
                     ui.end_row();
-                    ui.label("Header").help("show.header_style");
+                    let l = ui.label("Header").help("show.header_style");
                     egui::ComboBox::from_id_salt("header-style")
                         .selected_text(match st.header {
                             HeaderStyle::Lines => "venue and city on their own lines",
@@ -1192,6 +1207,7 @@ impl App {
                             ui.selectable_value(&mut st.header, HeaderStyle::VenueCity, "Venue - City on one line");
                         })
                         .response
+                        .labelled_by(l.id)
                         .help("show.header_style");
                     ui.end_row();
                 });
@@ -1271,6 +1287,7 @@ impl App {
                         .desired_rows(12)
                         .interactive(false),
                 )
+                .accessible_name("Info file preview")
                 .help("show.preview");
             }
             Some(mut text) => {
@@ -1321,6 +1338,7 @@ impl App {
                         .desired_width(f32::INFINITY)
                         .desired_rows(16),
                 )
+                .accessible_name("Info file")
                 .help("show.preview");
                 self.show.info_text = Some(text);
             }
@@ -1388,25 +1406,28 @@ impl App {
             field(ui, "Lineage (transfer chain)", "profiles.lineage", o(&mut p.lineage));
             field(ui, "Transfer by", "profiles.transfer", o(&mut p.transfer));
             field(ui, "Notes", "profiles.notes", o(&mut p.notes));
-            ui.label("Extra lines").help("profiles.extra_lines");
+            let l = ui.label("Extra lines").help("profiles.extra_lines");
             ui.add(
                 egui::TextEdit::multiline(o(&mut p.extra_lines))
                     .hint_text("Lines under every info file's header: a team name, or Key: value")
                     .desired_rows(2)
                     .desired_width(f32::INFINITY),
             )
+            .labelled_by(l.id)
             .help("profiles.extra_lines");
             ui.end_row();
             ui.label("Folder tags (e.g. aud,schoeps)").help("profiles.folder_tags");
             crate::list_edit(ui, "profile-folder-tags", &mut p.folder_tags, ",", "aud,schoeps", f32::INFINITY)
                 .help("profiles.folder_tags");
             ui.end_row();
-            ui.label("setlist.fm API key").help("profiles.setlistfm_key");
+            let l = ui.label("setlist.fm API key").help("profiles.setlistfm_key");
             ui.add(egui::TextEdit::singleline(o(&mut p.setlistfm_key)).password(true).desired_width(f32::INFINITY))
+                .labelled_by(l.id)
                 .help("profiles.setlistfm_key");
             ui.end_row();
-            ui.label("phish.net API key").help("profiles.phishnet_key");
+            let l = ui.label("phish.net API key").help("profiles.phishnet_key");
             ui.add(egui::TextEdit::singleline(o(&mut p.phishnet_key)).password(true).desired_width(f32::INFINITY))
+                .labelled_by(l.id)
                 .help("profiles.phishnet_key");
             ui.end_row();
         });
@@ -1504,6 +1525,7 @@ pub(crate) fn set_picker(
                 ui.data_mut(|d| d.insert_temp(typed_id, typed));
             })
             .response
+            .accessible_name("Set")
             .help(help_key);
         if let Some(to) = back {
             let what = reset_tip(to);

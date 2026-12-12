@@ -18,6 +18,10 @@
 //! The colours of text on the window's own background (warnings, errors)
 //! come from [`warn`] and [`error`] so they stay readable on light and dark
 //! backgrounds alike.
+//!
+//! Light and Dark meet WCAG 2.2 AA ([`standard`]: text and hints at 4.5:1,
+//! control edges and the keyboard focus ring at 3:1; [`focus_ring`] draws
+//! the ring). The retro themes are for fun and aren't held to it.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -157,8 +161,8 @@ impl Appearance {
                     ctx.set_visuals_of(base, r.look.visuals());
                 }
                 None => {
-                    ctx.set_visuals_of(Theme::Dark, egui::Visuals::dark());
-                    ctx.set_visuals_of(Theme::Light, egui::Visuals::light());
+                    ctx.set_visuals_of(Theme::Dark, standard(true));
+                    ctx.set_visuals_of(Theme::Light, standard(false));
                 }
             }
             ctx.set_theme(pref);
@@ -179,7 +183,7 @@ impl Appearance {
                     }
                 }
                 ui.separator();
-                ui.weak("Retro");
+                ui.weak("Retro, for fun (contrast not checked)");
                 for c in Choice::RETRO {
                     if ui.radio(self.choice == c, c.label()).clicked() {
                         picked = Some(c);
@@ -194,6 +198,61 @@ impl Appearance {
         }
         r
     }
+}
+
+/// The standard Dark or Light look: egui's own, with the changes WCAG 2.2
+/// level AA asks for (see the guide's Accessibility page):
+/// - text, hints and links at 4.5:1 or more against the panels
+///   (1.4.3 Contrast (Minimum)); egui's own hint text is about 2.7:1;
+/// - the edges of buttons, checkboxes and text boxes at 3:1 or more
+///   against the panels, so a control can be seen as one (1.4.11 Non-text
+///   Contrast);
+/// - a 2-pixel edge on the control that has the keyboard focus (2.4.7
+///   Focus Visible; [`focus_ring`] draws the ring around it).
+///
+/// `standard_meets_aa` in the tests measures every pair.
+pub fn standard(dark: bool) -> egui::Visuals {
+    let mut v = if dark { egui::Visuals::dark() } else { egui::Visuals::light() };
+    let (text, weak, edge, link) = if dark {
+        (Color32::from_gray(190), Color32::from_gray(150), Color32::from_gray(125), Color32::from_rgb(110, 180, 255))
+    } else {
+        (Color32::from_gray(45), Color32::from_gray(95), Color32::from_gray(118), Color32::from_rgb(0, 90, 170))
+    };
+    v.widgets.noninteractive.fg_stroke.color = text;
+    v.weak_text_color = Some(weak);
+    v.hyperlink_color = link;
+    v.warn_fg_color = warn_for(dark);
+    v.error_fg_color = error_for(dark);
+    v.widgets.inactive.bg_stroke = Stroke::new(1.0, edge);
+    v.widgets.active.bg_stroke.width = 2.0;
+    v
+}
+
+/// The colour of the keyboard focus ring: the selection's text colour,
+/// which stands out against the panels in either standard theme.
+fn focus_color(v: &egui::Visuals) -> Color32 {
+    v.override_text_color.unwrap_or(v.selection.stroke.color)
+}
+
+/// Draws a 2-pixel ring around the control that has the keyboard focus,
+/// above everything else, so someone moving through the window with Tab
+/// can always see where they are (WCAG 2.4.7 Focus Visible). Called once a
+/// frame after the window is drawn. A text box being typed in has its own
+/// edge and gets no ring.
+pub fn focus_ring(ctx: &egui::Context) {
+    let Some(id) = ctx.memory(|m| m.focused()) else { return };
+    let Some(r) = ctx.read_response(id) else { return };
+    if !r.visible() || ctx.text_edit_focused() {
+        return;
+    }
+    let color = focus_color(&ctx.global_style().visuals);
+    let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, id));
+    painter.with_clip_rect(r.interact_rect.expand(4.0)).rect_stroke(
+        r.rect.expand(2.0),
+        CornerRadius::same(6),
+        Stroke::new(2.0, color),
+        egui::StrokeKind::Outside,
+    );
 }
 
 /// Draws the rest of `ui` in the dark theme when the window is in the
@@ -719,6 +778,80 @@ mod tests {
             for x in [r.desk.wave, r.desk.playhead, r.desk.mark, r.desk.accent, r.desk.meter_high] {
                 assert_ne!(x, CLIP_RED, "{c:?}");
             }
+        }
+    }
+
+    /// WCAG 2.2's contrast ratio of two opaque colours (1 to 21).
+    fn contrast(a: Color32, b: Color32) -> f32 {
+        let lum = |c: Color32| {
+            let ch = |v: u8| {
+                let v = f32::from(v) / 255.0;
+                if v <= 0.04045 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * ch(c.r()) + 0.7152 * ch(c.g()) + 0.0722 * ch(c.b())
+        };
+        let (x, y) = (lum(a), lum(b));
+        (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    }
+
+    /// A colour with alpha, painted over an opaque background, as the
+    /// screen shows it (egui's colours are premultiplied).
+    fn over(c: Color32, bg: Color32) -> Color32 {
+        let k = 1.0 - f32::from(c.a()) / 255.0;
+        let mix = |f: u8, b: u8| (f32::from(f) + f32::from(b) * k).round().min(255.0) as u8;
+        Color32::from_rgb(mix(c.r(), bg.r()), mix(c.g(), bg.g()), mix(c.b(), bg.b()))
+    }
+
+    #[test]
+    fn contrast_matches_wcag_examples() {
+        assert!((contrast(Color32::BLACK, Color32::WHITE) - 21.0).abs() < 0.01);
+        assert!((contrast(Color32::from_gray(118), Color32::WHITE) - 4.54).abs() < 0.01);
+    }
+
+    /// Light and Dark meet WCAG 2.2 AA: text, hints, links, warnings and
+    /// errors at 4.5:1 on the panels, stripes and text boxes; control edges
+    /// and the focus ring at 3:1.
+    #[test]
+    fn standard_meets_aa() {
+        for dark in [true, false] {
+            let v = standard(dark);
+            let panel = v.panel_fill;
+            let backs = [panel, over(v.faint_bg_color, panel), v.text_edit_bg_color(), v.window_fill];
+            let texts = [
+                ("text", v.text_color()),
+                ("hint", v.weak_text_color()),
+                ("link", v.hyperlink_color),
+                ("warning", warn_for(dark)),
+                ("error", error_for(dark)),
+                ("warn_fg", v.warn_fg_color),
+                ("error_fg", v.error_fg_color),
+            ];
+            for (name, fg) in texts {
+                for bg in backs {
+                    let c = contrast(over(fg, bg), bg);
+                    assert!(c >= 4.5, "dark={dark}: {name} {fg:?} on {bg:?} is {c:.2}:1");
+                }
+            }
+            // Text on buttons, at rest and under the pointer.
+            for w in [&v.widgets.inactive, &v.widgets.hovered] {
+                let c = contrast(w.fg_stroke.color, w.weak_bg_fill);
+                assert!(c >= 4.5, "dark={dark}: button text is {c:.2}:1");
+            }
+            // The selected tab or item.
+            let c = contrast(v.selection.stroke.color, v.selection.bg_fill);
+            assert!(c >= 4.5, "dark={dark}: selected text is {c:.2}:1");
+            // A control's edge and the focus ring against the panel.
+            let c = contrast(v.widgets.inactive.bg_stroke.color, panel);
+            assert!(c >= 3.0, "dark={dark}: control edge is {c:.2}:1");
+            let c = contrast(focus_color(&v), panel);
+            assert!(c >= 3.0, "dark={dark}: focus ring is {c:.2}:1");
+            assert!(v.widgets.active.bg_stroke.width >= 2.0);
+            // Hints stay quieter than text, so the two still read apart.
+            assert!(contrast(v.text_color(), panel) > contrast(v.weak_text_color(), panel) + 1.0);
         }
     }
 

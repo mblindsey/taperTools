@@ -189,9 +189,14 @@ impl SourcesState {
             }
         });
         if self.as_text {
-            let r = ui.add(
-                egui::TextEdit::multiline(&mut self.text).code_editor().desired_rows(14).desired_width(f32::INFINITY),
-            );
+            let r = ui
+                .add(
+                    egui::TextEdit::multiline(&mut self.text)
+                        .code_editor()
+                        .desired_rows(14)
+                        .desired_width(f32::INFINITY),
+                )
+                .accessible_name("My setlist sources file");
             if r.changed() {
                 self.dirty = true;
                 self.file = user::parse(&self.text);
@@ -254,8 +259,12 @@ fn source_ui(ui: &mut egui::Ui, s: &mut UserSource, i: usize) -> bool {
     let mut changed = false;
     egui::Grid::new(("user-source-grid", i)).num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
         fn line(ui: &mut egui::Ui, label: &str, key: &str, v: &mut String, hint: &str) -> bool {
-            ui.label(label).help(key);
-            let c = ui.add(egui::TextEdit::singleline(v).hint_text(hint).desired_width(420.0)).help(key).changed();
+            let l = ui.label(label).help(key);
+            let c = ui
+                .add(egui::TextEdit::singleline(v).hint_text(hint).desired_width(420.0))
+                .labelled_by(l.id)
+                .help(key)
+                .changed();
             ui.end_row();
             c
         }
@@ -266,12 +275,16 @@ fn source_ui(ui: &mut egui::Ui, s: &mut UserSource, i: usize) -> bool {
             .help("show.sources_artists");
         changed |= s.artists != before;
         ui.end_row();
-        ui.label("Kind").help("show.sources_kind");
-        egui::ComboBox::from_id_salt(("user-source-kind", i)).selected_text(kind_label(s.kind)).show_ui(ui, |ui| {
-            for k in UserKind::ALL {
-                changed |= ui.selectable_value(&mut s.kind, k, kind_label(k)).changed();
-            }
-        });
+        let l = ui.label("Kind").help("show.sources_kind");
+        egui::ComboBox::from_id_salt(("user-source-kind", i))
+            .selected_text(kind_label(s.kind))
+            .show_ui(ui, |ui| {
+                for k in UserKind::ALL {
+                    changed |= ui.selectable_value(&mut s.kind, k, kind_label(k)).changed();
+                }
+            })
+            .response
+            .labelled_by(l.id);
         ui.end_row();
         changed |= line(ui, "Site", "show.sources_site", &mut s.site, "https://www.everydaycompanion.com");
         changed |= line(
@@ -295,8 +308,11 @@ fn source_ui(ui: &mut egui::Ui, s: &mut UserSource, i: usize) -> bool {
         changed |=
             ui.checkbox(&mut s.respect_robots, "Respect the site's robots.txt").help("show.sources_robots").changed();
         ui.end_row();
-        ui.label("Notes").help("show.sources_add");
-        changed |= ui.add(egui::TextEdit::multiline(&mut s.notes).desired_rows(2).desired_width(420.0)).changed();
+        let l = ui.label("Notes").help("show.sources_add");
+        changed |= ui
+            .add(egui::TextEdit::multiline(&mut s.notes).desired_rows(2).desired_width(420.0))
+            .labelled_by(l.id)
+            .changed();
         ui.end_row();
     });
     if !s.respect_robots {

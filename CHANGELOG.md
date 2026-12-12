@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Accessibility: screen readers, keyboard and contrast
+- Screen readers can now use TaperTools: the app describes its window
+  through the system's accessibility interface (AccessKit), for
+  VoiceOver, Narrator, NVDA and Orca. It was built without it before.
+- Every button, tick box, menu, slider and text box has a name a screen
+  reader reads out, usually the label beside it. About 60 that had none
+  now do, and the desktop app's tests fail on any control without one.
+- Light and Dark meet WCAG 2.2 AA contrast: hint and help text is
+  brighter (it was about 2.7 to 1, now at least 4.5 to 1), links are
+  darker in Light, and buttons, tick boxes and text boxes have an edge
+  that stands out from the window. A test measures every colour pair.
+- The control with the keyboard focus has a 2-pixel ring around it.
+- Cmd+1 to Cmd+6 (Ctrl off a Mac) go straight to each tab.
+- The Theme menu says the retro themes are for fun and not
+  contrast-checked.
+- New guide page, [Accessibility](docs/src/accessibility.md); the
+  screenshots are redone for the new colours.
+
 ### Recorder file splits described accurately
 - The Files tab, tooltips, user guide and README no longer say every
   recorder splits at 2 GB and carries on without losing audio. Recorders

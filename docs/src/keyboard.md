@@ -4,6 +4,9 @@
 
 | Key | Does |
 | --- | --- |
+| Cmd+1 to Cmd+6 (Ctrl+1 to Ctrl+6 off a Mac) | Go to Files, Show info, Editor, Render, Upload or Tools |
+| Tab / Shift+Tab | Move to the next / previous control; a ring shows which one you're on ([Accessibility](accessibility.md#keyboard)) |
+| Space or Enter | Press the button or tick the box you're on |
 | F1 (macOS: Cmd+?) | Open this guide at the control under the pointer, or at the current tab's page |
 | Cmd+C / Ctrl+C, Cmd+X / Ctrl+X, Cmd+V / Ctrl+V | Copy, cut and paste in any text box, to and from other apps |
 
