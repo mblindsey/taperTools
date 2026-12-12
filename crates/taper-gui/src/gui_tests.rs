@@ -947,6 +947,16 @@ fn made_up_show(h: &mut Harness<'static, App>, dir: &Path) {
     add_files(h, std::slice::from_ref(&f));
     click(h, "Editor");
     run_until(h, "the recording to open", |a| a.editor.source_format().is_some());
+    // Wait for the waveform too: while its peaks are read in the
+    // background they ask for a repaint every 150 ms, and on a slow runner
+    // a later `run` can then exceed its step limit.
+    let start = Instant::now();
+    while !h.state().editor.settled() {
+        assert!(start.elapsed() < Duration::from_secs(600), "timed out waiting for the waveform");
+        h.step();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    h.run();
     let mut at = 0u64;
     let marks = tracks
         .iter()
