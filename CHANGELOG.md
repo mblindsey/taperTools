@@ -13,6 +13,8 @@
   and A-law telephone encodings are refused with a message saying so.
 - They hold no tags TaperTools writes, so tags and album art are left
   out, as for SHN and TTA.
+- Upload names them (and DSD) as formats neither the Live Music Archive nor
+  the Taper's Section takes, and asks for FLAC, as it does for ALAC.
 
 ### Editor: zoom and move around with or without a mouse wheel
 - **Right-drag or middle-drag** the waveform to slide the view earlier or

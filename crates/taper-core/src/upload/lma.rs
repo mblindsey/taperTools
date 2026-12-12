@@ -531,6 +531,21 @@ pub fn files(folder: &Path, destination: Destination) -> Result<Files> {
             ));
             continue;
         }
+        // Formats TaperTools reads that neither place takes.
+        let what = match ext.as_str() {
+            "dsf" | "dff" | "wsd" => Some("DSD (1-bit) audio"),
+            "w64" => Some("Wave64"),
+            "caf" => Some("Core Audio Format (CAF)"),
+            "au" | "snd" => Some("Sun/NeXT AU audio"),
+            _ => None,
+        };
+        if let Some(what) = what {
+            out.problems.push(format!(
+                "{name} is {what}: the {place} takes FLAC{}. Convert it to FLAC first (Tools › Convert).",
+                if ts { ", WAV or AIFF" } else { ", WAV, AIFF or SHN" }
+            ));
+            continue;
+        }
         if super::LOSSY_EXTENSIONS.contains(&ext.as_str()) {
             out.problems.push(format!(
                 "{name} is lossy audio: the {place} takes lossless files only and archive.org makes its own \
@@ -1655,6 +1670,18 @@ mod tests {
         assert!(f.problems.iter().any(|p| p.contains("kx2024-09-20t02.shn")), "{:?}", f.problems);
         // The LMA takes SHN, and doesn't ask for an info file.
         assert!(files(dir, Destination::Lma).unwrap().problems.is_empty());
+    }
+
+    #[test]
+    fn formats_neither_place_takes_are_named() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        for (name, what) in [("t01.dsf", "DSD"), ("t02.w64", "Wave64"), ("t03.caf", "CAF"), ("t04.au", "AU")] {
+            std::fs::write(dir.join(name), b"x").unwrap();
+            let f = files(dir, Destination::Lma).unwrap();
+            assert!(f.problems.iter().any(|p| p.contains(name) && p.contains(what)), "{name}: {:?}", f.problems);
+            assert!(!f.upload.iter().any(|u| u.ends_with(name)));
+        }
     }
 
     #[test]
