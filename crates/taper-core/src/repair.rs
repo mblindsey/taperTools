@@ -289,16 +289,7 @@ pub enum SpotResult {
 
 /// The output format a file is copied to: its own.
 pub fn format_of(path: &Path) -> Result<OutputFormat> {
-    Ok(match audio::detect(path)? {
-        audio::AudioKind::Wav => OutputFormat::Wav,
-        audio::AudioKind::Aiff => OutputFormat::Aiff,
-        audio::AudioKind::Flac => OutputFormat::Flac,
-        audio::AudioKind::WavPack => OutputFormat::WavPack,
-        audio::AudioKind::Ape => OutputFormat::Ape,
-        audio::AudioKind::Shn => OutputFormat::Shn,
-        audio::AudioKind::Tta => OutputFormat::Tta,
-        audio::AudioKind::Alac => OutputFormat::Alac,
-    })
+    Ok(audio::detect(path)?.output_format())
 }
 
 /// Copies `input` to `dest`, filling in each of `spots` from the audio

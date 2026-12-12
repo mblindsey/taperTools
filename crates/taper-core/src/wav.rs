@@ -92,6 +92,46 @@ pub fn id3v2_len(head: &[u8]) -> Option<u64> {
     }
 }
 
+/// Read a `fmt ` chunk body (at least 16 bytes): the sample format, and
+/// whether it is `WAVE_FORMAT_EXTENSIBLE`. Wave64 files carry the same body.
+pub(crate) fn parse_fmt(b: &[u8]) -> std::result::Result<(PcmFormat, bool), String> {
+    if b.len() < 16 {
+        return Err("fmt chunk too short".into());
+    }
+    let tag = u16le(&b[0..2]);
+    let channels = u16le(&b[2..4]);
+    let sample_rate = u32le(&b[4..8]);
+    let block_align = u16le(&b[12..14]);
+    let mut bits = u16le(&b[14..16]);
+    let extensible = tag == WAVE_FORMAT_EXTENSIBLE;
+    let mut float = false;
+    if extensible {
+        if b.len() < 40 {
+            return Err("WAVE_FORMAT_EXTENSIBLE fmt chunk too short".into());
+        }
+        let valid_bits = u16le(&b[18..20]);
+        let sub = u16le(&b[24..26]);
+        if sub != WAVE_FORMAT_PCM && sub != WAVE_FORMAT_IEEE_FLOAT {
+            return Err("only PCM and floating-point WAV files are supported".into());
+        }
+        float = sub == WAVE_FORMAT_IEEE_FLOAT;
+        if valid_bits != 0 && valid_bits != bits {
+            // Container bits drive the byte layout; keep those.
+            bits = bits.max(valid_bits);
+        }
+    } else if tag == WAVE_FORMAT_IEEE_FLOAT {
+        float = true;
+    } else if tag != WAVE_FORMAT_PCM {
+        return Err(format!("unsupported WAV encoding (format tag {tag:#x})"));
+    }
+    let pf = PcmFormat { sample_rate, channels, bits_per_sample: bits, float };
+    pf.validate()?;
+    if block_align as u32 != pf.block_align() {
+        return Err("fmt chunk block align does not match channels and bit depth".into());
+    }
+    Ok((pf, extensible))
+}
+
 /// Walk a WAV file's chunks and report where the audio is and anything
 /// unusual about the header. Reads only headers, never the audio, so it is
 /// fast on any size of file.
@@ -161,37 +201,7 @@ pub fn parse_layout(path: &Path) -> Result<WavLayout> {
                 if b.len() < 16 {
                     return Err(Error::format(path, "fmt chunk too short"));
                 }
-                let tag = u16le(&b[0..2]);
-                let channels = u16le(&b[2..4]);
-                let sample_rate = u32le(&b[4..8]);
-                let block_align = u16le(&b[12..14]);
-                let mut bits = u16le(&b[14..16]);
-                let extensible = tag == WAVE_FORMAT_EXTENSIBLE;
-                let mut float = false;
-                if extensible {
-                    if b.len() < 40 {
-                        return Err(Error::format(path, "WAVE_FORMAT_EXTENSIBLE fmt chunk too short"));
-                    }
-                    let valid_bits = u16le(&b[18..20]);
-                    let sub = u16le(&b[24..26]);
-                    if sub != WAVE_FORMAT_PCM && sub != WAVE_FORMAT_IEEE_FLOAT {
-                        return Err(Error::format(path, "only PCM and floating-point WAV files are supported"));
-                    }
-                    float = sub == WAVE_FORMAT_IEEE_FLOAT;
-                    if valid_bits != 0 && valid_bits != bits {
-                        // Container bits drive the byte layout; keep those.
-                        bits = bits.max(valid_bits);
-                    }
-                } else if tag == WAVE_FORMAT_IEEE_FLOAT {
-                    float = true;
-                } else if tag != WAVE_FORMAT_PCM {
-                    return Err(Error::format(path, format!("unsupported WAV encoding (format tag {tag:#x})")));
-                }
-                let pf = PcmFormat { sample_rate, channels, bits_per_sample: bits, float };
-                pf.validate().map_err(|m| Error::format(path, m))?;
-                if block_align as u32 != pf.block_align() {
-                    return Err(Error::format(path, "fmt chunk block align does not match channels and bit depth"));
-                }
+                let (pf, extensible) = parse_fmt(&b).map_err(|m| Error::format(path, m))?;
                 fmt = Some((pf, extensible, size as u32));
             }
             b"data" => {

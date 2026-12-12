@@ -76,7 +76,7 @@ system warns you once:
 | Show details | `taper info FILES` | Includes the FLAC MD5 (ffp), and what the recorder wrote: Broadcast WAV (`bext`), iXML, timecode and marks |
 | Encode to FLAC | `taper encode FILES [-l 0-8] [--ffp] [--md5]` | Verifies while encoding; `--ffp`/`--md5` write checksum files per folder |
 | Decode to WAV | `taper decode FILES` | |
-| Convert between formats | `taper convert -f FORMAT FILES` | Reads WAV, AIFF, FLAC, WavPack, APE, SHN, TTA and ALAC (`.m4a`); writes those plus MP3, Ogg Vorbis and Opus. Tags and album art are copied (not into WAV/AIFF). SHN files get a seek table appended, as `shorten` does (`--no-seek-table` leaves it out) |
+| Convert between formats | `taper convert -f FORMAT FILES` | Reads WAV, AIFF, Wave64, CAF (PCM or Apple Lossless), AU, FLAC, WavPack, APE, SHN, TTA and ALAC (`.m4a`); writes those plus MP3, Ogg Vorbis and Opus. Tags and album art are copied (not into WAV/AIFF, and Wave64, CAF and AU hold none). SHN files get a seek table appended, as `shorten` does (`--no-seek-table` leaves it out) |
 | Listening copies | `taper convert -f mp3 --mp3 V0 FILES` | MP3 V0-V9 or CBR (gapless LAME tag), `--vorbis-quality`, `--opus-kbps` |
 | Test files | `taper test FILES` | Full decode with MD5 check (FLAC, WavPack, APE); a SHN's seek table is checked against its audio |
 | Checksum files | `taper checksum create -t md5\|ffp\|st5\|sfv FILES` | `.st5` matches `shntool hash -m` |
@@ -120,8 +120,8 @@ system warns you once:
 | Info file | `taper infofile FOLDER [--venue ... --city ...] [--checksums] [--write-tags]` | Etree-style .txt from tags, file names, lengths, your profile and the setlist and show notes (`--setlist-url LINK` to pick the page) |
 
 **32-bit float audio** (common from field recorders such as the Zoom F-series
-and Sound Devices MixPre in 32-bit float mode) is kept exactly in WAV, AIFF-C
-and WavPack, and can be encoded to MP3, Ogg Vorbis or Opus. FLAC, APE, SHN,
+and Sound Devices MixPre in 32-bit float mode) is kept exactly in WAV, AIFF-C,
+Wave64, CAF, AU and WavPack, and can be encoded to MP3, Ogg Vorbis or Opus. FLAC, APE, SHN,
 TTA and ALAC can't store float, so convert with `taper resample -b 24` first (TPDF
 dither by default; at 24-bit it's optional, so `--dither none` is just as
 good, see the guide's [Dither](docs/src/render.md#dither-24-bit) page). `taper resample -b 32f` goes the other way. 64-bit float WAV is read
@@ -280,7 +280,7 @@ off the show, and `--cut FROM-TO` cuts out a set break in the middle. `--tracks 
 render would (to redo a fixed song in the show's folder). Settings that don't apply to the format take no effect, as on
 the app's Render tab: MP3, Ogg and Opus get the audio at full precision (no
 `-b` or `--dither`), Opus always runs at 48 kHz (no `-r`), the `.ffp` is
-FLAC's alone, and SHN and TTA get no tags; `taper render` warns when one is
+FLAC's alone, and SHN, TTA, Wave64, CAF and AU get no tags; `taper render` warns when one is
 given.
 
 ### Splitting a show into tracks (desktop app)

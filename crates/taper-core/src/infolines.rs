@@ -353,6 +353,7 @@ pub fn format_name(r: &RenderSettings) -> String {
         OutputFormat::Ape => "Monkey's Audio (APE)".into(),
         OutputFormat::Shn => "Shorten (SHN)".into(),
         OutputFormat::Alac => "ALAC".into(),
+        OutputFormat::W64 => "Wave64".into(),
         f => f.label().to_string(),
     }
 }

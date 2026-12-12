@@ -55,8 +55,8 @@ command line.
 ## File format {#format}
 
 Usually **FLAC**: lossless, about half the size of WAV, and what trading
-sites expect. WAV, AIFF, WavPack, APE, SHN, TTA and ALAC (Apple Lossless)
-are the other lossless formats; MP3, Ogg Vorbis and Opus are lossy, for listening copies only. See
+sites expect. WAV, AIFF, Wave64, CAF, AU, WavPack, APE, SHN, TTA and ALAC
+(Apple Lossless) are the other lossless formats; MP3, Ogg Vorbis and Opus are lossy, for listening copies only. See
 [Output format](convert.md#output-format) for when to use which, and
 [FLAC level](convert.md#flac-level), [MP3 mode](convert.md#mp3-mode),
 [Vorbis quality](convert.md#vorbis-quality) and
@@ -76,7 +76,7 @@ pick, and the rest take no effect:
 | MP3 mode, Vorbis quality, Opus kbps | MP3, OGG, OPUS (each its own) |
 | [Bit depth](#bit-depth), [Dither](#dither) | the lossless formats |
 | [Sample rate](#sample-rate) | every format but Opus |
-| **Write tags from Show info** | every format but SHN and TTA |
+| **Write tags from Show info** | every format but SHN, TTA, Wave64, CAF and AU |
 | **Keep recorder metadata (BWF)** | WAV |
 
 A hidden setting keeps its value: render a show to FLAC with an `.ffp`,
@@ -95,7 +95,7 @@ lists only the depths it can hold:
 
 | Format | Bit depths |
 | --- | --- |
-| WAV, AIFF, WavPack | 16, 24, 32-bit integer, 32-bit float |
+| WAV, AIFF, Wave64, CAF, AU, WavPack | 16, 24, 32-bit integer, 32-bit float |
 | FLAC, ALAC | 16, 24, 32-bit integer |
 | APE, TTA | 16, 24 |
 | SHN | 16 |
@@ -271,8 +271,8 @@ footnote marks typed in the info file
 ([what goes into the tags](show-info.md#tag-titles)). Gaps in source, lineage and taper
 are filled from your [profile](profiles.md). Tags, album art included, are
 written for FLAC, WAV, AIFF, APE, WavPack, ALAC, MP3, Ogg and Opus files
-([where the art goes in each](tags.md#album-art-formats)); SHN and TTA
-can't hold them, so the box isn't shown for them.
+([where the art goes in each](tags.md#album-art-formats)); SHN, TTA,
+Wave64, CAF and AU get none, so the box isn't shown for them.
 
 ## Checksums {#checksums}
 

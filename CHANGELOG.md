@@ -11,6 +11,20 @@ moves around without a mouse wheel. Setlist lookup asks every site in one
 search and reads pasted setlists, and the etree tracker opens in your
 browser. Render no longer reports a finished render as an error.
 
+### Wave64, CAF and AU files
+- TaperTools now reads and writes **Wave64** (`.w64`, Sony's WAV for
+  files past 4 GB, from Sound Forge and Vegas), **CAF** (Apple's Core
+  Audio Format, from Logic and GarageBand; read as PCM or Apple Lossless,
+  written as PCM) and **AU** (`.au`/`.snd`, Sun/NeXT). They can be added on
+  the Files tab, opened in the Editor (with smooth scrubbing), converted
+  on the Tools tab and with `taper convert -f w64|caf|au`, and rendered to.
+- All three hold 8- to 32-bit and floating-point audio; AU's 8-bit µ-law
+  and A-law telephone encodings are refused with a message saying so.
+- They hold no tags TaperTools writes, so tags and album art are left
+  out, as for SHN and TTA.
+- Upload names them (and DSD) as formats neither the Live Music Archive nor
+  the Taper's Section takes, and asks for FLAC, as it does for ALAC.
+
 ### Editor: zoom and move around with or without a mouse wheel
 - **Right-drag or middle-drag** the waveform to slide the view earlier or
   later, for a mouse without a wheel. It never moves the playhead or a

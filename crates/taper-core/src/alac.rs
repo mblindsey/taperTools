@@ -225,24 +225,8 @@ fn index_from_track(path: &Path, entry: &[u8], stbl: &[u8], file_len: u64) -> Re
     let children = entry.get(fixed..).ok_or_else(|| bad("sample description is cut short"))?;
     let cfg = child(children, b"alac").ok_or_else(|| bad("no ALAC configuration (magic cookie)"))?;
     // The inner alac atom: version/flags, then ALACSpecificConfig.
-    let cookie = cfg.get(4..).filter(|c| c.len() >= 24).ok_or_else(|| bad("the ALAC configuration is cut short"))?;
-    let frame_length = be32(cookie, 0).unwrap_or(0);
-    let alac_bits = cookie[5];
-    let channels = cookie[9];
-    let sample_rate = be32(cookie, 20).unwrap_or(0);
-    if frame_length == 0 || frame_length > 1 << 16 {
-        return Err(bad("unsupported packet length"));
-    }
-    if !matches!(alac_bits, 16 | 20 | 24 | 32) {
-        return Err(bad(&format!("unsupported bit depth {alac_bits}")));
-    }
-    if !(1..=8).contains(&channels) {
-        return Err(bad(&format!("unsupported channel count {channels}")));
-    }
-    // 20-bit audio is handed out in 24-bit containers, as WAV stores it.
-    let container = if alac_bits == 20 { 24 } else { alac_bits as u16 };
-    let format = PcmFormat::int(sample_rate, channels as u16, container);
-    format.validate().map_err(|m| bad(&m))?;
+    let cookie = cfg.get(4..).ok_or_else(|| bad("the ALAC configuration is cut short"))?;
+    let (format, alac_bits, frame_length) = cookie_format(path, cookie)?;
 
     // Packet sizes.
     let stsz = child(stbl, b"stsz").ok_or_else(|| bad("no sample size table"))?;
@@ -349,6 +333,68 @@ fn index_from_track(path: &Path, entry: &[u8], stbl: &[u8], file_len: u64) -> Re
     Ok(Index { cookie: cookie.to_vec(), alac_bits, format, packets, starts })
 }
 
+/// Check an ALACSpecificConfig (the "magic cookie") and read the format,
+/// bits per sample and packet length from it.
+fn cookie_format(path: &Path, cookie: &[u8]) -> Result<(PcmFormat, u8, u32)> {
+    let bad = |m: &str| Error::format(path, format!("ALAC: {m}"));
+    if cookie.len() < 24 {
+        return Err(bad("the ALAC configuration is cut short"));
+    }
+    let frame_length = be32(cookie, 0).unwrap_or(0);
+    let alac_bits = cookie[5];
+    let channels = cookie[9];
+    let sample_rate = be32(cookie, 20).unwrap_or(0);
+    if frame_length == 0 || frame_length > 1 << 16 {
+        return Err(bad("unsupported packet length"));
+    }
+    if !matches!(alac_bits, 16 | 20 | 24 | 32) {
+        return Err(bad(&format!("unsupported bit depth {alac_bits}")));
+    }
+    if !(1..=8).contains(&channels) {
+        return Err(bad(&format!("unsupported channel count {channels}")));
+    }
+    // 20-bit audio is handed out in 24-bit containers, as WAV stores it.
+    let container = if alac_bits == 20 { 24 } else { alac_bits as u16 };
+    let format = PcmFormat::int(sample_rate, channels as u16, container);
+    format.validate().map_err(|m| bad(&m))?;
+    Ok((format, alac_bits, frame_length))
+}
+
+/// An ALAC stream that isn't in an MPEG-4 file (a CAF file's, see
+/// [`crate::caf`]): its magic cookie, where each packet is, and how many
+/// sample frames there are in all. Every packet but the last holds the
+/// cookie's packet length; the last holds what is left.
+pub(crate) fn open_packets(path: &Path, cookie: &[u8], packets: Vec<(u64, u32)>, frames: u64) -> Result<AlacReader> {
+    let bad = |m: &str| Error::format(path, format!("ALAC: {m}"));
+    // A CAF cookie may still carry the `frma` and `alac` atom headers that
+    // QuickTime puts around it.
+    let mut cookie = cookie;
+    if cookie.get(4..8) == Some(b"frma") {
+        cookie = &cookie[12.min(cookie.len())..];
+    }
+    if cookie.get(4..8) == Some(b"alac") {
+        cookie = &cookie[12.min(cookie.len())..];
+    }
+    let (format, alac_bits, frame_length) = cookie_format(path, cookie)?;
+    let n = packets.len() as u64;
+    let per = frame_length as u64;
+    if n == 0 && frames > 0 || n > 0 && (frames > n * per || frames <= (n - 1) * per) {
+        return Err(bad("the packet table and the length disagree"));
+    }
+    let mut starts: Vec<u64> = (0..n).map(|i| i * per).collect();
+    starts.push(frames);
+    let mut r = AlacReader::from_index(path, Index { cookie: cookie.to_vec(), alac_bits, format, packets, starts })?;
+    // Some writers (ffmpeg among them) count the last packet as full in the
+    // table. The packet itself says how many frames it holds: decode it once
+    // and believe it.
+    if let Some(last) = r.ix.packets.len().checked_sub(1) {
+        let frames = r.packet_frames(last)?;
+        let start = r.ix.starts[last];
+        *r.ix.starts.last_mut().unwrap() = start + frames;
+    }
+    Ok(r)
+}
+
 /// True if the MPEG-4 file at `path` holds an Apple Lossless track. Used by
 /// [`crate::audio::detect`] after it has seen an `ftyp` atom.
 pub fn is_alac(path: &Path) -> bool {
@@ -382,7 +428,10 @@ impl AlacReader {
     /// Open an ALAC file. Reads only the index; packets are decoded as
     /// [`read`](PcmRead::read) asks for them.
     pub fn open(path: &Path) -> Result<Self> {
-        let ix = read_index(path)?;
+        Self::from_index(path, read_index(path)?)
+    }
+
+    fn from_index(path: &Path, ix: Index) -> Result<Self> {
         let info = alac::StreamInfo::from_cookie(&ix.cookie)
             .map_err(|e| Error::format(path, format!("ALAC: bad configuration: {e}")))?;
         let samples = vec![0i32; info.max_samples_per_packet() as usize];
@@ -417,6 +466,18 @@ impl AlacReader {
         let skip = (frame - self.ix.starts[i]) * self.ix.format.block_align() as u64;
         self.pending_pos = (skip as usize).min(self.pending.len());
         Ok(())
+    }
+
+    /// The sample frames packet `i` decodes to, whatever the index says.
+    fn packet_frames(&mut self, i: usize) -> Result<u64> {
+        let (off, size) = self.ix.packets[i];
+        self.packet.resize(size as usize, 0);
+        self.file.seek(SeekFrom::Start(off)).at(&self.path)?;
+        self.file.read_exact(&mut self.packet).at(&self.path)?;
+        let (decoder, packet, samples) = (&mut self.decoder, &self.packet, &mut self.samples);
+        let got = guard(&self.path, "ALAC", || decoder.decode_packet::<i32>(packet, samples).map(|s| s.len()))?
+            .map_err(|e| Error::format(&self.path, format!("ALAC: damaged packet {}: {e}", i + 1)))?;
+        Ok((got / self.ix.format.channels as usize) as u64)
     }
 
     /// Decode packet `self.next` into `self.pending`.

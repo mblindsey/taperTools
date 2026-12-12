@@ -693,10 +693,13 @@ impl Show {
 }
 
 /// Output formats offered for rendering, lossless first.
-pub const FORMATS: [OutputFormat; 11] = [
+pub const FORMATS: [OutputFormat; 14] = [
     OutputFormat::Flac,
     OutputFormat::Wav,
     OutputFormat::Aiff,
+    OutputFormat::W64,
+    OutputFormat::Caf,
+    OutputFormat::Au,
     OutputFormat::WavPack,
     OutputFormat::Ape,
     OutputFormat::Shn,

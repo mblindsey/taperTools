@@ -13,9 +13,11 @@
 //! - [`audio`]: open any supported file by its contents ([`audio::open`]),
 //!   create any output format ([`audio::create`]), and the [`audio::PcmRead`]
 //!   / [`audio::PcmWrite`] traits every format implements.
-//! - [`wav`], [`aiff`], [`flac`], [`wavpack`], [`alac`] (Apple Lossless in
+//! - [`wav`], [`aiff`], [`w64`] (Wave64), [`caf`] (Core Audio Format),
+//!   [`au`] (Sun/NeXT), [`flac`], [`wavpack`], [`alac`] (Apple Lossless in
 //!   `.m4a`), [`legacy`] (Shorten, Monkey's Audio, TTA) and [`lossy`] (MP3, Vorbis, Opus encoders): one module per
-//!   format. [`shorten`]: Shorten seek tables (appended or `.skt`).
+//!   format. [`rawpcm`]: the uncompressed reading and writing that Wave64,
+//!   AU and CAF share. [`shorten`]: Shorten seek tables (appended or `.skt`).
 //! - [`mod@format`]: [`PcmFormat`] and [`OutputFormat`].
 //!
 //! Working on files (the shntool-style operations):
@@ -76,10 +78,12 @@
 
 pub mod aiff;
 pub mod alac;
+pub mod au;
 pub mod audio;
 pub mod bands;
 pub mod burn;
 pub mod bwf;
+pub mod caf;
 pub mod cdimage;
 pub mod checksum;
 pub mod clip;
@@ -111,6 +115,7 @@ pub mod preview;
 pub mod profile;
 pub mod progress;
 pub mod project;
+pub mod rawpcm;
 pub mod recenter;
 pub mod render;
 pub mod repair;
@@ -125,6 +130,7 @@ pub mod timefmt;
 pub mod torrent;
 pub mod upload;
 pub mod util;
+pub mod w64;
 pub mod wav;
 pub mod wavpack;
 

@@ -70,7 +70,7 @@ format for trading live music.
 
 ## Lossless and lossy {#lossless-and-lossy}
 
-**Lossless** formats (WAV, AIFF, FLAC, WavPack, APE, SHN, TTA, ALAC) keep
+**Lossless** formats (WAV, AIFF, Wave64, CAF, AU, FLAC, WavPack, APE, SHN, TTA, ALAC) keep
 every bit of the sound. **Lossy** formats (MP3, AAC, Ogg Vorbis, Opus) throw away
 detail to make files much smaller. A lossy file converted back to a lossless
 format is still lossy-sounding; see

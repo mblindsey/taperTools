@@ -4,8 +4,8 @@
 //! more files end to end (a recorder that stopped at the 2 GB limit), and
 //! the tracks play side by side. [`SeekSource`] reads them as one stream.
 //!
-//! WAV, FLAC and ALAC files seek directly (ALAC packets decode on their
-//! own, so a seek decodes just the one holding the position). The other
+//! WAV, Wave64, AU, CAF, FLAC and ALAC files seek directly (ALAC packets
+//! decode on their own, so a seek decodes just the one holding the position). The other
 //! compressed formats have no seek in their decoders yet, so they are
 //! reopened and decoded up to the position (quick near the start, slower an
 //! hour in).
@@ -21,10 +21,40 @@ use taper_core::resample::pcm_to_f32;
 use taper_core::{wav, PcmFormat};
 
 enum Inner {
-    Wav { file: BufReader<File>, data_offset: u64 },
-    Flac { reader: FlacReader },
-    Alac { reader: AlacReader },
-    Stream { reader: Box<dyn PcmRead> },
+    Wav {
+        file: BufReader<File>,
+        data_offset: u64,
+    },
+    Flac {
+        reader: FlacReader,
+    },
+    Alac {
+        reader: AlacReader,
+    },
+    /// Wave64, AU and CAF (PCM or ALAC).
+    Seekable {
+        reader: Box<dyn SeekRead>,
+    },
+    Stream {
+        reader: Box<dyn PcmRead>,
+    },
+}
+
+/// A reader that can jump to a sample frame.
+trait SeekRead: PcmRead {
+    fn seek_to(&mut self, frame: u64) -> taper_core::Result<()>;
+}
+
+impl SeekRead for taper_core::rawpcm::RawPcmReader {
+    fn seek_to(&mut self, frame: u64) -> taper_core::Result<()> {
+        self.seek_frame(frame)
+    }
+}
+
+impl SeekRead for taper_core::caf::CafReader {
+    fn seek_to(&mut self, frame: u64) -> taper_core::Result<()> {
+        self.seek_frame(frame)
+    }
 }
 
 /// One file.
@@ -81,6 +111,23 @@ impl FileSource {
                 raw: Vec::new(),
             });
         }
+        let seekable: Option<Box<dyn SeekRead>> = match kind {
+            AudioKind::W64 => Some(Box::new(taper_core::w64::open(path).map_err(s)?)),
+            AudioKind::Au => Some(Box::new(taper_core::au::open(path).map_err(s)?)),
+            AudioKind::Caf => Some(Box::new(taper_core::caf::open(path).map_err(s)?)),
+            _ => None,
+        };
+        if let Some(reader) = seekable {
+            let format = reader.format();
+            return Ok(FileSource {
+                path: path.into(),
+                format,
+                frames: reader.data_len() / format.block_align() as u64,
+                inner: Inner::Seekable { reader },
+                pos: 0,
+                raw: Vec::new(),
+            });
+        }
         let reader = audio::open(path).map_err(s)?;
         let format = reader.format();
         Ok(FileSource {
@@ -102,6 +149,7 @@ impl FileSource {
             }
             Inner::Flac { reader } => reader.seek_frame(frame).map_err(|e| e.to_string())?,
             Inner::Alac { reader } => reader.seek_frame(frame).map_err(|e| e.to_string())?,
+            Inner::Seekable { reader } => reader.seek_to(frame).map_err(|e| e.to_string())?,
             Inner::Stream { reader } => {
                 if frame < self.pos {
                     *reader = audio::open(&self.path).map_err(|e| e.to_string())?;
@@ -136,6 +184,7 @@ impl FileSource {
                 Inner::Wav { file, .. } => file.read(&mut self.raw[got..]).map_err(|e| e.to_string())?,
                 Inner::Flac { reader } => reader.read(&mut self.raw[got..]).map_err(|e| e.to_string())?,
                 Inner::Alac { reader } => reader.read(&mut self.raw[got..]).map_err(|e| e.to_string())?,
+                Inner::Seekable { reader } => reader.read(&mut self.raw[got..]).map_err(|e| e.to_string())?,
                 Inner::Stream { reader } => reader.read(&mut self.raw[got..]).map_err(|e| e.to_string())?,
             };
             if n == 0 {

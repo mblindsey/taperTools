@@ -515,7 +515,7 @@ fn plan_windows(app: &Path) -> Plan {
 /// Linux file managers' MIME types for each kind of item (Dolphin).
 fn linux_mime(t: Targets) -> &'static str {
     match t {
-        // `audio/*` covers WAV, FLAC, WavPack, APE, TTA and Shorten.
+        // `audio/*` covers WAV, FLAC, WavPack, APE, TTA, Shorten, Wave64, CAF and AU.
         Targets::Audio => "audio/*;inode/directory;",
         // Checksum files have no MIME type of their own: most are plain text.
         Targets::Checksums => "text/plain;application/octet-stream;inode/directory;",
@@ -911,7 +911,7 @@ mod tests {
             .map(|f| String::from_utf8(f.contents.clone()).unwrap())
             .unwrap();
         assert!(nemo.contains("Exec=\"/opt/Taper Tools/tapertools\" --action flac -- %F\n"), "{nemo}");
-        assert!(nemo.contains("Extensions=wav;wave;aif;aiff;aifc;flac;wv;ape;shn;tta;m4a;dir;\n"));
+        assert!(nemo.contains("Extensions=wav;wave;aif;aiff;aifc;flac;wv;ape;shn;tta;m4a;w64;au;snd;caf;dir;\n"));
         let dolphin =
             plan.files.iter().find(|f| f.path.ends_with("kio/servicemenus/tapertools-checksums.desktop")).unwrap();
         assert!(dolphin.executable);

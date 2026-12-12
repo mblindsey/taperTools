@@ -49,6 +49,9 @@ fn steps() -> Vec<(&'static str, Vec<&'static str>)> {
         ("alac/cd.m4a", vec!["convert", "-f", "alac", "-d", "alac", "cd.wav"]),
         ("alac/hires.m4a", vec!["convert", "-f", "alac", "-d", "alac", "hires.wav"]),
         ("aiff/hires.aiff", vec!["convert", "-f", "aiff", "-d", "aiff", "hires.wav"]),
+        ("w64/hires.w64", vec!["convert", "-f", "w64", "-d", "w64", "hires.wav"]),
+        ("au/hires.au", vec!["convert", "-f", "au", "-d", "au", "hires.wav"]),
+        ("caf/hires.caf", vec!["convert", "-f", "caf", "-d", "caf", "hires.wav"]),
         // Checksum files.
         ("flac/flac.ffp", vec!["checksum", "create", "-t", "ffp", "flac"]),
         ("shn/shn.st5", vec!["checksum", "create", "-t", "st5", "shn"]),
