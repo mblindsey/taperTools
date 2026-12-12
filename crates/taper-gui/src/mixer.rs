@@ -401,6 +401,7 @@ pub fn lane_header(ui: &mut egui::Ui, rect: Rect, t: &mut Track, mut look: Track
     // is cut off at its edge rather than drawn over the waveform.
     child.shrink_clip_rect(rect);
     let ui = &mut child;
+    crate::typography::compact(ui);
     ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
     let tall = inner.height() >= 46.0;
     // The name gets the room a header wider than its starting width adds

@@ -11,7 +11,7 @@ in a way that leaves a click where a track doesn't end on a CD sector.
 TaperTools writes the whole disc in one pass (*disc-at-once*, as EAC
 does), so the audio runs on from track to track with nothing added.
 
-![Tools › Burn a CD with a cue sheet chosen: its tracks, a gap before track 4, the write offset, speed and blanking, Check the disc after burning, Write CD-Text and Test write, and the end of the burn log with the check's result](images/tools-burn-cd.png)
+![Tools › Burn a CD with the Files tab's five files chosen: their tracks, the write offset, speed and blanking, Check the disc after burning, Write CD-Text and Test write, and the end of the burn log with the check's result](images/tools-burn-cd.png)
 
 ## The burner {#burner}
 

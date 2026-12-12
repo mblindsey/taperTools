@@ -1,7 +1,8 @@
 # Getting started {#getting-started}
 
 TaperTools follows the path a show takes from your recorder to a finished
-set of tracks. The tabs run left to right in that order:
+set of tracks. The tabs are numbered steps, 1 to 5, left to right in that
+order:
 
 1. **[Files](files.md)**: add what came off the recorder. Usually that's one
    WAV for the whole show, several WAVs because the recorder started a new
@@ -23,7 +24,7 @@ set of tracks. The tabs run left to right in that order:
    Dropbox / Google Drive / Box / OneDrive / iCloud Drive / Proton Drive
    folder, or make a .torrent.
 
-Last comes **[Tools](tools.md)**, with quick one-off jobs that aren't part
+Last, apart from the numbered steps, comes **[Tools](tools.md)**, with quick one-off jobs that aren't part
 of a show's path, such as making MP3s from FLACs you made earlier, checking
 a download's checksums or fixing SBEs.
 
@@ -35,6 +36,23 @@ and ReplayGain, change files in place, and say so.)
 
 Save your work as a [project](projects.md) to come back to it, fix a
 mistake and render again.
+
+## Moving through the steps {#steps}
+
+Each step's tab has one main button, filled with the highlight colour and
+in bold, at the bottom right of the window: **Next: Show info** on Files,
+**Next: Editor** on Show info, **Next: Render** on the Editor, **Render**
+on Render and **Upload** on Upload. Beside it, the bar says what the
+button will do or what it still needs (Render's says where the tracks go,
+or what's in the way, in red).
+
+The numbers are the usual order, not a rule: go to any tab whenever you
+like, as often as you like. Tapers often render, listen on headphones, in
+the car or on the home stereo, then come back to the Editor and render
+again. TaperTools never marks a step as done; you decide when the show is
+finished.
+
+![The status bar along the bottom of the Files tab, with Next: Show info at the right](images/next-step.png)
 
 ## A typical show {#a-typical-show}
 
@@ -49,20 +67,21 @@ mistake and render again.
    (press **S** while it plays, or let **Find gaps** suggest them). **Fill names** names the
    splits from the setlist.
 4. On **Render**, choose **FLAC**, 16-bit / 44.1 kHz if it's for CD, tick
-   **.ffp**, **.md5** and **Info file**, and press **Render to output
-   files**.
-5. On **Upload**, make a torrent of the new folder, or upload it to the
-   Live Music Archive (or the Taper's Section, for a taper-friendly band
-   without an LMA collection).
+   **.ffp**, **.md5** and **Info file**, and press **Render** at the bottom
+   right.
+5. On **Upload**, pick where to send the new folder under **Send to** (a
+   torrent, a folder, or the Live Music Archive or the Taper's Section, for
+   a taper-friendly band without an LMA collection) and press **Upload**.
 
 ## The log {#the-log}
 
-The panel at the bottom shows what each job did, one line per file.
+The panel near the bottom shows what each job did, one line per file.
 Lines starting with **OK** worked; lines starting with **FAILED** (in red)
-didn't, and say why. While a job runs, the top of the log shows a short
-progress bar with the percent and the time left, and a **Stop** button
-(see [Progress](#progress)). **Clear log** empties the panel; it doesn't
-touch any files.
+didn't, and say why. Below it, the status bar along the bottom of the
+window shows the last thing that happened, and while a job runs, a short
+progress bar with the percent and the time left and a **Stop** button
+(see [Progress](#progress)). **Clear log**, in the status bar, empties the
+log; it doesn't touch any files.
 You can drag the top edge of the log to make it bigger, and hide or show it
 with **Log** at the top left of the Editor (see [Panes](#panes)).
 

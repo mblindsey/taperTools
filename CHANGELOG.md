@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+### Workflow cues: numbered steps and one main button
+- The tabs are numbered steps: 1 Files, 2 Show info, 3 Editor, 4 Render,
+  5 Upload; Tools stands apart after a divider. The tab you're on is in
+  bold. Nothing is ever marked done: go to any tab, in any order.
+- Each step has one main button, filled with the highlight colour and in
+  bold, at the bottom right: Next: Show info, Next: Editor, Next: Render,
+  Render and Upload. Render's button replaces "Render to output files".
+- A status bar along the bottom holds that button, Clear log, a running
+  job's progress, and what the button will do or still needs (Render's
+  folder, or what's in the way, in red). The log above it starts a little
+  shorter, since the status line moved out of it.
+- Upload has **Send to** (archive.org, a folder, drive or cloud folder, or
+  a .torrent): only that destination's settings are shown, and **Upload**
+  sends the folder there. It replaces "Upload to archive.org", "Copy the
+  show folder" and "Make .torrent".
+- Text hierarchy: titles 18 px bold, section titles 15 px bold, text and
+  buttons 14 px (was 12.5), code 13 px. Bold is a real bold weight (Ubuntu
+  Bold, Ubuntu Font Licence, like egui's Ubuntu Light).
+- Buttons, tick boxes and menus are at least 24 px tall (WCAG 2.2 Target
+  Size). The mixer strips and track headers keep their packed controls
+  for now.
+- The guide's steps are renumbered to match, with a new
+  [Moving through the steps](docs/src/getting-started.md#steps) section and
+  Upload's [Send to](docs/src/upload.md#send-to); every screenshot is redone,
+  and five that were made by hand are now made by the app's tests.
+
 ### Demo videos, made from the repo
 - A first demo video, an overview of the app and what's new, is built
   from a script in [`docs/video/`](docs/video/README.md): a test drives

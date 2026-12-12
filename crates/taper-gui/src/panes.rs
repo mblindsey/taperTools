@@ -103,9 +103,9 @@ pub const MIXER: Pane = Pane {
 /// The Editor's split list (right).
 pub const SPLITS: Pane =
     Pane { name: "editor-splits", side: Side::Right, default: 540.0, min: 240.0, max: 800.0, keep: 400.0, fill: None };
-/// The log and status bar at the bottom of the window.
+/// The log, just above the status bar at the bottom of the window.
 pub const LOG: Pane =
-    Pane { name: "log", side: Side::Bottom, default: 130.0, min: 48.0, max: 600.0, keep: 360.0, fill: None };
+    Pane { name: "log", side: Side::Bottom, default: 100.0, min: 48.0, max: 600.0, keep: 360.0, fill: None };
 /// The Files tab's Recording section (bottom).
 pub const FILES_RECORDING: Pane = Pane {
     name: "files-recording",

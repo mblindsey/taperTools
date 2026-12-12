@@ -152,6 +152,9 @@ Run `taper --help`, or `taper COMMAND --help`, for every option.
   is named for screen readers, the keyboard reaches everything, and text
   goes up to 200% (Cmd/Ctrl +) (see
   [Accessibility](docs/src/accessibility.md)).
+- **Clear steps**: the tabs are numbered 1 to 5 in the order a show goes
+  through them, each with one bold main button at the bottom right (Next,
+  Render, Upload); go back and forth as often as you like.
 - **Settings** (Cmd/Ctrl+,): text size, theme, reduce motion, and what
   every new project starts with (see [Settings](docs/src/settings.md)).
 
@@ -467,8 +470,9 @@ taper torrent create flac16 -t https://tracker.example/announce --private
    text file, browser searches for sites that keep programs out (the etree
    tracker), pasted torrent descriptions, saved taper profiles (name,
    email, gear).
-4. **Desktop app** (done): tabs that follow the taping workflow (Files,
-   Show info, Editor, Render, Upload, plus Tools) with drag and
+4. **Desktop app** (done): numbered tabs that follow the taping workflow
+   (1 Files, 2 Show info, 3 Editor, 4 Render, 5 Upload, plus Tools), each
+   with one main button at the bottom right, with drag and
    drop, a job queue, tooltips with Learn more links into the user guide,
    light and dark themes that follow the computer's setting (or a fixed
    choice, under Theme) plus five retro themes after old taping gear and
