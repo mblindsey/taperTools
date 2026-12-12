@@ -13,6 +13,8 @@ copied to the new files, except into WAV and AIFF (kept plain for trading)
 and Wave64, CAF and AU (which have no tags TaperTools writes). Your original
 files are left as they are.
 
+DSD (1-bit) recordings are converted too: see [DSD](#dsd).
+
 ## Output format {#output-format}
 
 **Lossless** formats keep every bit of the original sound. Converting from
@@ -38,6 +40,40 @@ it.
 | MP3 | Plays everywhere. |
 | Ogg Vorbis | Open format, a little better than MP3 at the same size. |
 | Opus | The most efficient: sounds good at the smallest sizes. |
+
+## DSD {#dsd}
+
+DSD is the 1-bit format of SACDs and of recorders such as the Korg MR-1,
+MR-1000 and MR-2000S, the Tascam DA-3000 and Sony's PCM-D100. TaperTools
+reads it in all three of the files those recorders write: **DSF** (`.dsf`),
+**DSDIFF** (`.dff`, not DST-compressed) and **WSD** (`.wsd`), from DSD64
+(2.8 MHz) up to DSD512.
+
+DSD can't be edited, processed or split: there is no way to change 1-bit
+audio without converting it. So DSD files are **only converted**, to 24-bit
+PCM, and the converted copy is what you open in the Editor, render, encode
+to FLAC and trade. Convert straight to FLAC to do both at once.
+
+**DSD becomes** (shown when DSD files are being converted) picks the rate:
+
+| Choice | DSD64 | DSD128 and up |
+| --- | --- | --- |
+| The usual rate | 88.2 kHz | 176.4 kHz |
+| 88.2 kHz | 88.2 kHz | 88.2 kHz |
+| 176.4 kHz | 176.4 kHz | 176.4 kHz |
+
+DSD at multiples of 48 kHz becomes 96 or 192 kHz instead. 88.2 kHz keeps
+everything up to 30 kHz and is plenty for DSD64; to make CD-quality copies
+afterwards, [resample](render.md#sample-rate) the PCM to 44.1 kHz.
+
+How it's converted: the 1-bit stream is low-pass filtered (two linear-phase
+filters with about 110 dB of rejection, so DSD's ultrasonic noise doesn't
+fold back into the audio) and kept at the new rate, lined up exactly with
+the original. Full DSD modulation is digital full scale, so an SACD-level
+recording peaks around -6 dBFS: raise it in the Editor if you like.
+
+On the command line: `taper convert -f flac show.dsf`, with
+`--dsd-rate 88.2` or `--dsd-rate 176.4` to pick the rate.
 
 ## FLAC level {#flac-level}
 

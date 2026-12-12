@@ -542,3 +542,56 @@ fn remove_dc_offset_and_repair_a_click() {
         .unwrap();
     assert!(worst < 3000, "the click is still there: off by {worst}");
 }
+
+/// DSD from each container converts to PCM that follows the signal the DSD
+/// was made from, channel for channel and in time, and the DSD files can't
+/// be opened for anything but conversion.
+#[test]
+fn dsd_converts_to_pcm_that_follows_the_signal() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let rate = 2_822_400;
+    let samples = rate as u64 / 2 + 8 * 1001;
+    let chans = dsd_bits(rate, 2, samples);
+    write_dsf(&d.join("a.dsf"), rate, samples, &chans);
+    write_dff(&d.join("a.dff"), rate, &chans);
+    write_wsd(&d.join("a.wsd"), rate, &chans);
+    for (ext, out_rate) in [("dsf", 88200u32), ("dff", 88200), ("wsd", 88200), ("dsf", 176400)] {
+        let out = d.join(format!("{ext}{out_rate}"));
+        let khz = if out_rate == 88200 { "88.2" } else { "176.4" };
+        ok(&["convert", "-f", "wav", "--dsd-rate", khz, "-d", &out.to_string_lossy(), &format!("a.{ext}")], d);
+        let wav = out.join("a.wav");
+        let info = ok(&["info", &wav.to_string_lossy()], d);
+        assert!(info.contains(&out_rate.to_string()) && info.contains("24"), "{info}");
+        let pcm = wav_pcm(&wav);
+        let per = (rate / out_rate) as u64;
+        let frames = pcm.len() / 6;
+        assert_eq!(frames as u64, samples / per, "{ext} at {out_rate}: length");
+        let mut worst = 0f64;
+        let mut sq = 0f64;
+        let mut n = 0;
+        // Away from the very ends, where the filters see the edge of the file.
+        for f in 200..frames - 200 {
+            for c in 0..2 {
+                let b = &pcm[f * 6 + c * 3..f * 6 + c * 3 + 3];
+                let v = i32::from_le_bytes([0, b[0], b[1], b[2]]) as f64 / (1u64 << 31) as f64;
+                let want = dsd_triangle(f as u64 * per, dsd_period(rate, c));
+                let e = (v - want).abs();
+                worst = worst.max(e);
+                sq += e * e;
+                n += 1;
+            }
+        }
+        let rms_db = 10.0 * (sq / n as f64).log10();
+        // The test's modulator is a simple second-order one, so its own
+        // noise sets these limits (real recorders' are far quieter); more
+        // of that noise is in the 60 kHz band at 176.4 kHz.
+        let (max_worst, max_rms) = if out_rate == 88200 { (0.005, -63.0) } else { (0.03, -48.0) };
+        assert!(worst < max_worst && rms_db < max_rms, "{ext} at {out_rate}: worst {worst}, rms {rms_db:.1} dB");
+    }
+    let (good, out) = taper(&["process", "--fade-in", "1", "-d", "p", "a.dsf"], d);
+    assert!(!good && out.contains("convert it to PCM first"), "{out}");
+    let len = ok(&["len", "a.dsf", "a.dff", "a.wsd"], d);
+    assert!(len.contains("dsf") && len.contains("dff") && len.contains("wsd"), "{len}");
+    ok(&["test", "a.dsf", "a.dff", "a.wsd"], d);
+}

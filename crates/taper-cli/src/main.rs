@@ -724,6 +724,11 @@ struct OutArgs {
     /// header) or all (FLAC and Broadcast WAV)
     #[arg(long, default_value = "flac", value_name = "WHICH")]
     keep_meta: taper_core::bwf::KeepMeta,
+    /// The PCM rate DSD (.dsf, .dff, .wsd) converts to: 88.2 or 176.4 (kHz;
+    /// 96 or 192 for DSD at multiples of 48 kHz). Default: 88.2 for DSD64,
+    /// 176.4 for DSD128 and up
+    #[arg(long, value_name = "KHZ", value_parser = ["88.2", "88", "176.4", "176", "96", "192"])]
+    dsd_rate: Option<String>,
 }
 
 impl OutArgs {
@@ -754,6 +759,14 @@ impl OutArgs {
             },
             overwrite: self.force,
             keep_meta: self.keep_meta,
+            source: taper_core::audio::SourceOptions {
+                dsd: taper_core::dsd::DsdOptions {
+                    rate: self.dsd_rate.as_deref().map(|r| match r {
+                        "176.4" | "176" | "192" => 176400,
+                        _ => 88200,
+                    }),
+                },
+            },
         }
     }
 }

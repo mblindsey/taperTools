@@ -129,6 +129,11 @@ doc = "profiles.md#profiles-tab"
 
 # ------------------------------------------------------------------ Files tab
 
+[files.dsd]
+tip = """DSD (1-bit) recordings, as the Korg MR series and other recorders make, can't be edited or processed.
+Convert them to 24-bit PCM on the Tools tab first; the converted copies open in the Editor like any WAV."""
+doc = "convert.md#dsd"
+
 [files.add_files]
 tip = "Choose audio files to add to the list. You can also drag files or folders anywhere onto the window."
 doc = "files.md#adding-files"
@@ -560,6 +565,12 @@ tip = """The kind of file to make. FLAC is the standard for trading: lossless (s
 and about half the size of WAV. W64, CAF and AU are uncompressed, for software that asks for them. MP3, Ogg
 and Opus are much smaller but lossy, for listening copies only."""
 doc = "convert.md#output-format"
+
+[convert.dsd_rate]
+tip = """The PCM that DSD (1-bit) files become: 24-bit at 88.2 or 176.4 kHz (96 or 192 kHz for DSD at multiples of
+48 kHz). The usual rate is 88.2 kHz for DSD64 and 176.4 kHz for DSD128 and up. Shown only when DSD files are
+being converted."""
+doc = "convert.md#dsd"
 
 [convert.flac_level]
 tip = """How hard FLAC works to make the file small. Every level sounds exactly the same; higher only means

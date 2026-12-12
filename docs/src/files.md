@@ -15,7 +15,8 @@ your recorder. From here you open the recording in the
 
 TaperTools reads WAV, AIFF, Wave64 (.w64), CAF (PCM or Apple Lossless),
 AU (.au, .snd), FLAC, WavPack (.wv), Monkey's Audio (.ape), Shorten (.shn),
-TTA and Apple Lossless (ALAC, in .m4a). You can also open files by dropping them on the
+TTA and Apple Lossless (ALAC, in .m4a). It also reads DSD (.dsf, .dff,
+.wsd), which can only be [converted to PCM](convert.md#dsd), not edited. You can also open files by dropping them on the
 TaperTools app icon.
 
 ## Choosing which files to work on {#choosing-files}

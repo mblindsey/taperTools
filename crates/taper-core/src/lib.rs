@@ -91,6 +91,7 @@ pub mod cue;
 pub mod disc;
 pub mod discimport;
 pub mod divide;
+pub mod dsd;
 pub mod dsp;
 pub mod effects;
 pub mod error;

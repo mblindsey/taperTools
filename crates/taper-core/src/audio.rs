@@ -61,6 +61,12 @@ pub enum AudioKind {
     Au,
     /// Apple Core Audio Format (PCM or Apple Lossless inside).
     Caf,
+    /// DSD (1-bit) in a Sony DSF file: converted, never edited (see [`crate::dsd`]).
+    Dsf,
+    /// DSD in a Philips DSDIFF file.
+    Dff,
+    /// DSD in a WSD file.
+    Wsd,
 }
 
 impl AudioKind {
@@ -78,7 +84,15 @@ impl AudioKind {
             AudioKind::W64 => "w64",
             AudioKind::Au => "au",
             AudioKind::Caf => "caf",
+            AudioKind::Dsf => "dsf",
+            AudioKind::Dff => "dff",
+            AudioKind::Wsd => "wsd",
         }
+    }
+
+    /// DSD (1-bit) audio, which is only ever converted to PCM.
+    pub fn is_dsd(&self) -> bool {
+        matches!(self, AudioKind::Dsf | AudioKind::Dff | AudioKind::Wsd)
     }
 
     /// The output format that keeps a file as it is (FLAC for FLAC, and so
@@ -95,15 +109,19 @@ impl AudioKind {
             AudioKind::Alac => OutputFormat::Alac,
             AudioKind::W64 => OutputFormat::W64,
             AudioKind::Au => OutputFormat::Au,
-            // TaperTools writes CAF as PCM: an ALAC CAF is kept as ALAC, in an M4A.
+            // TaperTools writes CAF as PCM.
             AudioKind::Caf => OutputFormat::Caf,
+            // TaperTools doesn't write DSD: it becomes FLAC.
+            AudioKind::Dsf | AudioKind::Dff | AudioKind::Wsd => OutputFormat::Flac,
         }
     }
 }
 
 /// Extensions TaperTools treats as audio when expanding folders.
-pub const AUDIO_EXTENSIONS: &[&str] =
-    &["wav", "wave", "aif", "aiff", "aifc", "flac", "wv", "ape", "shn", "tta", "m4a", "w64", "au", "snd", "caf"];
+pub const AUDIO_EXTENSIONS: &[&str] = &[
+    "wav", "wave", "aif", "aiff", "aifc", "flac", "wv", "ape", "shn", "tta", "m4a", "w64", "au", "snd", "caf", "dsf",
+    "dff", "wsd",
+];
 
 /// Identify a file by its contents.
 ///
@@ -150,6 +168,12 @@ fn detect_magic(h: &[u8]) -> Option<AudioKind> {
     if crate::caf::is_caf(h) {
         return Some(AudioKind::Caf);
     }
+    match crate::dsd::container_of(h) {
+        Some(crate::dsd::DsdContainer::Dsf) => return Some(AudioKind::Dsf),
+        Some(crate::dsd::DsdContainer::Dff) => return Some(AudioKind::Dff),
+        Some(crate::dsd::DsdContainer::Wsd) => return Some(AudioKind::Wsd),
+        None => {}
+    }
     if h.len() >= 4 && &h[0..4] == b"fLaC" {
         return Some(AudioKind::Flac);
     }
@@ -172,10 +196,32 @@ fn detect_magic(h: &[u8]) -> Option<AudioKind> {
     None
 }
 
+/// How files that are only ever converted are read: see [`open_source`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SourceOptions {
+    /// The PCM rate DSD becomes.
+    pub dsd: crate::dsd::DsdOptions,
+}
+
+/// Open a file to convert it: anything [`open`] opens, plus DSD (as
+/// 24-bit PCM, see [`crate::dsd`]). Only Convert uses this.
+pub fn open_source(path: &Path, opts: &SourceOptions) -> Result<Box<dyn PcmRead>> {
+    if detect(path)?.is_dsd() {
+        return Ok(Box::new(crate::dsd::DsdReader::open(path, &opts.dsd)?));
+    }
+    open(path)
+}
+
+/// The message for a file that can only be converted.
+pub(crate) const DSD_ONLY_CONVERTS: &str = "DSD (1-bit) audio can't be edited or processed: convert it to PCM \
+     first (Tools › Convert, or `taper convert -f flac`), then work on the converted copy";
+
 /// Open any supported lossless file for reading, choosing the decoder from
-/// the file's contents.
+/// the file's contents. DSD is refused: it is only converted, with
+/// [`open_source`].
 pub fn open(path: &Path) -> Result<Box<dyn PcmRead>> {
     Ok(match detect(path)? {
+        AudioKind::Dsf | AudioKind::Dff | AudioKind::Wsd => return Err(Error::format(path, DSD_ONLY_CONVERTS)),
         AudioKind::Wav => Box::new(wav::WavReader::open(path)?),
         AudioKind::Aiff => Box::new(aiff::AiffReader::open(path)?),
         AudioKind::Flac => Box::new(FlacReader::open(path)?),
@@ -398,6 +444,25 @@ pub fn info(path: &Path) -> Result<AudioInfo> {
                 }
             }
         }
+        AudioKind::Dsf | AudioKind::Dff | AudioKind::Wsd => {
+            let l = crate::dsd::parse_layout(path)?;
+            let (format, frames) =
+                crate::dsd::pcm_shape(&l, &Default::default()).map_err(|m| Error::format(path, m))?;
+            AudioInfo {
+                kind,
+                format,
+                data_len: frames * format.block_align() as u64,
+                file_size: std::fs::metadata(path).at(path)?.len(),
+                header_len: l.data_offset,
+                non_canonical: false,
+                extra_chunks: false,
+                extensible: false,
+                id3v2: false,
+                truncated: l.truncated(),
+                trailing_bytes: 0,
+                flac: None,
+            }
+        }
         AudioKind::Flac => {
             let si = flac::read_streaminfo(path)?;
             let file_size = std::fs::metadata(path).at(path)?.len();
@@ -551,6 +616,14 @@ pub fn test_file(path: &Path) -> Result<flac::VerifyOutcome> {
             let got = drain(r.as_mut())?;
             if got != expect {
                 return Err(Error::format(path, format!("decoded {got} bytes, expected {expect}")));
+            }
+            Ok(VerifyOutcome::NoMd5)
+        }
+        AudioKind::Dsf | AudioKind::Dff | AudioKind::Wsd => {
+            // DSD stores no checksum: check the header and that every
+            // sample it promises is there.
+            if crate::dsd::parse_layout(path)?.truncated() {
+                return Err(Error::format(path, "file is truncated"));
             }
             Ok(VerifyOutcome::NoMd5)
         }
