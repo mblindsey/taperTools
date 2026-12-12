@@ -908,6 +908,8 @@ fn render_only_the_tracks_picked() {
     click(&mut h, "04  Loser");
     assert!(h.query_by_label("2 of 4 picked").is_some());
     press(&mut h, "Render");
+    // The pre-render check found things (no venue, no album art).
+    press(&mut h, "Render anyway");
     let log = finish_job(&mut h);
     let mut made: Vec<String> = std::fs::read_dir(dir.path().join("out"))
         .unwrap()
@@ -3331,4 +3333,101 @@ fn numbered_steps_and_their_main_buttons() {
     // Tools isn't a step: no main button.
     click(&mut h, "Tools");
     assert!(h.query_all_by_label_contains("Next:").next().is_none());
+}
+
+/// Render first checks the show: what it finds goes to the log as
+/// WARNING: and TIP: lines, and a pop-up asks before rendering. A
+/// one-click fix moves the splits to CD sector boundaries; Go back renders
+/// nothing; Don't show this again turns the pop-up off for next time.
+#[test]
+fn render_checks_the_show_first() {
+    use egui::accesskit::Role;
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("show.wav");
+    cd_wav(&f, 44100 * 4, 9);
+    let mut h = app();
+    add_files(&mut h, std::slice::from_ref(&f));
+    click(&mut h, "3 Editor");
+    run_until(&mut h, "the recording to open", |a| a.editor.source_format().is_some());
+    {
+        let s = h.state_mut();
+        s.editor.snap = false;
+        s.editor.marks = [0u64, 44100 + 100]
+            .iter()
+            .map(|&frame| taper_core::project::Mark { frame, ..Default::default() })
+            .collect();
+        s.show.artist = "The Band".into();
+        s.show.date = "2024-05-04".into();
+        s.render.out_dir = Some(dir.path().join("out"));
+    }
+    click(&mut h, "4 Render");
+    run_until(&mut h, "the clipping check", |a| a.editor.clip_summary().is_some());
+    let found = h.state().pre_render_check();
+    let lines: Vec<String> = found.iter().map(|f| f.line()).collect();
+    assert!(lines.iter().any(|l| l.starts_with("WARNING: The show has no venue")), "{lines:?}");
+    assert!(lines.iter().any(|l| l.starts_with("WARNING: 1 split is not on a CD sector boundary")), "{lines:?}");
+    assert!(lines.iter().any(|l| l.starts_with("WARNING: The folder name \"out\"")), "{lines:?}");
+    assert!(lines.iter().any(|l| l.starts_with("TIP: The show has no album art")), "{lines:?}");
+    assert!(found.windows(2).all(|w| w[0].severity <= w[1].severity), "not in order of severity");
+
+    press(&mut h, "Render");
+    assert!(h.state().precheck.findings.is_some(), "no pop-up");
+    assert!(h.state().log.iter().any(|l| l.starts_with("WARNING: ")));
+    h.get_by_label_contains("The pre-render check found 3 warnings and 1 tip");
+    press(&mut h, "Snap splits to CD frames");
+    assert_eq!(h.state().editor.marks[1].frame, 44100, "the split didn't move to the sector boundary");
+    assert!(h.state().pre_render_check().iter().all(|f| !f.text.contains("sector")));
+    press(&mut h, "Go back");
+    assert!(h.state().precheck.findings.is_none() && h.state().job.is_none(), "Go back rendered");
+
+    // Again, turning the pop-up off and rendering anyway.
+    press(&mut h, "Render");
+    click(&mut h, "Don't show this again");
+    press(&mut h, "Render anyway");
+    assert!(!h.state().settings.saved.render_popup);
+    finish_job(&mut h);
+    assert!(dir.path().join("out").is_dir(), "Render anyway didn't render");
+    // With the pop-up off, the findings still go to the log.
+    h.state_mut().log.clear();
+    h.state_mut().render.overwrite = true;
+    h.run();
+    press(&mut h, "Render");
+    assert!(h.state().precheck.findings.is_none(), "the pop-up is off");
+    assert!(h.state().log.iter().any(|l| l.starts_with("TIP: ")));
+    finish_job(&mut h);
+    let _ = h.get_by_role_and_label(Role::Button, "Render");
+}
+
+/// The pre-render check's window, for the guide:
+/// `cargo test -p taper-gui docs_pre_render_check_picture -- --ignored`.
+#[test]
+#[ignore]
+fn docs_pre_render_check_picture() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("show.wav");
+    cd_wav(&f, 44100 * 4, 9);
+    let mut h = app();
+    add_files(&mut h, std::slice::from_ref(&f));
+    click(&mut h, "3 Editor");
+    run_until(&mut h, "the recording to open", |a| a.editor.source_format().is_some());
+    {
+        let s = h.state_mut();
+        s.editor.snap = false;
+        s.editor.marks = [0u64, 44100 + 100]
+            .iter()
+            .map(|&frame| taper_core::project::Mark { frame, ..Default::default() })
+            .collect();
+        s.show.artist = "The Band".into();
+        s.show.date = "2024-05-04".into();
+        s.render.out_dir = Some(PathBuf::from("/home/taper/Music/Shows/out"));
+    }
+    click(&mut h, "4 Render");
+    run_until(&mut h, "the clipping check", |a| a.editor.clip_summary().is_some());
+    press(&mut h, "Render");
+    h.hover_at(egui::pos2(1100.0, 700.0));
+    h.run();
+    h.render()
+        .unwrap()
+        .save(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/src/images/pre-render-check.png"))
+        .unwrap();
 }

@@ -30,13 +30,16 @@ pub struct Saved {
     pub text_scale: f32,
     /// No sliding or fading when menus and sections open and close.
     pub reduce_motion: bool,
+    /// Ask before rendering when the pre-render check found something
+    /// (see `precheck.rs`); the findings go to the log either way.
+    pub render_popup: bool,
     /// What a new project starts with.
     pub new_project: NewProject,
 }
 
 impl Default for Saved {
     fn default() -> Self {
-        Saved { text_scale: 1.0, reduce_motion: false, new_project: NewProject::default() }
+        Saved { text_scale: 1.0, reduce_motion: false, render_popup: true, new_project: NewProject::default() }
     }
 }
 
@@ -220,6 +223,15 @@ impl Settings {
                             changed |= ui
                                 .checkbox(&mut self.saved.reduce_motion, "Reduce motion")
                                 .help("settings.reduce_motion")
+                                .changed();
+                            ui.end_row();
+                            ui.label("");
+                            changed |= ui
+                                .checkbox(
+                                    &mut self.saved.render_popup,
+                                    "Ask before rendering when the check finds something",
+                                )
+                                .help("settings.render_popup")
                                 .changed();
                             ui.end_row();
                         });

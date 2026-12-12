@@ -33,6 +33,14 @@ doc = "getting-started.md#getting-help"
 tip = "Light or dark, or one of five retro looks. Match system (the default) follows your computer's own light or dark setting, and switches when it does."
 doc = "getting-started.md#theme"
 
+[render.check]
+tip = "The pre-render check: before rendering, TaperTools looks the show over and writes what it finds to the log as ERROR: (red), WARNING: (amber) and TIP: (blue) lines, such as no dither going from 24 to 16 bits, missing album art or a folder name that doesn't follow etree's naming. Some come with a one-click fix. It never stops a render."
+doc = "render.md#pre-render-check"
+
+[settings.render_popup]
+tip = "When the pre-render check finds something, ask before rendering, with Render anyway and Go back. Off: the findings still go to the log, and Render goes straight ahead."
+doc = "settings.md#app"
+
 [app.next]
 tip = "Go to the next step. The tabs are numbered in the order a show usually goes through them, but you can go to any tab, in any order, as often as you like."
 doc = "getting-started.md#steps"

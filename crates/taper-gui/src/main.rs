@@ -38,6 +38,7 @@ mod meta;
 mod mixer;
 mod panes;
 mod pick;
+mod precheck;
 mod processing;
 mod progress;
 mod project;
@@ -527,6 +528,8 @@ struct App {
     appearance: theme::Appearance,
     /// The Settings window and what it keeps (text size, new projects).
     settings: settings::Settings,
+    /// The pre-render check's pop-up (see [`precheck`]).
+    precheck: precheck::Popup,
     /// The editor's own settings, such as Return on stop (see [`editor::Prefs`]).
     editor_prefs: editor::Prefs,
     /// Hides the mouse from egui while another app is in front, so no
@@ -632,6 +635,7 @@ impl App {
             layout: Default::default(),
             appearance: theme::Appearance::load(),
             settings: settings::Settings::load(),
+            precheck: Default::default(),
             editor_prefs: editor::Prefs::load(),
             background_pointer: Default::default(),
             about: Default::default(),
@@ -674,7 +678,7 @@ impl App {
                     let problem = if nothing { None } else { self.render_problem() };
                     let ok = !nothing && problem.is_none() && !self.busy();
                     if typography::primary(ui, ok, "Render").help("render.run").clicked() {
-                        self.start_render(ctx);
+                        self.request_render(ctx);
                     }
                     note = if nothing {
                         Some(("Nothing to render yet: add the recording on the Files tab.".into(), None))
@@ -1064,12 +1068,15 @@ impl eframe::App for App {
         layout.show(ui, &panes::LOG, |ui| {
             egui::ScrollArea::vertical().stick_to_bottom(true).auto_shrink(false).show(ui, |ui| {
                 for l in &self.log {
-                    let color =
-                        if ["FAILED", "LOSSY?", "DAMAGED", "MISMATCH", "MISSING"].iter().any(|w| l.starts_with(w)) {
-                            crate::theme::error(ui)
-                        } else {
-                            ui.visuals().text_color()
-                        };
+                    // The pre-render check's ERROR:, WARNING: and TIP: lines
+                    // in red, amber and blue; failures in red.
+                    let color = if let Some(c) = precheck::line_color(ui, l) {
+                        c
+                    } else if ["FAILED", "LOSSY?", "DAMAGED", "MISMATCH", "MISSING"].iter().any(|w| l.starts_with(w)) {
+                        crate::theme::error(ui)
+                    } else {
+                        ui.visuals().text_color()
+                    };
                     ui.label(egui::RichText::new(l).monospace().color(color));
                 }
             });
@@ -1095,6 +1102,7 @@ impl eframe::App for App {
             progress::window(&ctx, job);
         }
         about::window(&ctx, &mut self.about);
+        self.precheck_window(&ctx);
         let current = || settings::NewProject {
             render: taper_core::project::RenderSettings::from(&self.render),
             arrange: self.arrange,

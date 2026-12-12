@@ -335,9 +335,40 @@ session is still shown in red as already in the output folder. A project opened 
 the one it was saved in comes with this off and no output folder chosen
 (see [Moved folders](projects.md#moved-folders)).
 
+## The pre-render check {#pre-render-check}
+
+When you press **Render**, TaperTools first looks the show over for things
+tapers usually want to fix before sharing it, and writes what it finds to
+the log, one line each, in plain text:
+
+- **ERROR:** (red): the tracks will come out damaged, such as a recording
+  that clips at full scale.
+- **WARNING:** (amber): worth fixing first: no artist, date or venue on
+  Show info; going down in bit depth (24 to 16, say) with no dither;
+  splits off the CD sector boundaries when rendering CD audio (tracks
+  burned back to back could click); a folder name that doesn't follow
+  etree's naming; track files that **Replace files already there** will
+  replace; or a true peak over 0 dBTP when making MP3, AAC, Ogg or Opus
+  files.
+- **TIP:** (blue): a suggestion, such as album art for the show.
+
+When it finds anything, a window lists the findings and asks: **Render
+anyway** or **Go back**. Some findings have a one-click fix in it:
+**Turn on dither** (tpdf), or **Snap splits to CD frames** (moves every
+split to the nearest sector boundary; Undo in the Editor takes it back).
+Tick **Don't show this again** to render straight away from then on; the
+findings still go to the log, and
+[Settings › App](settings.md#app) turns the window back on.
+
+The check only advises: it never stops a render. What would make a render
+fail (a folder name with characters a file can't have, or files already
+there) greys the **Render** button instead, with the reason beside it.
+
+![The pre-render check's window: a warning about a split off the CD sector boundaries with its fix, missing details, the folder name, and album art](images/pre-render-check.png)
+
 ## Rendering {#rendering}
 
-**Render**, at the bottom right of the window, starts. If normalization or a true-peak ceiling
+**Render**, at the bottom right of the window, checks the show (above), then starts. If normalization or a true-peak ceiling
 is on, Render first goes through the whole show measuring it, then writes;
 the progress window says *Measuring levels (pass 1 of 2)* and then
 *Writing track 1 of …*, with the time left worked out again for the

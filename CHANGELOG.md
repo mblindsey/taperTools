@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Pre-render check
+- Pressing **Render** first looks the show over and writes what it finds
+  to the log as plain-text **ERROR:** (red), **WARNING:** (amber) and
+  **TIP:** (blue) lines: clipping in the recording; missing artist, date
+  or venue; no dither going down in bit depth; splits off the CD sector
+  boundaries for CD audio; a folder name that doesn't follow etree's
+  naming; files that will be replaced; true-peak overs for lossy output;
+  and missing album art.
+- When it finds anything, a window asks **Render anyway** or **Go back**,
+  with one-click fixes (**Turn on dither**, **Snap splits to CD frames**)
+  and **Don't show this again**. Settings › App turns it back on.
+- It never stops a render; the Render button is still greyed for what
+  would make a render fail.
+
 ### Workflow cues: numbered steps and one main button
 - The tabs are numbered steps: 1 Files, 2 Show info, 3 Editor, 4 Render,
   5 Upload; Tools stands apart after a divider. The tab you're on is in
