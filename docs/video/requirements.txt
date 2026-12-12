@@ -1,0 +1,7 @@
+# For make_video.py (see README.md). Not part of TaperTools itself.
+kokoro-onnx>=0.4
+soundfile
+numpy
+pillow
+markdown
+playwright

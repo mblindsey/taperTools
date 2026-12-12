@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Demo videos, made from the repo
+- A first demo video, an overview of the app and what's new, is built
+  from a script in [`docs/video/`](docs/video/README.md): a test drives
+  the real app on a generated, made-up show and saves its frames, a free
+  voice that runs locally (Kokoro) reads the narration, and ffmpeg puts
+  them together with captions and YouTube chapters. After a change to the
+  app, `python3 docs/video/make_video.py docs/video/overview.toml` makes it
+  again. Nothing in it ships with TaperTools.
+
 ### Recorder file splits described accurately
 - The Files tab, tooltips, user guide and README no longer say every
   recorder splits at 2 GB and carries on without losing audio. Recorders
