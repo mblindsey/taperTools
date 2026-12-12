@@ -51,7 +51,8 @@ with video, and an iXML track list naming just the channels each file holds.
 [Editor](editor.md) with only the ticked channels, each in its own lane.
 Mix them with the [track mixer](process.md#track-mixer), process them and
 [render](render.md) the show from them. If the recorder split the polywav at
-the 2 GB limit, its other parts come along, joined end to end. Nothing is
+its size limit (a polywav gets there sooner than a stereo file, since it
+holds every channel), its other parts come along, joined end to end. Nothing is
 written until you render, and the polywav itself is never changed.
 
 This is the quicker way to work on a pair of ISO tracks: there's no

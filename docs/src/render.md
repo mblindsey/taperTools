@@ -5,7 +5,7 @@ Render makes the finished files: when the recording sounds right in the
 [Show info](show-info.md), Render writes the finished tracks. In one pass
 it:
 
-1. reads the recording, joining files the recorder split at the 2 GB limit
+1. reads the recording, joining files the recorder split at its size limit
    end to end, sample for sample;
 2. applies the Editor's [processing](process.md): the track mixer, EQ,
    plugins, recentering, stereo width, fades and level;

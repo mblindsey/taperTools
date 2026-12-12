@@ -96,7 +96,7 @@ system warns you once:
 | Tags | `taper tags show\|set\|copy\|remove FILES` | FLAC, WavPack, APE, MP3, M4A, Ogg, Opus, WAV, AIFF. Album art (`--cover`, `--no-cover`), taper fields (`--venue`, `--source`, `--lineage`, `--taper`, `--field KEY=VALUE`), `--number`, `--titles FILE`, `--from-cue` |
 | ReplayGain | `taper replaygain FILES [-n]` | ReplayGain 2.0 (EBU R128 loudness); album gain per folder |
 | Resample | `taper resample FILES -r 44100 -b 16 [--dither shaped]` | High-quality sinc resampler; dither `none`, `rpdf`, `tpdf` (default) or `shaped` (noise-shaped) |
-| Render a show | `taper render show.ttproj`, `taper render PARTS... --at 4:12 9:30 --titles songs.txt` | The app's Render in one command: joins a recorder's 2 GB parts, applies the processing, cuts the tracks and writes them with tags, `.ffp`, info file and a project file. See [Rendering a show](#rendering-a-show) |
+| Render a show | `taper render show.ttproj`, `taper render PARTS... --at 4:12 9:30 --titles songs.txt` | The app's Render in one command: joins the parts a recorder split at its file size limit, applies the processing, cuts the tracks and writes them with tags, `.ffp`, info file and a project file. See [Rendering a show](#rendering-a-show) |
 | Fades, EQ, normalize | `taper process FILES --fade-in 3 --fade-out 8 --eq highpass:40 --normalize lufs:-16 --true-peak -1` | See [Mastering a set](#mastering-a-set) |
 | VST3, CLAP, VST2 and Audio Unit plugins | `taper plugins list`, `taper plugins params NAME`, `taper plugins add-folder FOLDER`, `taper process FILES --plugin "NAME\|PARAM=0.5"` | Effect plugins in the processing chain, with latency compensated |
 | Loudness and peaks | `taper levels FILES [-c 7,8]` | Integrated LUFS, sample peak and true peak (dBTP) per file and for the set |
@@ -233,7 +233,7 @@ taper process --combine L.wav R.wav -t 1,pan=L80 -t 2,pan=R80 -o show.flac
 ### Rendering a show
 
 The desktop app follows a taping session: **Files** (the recording: one
-WAV, the parts a recorder split at the 2 GB limit, or a polywav), **Show
+WAV, the parts a recorder split at its file size limit, or a polywav), **Show
 info** (the details for the tags and the info file), **Editor** (listen,
 fix the sound, mark the songs), **Render** (write the finished tracks) and
 **Upload** (share them: the Live Music Archive or its Taper's Section, a
@@ -373,8 +373,8 @@ taper torrent create flac16 -t https://tracker.example/announce --private
    drop, a job queue, tooltips with Learn more links into the user guide,
    light and dark themes that follow the computer's setting (or a fixed
    choice, under Theme) plus five retro themes after old taping gear and
-   screens, and projects (`.ttproj`) that save the whole show. Files joins a
-   recorder's 2 GB parts and handles polywavs; Render writes tracks, tags,
+   screens, and projects (`.ttproj`) that save the whole show. Files joins the
+   parts a recorder split at its size limit and handles polywavs; Render writes tracks, tags,
    checksums, cue sheet and info file in one pass (also `taper render`),
    the info file saying what the show was recorded in (down to the poly
    WAV's ISO tracks), the encoder settings and briefly what was done;

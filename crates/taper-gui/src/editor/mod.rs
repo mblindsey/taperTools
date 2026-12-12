@@ -2,7 +2,7 @@
 //! playback, the processing, split points (track markers) and cue sheets.
 //!
 //! A recording can be several files: each track holds one or more files
-//! end to end (a recorder that started a new file at the 2 GB limit) and
+//! end to end (a recorder that started a new file at its size limit) and
 //! tracks play side by side. Nothing here changes a file: Render writes new
 //! ones from what is set up here.
 //!
@@ -3145,7 +3145,8 @@ fn clip_details(r: &taper_core::clip::ClipReport) -> String {
 }
 
 /// Dashed lines where one of the recording's files ends and the next one
-/// on its track begins (the recorder's 2 GB split): the audio runs straight on.
+/// on its track begins (where the recorder split the take). Nothing is added
+/// or dropped there; any gap is the recorder's own.
 fn draw_joins(ed: &EditorState, painter: &egui::Painter, rect: Rect) {
     let Some(f) = &ed.file else { return };
     let color = Color32::from_rgb(170, 130, 230);

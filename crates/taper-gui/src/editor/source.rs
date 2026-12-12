@@ -1,7 +1,7 @@
 //! Reading audio from any position, for playback and close-up waveforms.
 //!
 //! A recording can be several files: each track of the layout is one or
-//! more files end to end (a recorder that stopped at the 2 GB limit), and
+//! more files end to end (a recorder that started a new file at its size limit), and
 //! the tracks play side by side. [`SeekSource`] reads them as one stream.
 //!
 //! WAV, Wave64, AU, CAF, FLAC and ALAC files seek directly (ALAC packets
