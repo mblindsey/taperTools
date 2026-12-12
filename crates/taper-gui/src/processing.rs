@@ -261,17 +261,19 @@ impl App {
             let p = &mut self.process;
             help::section(ui, "Fades", "process.fades");
             ui.horizontal_wrapped(|ui| {
-                ui.checkbox(&mut p.fade_in_on, "Fade in over").help("process.fade_in");
+                let c = ui.checkbox(&mut p.fade_in_on, "Fade in over").help("process.fade_in");
                 ui.add_enabled(
                     p.fade_in_on,
                     egui::DragValue::new(&mut p.fade_in).range(0.0..=120.0).speed(0.1).suffix(" s"),
                 )
+                .labelled_by(c.id)
                 .help("process.fade_in");
-                ui.checkbox(&mut p.fade_out_on, "Fade out over").help("process.fade_out");
+                let c = ui.checkbox(&mut p.fade_out_on, "Fade out over").help("process.fade_out");
                 ui.add_enabled(
                     p.fade_out_on,
                     egui::DragValue::new(&mut p.fade_out).range(0.0..=120.0).speed(0.1).suffix(" s"),
                 )
+                .labelled_by(c.id)
                 .help("process.fade_out");
                 egui::ComboBox::from_label("curve")
                     .selected_text(p.curve.name())
@@ -313,6 +315,7 @@ impl App {
                         ui.toggle_value(&mut t.solo, "S").help("process.solo");
                         ui.toggle_value(&mut t.invert, "Ø").help("process.invert");
                         ui.add(egui::DragValue::new(&mut t.gain_db).range(-60.0..=24.0).speed(0.1).suffix(" dB"))
+                            .accessible_name(format!("{label} gain"))
                             .help("process.gain");
                         let mut pan = t.pan.unwrap_or(0.0);
                         let text = crate::mixer::pan_text(pan);
@@ -353,8 +356,9 @@ impl App {
                 });
             }
             ui.horizontal_wrapped(|ui| {
-                ui.checkbox(&mut p.width_on, "Stereo width").help("process.width");
+                let c = ui.checkbox(&mut p.width_on, "Stereo width").help("process.width");
                 ui.add_enabled(p.width_on, egui::Slider::new(&mut p.width, 0.0..=3.0).fixed_decimals(2))
+                    .labelled_by(c.id)
                     .help("process.width");
             });
             ui.weak("0 = mono, 1 = as recorded, above 1 = wider. Recentering is in the row above the waveform.");
@@ -394,7 +398,7 @@ impl App {
             ui.separator();
             help::section(ui, "Level", "process.level");
             ui.horizontal_wrapped(|ui| {
-                ui.label("Normalize to").help("process.normalize");
+                let l = ui.label("Normalize to").help("process.normalize");
                 ui.radio_value(&mut p.norm, NormKind::Off, "off").help("process.normalize");
                 ui.radio_value(&mut p.norm, NormKind::Lufs, "loudness").help("process.normalize");
                 ui.radio_value(&mut p.norm, NormKind::Peak, "sample peak").help("process.normalize");
@@ -402,10 +406,12 @@ impl App {
                 match p.norm {
                     NormKind::Lufs => {
                         ui.add(egui::DragValue::new(&mut p.lufs).range(-40.0..=0.0).speed(0.1).suffix(" LUFS"))
+                            .labelled_by(l.id)
                             .help("process.normalize");
                     }
                     NormKind::Peak | NormKind::TruePeak => {
                         ui.add(egui::DragValue::new(&mut p.peak).range(-20.0..=0.0).speed(0.1).suffix(" dB"))
+                            .labelled_by(l.id)
                             .help("process.normalize");
                     }
                     NormKind::Off => {}
@@ -413,14 +419,16 @@ impl App {
             });
             ui.horizontal_wrapped(|ui| {
                 ui.checkbox(&mut p.per_track, "each track on its own").help("process.per_track");
-                ui.checkbox(&mut p.ceiling_on, "True-peak ceiling").help("process.ceiling");
+                let c = ui.checkbox(&mut p.ceiling_on, "True-peak ceiling").help("process.ceiling");
                 ui.add_enabled(
                     p.ceiling_on,
                     egui::DragValue::new(&mut p.ceiling).range(-20.0..=0.0).speed(0.1).suffix(" dBTP"),
                 )
+                .labelled_by(c.id)
                 .help("process.ceiling");
-                ui.label("Extra gain").help("process.extra_gain");
+                let l = ui.label("Extra gain").help("process.extra_gain");
                 ui.add(egui::DragValue::new(&mut p.gain).range(-40.0..=40.0).speed(0.1).suffix(" dB"))
+                    .labelled_by(l.id)
                     .help("process.extra_gain");
             });
             ui.weak("Common targets: -14 LUFS streaming, -16 LUFS portable/podcast, -23 LUFS broadcast (EBU R128). Normalizing is worked out when you render.");
@@ -610,7 +618,9 @@ impl App {
             ui.strong("RMS dBFS").help("polywav.rms");
             ui.end_row();
             for (i, c) in self.poly.channels.iter_mut().enumerate() {
-                ui.checkbox(&mut c.selected, "").help("polywav.select");
+                ui.checkbox(&mut c.selected, "")
+                    .accessible_name(format!("Select channel {}", i + 1))
+                    .help("polywav.select");
                 ui.label((i + 1).to_string());
                 ui.label(if c.name.is_empty() { "—" } else { &c.name });
                 ui.label(db(c.peak_db));
@@ -754,7 +764,12 @@ fn chain_ui(
     for (i, (slot, live)) in slots.iter_mut().zip(live.iter_mut()).enumerate() {
         ui.horizontal_wrapped(|ui| {
             let mut on = !slot.bypass;
-            if ui.checkbox(&mut on, "").help("process.plugin_bypass").changed() {
+            if ui
+                .checkbox(&mut on, "")
+                .accessible_name(format!("{} on", slot.plugin.name))
+                .help("process.plugin_bypass")
+                .changed()
+            {
                 slot.bypass = !on;
             }
             let name = egui::RichText::new(format!("{}. {}", i + 1, slot.plugin.name));
@@ -800,11 +815,11 @@ fn chain_ui(
             egui::Grid::new(("plugparams", id, i)).show(ui, |ui| {
                 for pi in inst.params().into_iter().filter(|p| !p.hidden && !p.read_only && !p.bypass) {
                     let mut v = inst.param(pi.id);
-                    ui.label(&pi.name);
+                    let l = ui.label(&pi.name);
                     let text = inst.param_text(pi.id, v);
                     let slider = egui::Slider::new(&mut v, 0.0..=1.0).show_value(false).text(text);
                     let slider = if pi.steps > 0 { slider.step_by(1.0 / pi.steps as f64) } else { slider };
-                    if ui.add(slider).changed() {
+                    if ui.add(slider).labelled_by(l.id).changed() {
                         inst.set_param(pi.id, v);
                         slot.params.retain(|(id, _)| *id != pi.id);
                         slot.params.push((pi.id, v));
@@ -963,6 +978,7 @@ fn plugin_picker(ui: &mut egui::Ui, id: &str, available: &[PluginInfo], pick: &m
             });
         })
         .response
+        .accessible_name("Plugin to add")
         .help("process.plugin_pick");
 }
 
@@ -1215,8 +1231,9 @@ impl App {
                 };
                 if let FxTarget::Group(g) = target {
                     ui.horizontal(|ui| {
-                        ui.label("Group name").help("mixer.fx_group");
+                        let l = ui.label("Group name").help("mixer.fx_group");
                         ui.add(egui::TextEdit::singleline(&mut p.groups[g].name).desired_width(200.0))
+                            .labelled_by(l.id)
                             .help("mixer.fx_group");
                     });
                 }
@@ -1326,15 +1343,22 @@ fn eq_editor(ui: &mut egui::Ui, id: &str, eq: &mut Vec<EqBand>) {
                     }
                 })
                 .response
+                .accessible_name(format!("Band {} type", i + 1))
                 .help("eq.kind");
             let speed = b.freq * 0.01;
-            ui.add(egui::DragValue::new(&mut b.freq).range(10.0..=40_000.0).speed(speed).suffix(" Hz")).help("eq.freq");
+            ui.add(egui::DragValue::new(&mut b.freq).range(10.0..=40_000.0).speed(speed).suffix(" Hz"))
+                .accessible_name(format!("Band {} frequency", i + 1))
+                .help("eq.freq");
             if b.kind.has_gain() {
                 ui.add(egui::DragValue::new(&mut b.gain_db).range(-24.0..=24.0).speed(0.1).suffix(" dB"))
+                    .accessible_name(format!("Band {} gain", i + 1))
                     .help("eq.gain");
             }
-            ui.label("Q").help("eq.q");
-            ui.add(egui::DragValue::new(&mut b.q).range(0.1..=20.0).speed(0.01)).help("eq.q");
+            let l = ui.label("Q").help("eq.q");
+            ui.add(egui::DragValue::new(&mut b.q).range(0.1..=20.0).speed(0.01))
+                .accessible_name(format!("Band {} Q", i + 1))
+                .labelled_by(l.id)
+                .help("eq.q");
             if crate::icons::delete(ui, "Delete this band").help("eq.remove").clicked() {
                 remove = Some(i);
             }

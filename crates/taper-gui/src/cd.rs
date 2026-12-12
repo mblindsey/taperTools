@@ -167,6 +167,7 @@ impl App {
                         }
                     })
                     .response
+                    .accessible_name("Drive")
                     .help("rip.drive");
             }
             if ui.button("Look again").help("rip.drive").clicked() {
@@ -199,9 +200,10 @@ impl App {
         }
         let known = self.store.drive_offsets.contains_key(&d.name);
         ui.horizontal(|ui| {
-            ui.label("Read offset (samples)").help("rip.offset");
+            let l = ui.label("Read offset (samples)").help("rip.offset");
             if ui
                 .add(egui::DragValue::new(&mut self.cd.offset).range(-MAX_OFFSET..=MAX_OFFSET))
+                .labelled_by(l.id)
                 .help("rip.offset")
                 .changed()
             {
@@ -239,26 +241,34 @@ impl App {
             }
         });
         ui.horizontal(|ui| {
-            ui.label("Format").help("rip.format");
+            let l = ui.label("Format").help("rip.format");
             let f = self.cd.format.get_or_insert(OutputFormat::Flac);
-            egui::ComboBox::from_id_salt("rip_fmt").selected_text(f.extension().to_uppercase()).show_ui(ui, |ui| {
-                for o in [
-                    OutputFormat::Flac,
-                    OutputFormat::Wav,
-                    OutputFormat::Aiff,
-                    OutputFormat::WavPack,
-                    OutputFormat::Ape,
-                ] {
-                    ui.selectable_value(f, o, o.extension().to_uppercase());
-                }
-            });
-            ui.label("Speed").help("rip.speed");
+            egui::ComboBox::from_id_salt("rip_fmt")
+                .selected_text(f.extension().to_uppercase())
+                .show_ui(ui, |ui| {
+                    for o in [
+                        OutputFormat::Flac,
+                        OutputFormat::Wav,
+                        OutputFormat::Aiff,
+                        OutputFormat::WavPack,
+                        OutputFormat::Ape,
+                    ] {
+                        ui.selectable_value(f, o, o.extension().to_uppercase());
+                    }
+                })
+                .response
+                .labelled_by(l.id);
+            let l = ui.label("Speed").help("rip.speed");
             let speed_text = |s: u16| if s == 0 { format!("Auto ({CD_RW_SPEED}x for CD-RW)") } else { format!("{s}x") };
-            egui::ComboBox::from_id_salt("rip_speed").selected_text(speed_text(self.cd.speed)).show_ui(ui, |ui| {
-                for s in [0u16, 1, 2, 4, 8, 16, 24] {
-                    ui.selectable_value(&mut self.cd.speed, s, speed_text(s));
-                }
-            });
+            egui::ComboBox::from_id_salt("rip_speed")
+                .selected_text(speed_text(self.cd.speed))
+                .show_ui(ui, |ui| {
+                    for s in [0u16, 1, 2, 4, 8, 16, 24] {
+                        ui.selectable_value(&mut self.cd.speed, s, speed_text(s));
+                    }
+                })
+                .response
+                .labelled_by(l.id);
             ui.checkbox(&mut self.cd.image, "Whole disc as one file (image + cue)").help("rip.image");
         });
         ui.horizontal(|ui| {
@@ -268,18 +278,24 @@ impl App {
             ui.checkbox(&mut self.cd.slow_down, "Slow down on errors").help("rip.slow_down");
         });
         ui.horizontal(|ui| {
-            ui.label("Error recovery").help("rip.recovery");
+            let l = ui.label("Error recovery").help("rip.recovery");
             let before = self.cd.recovery;
-            egui::ComboBox::from_id_salt("rip_recovery").selected_text(self.cd.recovery.name()).show_ui(ui, |ui| {
-                for r in Recovery::ALL {
-                    ui.selectable_value(&mut self.cd.recovery, r, r.name());
-                }
-            });
+            egui::ComboBox::from_id_salt("rip_recovery")
+                .selected_text(self.cd.recovery.name())
+                .show_ui(ui, |ui| {
+                    for r in Recovery::ALL {
+                        ui.selectable_value(&mut self.cd.recovery, r, r.name());
+                    }
+                })
+                .response
+                .labelled_by(l.id);
             if self.cd.recovery != before {
                 self.cd.max_rereads = self.cd.recovery.max_rereads();
             }
-            ui.label("Re-reads up to").help("rip.max_rereads");
-            ui.add(egui::DragValue::new(&mut self.cd.max_rereads).range(1..=200)).help("rip.max_rereads");
+            let l = ui.label("Re-reads up to").help("rip.max_rereads");
+            ui.add(egui::DragValue::new(&mut self.cd.max_rereads).range(1..=200))
+                .labelled_by(l.id)
+                .help("rip.max_rereads");
         });
         let music = dirs_music().map(|d| d.display().to_string()).unwrap_or_else(|| "your Music folder".into());
         crate::pick_dir_button_or(ui, "Into folder:", "rip.out_dir", &mut self.cd.out_dir, &music);

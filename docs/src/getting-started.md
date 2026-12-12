@@ -166,6 +166,9 @@ looks:
 In either theme the Editor's track lanes, waveform and mixer stay dark,
 like a mixing desk, so the waveform and meters read the same way in both.
 
+Light and Dark meet WCAG 2.2 AA for contrast: see
+[Accessibility](accessibility.md).
+
 ### Retro themes {#retro-themes}
 
 Below those, the Theme menu has five retro looks, each after an era of
@@ -190,7 +193,8 @@ theme: **clip red** (the clip lights and the red ticks for clipped
 samples) is always the same red, so a clip always looks like a clip, and
 the text keeps the usual font, with times and lists in monospace as
 always. A retro theme doesn't follow the computer's light or dark
-setting; pick Match system to go back to that.
+setting; pick Match system to go back to that. The retro themes are for fun: unlike Light
+and Dark, they aren't checked against the WCAG contrast minimums.
 
 TaperTools remembers your choice in `appearance.toml` in its settings
 folder.

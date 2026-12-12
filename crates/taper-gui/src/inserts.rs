@@ -215,7 +215,7 @@ impl App {
             }
         }
         ui.horizontal(|ui| {
-            ui.label("Paper:").help("tools.inserts.paper");
+            let l = ui.label("Paper:").help("tools.inserts.paper");
             egui::ComboBox::from_id_salt("insert-paper")
                 .selected_text(st.paper.label())
                 .show_ui(ui, |ui| {
@@ -224,6 +224,7 @@ impl App {
                     }
                 })
                 .response
+                .labelled_by(l.id)
                 .help("tools.inserts.paper");
         });
 

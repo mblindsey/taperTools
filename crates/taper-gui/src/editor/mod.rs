@@ -1964,10 +1964,11 @@ impl App {
         ui.horizontal_wrapped(|ui| {
             ui.checkbox(&mut ed.recenter_on, "Recenter stereo").help("editor.recenter");
             ui.add_enabled_ui(ed.recenter_on, |ui| {
-                ui.label("amount");
+                let l = ui.label("amount");
                 ui.add(egui::Slider::new(&mut ed.rc_amount, 0.0..=150.0).suffix(" %").fixed_decimals(0))
+                    .labelled_by(l.id)
                     .help("editor.recenter_amount");
-                ui.label("reacts over");
+                let l = ui.label("reacts over");
                 ui.add(
                     egui::DragValue::new(&mut ed.rc_response)
                         .range(0.1..=30.0)
@@ -1975,6 +1976,7 @@ impl App {
                         .fixed_decimals(1)
                         .suffix(" s"),
                 )
+                .labelled_by(l.id)
                 .help("editor.recenter_response");
                 ui.checkbox(&mut ed.rc_bands, "4 bands").help("editor.recenter_bands");
                 ui.checkbox(&mut ed.rc_bass_on, "Mono bass below").help("editor.recenter_mono_bass");
@@ -1982,6 +1984,7 @@ impl App {
                     ed.rc_bass_on,
                     egui::DragValue::new(&mut ed.rc_bass_hz).range(20.0..=500.0).speed(1.0).suffix(" Hz"),
                 )
+                .accessible_name("Mono bass below, frequency")
                 .help("editor.recenter_mono_bass");
             });
             if ed.recenter_on {
@@ -2100,14 +2103,17 @@ impl App {
             {
                 ed.suggest_markers();
             }
-            ui.label("sensitivity");
+            let l = ui.label("sensitivity");
             ui.add(egui::Slider::new(&mut ed.gap_sens, 1.0..=10.0).step_by(1.0).fixed_decimals(0))
+                .labelled_by(l.id)
                 .help("editor.gap_sensitivity");
-            ui.label("gaps of at least");
+            let l = ui.label("gaps of at least");
             ui.add(egui::DragValue::new(&mut ed.gap_secs).range(0.5..=30.0).speed(0.05).suffix(" s"))
+                .labelled_by(l.id)
                 .help("editor.gap_length");
-            ui.label("tracks of at least");
+            let l = ui.label("tracks of at least");
             ui.add(egui::DragValue::new(&mut ed.gap_track_secs).range(4.0..=600.0).speed(0.5).suffix(" s"))
+                .labelled_by(l.id)
                 .help("editor.gap_track");
             if !show.songs().is_empty() {
                 ui.checkbox(&mut ed.gap_setlist, "as many as the setlist").help("editor.gap_setlist");
@@ -2290,7 +2296,7 @@ impl App {
                                 if placed < songs.len() { "; some songs are left over (see below)" } else { "" }
                             );
                         }
-                        ui.label("from split").help("editor.fill_names");
+                        let l = ui.label("from split").help("editor.fill_names");
                         egui::ComboBox::from_id_salt("fill-from")
                             .selected_text(format!("{:02}", ed.fill_from + 1))
                             .width(48.0)
@@ -2304,6 +2310,7 @@ impl App {
                                 }
                             })
                             .response
+                            .labelled_by(l.id)
                             .help("editor.fill_names");
                     });
                     let left = unplaced(&songs, &ed.marks);

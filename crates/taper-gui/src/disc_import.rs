@@ -80,7 +80,7 @@ impl App {
         let discs = self.dimport.discs.clone().unwrap_or_default();
         let mut chosen = None;
         ui.horizontal(|ui| {
-            ui.label("Disc").help("import.source");
+            let l = ui.label("Disc").help("import.source");
             let shown = self.dimport.source.as_ref().map(|p| p.display().to_string());
             egui::ComboBox::from_id_salt("import_disc")
                 .selected_text(shown.clone().unwrap_or_else(|| {
@@ -97,6 +97,7 @@ impl App {
                     }
                 })
                 .response
+                .labelled_by(l.id)
                 .help("import.source");
             if ui.button("Choose folder…").help("import.source").clicked() {
                 let mut dlg = rfd::FileDialog::new();
@@ -171,8 +172,10 @@ impl App {
             let _ = self.store.save();
         }
         ui.horizontal(|ui| {
-            ui.label("Retries").help("import.retries");
-            ui.add(egui::DragValue::new(&mut self.dimport.retries).range(0..=20)).help("import.retries");
+            let l = ui.label("Retries").help("import.retries");
+            ui.add(egui::DragValue::new(&mut self.dimport.retries).range(0..=20))
+                .labelled_by(l.id)
+                .help("import.retries");
             ui.checkbox(&mut self.dimport.verify, "Check against checksum files").help("import.verify");
             ui.add_enabled(
                 self.dimport.verify,
@@ -228,13 +231,17 @@ impl App {
         ui.label("An audio CD image: its tracks are cut at the cue sheet's track marks, gaplessly.");
         let busy = self.busy();
         ui.horizontal(|ui| {
-            ui.label("Format").help("import.image_format");
+            let l = ui.label("Format").help("import.image_format");
             let f = &mut self.dimport.format;
-            egui::ComboBox::from_id_salt("img_fmt").selected_text(f.extension().to_uppercase()).show_ui(ui, |ui| {
-                for o in [OutputFormat::Flac, OutputFormat::Wav, OutputFormat::Aiff, OutputFormat::WavPack] {
-                    ui.selectable_value(f, o, o.extension().to_uppercase());
-                }
-            });
+            egui::ComboBox::from_id_salt("img_fmt")
+                .selected_text(f.extension().to_uppercase())
+                .show_ui(ui, |ui| {
+                    for o in [OutputFormat::Flac, OutputFormat::Wav, OutputFormat::Aiff, OutputFormat::WavPack] {
+                        ui.selectable_value(f, o, o.extension().to_uppercase());
+                    }
+                })
+                .response
+                .labelled_by(l.id);
         });
         let before = self.store.import_dest.clone();
         let music = taper_core::util::music_dir()

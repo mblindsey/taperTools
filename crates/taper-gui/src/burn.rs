@@ -94,7 +94,7 @@ impl App {
         let burners = self.burn.burners.clone().unwrap_or_default();
         let busy = self.busy();
         ui.horizontal(|ui| {
-            ui.label("Burner").help("burn.burner");
+            let l = ui.label("Burner").help("burn.burner");
             if burners.is_empty() {
                 ui.weak("No CD writer found.");
             } else {
@@ -108,6 +108,7 @@ impl App {
                         }
                     })
                     .response
+                    .labelled_by(l.id)
                     .help("burn.burner");
             }
             // Not while burning: libburn can't scan a busy drive, and the
@@ -165,9 +166,10 @@ impl App {
         }
         let read_offset = self.store.drive_offsets.get(&b.name).copied();
         ui.horizontal(|ui| {
-            ui.label("Write offset (samples)").help("burn.write_offset");
+            let l = ui.label("Write offset (samples)").help("burn.write_offset");
             if ui
                 .add(egui::DragValue::new(&mut self.burn.write_offset).range(-MAX_OFFSET..=MAX_OFFSET))
+                .labelled_by(l.id)
                 .help("burn.write_offset")
                 .changed()
             {
@@ -194,24 +196,32 @@ impl App {
             });
         }
         ui.horizontal(|ui| {
-            ui.label("Speed").help("burn.speed");
+            let l = ui.label("Speed").help("burn.speed");
             let text = |s: u16| if s == 0 { "Auto".to_string() } else { format!("{s}x") };
-            egui::ComboBox::from_id_salt("burn_speed").selected_text(text(self.burn.speed)).show_ui(ui, |ui| {
-                for s in [0u16, 1, 2, 4, 8, 16, 24] {
-                    ui.selectable_value(&mut self.burn.speed, s, text(s));
-                }
-            });
-            ui.label("Used CD-RW").help("burn.blank");
+            egui::ComboBox::from_id_salt("burn_speed")
+                .selected_text(text(self.burn.speed))
+                .show_ui(ui, |ui| {
+                    for s in [0u16, 1, 2, 4, 8, 16, 24] {
+                        ui.selectable_value(&mut self.burn.speed, s, text(s));
+                    }
+                })
+                .response
+                .labelled_by(l.id);
+            let l = ui.label("Used CD-RW").help("burn.blank");
             let text = |b: Option<bool>| match b {
                 None => "Don't blank",
                 Some(true) => "Blank quickly first",
                 Some(false) => "Blank fully first",
             };
-            egui::ComboBox::from_id_salt("burn_blank").selected_text(text(self.burn.blank)).show_ui(ui, |ui| {
-                for v in [None, Some(true), Some(false)] {
-                    ui.selectable_value(&mut self.burn.blank, v, text(v));
-                }
-            });
+            egui::ComboBox::from_id_salt("burn_blank")
+                .selected_text(text(self.burn.blank))
+                .show_ui(ui, |ui| {
+                    for v in [None, Some(true), Some(false)] {
+                        ui.selectable_value(&mut self.burn.blank, v, text(v));
+                    }
+                })
+                .response
+                .labelled_by(l.id);
         });
         ui.horizontal(|ui| {
             ui.checkbox(&mut self.burn.verify, "Check the disc after burning").help("burn.verify");
