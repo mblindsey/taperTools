@@ -308,7 +308,8 @@ lit up under the pointer](images/editor-resize-lanes.png)
 ### The mixer dock {#mixer-dock}
 
 Each track has a strip with the same controls as its lane, plus a **fader**
-(drag it, Shift for fine steps, double-click for 0 dB) and a **meter**. The
+(drag it, Shift for fine steps, double-click for 0 dB; or Tab to it and use
+the [arrow keys](keyboard.md#mixer)) and a **meter**. The
 meter shows the track as you hear it: after its EQ, FX plugins, level, mute
 and solo (before the pan). The light at the top of a track meter comes on when the track reaches
 full scale (0 dBFS); click it to clear it.

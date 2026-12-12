@@ -150,7 +150,9 @@ Run `taper --help`, or `taper COMMAND --help`, for every option.
   whole show.
 - **Accessible**: Light and Dark meet WCAG 2.2 AA contrast, a High
   contrast theme meets AAA for text, every control
-  is named for screen readers, the keyboard reaches everything, and text
+  is named for screen readers (the waveform, faders, pan knobs and meters
+  included, with new log lines read out), the keyboard reaches everything,
+  every button is at least 24 pixels, and text
   goes up to 200% (Cmd/Ctrl +) (see
   [Accessibility](docs/src/accessibility.md)).
 - **Clear steps**: the tabs are numbered 1 to 5 in the order a show goes

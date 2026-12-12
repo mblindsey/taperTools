@@ -1062,6 +1062,7 @@ impl App {
                     t.set.as_deref(),
                     back[i].as_ref().map(|b| b.as_deref()),
                     "show.track_set",
+                    i,
                 ) {
                     changed = Some((i, Some(set), None));
                 }
@@ -1494,6 +1495,7 @@ pub(crate) fn set_picker(
     shown: Option<&str>,
     back: Option<Option<&str>>,
     help_key: &str,
+    track: usize,
 ) -> Option<String> {
     let mut pick = None;
     let text = shown.filter(|s| !s.is_empty()).unwrap_or("—");
@@ -1525,7 +1527,7 @@ pub(crate) fn set_picker(
                 ui.data_mut(|d| d.insert_temp(typed_id, typed));
             })
             .response
-            .accessible_name("Set")
+            .accessible_name(format!("Track {:02} set", track + 1))
             .help(help_key);
         if let Some(to) = back {
             let what = reset_tip(to);

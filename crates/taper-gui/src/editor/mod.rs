@@ -357,6 +357,9 @@ pub(crate) struct EditorState {
     last_width: f32,
     /// Where the waveform was drawn last frame (for the guide's pictures).
     wave_rect: Rect,
+    /// The waveform's id, last frame: with the keyboard focus on it, the
+    /// Editor's keys still work (see the keys below).
+    wave_id: Option<egui::Id>,
     undo: Vec<Snapshot>,
     redo: Vec<Snapshot>,
     /// Find gaps: sensitivity (1-10), shortest gap and shortest track
@@ -423,6 +426,7 @@ impl Default for EditorState {
             message: String::new(),
             last_width: 800.0,
             wave_rect: Rect::NOTHING,
+            wave_id: None,
             undo: Vec::new(),
             redo: Vec::new(),
             gap_sens: silence::DEFAULT_SENSITIVITY,
@@ -1765,8 +1769,10 @@ impl App {
             }
         }
 
-        // ---- keys (not while typing in a text box)
-        if !ctx.egui_wants_keyboard_input() {
+        // ---- keys (not while a control has the keyboard focus, unless it's
+        // the waveform: Tab there to use them without a mouse)
+        let wave_focused = ed.wave_id.is_some_and(|id| ctx.memory(|m| m.has_focus(id)));
+        if !ctx.egui_wants_keyboard_input() || wave_focused {
             let (undo, redo, hear) = ctx.input(|i| {
                 let z = i.modifiers.command && i.key_pressed(egui::Key::Z);
                 (z && !i.modifiers.shift, z && i.modifiers.shift, i.key_pressed(egui::Key::P))
@@ -2448,7 +2454,16 @@ impl App {
                                 ui.end_row();
                             }
                             let sel = ed.selected == Some(i);
-                            if ui.selectable_label(sel, format!("{:02}", i + 1)).clicked() {
+                            // Named in full for screen readers, which read
+                            // the row a control at a time.
+                            let len = end - start;
+                            let about = format!(
+                                "Track {:02}, starts at {}, {} long",
+                                i + 1,
+                                clock(start, rate),
+                                clock(len, rate)
+                            );
+                            if ui.selectable_label(sel, format!("{:02}", i + 1)).accessible_name(about).clicked() {
                                 jump = Some(i);
                             }
                             let shown = shown_sets.get(i).cloned().flatten();
@@ -2458,11 +2473,11 @@ impl App {
                                 shown.as_deref(),
                                 back_sets.get(i).and_then(|b| b.as_ref()).map(|b| b.as_deref()),
                                 "editor.split_set",
+                                i,
                             ) {
                                 set_pick = Some((i, set));
                             }
                             ui.monospace(clock(start, rate));
-                            let len = end - start;
                             let r = if len < 4 * rate as u64 {
                                 ui.label(
                                     egui::RichText::new(clock(len, rate)).monospace().color(crate::theme::error(ui)),
@@ -2484,6 +2499,7 @@ impl App {
                                         [title_w, 18.0],
                                         egui::TextEdit::singleline(&mut m.title).hint_text("name"),
                                     )
+                                    .accessible_name(format!("Track {:02} name", i + 1))
                                     .help("editor.split_name");
                                 // Clicking in a name selects its split, so a
                                 // song under Not on a split yet goes there.
@@ -2540,6 +2556,7 @@ impl App {
                                     }
                                 })
                                 .response
+                                .accessible_name(format!("Track {:02} name menu", i + 1))
                                 .help("editor.name_menu");
                             });
                             if i > 0
@@ -2577,6 +2594,9 @@ impl App {
         let rect = Rect::from_min_max(Pos2::new(lanes.left() + header_w, lanes.top()), lanes.max);
         ed.wave_rect = rect;
         let resp = ui.interact(rect, ui.scope_id().with("wave"), Sense::click_and_drag());
+        ed.wave_id = Some(resp.id);
+        describe_wave(ed, ui, &resp, total, rate);
+        describe_overview(ed, &ov_resp, total, rate, rect.width());
         let headers = Rect::from_min_max(lanes.min, Pos2::new(rect.left() - 2.0, lanes.bottom()));
         // The lines, after the waveform so they're what the pointer finds:
         // between the headers and the waveform, under the overview, and
@@ -3188,6 +3208,93 @@ fn clip_details(r: &taper_core::clip::ClipReport) -> String {
 /// Dashed lines where one of the recording's files ends and the next one
 /// on its track begins (where the recorder split the take). Nothing is added
 /// or dropped there; any gap is the recorder's own.
+/// What a screen reader reads for the waveform: where the playhead is,
+/// in which track, and how many tracks there are.
+fn wave_reading(ed: &EditorState, total: u64, rate: u32) -> String {
+    let pos = ed.position();
+    let mut text = format!("playhead at {} of {}", clock(pos, rate), clock(total, rate));
+    let n = ed.marks.len();
+    if let Some(i) = (0..n).rev().find(|&i| ed.track_span(i).0 <= pos) {
+        text += &format!(", in track {:02} of {n}", i + 1);
+        let title = ed.marks[i].title.trim();
+        if !title.is_empty() {
+            text += &format!(", {title}");
+        }
+    }
+    text
+}
+
+/// The waveform for screen readers: a slider named "Waveform" whose value
+/// is the playhead (seconds, read out by [`wave_reading`]). A screen
+/// reader's Increment and Decrement go to the next and previous split, as
+/// Alt+arrows do, and setting its value moves the playhead there. With the
+/// keyboard focus on it, the arrow keys stay with the Editor's keys rather
+/// than moving the focus.
+fn describe_wave(ed: &mut EditorState, ui: &egui::Ui, resp: &egui::Response, total: u64, rate: u32) {
+    use egui::accesskit::{Action, ActionData};
+    if resp.has_focus() {
+        ui.memory_mut(|m| {
+            m.set_focus_lock_filter(
+                resp.id,
+                egui::EventFilter { horizontal_arrows: true, vertical_arrows: true, ..Default::default() },
+            )
+        });
+    }
+    let (next, back, set) = ui.input(|i| {
+        let set = i
+            .accesskit_action_requests(resp.id, Action::SetValue)
+            .filter_map(|r| match r.data {
+                Some(ActionData::NumericValue(v)) => Some(v),
+                _ => None,
+            })
+            .last();
+        (
+            i.num_accesskit_action_requests(resp.id, Action::Increment),
+            i.num_accesskit_action_requests(resp.id, Action::Decrement),
+            set,
+        )
+    });
+    for _ in 0..next {
+        ed.jump_to_split(true, rate);
+    }
+    for _ in 0..back {
+        ed.jump_to_split(false, rate);
+    }
+    if let Some(secs) = set {
+        let to = (secs.max(0.0) * rate.max(1) as f64).min(total as f64) as u64;
+        ed.seek(to);
+        ed.reveal(to);
+    }
+    let r = rate.max(1) as f64;
+    let secs = ed.position() as f64 / r;
+    let text = wave_reading(ed, total, rate);
+    resp.widget_info(|| {
+        let mut info = egui::WidgetInfo::slider(true, secs, "Waveform");
+        info.current_text_value = Some(text.clone());
+        info
+    });
+    ui.ctx().accesskit_node_builder(resp.id, |node| {
+        node.set_min_numeric_value(0.0);
+        node.set_max_numeric_value(total as f64 / r);
+        node.add_action(Action::SetValue);
+        node.add_action(Action::Increment);
+        node.add_action(Action::Decrement);
+    });
+}
+
+/// The overview strip for screen readers: a scroll bar over the whole
+/// recording, read as the stretch the waveform shows.
+fn describe_overview(ed: &EditorState, resp: &egui::Response, total: u64, rate: u32, width: f32) {
+    let from = ed.view_start.max(0.0) as u64;
+    let to = ((ed.view_start + ed.fpp * width as f64).max(0.0) as u64).min(total);
+    let text = format!("showing {} to {} of {}", clock(from, rate), clock(to, rate), clock(total, rate));
+    resp.widget_info(|| {
+        let mut info = egui::WidgetInfo::labeled(egui::accesskit::Role::ScrollBar, true, "Overview");
+        info.current_text_value = Some(text.clone());
+        info
+    });
+}
+
 fn draw_joins(ed: &EditorState, painter: &egui::Painter, rect: Rect) {
     let Some(f) = &ed.file else { return };
     let color = Color32::from_rgb(170, 130, 230);

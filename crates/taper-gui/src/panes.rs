@@ -134,7 +134,7 @@ pub struct Divider {
 
 /// The Editor's track headers (the controls left of the waveform): their width.
 pub const TRACK_HEADERS: Divider =
-    Divider { name: "editor-track-headers", axis: 0, default: 236.0, min: 120.0, max: 520.0, keep: 240.0 };
+    Divider { name: "editor-track-headers", axis: 0, default: 252.0, min: 120.0, max: 520.0, keep: 240.0 };
 /// The Editor's overview strip (the whole show, above the lanes): its height.
 pub const OVERVIEW: Divider =
     Divider { name: "editor-overview", axis: 1, default: 36.0, min: 18.0, max: 160.0, keep: 100.0 };

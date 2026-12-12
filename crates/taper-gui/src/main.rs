@@ -22,6 +22,7 @@ use taper_core::util::{expand_inputs, natural_sort_paths};
 use taper_core::{infofile, OutputFormat};
 
 mod about;
+mod announce;
 mod art;
 mod burn;
 mod cd;
@@ -482,6 +483,8 @@ struct App {
     /// Counts details arriving, so what is worked out from them is redone.
     meta_gen: u64,
     log: Vec<String>,
+    /// New log lines and the job's progress, for screen readers.
+    announcer: announce::Announcer,
     job: Option<Job>,
     convert: ConvertState,
     checksum_kind: ChecksumKind,
@@ -568,6 +571,7 @@ impl App {
             meta: meta::MetaReader::default(),
             meta_gen: 0,
             log: Vec::new(),
+            announcer: Default::default(),
             job: None,
             convert: ConvertState {
                 format: OutputFormat::Flac,
@@ -703,6 +707,9 @@ impl App {
                     self.log.clear();
                 }
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    let job = self.job.as_ref().map(|j| (j.name.as_str(), j.progress.fraction()));
+                    self.announcer.update(&self.log, job);
+                    self.announcer.show(ui);
                     if let Some(job) = &mut self.job {
                         progress::bar(ui, job);
                     } else if let Some((text, color)) = note {

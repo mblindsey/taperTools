@@ -15,7 +15,9 @@
 
 ## Editor {#editor}
 
-These work when you're not typing in a box.
+These work when no control has the keyboard focus, and when the waveform
+has it: press Tab until the waveform is ringed, for a keyboard (or screen
+reader) without a mouse.
 
 | Key | Does |
 | --- | --- |
@@ -44,3 +46,15 @@ These work when you're not typing in a box.
 | Double-click the waveform | Add a split (on a trim bracket or fade square: clear it; on a set break's bracket: put it back) |
 | Click a track's header or name | [Pick the track](editor.md#picking-tracks); Cmd-click / Ctrl-click adds or removes one, Shift-click picks a run |
 | Right-click a track | The tracks' menu: group them to share FX, join or split stereo tracks, make them mono |
+
+## Mixer {#mixer}
+
+With the keyboard focus on a fader or a pan knob (press Tab until it's
+ringed), in the mixer dock or a track's lane header:
+
+| Key | Does |
+| --- | --- |
+| Up / Right arrow | Fader: 1 dB up; knob: 5% to the right |
+| Down / Left arrow | Fader: 1 dB down; knob: 5% to the left |
+| Shift with an arrow | Fine steps: 0.1 dB, or 1% |
+| Home | Fader to 0 dB; knob to the centre |
