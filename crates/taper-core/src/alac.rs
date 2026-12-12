@@ -173,8 +173,8 @@ impl Index {
     }
 }
 
-/// Read and check the index of an MPEG-4 file.
-fn read_index(path: &Path) -> Result<Index> {
+/// An MPEG-4 file's `moov` atom, and the file's length.
+fn read_moov(path: &Path) -> Result<(Vec<u8>, u64)> {
     let bad = |m: &str| Error::format(path, format!("ALAC: {m}"));
     let mut f = File::open(path).at(path)?;
     let file_len = f.metadata().at(path)?.len();
@@ -186,6 +186,66 @@ fn read_index(path: &Path) -> Result<Index> {
     let mut buf = vec![0u8; moov.len as usize];
     f.seek(SeekFrom::Start(moov.body)).at(path)?;
     f.read_exact(&mut buf).map_err(|_| bad("the moov atom is cut short"))?;
+    Ok((buf, file_len))
+}
+
+/// The codec of an MPEG-4 file's first sound track (`alac`, `mp4a` for
+/// AAC, ...), if it has one.
+pub fn audio_codec(path: &Path) -> Option<[u8; 4]> {
+    let (buf, _) = read_moov(path).ok()?;
+    for (kind, trak) in atoms_in(&buf) {
+        if &kind != b"trak" {
+            continue;
+        }
+        let Some(stbl) = nested(trak, &[b"mdia", b"minf", b"stbl"]) else { continue };
+        let Some(entries) = child(stbl, b"stsd").and_then(|s| s.get(8..)) else { continue };
+        if let Some((codec, _)) = atoms_in(entries).into_iter().next() {
+            return Some(codec);
+        }
+    }
+    None
+}
+
+/// An MPEG-4 file's edit list for its first sound track, in sample
+/// frames: how many to drop at the start (an AAC encoder's priming) and how
+/// many to keep after that, when the list says. `None` when there is no
+/// edit list.
+pub fn sound_edit(path: &Path) -> Option<(u64, Option<u64>)> {
+    let (buf, _) = read_moov(path).ok()?;
+    let version_at = |b: &[u8]| b.first().copied();
+    let mvhd = child(&buf, b"mvhd")?;
+    let movie_scale = if version_at(mvhd)? == 1 { be32(mvhd, 20)? } else { be32(mvhd, 12)? } as u64;
+    for (kind, trak) in atoms_in(&buf) {
+        if &kind != b"trak" || nested(trak, &[b"mdia", b"minf", b"smhd"]).is_none() {
+            continue;
+        }
+        let mdhd = nested(trak, &[b"mdia", b"mdhd"])?;
+        let media_scale = if version_at(mdhd)? == 1 { be32(mdhd, 20)? } else { be32(mdhd, 12)? } as u64;
+        let elst = nested(trak, &[b"edts", b"elst"])?;
+        let v1 = version_at(elst)? == 1;
+        if be32(elst, 4)? == 0 || media_scale == 0 || movie_scale == 0 {
+            return None;
+        }
+        let (dur, time) = if v1 {
+            let d = u64::from_be_bytes(elst.get(8..16)?.try_into().ok()?);
+            let t = i64::from_be_bytes(elst.get(16..24)?.try_into().ok()?);
+            (d, t)
+        } else {
+            (be32(elst, 8)? as u64, be32(elst, 12)? as i32 as i64)
+        };
+        if time < 0 {
+            return None;
+        }
+        let keep = (dur > 0).then(|| (dur as u128 * media_scale as u128 / movie_scale as u128) as u64);
+        return Some((time as u64, keep));
+    }
+    None
+}
+
+/// Read and check the index of an MPEG-4 file.
+fn read_index(path: &Path) -> Result<Index> {
+    let bad = |m: &str| Error::format(path, format!("ALAC: {m}"));
+    let (buf, file_len) = read_moov(path)?;
 
     let mut lossy = false;
     for (kind, trak) in atoms_in(&buf) {

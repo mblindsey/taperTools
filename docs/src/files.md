@@ -41,8 +41,12 @@ play in list order, and so do fixing SBEs and track numbering in Tools. Folders 
 file (wav, flac, ...) and the audio format: sample rate, bit depth and number
 of channels. See [sample rate](glossary.md#sample-rate) and
 [bit depth](glossary.md#bit-depth) if those are new to you. MP3 and other
-lossy files show as "lossy (tags only)": you can tag them, but the audio
-tools need lossless files.
+lossy files show as "lossy MP3: convert only" (or AAC, Ogg, Opus): you can
+tag them and [convert](convert.md#what-converts-to-what) them to another
+lossy format or a listening WAV, but the Editor and the other audio tools
+need lossless files. A listening WAV made from one shows as "listening copy
+from MP3: convert only". Other lossy files (WMA, AC3 and the like)
+show as "lossy (tags only)".
 
 The details are read in the background, so a long list or a slow network
 share never holds up the window: a row shows "reading…" until its file has

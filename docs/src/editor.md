@@ -13,6 +13,19 @@ into a show for each.
 [Render](render.md) carries out, writing new files; your recording stays as
 it came off the recorder. Save a [project](projects.md) to keep the plan.
 
+## Formats it opens {#formats}
+
+The Editor opens **lossless** recordings only, since anything you render
+from it should be as good as the source:
+
+| Opens in the Editor | Convert first, then open the copy | Never opens |
+| --- | --- | --- |
+| WAV (BWF, RF64), AIFF/AIFF-C, FLAC, Apple Lossless (ALAC), Wave64, CAF (PCM or ALAC), AU/SND, SHN, WavPack, APE, TTA | DSD (DSF, DSDIFF, WSD): [convert](convert.md#dsd) it to 24-bit PCM | MP3, AAC, Ogg Vorbis, Opus, and [listening WAVs](convert.md#what-converts-to-what) made from them |
+
+Lossy files can't be made lossless again, so there's no way to edit them
+here; [Convert](convert.md#what-converts-to-what) lists what they can
+become.
+
 ## The recording {#opening-a-recording}
 
 The **Recording** row at the top shows what's open: one box per track, each

@@ -7,13 +7,42 @@ The usual jobs:
 - **WAV to FLAC** for trading and archiving.
 - **FLAC to MP3** (or Ogg or Opus) for listening on a phone or in the car.
 
-Only lossless files (WAV, AIFF, Wave64, CAF, AU, FLAC, WavPack, APE, SHN,
-TTA, and Apple Lossless in `.m4a`) can be converted. Tags and album art are
+Lossless files (WAV, AIFF, Wave64, CAF, AU, FLAC, WavPack, APE, SHN, TTA
+and Apple Lossless in `.m4a`) convert to any format. DSD and lossy files
+convert too, but only along the paths in
+[What converts to what](#what-converts-to-what). Tags and album art are
 copied to the new files, except into WAV and AIFF (kept plain for trading)
 and Wave64, CAF and AU (which have no tags TaperTools writes). Your original
 files are left as they are.
 
-DSD (1-bit) recordings are converted too: see [DSD](#dsd).
+## What converts to what {#what-converts-to-what}
+
+| From | Converts to | Can be edited? |
+| --- | --- | --- |
+| **Lossless**: WAV (BWF, RF64), AIFF/AIFF-C, FLAC, ALAC, Wave64, CAF, AU/SND, SHN, WavPack, APE, TTA | Any format: any lossless format, or MP3, Ogg Vorbis or Opus | Yes |
+| **DSD**: DSF, DSDIFF (`.dff`), WSD | Lossless PCM only (24-bit, see [DSD](#dsd)) | No: convert it first |
+| **Lossy**: MP3, AAC (`.m4a`, `.aac`), Ogg Vorbis, Opus | Another lossy format, or a WAV for listening only | No, never |
+
+Blocked, with the reason shown when you point at the greyed-out format:
+
+- **Lossy to FLAC or any other lossless format.** The detail the lossy
+  encoder threw away doesn't come back, and a FLAC made from an MP3 would
+  pass for a real lossless copy. The only lossless-looking file a lossy one
+  can become is a **listening WAV** (below).
+- **Writing DSD, AC3, Sound Designer II or WMA.** TaperTools reads DSD but
+  doesn't make it, and doesn't read or write the others.
+
+A **listening WAV** is what you get converting a lossy file to WAV: a
+16-bit WAV, named after the format it came from (`song.from-mp3.wav`) and
+marked inside as "transcoded from lossy" so that the mark survives a
+rename. It's for playing in software that won't take the lossy file. The
+[Editor](editor.md#formats), [Render](render.md) and [Upload](upload.md)
+refuse it, so it can't end up traded as if it were lossless, and it can
+only be converted on to a lossy format.
+
+Lossy files are decoded with their encoder delay and padding removed, so a
+converted copy lines up with the original sample for sample (except raw
+ADTS `.aac` files, which don't record the delay).
 
 ## Output format {#output-format}
 

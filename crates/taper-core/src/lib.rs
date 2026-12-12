@@ -106,6 +106,7 @@ pub mod integrate;
 pub mod layout;
 pub mod legacy;
 pub mod lossy;
+pub mod lossyread;
 pub mod naming;
 pub mod online;
 pub mod ops;

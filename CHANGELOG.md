@@ -11,6 +11,21 @@ moves around without a mouse wheel. Setlist lookup asks every site in one
 search and reads pasted setlists, and the etree tracker opens in your
 browser. Render no longer reports a finished render as an error.
 
+### MP3, AAC, Ogg and Opus convert, along set paths
+- MP3, AAC (`.m4a` and `.aac`), Ogg Vorbis and Opus files can now be
+  converted on the Tools tab and with `taper convert`: to another lossy
+  format, or to a **listening WAV** (16-bit, named `song.from-mp3.wav` and
+  marked inside as transcoded from lossy). Encoder delay and padding are
+  removed, so the copy lines up with the original.
+- Lossy files can't become FLAC or any other lossless format: those
+  choices are greyed out, with the reason when you point at them. The
+  Editor, Render and Upload refuse lossy files and listening WAVs.
+- The Convert guide has a new
+  [What converts to what](docs/src/convert.md#what-converts-to-what)
+  table, and the Editor guide lists the formats it opens.
+- Decoding uses Symphonia (MPL-2.0) for MP3, AAC and Vorbis, and libopus
+  for Opus. No FFmpeg.
+
 ### DSD recordings convert to PCM
 - DSD (1-bit) recordings, from the Korg MR series, the Tascam DA-3000,
   Sony's recorders and SACD rips, can be added on the Files tab and

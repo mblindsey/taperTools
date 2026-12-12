@@ -539,6 +539,15 @@ pub fn files(folder: &Path, destination: Destination) -> Result<Files> {
             "au" | "snd" => Some("Sun/NeXT AU audio"),
             _ => None,
         };
+        if matches!(ext.as_str(), "wav" | "wave") {
+            if let Some(o) = crate::wav::parse_layout(&folder.join(&f)).ok().and_then(|l| l.lossy_origin) {
+                out.problems.push(format!(
+                    "{name} was decoded from lossy {o} for listening: the {place} takes lossless recordings \
+                     only. Move it out of the folder."
+                ));
+                continue;
+            }
+        }
         if let Some(what) = what {
             out.problems.push(format!(
                 "{name} is {what}: the {place} takes FLAC{}. Convert it to FLAC first (Tools › Convert).",

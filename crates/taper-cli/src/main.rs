@@ -2114,14 +2114,14 @@ fn convert(a: ConvertArgs, forced: Option<OutputFormat>) -> Result<bool> {
         spec.format = f;
     }
     let pairs: Vec<(&[PathBuf], PathBuf)> =
-        files.iter().map(|f| (std::slice::from_ref(f), spec.path_for(f, ""))).collect();
+        files.iter().map(|f| (std::slice::from_ref(f), spec.convert_path(f))).collect();
     taper_core::util::check_batch_outputs(&pairs)?;
     let written: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
     let ok = parallel(
         &files,
         a.jobs,
         |f| {
-            let dest = spec.path_for(f, "");
+            let dest = spec.convert_path(f);
             if same_file(&dest, f) {
                 bail!("output would replace the input; choose another --dir or --format");
             }

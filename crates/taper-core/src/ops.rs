@@ -68,6 +68,20 @@ impl OutputSpec {
         crate::util::output_path(input, self.dir.as_deref(), suffix, self.format.extension())
     }
 
+    /// Where [`convert`] writes `input`: [`path_for`](Self::path_for), except
+    /// that a listening WAV made from a lossy file says so in its name:
+    /// `song.mp3` becomes `song.from-mp3.wav`.
+    pub fn convert_path(&self, input: &Path) -> PathBuf {
+        let origin = match audio::source(input) {
+            Ok(audio::Source::Lossy(k)) if self.format == OutputFormat::Wav => Some(k.tag().to_string()),
+            _ => None,
+        };
+        match origin {
+            Some(tag) => self.path_for(input, &format!(".from-{tag}")),
+            None => self.path_for(input, ""),
+        }
+    }
+
     /// Whether this output carries recorder metadata.
     pub fn carries_meta(&self) -> bool {
         self.keep_meta.applies(self.format)
@@ -432,8 +446,35 @@ pub fn format_info(path: &Path, i: &AudioInfo) -> String {
 /// Decode `input` and write it in `spec.format`: canonical headers with no
 /// extra chunks, except the recorder metadata `spec.keep_meta` keeps
 /// (`taper strip` keeps none).
+///
+/// What `input` may become follows [`audio::Source::conversion_problem`]:
+/// DSD only becomes lossless PCM, and a lossy file only another lossy
+/// format or a WAV for listening. That WAV is 16-bit (TPDF-dithered) at the
+/// file's own rate, and is marked inside as decoded from lossy (see
+/// [`crate::wav::mark_lossy_origin`]) so that nothing but Convert opens it;
+/// [`OutputSpec::convert_path`] also puts the lossy format in its name.
 pub fn convert(input: &Path, dest: &Path, spec: &OutputSpec) -> Result<()> {
+    let src = audio::source(input)?;
+    if let Some(why) = src.conversion_problem(spec.format) {
+        return Err(Error::format(input, why));
+    }
     let mut r = audio::open_source(input, &spec.source)?;
+    if src.is_lossy() && spec.format == OutputFormat::Wav {
+        let origin = match &src {
+            audio::Source::Lossy(k) => k.name().to_string(),
+            audio::Source::Listening(o) => o.clone(),
+            _ => unreachable!(),
+        };
+        let mut q = Dithered16::new(r);
+        let fmt = q.format();
+        let len = q.data_len();
+        let plain = OutputSpec { keep_meta: crate::bwf::KeepMeta::Drop, ..spec.clone() };
+        write_audio_meta(dest, &plain, fmt, Some(len), None, |w| {
+            audio::copy_pcm(&mut q, w, None)?;
+            Ok(())
+        })?;
+        return crate::wav::mark_lossy_origin(dest, &origin);
+    }
     let fmt = r.format();
     let len = r.data_len();
     let meta = spec.source_meta(input).map(|m| m.for_output(&Segment::whole(fmt, len / fmt.block_align() as u64)));
@@ -441,6 +482,62 @@ pub fn convert(input: &Path, dest: &Path, spec: &OutputSpec) -> Result<()> {
         audio::copy_pcm(r.as_mut(), w, None)?;
         Ok(())
     })
+}
+
+/// Float PCM, TPDF-dithered to 16-bit as it is read: a lossy file's
+/// listening WAV.
+struct Dithered16 {
+    inner: Box<dyn PcmRead>,
+    format: PcmFormat,
+    q: crate::dsp::Quantizer,
+    raw: Vec<u8>,
+    floats: Vec<f32>,
+    pending: Vec<u8>,
+    pos: usize,
+}
+
+impl Dithered16 {
+    fn new(inner: Box<dyn PcmRead>) -> Dithered16 {
+        let f = inner.format();
+        let format = PcmFormat::int(f.sample_rate, f.channels, 16);
+        Dithered16 {
+            inner,
+            format,
+            q: crate::dsp::Quantizer::new(format),
+            raw: vec![0; 1 << 16],
+            floats: Vec::new(),
+            pending: Vec::new(),
+            pos: 0,
+        }
+    }
+}
+
+impl PcmRead for Dithered16 {
+    fn format(&self) -> PcmFormat {
+        self.format
+    }
+    fn data_len(&self) -> u64 {
+        let f = self.inner.format();
+        self.inner.data_len() / f.block_align() as u64 * self.format.block_align() as u64
+    }
+    fn read(&mut self, out: &mut [u8]) -> Result<usize> {
+        while self.pos == self.pending.len() {
+            let align = self.inner.format().block_align() as usize;
+            let n = audio::read_full(self.inner.as_mut(), &mut self.raw[..(1 << 16) / align * align])?;
+            if n == 0 {
+                return Ok(0);
+            }
+            self.floats.clear();
+            crate::resample::pcm_to_f32(&self.inner.format(), &self.raw[..n], &mut self.floats);
+            self.pending.clear();
+            self.pos = 0;
+            self.q.quantize(&self.floats, &mut self.pending);
+        }
+        let n = (self.pending.len() - self.pos).min(out.len());
+        out[..n].copy_from_slice(&self.pending[self.pos..self.pos + n]);
+        self.pos += n;
+        Ok(n)
+    }
 }
 
 // ---------------------------------------------------------------- join

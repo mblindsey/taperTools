@@ -50,6 +50,10 @@ pub struct WavLayout {
     pub trailing_bytes: u64,
     /// The file starts with an ID3v2 tag before RIFF.
     pub id3v2: bool,
+    /// The lossy format this WAV was decoded from, when TaperTools made it
+    /// as a listening copy (see [`LOSSY_ORIGIN`]): such a file is never
+    /// edited, rendered or uploaded.
+    pub lossy_origin: Option<String>,
 }
 
 impl WavLayout {
@@ -167,6 +171,7 @@ pub fn parse_layout(path: &Path) -> Result<WavLayout> {
     let mut data: Option<(u64, u64)> = None;
     let mut ds64_data: Option<u64> = None;
     let mut chunk_ids: Vec<[u8; 4]> = Vec::new();
+    let mut lossy_origin = None;
     let mut parsed_end = pos;
 
     while pos + 8 <= file_size {
@@ -184,6 +189,14 @@ pub fn parse_layout(path: &Path) -> Result<WavLayout> {
         }
         chunk_ids.push(id);
         match &id {
+            LOSSY_ORIGIN => {
+                let mut b = vec![0u8; size.min(256) as usize];
+                r.read_exact(&mut b).map_err(|_| Error::format(path, "truncated lossy-origin chunk"))?;
+                let text = String::from_utf8_lossy(&b);
+                // "Decoded from lossy MP3. ..." : the format is the word before the first full stop.
+                let name = text.split('.').next().unwrap_or("").rsplit("lossy ").next().unwrap_or("").trim();
+                lossy_origin = Some(if name.is_empty() { "lossy audio".to_string() } else { name.to_string() });
+            }
             b"ds64" => {
                 // riffSize and dataSize are the first 16 bytes; a shorter
                 // chunk is damage, and reading past it would take bytes from
@@ -258,7 +271,58 @@ pub fn parse_layout(path: &Path) -> Result<WavLayout> {
         rf64,
         trailing_bytes: trailing,
         id3v2,
+        lossy_origin,
     })
+}
+
+/// The chunk TaperTools adds to a WAV it decoded from a lossy file, for
+/// listening only. Its text names the lossy format. Players ignore it.
+pub const LOSSY_ORIGIN: &[u8; 4] = b"lsyo";
+
+/// The message for a WAV that was decoded from `origin` (lossy).
+pub fn lossy_origin_refusal(origin: &str) -> String {
+    format!(
+        "this WAV was decoded from lossy {origin} for listening only: TaperTools won't edit, process, render or \
+         upload it (use the original lossless recording)"
+    )
+}
+
+/// Mark the WAV at `path` as decoded from lossy `origin` (an MP3, ...),
+/// for listening only: append a [`LOSSY_ORIGIN`] chunk and fix the RIFF
+/// (or RF64) size.
+pub fn mark_lossy_origin(path: &Path, origin: &str) -> Result<()> {
+    use std::fs::OpenOptions;
+    let body = format!(
+        "Decoded from lossy {origin}. For listening only: not for editing, rendering or trading (TaperTools).\n"
+    )
+    .into_bytes();
+    let mut f = OpenOptions::new().read(true).write(true).open(path).at(path)?;
+    let mut head = [0u8; 12];
+    f.read_exact(&mut head).at(path)?;
+    let len = f.seek(SeekFrom::End(0)).at(path)?;
+    let mut chunk = Vec::with_capacity(body.len() + 9);
+    chunk.extend_from_slice(LOSSY_ORIGIN);
+    chunk.extend_from_slice(&(body.len() as u32).to_le_bytes());
+    chunk.extend_from_slice(&body);
+    if body.len() % 2 == 1 {
+        chunk.push(0);
+    }
+    // A chunk starts on an even byte: pad an odd-length file first.
+    if len % 2 == 1 {
+        f.write_all(&[0]).at(path)?;
+    }
+    f.write_all(&chunk).at(path)?;
+    let riff = f.stream_position().at(path)? - 8;
+    if &head[0..4] == b"RIFF" {
+        let riff = u32::try_from(riff).map_err(|_| Error::format(path, "file too large to mark"))?;
+        f.seek(SeekFrom::Start(4)).at(path)?;
+        f.write_all(&riff.to_le_bytes()).at(path)?;
+    } else {
+        // RF64: the real RIFF size is the first field of ds64, at byte 20.
+        f.seek(SeekFrom::Start(20)).at(path)?;
+        f.write_all(&riff.to_le_bytes()).at(path)?;
+    }
+    Ok(())
 }
 
 /// Streams the PCM data of a WAV file.

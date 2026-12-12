@@ -98,6 +98,9 @@ impl FileSource {
         }
         if kind == AudioKind::Wav {
             let l = wav::parse_layout(path).map_err(s)?;
+            if let Some(o) = &l.lossy_origin {
+                return Err(wav::lossy_origin_refusal(o));
+            }
             let mut file = File::open(path).map_err(|e| e.to_string())?;
             // Start at the first sample, not the header.
             file.seek(SeekFrom::Start(l.data_offset)).map_err(|e| e.to_string())?;
