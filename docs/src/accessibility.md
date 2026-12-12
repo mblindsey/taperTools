@@ -74,9 +74,24 @@ In the Light and Dark themes:
 A test measures every one of those colour pairs in both themes, so a
 change that makes text too faint fails before it reaches you.
 
+## High contrast {#high-contrast}
+
+**Theme › High contrast** goes beyond AA, for low vision or bright rooms:
+
+- white text and yellow highlights on black; every text colour (text,
+  hints, links, warnings, errors, the tab you're on and the main buttons)
+  stands out by at least 7 to 1, WCAG's AAA level for text;
+- every button, tick box and text box has a 2-pixel light grey edge,
+  yellow under the pointer;
+- the keyboard focus ring is 3 pixels wide, in yellow.
+
+A test measures those pairs too. The Editor's lanes and mixer stay as in
+Dark.
+
+![The Editor in High contrast, with the keyboard focus on Play](images/high-contrast.png)
+
 ## Coming next {#coming-next}
 
-- A **High contrast** theme, with stronger borders and text.
 - The waveform, mixer and meters made readable and usable with a screen
   reader, and the mixer's and track headers' controls brought up to the
   24-pixel size.

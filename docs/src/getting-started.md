@@ -187,14 +187,17 @@ looks:
   share it through the desktop portal). Where the desktop doesn't say,
   TaperTools is dark.
 - **Light** or **Dark**: always that, whatever the computer is set to.
+- **High contrast**: white and yellow on black, with heavy edges and a
+  thick focus ring, for low vision or bright rooms (see
+  [Accessibility](accessibility.md#high-contrast)).
 
 ![The Editor in the light theme](images/editor-light.png)
 
 In either theme the Editor's track lanes, waveform and mixer stay dark,
 like a mixing desk, so the waveform and meters read the same way in both.
 
-Light and Dark meet WCAG 2.2 AA for contrast: see
-[Accessibility](accessibility.md).
+Light and Dark meet WCAG 2.2 AA for contrast, and High contrast AAA for
+text: see [Accessibility](accessibility.md).
 
 ### Retro themes {#retro-themes}
 

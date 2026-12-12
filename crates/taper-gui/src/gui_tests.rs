@@ -51,8 +51,10 @@ fn app() -> Harness<'static, App> {
     // fonts, so `run` gets some headroom before it calls that a failure.
     let mut h =
         Harness::builder().with_size(egui::vec2(1360.0, 900.0)).with_max_steps(16).build_eframe(|_cc| App::new());
-    // Tests run side by side: none may save settings another one reads.
+    // Tests run side by side: none may save settings (or a theme picked
+    // from the menu) that another one reads.
     h.state_mut().settings.path = None;
+    h.state_mut().appearance.path = None;
     h.run();
     h
 }
@@ -235,6 +237,51 @@ fn docs_theme_pictures() {
 #[test]
 fn editor_in_light_mode() {
     editor_in_theme(crate::theme::Choice::Light, "light_editor_recording");
+}
+
+/// High contrast: picked from the Theme menu, dark underneath, and the
+/// Show info tab and the Editor draw in it.
+#[test]
+fn high_contrast_theme() {
+    let mut h = app();
+    click(&mut h, "Theme");
+    click(&mut h, "High contrast");
+    h.run();
+    assert_eq!(h.state().appearance.choice, crate::theme::Choice::HighContrast);
+    assert_eq!(h.ctx.theme(), egui::Theme::Dark);
+    assert_eq!(h.ctx.global_style().visuals.panel_fill, egui::Color32::BLACK);
+    click(&mut h, "2 Show info");
+    h.hover_at(egui::pos2(1350.0, 820.0));
+    h.run();
+    snapshot(&mut h, "high_contrast_show_info");
+}
+
+/// The Editor in High contrast.
+#[test]
+fn editor_in_high_contrast() {
+    editor_in_theme(crate::theme::Choice::HighContrast, "high_contrast_editor");
+}
+
+/// The guide's High contrast picture, `high-contrast.png`: the Editor.
+/// `cargo test -p taper-gui docs_high_contrast_picture -- --ignored`.
+#[test]
+#[ignore]
+fn docs_high_contrast_picture() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = app();
+    made_up_show(&mut h, dir.path());
+    h.state_mut().appearance.choice = crate::theme::Choice::HighContrast;
+    h.set_size(egui::vec2(1360.0, 900.0));
+    click(&mut h, "3 Editor");
+    for _ in 0..200 {
+        h.step();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // The keyboard focus on Play, to show the 3-pixel ring.
+    h.get_by_label("Play").focus();
+    h.hover_at(egui::pos2(1350.0, 820.0));
+    h.run();
+    picture(&mut h, "high-contrast.png", None);
 }
 
 /// A matrix show's tracks set up from their right-click menu, as a taper
