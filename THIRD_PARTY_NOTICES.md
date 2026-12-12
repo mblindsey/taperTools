@@ -34,6 +34,11 @@ section 6(a) asks that a user can change the library and relink the
 program: with that source you can change LAME and rebuild with
 `cargo build --release`.
 
+AAC is encoded by the operating system's own encoder, Core Audio's
+AudioToolbox on macOS and Media Foundation on Windows (through the
+`windows` crate, MIT OR Apache-2.0). Neither is shipped with TaperTools,
+and on Linux, which has no system AAC encoder, AAC output isn't offered.
+
 ## CD burning
 
 | Library | Copyright | License | Text |

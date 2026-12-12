@@ -34,6 +34,12 @@
   files, and what it doesn't handle (DAT, MiniDisc, Zaxcom MARF, audio
   interfaces) and why.
 
+### Acknowledgements
+- Help › About TaperTools, the macOS About panel, the README and the guide
+  now thank the people who are part of the project, starting with Brian
+  Price (aka phanophish). They all come from one list,
+  `ACKNOWLEDGEMENTS.md`, which says how to add someone.
+
 ## 0.1.18
 
 TaperTools now hosts VST2 effect plugins, written without Steinberg's SDK
@@ -44,6 +50,15 @@ and splits an all-day recording into a show for each band, and zooms and
 moves around without a mouse wheel. Setlist lookup asks every site in one
 search and reads pasted setlists, and the etree tracker opens in your
 browser. Render no longer reports a finished render as an error.
+
+### AAC listening copies on Mac and Windows
+- Convert and Render can make **AAC** (`.m4a`) files, the format Apple
+  Music, iPhones and most cars play best, at 96 to 192 kbps (256 on a
+  Mac): `taper convert -f aac --aac-kbps 192`. Tags and album art are
+  written, as for ALAC.
+- AAC is encoded by the computer's own encoder (Core Audio on a Mac,
+  Media Foundation on Windows), so TaperTools ships none; on Linux AAC is
+  greyed out with the reason.
 
 ### MP3, AAC, Ogg and Opus convert, along set paths
 - MP3, AAC (`.m4a` and `.aac`), Ogg Vorbis and Opus files can now be

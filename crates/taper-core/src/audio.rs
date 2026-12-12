@@ -242,6 +242,9 @@ impl Source {
     /// | DSD | lossless formats only |
     /// | Lossy | another lossy format, or a WAV for listening only |
     pub fn conversion_problem(&self, out: OutputFormat) -> Option<String> {
+        if let Some(why) = out.unavailable() {
+            return Some(why.into());
+        }
         match self {
             Source::Pcm(_) => None,
             Source::Dsd(_) if out.is_lossy() => Some(format!(
@@ -252,7 +255,7 @@ impl Source {
             Source::Dsd(_) => None,
             _ if out.is_lossy() || out == OutputFormat::Wav => None,
             src => Some(format!(
-                "{} is lossy: it can become another lossy format (MP3, Ogg Vorbis, Opus) or a WAV for listening, \
+                "{} is lossy: it can become another lossy format (MP3, AAC, Ogg Vorbis, Opus) or a WAV for listening, \
                  but not {} or any other lossless format. That would be a transcode, which etree and the Live \
                  Music Archive reject",
                 match src {
@@ -394,6 +397,7 @@ pub fn create_with(
         OutputFormat::W64 => Box::new(crate::w64::create(path, format)?),
         OutputFormat::Au => Box::new(crate::au::create(path, format)?),
         OutputFormat::Caf => Box::new(crate::caf::create(path, format)?),
+        OutputFormat::Aac => Box::new(crate::aac::AacWriter::create(path, format, &opts.lossy)?),
     })
 }
 

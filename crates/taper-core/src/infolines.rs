@@ -349,6 +349,7 @@ pub fn format_name(r: &RenderSettings) -> String {
             format!("Ogg Vorbis (q{qs}, ~{} kbps)", vorbis_kbps(q))
         }
         OutputFormat::Opus => format!("Opus ({} kbps)", r.opus_kbps),
+        OutputFormat::Aac => format!("AAC ({} kbps)", crate::aac::bit_rate(r.aac_kbps)),
         OutputFormat::WavPack => "WavPack".into(),
         OutputFormat::Ape => "Monkey's Audio (APE)".into(),
         OutputFormat::Shn => "Shorten (SHN)".into(),

@@ -31,8 +31,9 @@ Split, fix, tag, render and upload a show in one free program for Windows, macOS
   [CD Wave](http://www.milosoftware.com/en/index.php?body=cdwave.php). It is
   a new program: none of their code or binaries are included.
 - **Nothing else to install:** every codec is built in (libFLAC, WavPack,
-  LAME, libvorbis, libopus and pure-Rust Monkey's Audio, Shorten, TTA and
-  Apple Lossless). Old SHN, APE and TTA tapes and CD sector boundary
+  LAME, libvorbis, libopus, Symphonia for MP3/AAC/Vorbis decoding, and
+  pure-Rust Monkey's Audio, Shorten, TTA and Apple Lossless; AAC is
+  encoded by the Mac's or Windows' own encoder). Old SHN, APE and TTA tapes and CD sector boundary
   checks are first-class, not afterthoughts.
 - **Two programs, same engine:** `tapertools`, the desktop app, and
   `taper`, the command-line tool for scripts and batches.
@@ -128,8 +129,10 @@ Run `taper --help`, or `taper COMMAND --help`, for every option.
   split into two shows.
 - **Every format tapers meet**: WAV and Broadcast WAV (recorder metadata
   and timecode kept), FLAC, SHN with seek tables, APE, WavPack, TTA, ALAC,
-  AIFF, polywav ISO tracks, 32-bit float, DSD to PCM, and MP3, Ogg Vorbis
-  and Opus listening copies.
+  AIFF, Wave64, CAF, AU, polywav ISO tracks, 32-bit float, DSD to PCM, and
+  MP3, AAC (Mac and Windows), Ogg Vorbis and Opus listening copies, with
+  [clear rules](https://mblindsey.github.io/taperTools/convert.html#what-converts-to-what)
+  on what converts to what.
 - **Integrity first**: `.ffp`, `.md5`, `.st5` and `.sfv` checksums made and
   verified, sector boundary errors found and fixed byte for byte like
   `shntool fix`, full test decodes, and an MP3-source check.
@@ -169,8 +172,8 @@ in scripts and batches.
 | Show details | `taper info FILES` | Includes the FLAC MD5 (ffp), and what the recorder wrote: Broadcast WAV (`bext`), iXML, timecode and marks |
 | Encode to FLAC | `taper encode FILES [-l 0-8] [--ffp] [--md5]` | Verifies while encoding; `--ffp`/`--md5` write checksum files per folder |
 | Decode to WAV | `taper decode FILES` | |
-| Convert between formats | `taper convert -f FORMAT FILES` | Reads WAV, AIFF, Wave64, CAF (PCM or Apple Lossless), AU, FLAC, WavPack, APE, SHN, TTA and ALAC (`.m4a`); writes those plus MP3, Ogg Vorbis and Opus. Converts DSD (`.dsf`, `.dff`, `.wsd`, DSD64 to DSD512) to 24-bit PCM at 88.2 or 176.4 kHz (`--dsd-rate`); DSD can't be edited, only converted. Also decodes MP3, AAC (`.m4a`, `.aac`), Ogg Vorbis and Opus, to another lossy format or to a 16-bit "listening" WAV named `.from-mp3.wav` (etc.) and marked inside, which the Editor, render and upload refuse; lossy to FLAC or any lossless format is refused. See [What converts to what](https://mblindsey.github.io/taperTools/convert.html#what-converts-to-what) Tags and album art are copied (not into WAV/AIFF, and Wave64, CAF and AU hold none). SHN files get a seek table appended, as `shorten` does (`--no-seek-table` leaves it out) |
-| Listening copies | `taper convert -f mp3 --mp3 V0 FILES` | MP3 V0-V9 or CBR (gapless LAME tag), `--vorbis-quality`, `--opus-kbps` |
+| Convert between formats | `taper convert -f FORMAT FILES` | Reads WAV, AIFF, Wave64, CAF (PCM or Apple Lossless), AU, FLAC, WavPack, APE, SHN, TTA and ALAC (`.m4a`); writes those plus MP3, Ogg Vorbis, Opus and, on Mac and Windows, AAC (`.m4a`, through the system's own encoder; `--aac-kbps`). Converts DSD (`.dsf`, `.dff`, `.wsd`, DSD64 to DSD512) to 24-bit PCM at 88.2 or 176.4 kHz (`--dsd-rate`); DSD can't be edited, only converted. Also decodes MP3, AAC (`.m4a`, `.aac`), Ogg Vorbis and Opus, to another lossy format or to a 16-bit "listening" WAV named `.from-mp3.wav` (etc.) and marked inside, which the Editor, render and upload refuse; lossy to FLAC or any lossless format is refused. See [What converts to what](https://mblindsey.github.io/taperTools/convert.html#what-converts-to-what). Tags and album art are copied (not into WAV/AIFF, and Wave64, CAF and AU hold none). SHN files get a seek table appended, as `shorten` does (`--no-seek-table` leaves it out) |
+| Listening copies | `taper convert -f mp3 --mp3 V0 FILES` | MP3 V0-V9 or CBR (gapless LAME tag), `--vorbis-quality`, `--opus-kbps`, `--aac-kbps` (Mac and Windows) |
 | Test files | `taper test FILES` | Full decode with MD5 check (FLAC, WavPack, APE); a SHN's seek table is checked against its audio |
 | Checksum files | `taper checksum create -t md5\|ffp\|st5\|sfv FILES` | `.st5` matches `shntool hash -m` |
 | Verify checksum files | `taper checksum verify FILES` | In the app, Tools › Checksums and checks lists each file as OK or FAILED with a summary; pick checksum files or a show folder, or drop checksum files on the window |
@@ -214,7 +217,7 @@ in scripts and batches.
 
 **32-bit float audio** (common from field recorders such as the Zoom F-series
 and Sound Devices MixPre in 32-bit float mode) is kept exactly in WAV, AIFF-C,
-Wave64, CAF, AU and WavPack, and can be encoded to MP3, Ogg Vorbis or Opus. FLAC, APE, SHN,
+Wave64, CAF, AU and WavPack, and can be encoded to MP3, AAC, Ogg Vorbis or Opus. FLAC, APE, SHN,
 TTA and ALAC can't store float, so convert with `taper resample -b 24` first (TPDF
 dither by default; at 24-bit it's optional, so `--dither none` is just as
 good, see the guide's [Dither](docs/src/render.md#dither-24-bit) page). `taper resample -b 32f` goes the other way. 64-bit float WAV is read
@@ -371,8 +374,8 @@ project file to open in the app; `--md5`, `--write-cue`, `--no-info`,
 replaces tracks already there. `--start` and `--end` trim the head and tail
 off the show, and `--cut FROM-TO` cuts out a set break in the middle. `--tracks 3,7` writes only those tracks, exactly as a whole
 render would (to redo a fixed song in the show's folder). Settings that don't apply to the format take no effect, as on
-the app's Render tab: MP3, Ogg and Opus get the audio at full precision (no
-`-b` or `--dither`), Opus always runs at 48 kHz (no `-r`), the `.ffp` is
+the app's Render tab: MP3, AAC, Ogg and Opus get the audio at full precision (no
+`-b` or `--dither`), Opus always runs at 48 kHz and AAC at 44.1 or 48 kHz (no `-r`), the `.ffp` is
 FLAC's alone, and SHN, TTA, Wave64, CAF and AU get no tags; `taper render` warns when one is
 given.
 
@@ -448,7 +451,7 @@ taper torrent create flac16 -t https://tracker.example/announce --private
 1. **Command-line core** (done): WAV, AIFF and FLAC; checksums; all shntool
    functions (`len` with `--totals` and `--by-disc`); torrents.
 2. **More formats and tags** (done): SHN (with seek tables), APE, WavPack,
-   TTA, ALAC; MP3, Opus, Vorbis; 32- and 64-bit float; tag editing with
+   TTA, ALAC; MP3, Opus, Vorbis, AAC (Mac and Windows); 32- and 64-bit float; tag editing with
    album art; ReplayGain, de-emphasis, resampling, batch rename, MP3-source
    detection; fades, EQ, LUFS/true-peak normalization, dither, polywav ISO
    tracks; VST3, CLAP, VST2 and Audio Unit plugins; recorder metadata
@@ -596,6 +599,18 @@ as pre-releases; from `1.0.0` on they are full releases.
 It never moves or replaces a tag: if `v<version>` already exists, a push
 to main releases nothing. Pushing a `v*` tag by hand still works too.
 
+## Acknowledgements
+
+TaperTools thanks these people for being part of the project:
+
+- Brian Price brian@liverecording.org (aka phanophish)
+
+The desktop app shows the same list in **Help › About TaperTools**, and the
+guide has it under
+[Acknowledgements](https://mblindsey.github.io/taperTools/licenses.html#acknowledgements).
+[ACKNOWLEDGEMENTS.md](ACKNOWLEDGEMENTS.md) is the one list they all come
+from, and says how to add someone.
+
 ## License
 
 TaperTools is free software under the GNU General Public License, version 3
@@ -605,7 +620,7 @@ Michael B Lindsey.
 **TEAM KANSASOURI - ARCHIVING SINCE 1997**
 
 In the desktop app, **Help › About TaperTools** shows the version and build,
-links to this repository, and the license, third-party notices, privacy
+links to this repository, and the license, third-party notices, acknowledgements, privacy
 note and no-warranty note, which the guide also has
 ([About, license and privacy](https://mblindsey.github.io/taperTools/licenses.html)).
 In short: TaperTools collects nothing about you and goes online only when
