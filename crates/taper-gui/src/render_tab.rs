@@ -160,33 +160,6 @@ impl App {
             ui.label("Nothing to render yet: add the recording on the Files tab and open it in the Editor.");
             return;
         }
-        // The button stays in view below the settings, however tall they get.
-        egui::Panel::bottom("render-run").show(ui, |ui| {
-            ui.add_space(4.0);
-            let problem = self.render_problem();
-            if let Some(p) = &problem {
-                // Tracks this session just rendered are in the way of
-                // rendering them again: a note, since nothing went wrong.
-                if self.blocked_by_own_render() {
-                    ui.label(p);
-                } else {
-                    ui.colored_label(crate::theme::error(ui), p);
-                }
-            }
-            ui.horizontal(|ui| {
-                if ui
-                    .add_enabled(!self.busy() && problem.is_none(), egui::Button::new("Render to output files"))
-                    .help("render.run")
-                    .clicked()
-                {
-                    self.start_render(ctx);
-                }
-                if let Some(f) = self.render_folder() {
-                    ui.weak(format!("into {}", f.display()));
-                }
-            });
-            ui.add_space(4.0);
-        });
         egui::ScrollArea::vertical().id_salt("render").auto_shrink(false).show(ui, |ui| {
             help::section(ui, "What gets rendered", "render.summary");
             let tracks = self.editor.planned_tracks();
@@ -649,7 +622,7 @@ impl App {
 
     /// Render in the background: the same steps as `taper render` on the
     /// project these settings make.
-    fn start_render(&mut self, ctx: &egui::Context) {
+    pub(crate) fn start_render(&mut self, ctx: &egui::Context) {
         if let Err(e) = self.process_options() {
             self.status = e;
             return;

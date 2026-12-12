@@ -95,6 +95,45 @@ pub(crate) struct UploadState {
     photos_rescan: bool,
     /// Open the Show photos section (photos were just added).
     open_photos: bool,
+    /// Where the **Upload** button sends the show folder.
+    pub(crate) send_to: SendTo,
+    /// Whether the chosen destination has all it needs, as its section
+    /// found when it was last drawn: the **Upload** button's state.
+    pub(crate) ready: bool,
+}
+
+/// Where the Upload tab's main button sends the show folder.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum SendTo {
+    /// archive.org: the Live Music Archive or the Taper's Section.
+    #[default]
+    Archive,
+    /// Copy into another folder: a NAS, a drive, or a cloud service's folder.
+    Folder,
+    /// Make a .torrent of it, next to it.
+    Torrent,
+}
+
+impl SendTo {
+    pub(crate) const ALL: [SendTo; 3] = [SendTo::Archive, SendTo::Folder, SendTo::Torrent];
+
+    /// The choice's name on the tab.
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            SendTo::Archive => "archive.org",
+            SendTo::Folder => "A folder, drive or cloud folder",
+            SendTo::Torrent => "A .torrent",
+        }
+    }
+
+    /// What the Upload button does, said beside it.
+    pub(crate) fn does(self) -> &'static str {
+        match self {
+            SendTo::Archive => "Uploads the show folder to archive.org",
+            SendTo::Folder => "Copies the show folder into the folder you chose and checks every file",
+            SendTo::Torrent => "Makes a .torrent of the show folder, next to it",
+        }
+    }
 }
 
 impl App {
@@ -105,6 +144,8 @@ impl App {
     }
 
     pub(crate) fn upload_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        // Found again below; stays off if the tab stops early.
+        self.upload.ready = false;
         help::heading(ui, "Upload", "tab.upload");
         ui.label(
             "Share the finished show folder. Upload it to archive.org (the Live Music Archive or the Taper's \
@@ -141,24 +182,34 @@ impl App {
         }
         ui.add_space(4.0);
         egui::ScrollArea::vertical().id_salt("upload").auto_shrink(false).show(ui, |ui| {
-            let sections: [(&str, &str, ToolSection); 4] = [
-                ("Show photos", "upload.photos", App::photos_section),
-                ("archive.org: Live Music Archive or Taper's Section", "upload.lma", App::lma_section),
-                ("Copy to a folder, drive or cloud folder", "upload.copy", App::copy_section),
-                ("Torrent", "upload.torrent", App::upload_torrent_section),
-            ];
             let open_photos = std::mem::take(&mut self.upload.open_photos);
-            for (i, (title, key, f)) in sections.into_iter().enumerate() {
-                egui::CollapsingHeader::new(egui::RichText::new(title).strong())
-                    .id_salt(key)
-                    // archive.org's section starts open; Show photos opens
-                    // when photos are added.
-                    .default_open(i == 1)
-                    .open((i == 0 && open_photos).then_some(true))
-                    .show(ui, |ui| f(self, ui, ctx))
-                    .header_response
-                    .help(key);
-            }
+            // Show photos go into the folder whichever way it's sent; the
+            // section opens when photos are added.
+            egui::CollapsingHeader::new(crate::typography::section("Show photos"))
+                .id_salt("upload.photos")
+                .open(open_photos.then_some(true))
+                .show(ui, |ui| self.photos_section(ui, ctx))
+                .header_response
+                .help("upload.photos");
+            ui.add_space(6.0);
+            help::section(ui, "Send to", "upload.send_to");
+            ui.horizontal_wrapped(|ui| {
+                for s in SendTo::ALL {
+                    ui.radio_value(&mut self.upload.send_to, s, s.label()).help("upload.send_to");
+                }
+            });
+            ui.separator();
+            // Only the chosen destination's settings: the Upload button at
+            // the bottom right sends the folder there.
+            let (title, key, f): (&str, &str, ToolSection) = match self.upload.send_to {
+                SendTo::Archive => {
+                    ("archive.org: Live Music Archive or Taper's Section", "upload.lma", App::lma_section)
+                }
+                SendTo::Folder => ("Copy to a folder, drive or cloud folder", "upload.copy", App::copy_section),
+                SendTo::Torrent => ("Torrent", "upload.torrent", App::upload_torrent_section),
+            };
+            help::section(ui, title, key);
+            f(self, ui, ctx);
             ui.add_space(8.0);
             ui.horizontal_wrapped(|ui| {
                 ui.weak("WeTransfer closed its public API, so TaperTools can't send to it directly: copy the folder,")
@@ -766,11 +817,9 @@ impl App {
         for p in &problems {
             ui.colored_label(crate::theme::error(ui), p);
         }
-        ui.horizontal(|ui| {
-            let ready = problems.is_empty() && all_confirmed && !self.busy();
-            if ui.add_enabled(ready, egui::Button::new("Upload to archive.org")).help("upload.lma_run").clicked() {
-                self.start_lma_upload(ctx);
-            }
+        let ready = problems.is_empty() && all_confirmed && !self.busy();
+        self.upload.ready = ready;
+        ui.horizontal_wrapped(|ui| {
             if ts {
                 let web_ready = web_ready && problems.iter().all(|p| p == NO_KEYS) && all_confirmed && !self.busy();
                 if ui
@@ -1271,7 +1320,7 @@ impl App {
         }
     }
 
-    fn copy_section(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+    fn copy_section(&mut self, ui: &mut egui::Ui, _ctx: &egui::Context) {
         ui.label(
             "Copies the show folder into another folder and checks every file afterwards. Pick your Dropbox, Google \
              Drive, Box, OneDrive, iCloud Drive or Proton Drive folder and that service's app uploads it for you; or \
@@ -1302,25 +1351,44 @@ impl App {
         });
         ui.checkbox(&mut self.upload.overwrite, "Replace files already there").help("upload.overwrite");
         let folder = self.upload_folder();
-        let ready = folder.is_some() && self.upload.dest.is_some() && !self.busy();
-        if ui.add_enabled(ready, egui::Button::new("Copy the show folder")).help("upload.copy_run").clicked() {
-            let (folder, dest, overwrite) = (folder.unwrap(), self.upload.dest.clone().unwrap(), self.upload.overwrite);
-            self.start(ctx, "Copy", move |r| {
-                match upload::copy_folder(&folder, &dest, overwrite, |d, t| r.bytes(d, t), || !r.cancelled()) {
-                    Ok(to) => {
-                        r.line(format!("OK      copied and checked: {}", to.display()));
-                        true
-                    }
-                    Err(e) => {
-                        r.line(format!("FAILED  {e}"));
-                        false
-                    }
+        self.upload.ready = folder.is_some() && self.upload.dest.is_some() && !self.busy();
+    }
+
+    /// Copies the show folder into the chosen folder, then checks every file.
+    fn start_copy(&mut self, ctx: &egui::Context) {
+        let (Some(folder), Some(dest)) = (self.upload_folder(), self.upload.dest.clone()) else { return };
+        let overwrite = self.upload.overwrite;
+        self.start(ctx, "Copy", move |r| {
+            match upload::copy_folder(&folder, &dest, overwrite, |d, t| r.bytes(d, t), || !r.cancelled()) {
+                Ok(to) => {
+                    r.line(format!("OK      copied and checked: {}", to.display()));
+                    true
                 }
-            });
+                Err(e) => {
+                    r.line(format!("FAILED  {e}"));
+                    false
+                }
+            }
+        });
+    }
+
+    /// The Upload button: sends the show folder where **Send to** says.
+    pub(crate) fn run_upload(&mut self, ctx: &egui::Context) {
+        if !self.upload.ready {
+            return;
+        }
+        match self.upload.send_to {
+            SendTo::Archive => self.start_lma_upload(ctx),
+            SendTo::Folder => self.start_copy(ctx),
+            SendTo::Torrent => {
+                if let Some(f) = self.upload_folder() {
+                    self.start_torrent(f, ctx);
+                }
+            }
         }
     }
 
-    fn upload_torrent_section(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+    fn upload_torrent_section(&mut self, ui: &mut egui::Ui, _ctx: &egui::Context) {
         ui.label("Makes a .torrent of the show folder, saved next to it, for trackers such as etree's.");
         let l = ui
             .horizontal(|ui| {
@@ -1332,14 +1400,7 @@ impl App {
         ui.add(egui::TextEdit::multiline(&mut self.tools.trackers).desired_rows(2).desired_width(f32::INFINITY))
             .labelled_by(l.id)
             .help("tools.trackers");
-        let folder = self.upload_folder();
-        if ui
-            .add_enabled(folder.is_some() && !self.busy(), egui::Button::new("Make .torrent"))
-            .help("upload.torrent_run")
-            .clicked()
-        {
-            self.start_torrent(folder.unwrap(), ctx);
-        }
+        self.upload.ready = self.upload_folder().is_some() && !self.busy();
     }
 }
 

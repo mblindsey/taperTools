@@ -33,6 +33,10 @@ doc = "getting-started.md#getting-help"
 tip = "Light or dark, or one of five retro looks. Match system (the default) follows your computer's own light or dark setting, and switches when it does."
 doc = "getting-started.md#theme"
 
+[app.next]
+tip = "Go to the next step. The tabs are numbered in the order a show usually goes through them, but you can go to any tab, in any order, as often as you like."
+doc = "getting-started.md#steps"
+
 [app.settings]
 tip = "Open Settings: text size, theme, reduce motion, and what new projects start with. Also Cmd+, (Ctrl+, off a Mac)."
 doc = "settings.md#settings"
@@ -1219,9 +1223,13 @@ uploading without S3 keys. Drop the folder's files on the page and click Upload 
 file is copied to the clipboard to paste into Description."""
 doc = "upload.md#web-uploader"
 
-[upload.lma_run]
-tip = "Check the identifier is free, then upload each file. The item appears on archive.org once it has been processed, which can take minutes to hours. Stop halts it; files already sent stay."
-doc = "upload.md#uploading"
+[upload.run]
+tip = "Send the show folder where Send to says: upload it to archive.org (the identifier is checked first; the item appears once archive.org has processed it, which can take minutes to hours), copy it into the folder you chose and check every file, or make its .torrent. It's grey until the chosen destination has all it needs."
+doc = "upload.md#send-to"
+
+[upload.send_to]
+tip = "Where the Upload button at the bottom right sends the show folder: archive.org, a folder (a NAS, a drive, or a cloud service's folder), or a .torrent. Only that destination's settings are shown."
+doc = "upload.md#send-to"
 
 [upload.rescan]
 tip = "Look at the folder's files again, after adding or removing some."
@@ -1243,16 +1251,8 @@ doc = "upload.md#cloud-folders"
 tip = "Replace files with the same name already in the destination. Off, the copy stops instead."
 doc = "upload.md#copy"
 
-[upload.copy_run]
-tip = "Copy the show folder now and check each file against the original afterwards."
-doc = "upload.md#copy"
-
 [upload.torrent]
 tip = "Make a .torrent of the show folder for a BitTorrent tracker such as etree's."
-doc = "upload.md#torrent"
-
-[upload.torrent_run]
-tip = "Make the .torrent now. It's saved next to the show folder, named after it."
 doc = "upload.md#torrent"
 
 [upload.other]

@@ -151,7 +151,7 @@ WavPack, APE, WAV and AIFF tracks all get it; see
 stored in each and which players show it. Keep it under about 500 KB,
 because every track carries its own copy.
 
-![Album art on Show info: a poster picked for the show, shown with its file name and size](images/show-info-album-art.png)
+![Album art on Show info: a picture picked for the show, shown with its file name and size](images/show-info-album-art.png)
 
 ## From the recorder {#recorder}
 

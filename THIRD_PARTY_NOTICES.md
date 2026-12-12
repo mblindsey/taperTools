@@ -165,6 +165,14 @@ The desktop app's user interface (egui) embeds these fonts:
 | Noto Emoji | SIL Open Font License 1.1 | [licenses/egui-fonts-OFL.txt](licenses/egui-fonts-OFL.txt) |
 | emoji-icon-font, and the egui-icons subset of it | MIT, © 2014 John Slegers | [licenses/egui-fonts-emoji-icon-font-mit-license.txt](licenses/egui-fonts-emoji-icon-font-mit-license.txt), [licenses/egui-fonts-egui-icons.txt](licenses/egui-fonts-egui-icons.txt) |
 
+TaperTools adds one font of its own, for bold titles and the main
+buttons (`crates/taper-gui/assets/fonts/Ubuntu-Bold.ttf`, used by
+`crates/taper-gui/src/typography.rs`):
+
+| Font | License | Text |
+| --- | --- | --- |
+| Ubuntu Bold, © 2011 Canonical Ltd., by Dalton Maag; the file from Google Fonts' `ufl/ubuntu` folder (github.com/google/fonts), unchanged | Ubuntu Font Licence 1.0, the same licence as egui's Ubuntu Light | [licenses/egui-fonts-UFL.txt](licenses/egui-fonts-UFL.txt) |
+
 ## Font metrics for printed inserts
 
 The PDFs of case inserts (Tools › Print case inserts, `taper insert`) name
