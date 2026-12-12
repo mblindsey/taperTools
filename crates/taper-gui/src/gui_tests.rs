@@ -116,6 +116,13 @@ fn click(h: &mut Harness<'static, App>, label: &str) {
     h.run_steps(3);
 }
 
+/// Clicks the button named `label` (where a heading has the same name,
+/// such as Render's main button).
+fn press(h: &mut Harness<'static, App>, label: &str) {
+    h.get_by_role_and_label(egui::accesskit::Role::Button, label).click();
+    h.run_steps(3);
+}
+
 // ---------------------------------------------------------------- tests
 
 /// Each tab opens and draws, and looks as it did.
@@ -123,11 +130,11 @@ fn click(h: &mut Harness<'static, App>, label: &str) {
 fn every_tab_draws() {
     let mut h = app();
     for (label, tab, shot) in [
-        ("Files", Tab::Files, "tab_files"),
-        ("Show info", Tab::Show, "tab_show_info"),
-        ("Editor", Tab::Editor, "tab_editor"),
-        ("Render", Tab::Render, "tab_render"),
-        ("Upload", Tab::Upload, "tab_upload"),
+        ("1 Files", Tab::Files, "tab_files"),
+        ("2 Show info", Tab::Show, "tab_show_info"),
+        ("3 Editor", Tab::Editor, "tab_editor"),
+        ("4 Render", Tab::Render, "tab_render"),
+        ("5 Upload", Tab::Upload, "tab_upload"),
         ("Tools", Tab::Tools, "tab_tools"),
     ] {
         click(&mut h, label);
@@ -149,11 +156,11 @@ fn theme_menu_switches_light_and_dark() {
     h.run();
     assert_eq!(h.ctx.theme(), egui::Theme::Light);
     for (label, shot) in [
-        ("Files", "light_files"),
-        ("Show info", "light_show_info"),
-        ("Editor", "light_editor"),
-        ("Render", "light_render"),
-        ("Upload", "light_upload"),
+        ("1 Files", "light_files"),
+        ("2 Show info", "light_show_info"),
+        ("3 Editor", "light_editor"),
+        ("4 Render", "light_render"),
+        ("5 Upload", "light_upload"),
         ("Tools", "light_tools"),
     ] {
         click(&mut h, label);
@@ -178,12 +185,12 @@ fn editor_in_theme(choice: crate::theme::Choice, shot: &str) {
     let mut h = app();
     h.state_mut().appearance.choice = choice;
     add_files(&mut h, std::slice::from_ref(&f));
-    click(&mut h, "Editor");
+    click(&mut h, "3 Editor");
     for _ in 0..200 {
         h.step();
         std::thread::sleep(Duration::from_millis(5));
     }
-    h.hover_at(egui::pos2(1350.0, 890.0));
+    h.hover_at(egui::pos2(1350.0, 820.0));
     h.run();
     snapshot(&mut h, shot);
 }
@@ -205,12 +212,12 @@ fn docs_theme_pictures() {
         let mut hs = app();
         hs.state_mut().appearance.choice = choice;
         add_files(&mut hs, std::slice::from_ref(&f));
-        click(&mut hs, "Editor");
+        click(&mut hs, "3 Editor");
         for _ in 0..200 {
             hs.step();
             std::thread::sleep(Duration::from_millis(5));
         }
-        hs.hover_at(egui::pos2(1350.0, 890.0));
+        hs.hover_at(egui::pos2(1350.0, 820.0));
         hs.run();
         let img = hs.render().unwrap();
         // The lanes (from the overview strip) down to the mixer's foot.
@@ -242,7 +249,7 @@ fn tracks_are_split_joined_grouped_and_made_mono_from_their_menu() {
     }
     let mut h = app();
     add_files(&mut h, &files[..1]);
-    click(&mut h, "Editor");
+    click(&mut h, "3 Editor");
     // The two files side by side, as one recording.
     h.state_mut().editor.set_recording(crate::editor::Recording {
         layout: files.iter().map(|f| vec![f.clone()]).collect(),
@@ -385,7 +392,7 @@ fn about_window_opens_from_the_help_menu() {
     h.get_by_label("Build 1e09173 · macOS, Apple Silicon");
     click(&mut h, "Privacy");
     click(&mut h, "No warranty, and sharing responsibly");
-    h.hover_at(egui::pos2(1340.0, 880.0));
+    h.hover_at(egui::pos2(1340.0, 820.0));
     h.run();
     snapshot(&mut h, "about_window");
     click(&mut h, "License");
@@ -411,7 +418,7 @@ fn docs_about_picture() {
     h.run();
     click(&mut h, "Privacy");
     click(&mut h, "No warranty, and sharing responsibly");
-    h.hover_at(egui::pos2(1340.0, 880.0));
+    h.hover_at(egui::pos2(1340.0, 820.0));
     h.run();
     // The window's edges, from what's inside it.
     let left = h.get_by_label("Source code on GitHub").rect().left() - 14.0;
@@ -720,7 +727,7 @@ fn editor_opens_a_recording() {
     cd_wav(&f, 44100 * 5, 4);
     let mut h = app();
     add_files(&mut h, std::slice::from_ref(&f));
-    click(&mut h, "Editor");
+    click(&mut h, "3 Editor");
     // Let the waveform's peaks be read in the background.
     for _ in 0..200 {
         h.step();
@@ -740,7 +747,7 @@ fn editor_zooms_and_pans_without_a_wheel() {
     cd_wav(&f, 44100 * 60, 5);
     let mut h = app();
     add_files(&mut h, std::slice::from_ref(&f));
-    click(&mut h, "Editor");
+    click(&mut h, "3 Editor");
     run_until(&mut h, "the recording to open", |a| a.editor.source_format().is_some());
     let view = |h: &Harness<'static, App>| h.state().editor.view();
     let (start, fpp, rect) = view(&h);
@@ -825,7 +832,7 @@ fn render_shows_only_what_applies_to_the_format() {
     cd_wav(&f, 44100 * 5, 7);
     let mut h = app();
     add_files(&mut h, std::slice::from_ref(&f));
-    click(&mut h, "Editor");
+    click(&mut h, "3 Editor");
     run_until(&mut h, "the recording to open", |a| a.editor.source_format().is_some());
     {
         let r = &mut h.state_mut().render;
@@ -833,7 +840,7 @@ fn render_shows_only_what_applies_to_the_format() {
         r.dither = taper_core::dsp::Dither::Shaped;
         r.ffp = true;
     }
-    click(&mut h, "Render");
+    click(&mut h, "4 Render");
     // A label and the control it names both carry its text.
     let shown = |h: &Harness<'static, App>, label: &str| h.query_all_by_label(label).next().is_some();
     for l in [".ffp", "Bit depth", "Dither", "Sample rate", "FLAC level", "Write tags from Show info"] {
@@ -875,7 +882,7 @@ fn render_only_the_tracks_picked() {
     cd_wav(&f, 44100 * 4, 9);
     let mut h = app();
     add_files(&mut h, std::slice::from_ref(&f));
-    click(&mut h, "Editor");
+    click(&mut h, "3 Editor");
     run_until(&mut h, "the recording to open", |a| a.editor.source_format().is_some());
     {
         let s = h.state_mut();
@@ -892,7 +899,7 @@ fn render_only_the_tracks_picked() {
         s.show.date = "2024-05-04".into();
         s.render.out_dir = Some(dir.path().join("out"));
     }
-    click(&mut h, "Render");
+    click(&mut h, "4 Render");
     click(&mut h, "Only the tracks I pick");
     assert!(h.query_by_label("0 of 4 picked").is_some());
     // Nothing picked: Render can't start, and says why.
@@ -900,7 +907,7 @@ fn render_only_the_tracks_picked() {
     click(&mut h, "02  Bertha");
     click(&mut h, "04  Loser");
     assert!(h.query_by_label("2 of 4 picked").is_some());
-    click(&mut h, "Render to output files");
+    press(&mut h, "Render");
     let log = finish_job(&mut h);
     let mut made: Vec<String> = std::fs::read_dir(dir.path().join("out"))
         .unwrap()
@@ -978,7 +985,7 @@ fn made_up_show(h: &mut Harness<'static, App>, dir: &Path) {
     let f = dir.join("show.wav");
     long_wav(&f, total);
     add_files(h, std::slice::from_ref(&f));
-    click(h, "Editor");
+    click(h, "3 Editor");
     run_until(h, "the recording to open", |a| a.editor.source_format().is_some());
     // Wait for the waveform too: while its peaks are read in the
     // background they ask for a repaint every 150 ms, and on a slow runner
@@ -1020,7 +1027,7 @@ fn made_up_show(h: &mut Harness<'static, App>, dir: &Path) {
     show.format_seeded = "FLAC (level 8), 16-bit / 44.1 kHz, stereo".into();
     show.notes = "Rain on the roof during Saltwater.".into();
     show.style.discs = true;
-    click(h, "Show info");
+    click(h, "2 Show info");
     // Tall enough that the whole tab shows without scrolling, so a click
     // reaches the Tracks section.
     h.set_size(egui::vec2(1280.0, 3200.0));
@@ -1143,21 +1150,19 @@ fn docs_show_info_pictures() {
     let s = h.state_mut();
     s.render.save_in = Some(PathBuf::from("/home/sam/Music/Shows"));
     s.render.naming.set_numbers = true;
-    click(&mut h, "Render");
+    click(&mut h, "4 Render");
     h.set_size(egui::vec2(1280.0, 820.0));
-    h.hover_at(egui::pos2(1270.0, 810.0));
+    // Parked on an empty spot, so no tooltip covers the Render button.
+    h.hover_at(egui::pos2(1100.0, 640.0));
     h.run();
-    // Down to the log, which isn't part of the tab.
-    let log = top(&h, "Clear log") - 10;
-    let img = h.render().unwrap();
-    image::imageops::crop_imm(&img, 0, 0, 1280, log).to_image().save(images.join("render-tab.png")).unwrap();
+    // The whole window: the tab, the log, and the status bar with the
+    // Render button and where the tracks go.
+    h.render().unwrap().save(images.join("render-tab.png")).unwrap();
 
     // The same show as MP3: no bit depth, dither or .ffp.
     h.state_mut().render.format = taper_core::OutputFormat::Mp3;
     h.run();
-    let log = top(&h, "Clear log") - 10;
-    let img = h.render().unwrap();
-    image::imageops::crop_imm(&img, 0, 0, 1280, log).to_image().save(images.join("render-tab-mp3.png")).unwrap();
+    h.render().unwrap().save(images.join("render-tab-mp3.png")).unwrap();
 
     // Only some tracks: Night Ferry and Barn Owl, again.
     let s = h.state_mut();
@@ -1229,7 +1234,7 @@ fn my_setlist_sources() {
 #[test]
 fn pasted_setlist_is_read() {
     let mut h = app();
-    click(&mut h, "Show info");
+    click(&mut h, "2 Show info");
     h.state_mut().show.setlist_text = "The Fieldstone Ramblers\n2024-08-17\nGrange Hall\n\n\
         Source: Schoeps > DAT\n\nDisc 1\nSet 1:\nd1t01 - Lantern Road\nd1t02 - Copper Kettle ->\n\
         d1t03 - Night Ferry *\nE: Last Bus Home\n\n* with Pat on fiddle\n"
@@ -1303,7 +1308,7 @@ fn split_list_deletes_with_the_trash_can() {
     let mut h = app();
     made_up_show(&mut h, dir.path());
     h.set_size(egui::vec2(1360.0, 900.0));
-    click(&mut h, "Editor");
+    click(&mut h, "3 Editor");
     h.run();
     // Every row but the first has one; the first track can't be deleted.
     let n = h.query_all_by_label("Delete this split").count();
@@ -1327,7 +1332,7 @@ fn keys_jump_between_splits() {
     let mut h = app();
     made_up_show(&mut h, dir.path());
     h.set_size(egui::vec2(1360.0, 900.0));
-    click(&mut h, "Editor");
+    click(&mut h, "3 Editor");
     h.run();
     let at = |h: &Harness<'static, App>| h.state().editor.cursor_in_track().map(|(i, s)| (i, s.round() as u64));
     let press = |h: &mut Harness<'static, App>, m: egui::Modifiers, k: egui::Key| {
@@ -1388,7 +1393,9 @@ fn deleted_splits_keep_names_in_order() {
         "Last Bus Home",
     ]
     .join("\n");
-    click(&mut h, "Editor");
+    // Tall enough for the split list to show the rows it deletes.
+    h.set_size(egui::vec2(1360.0, 1100.0));
+    click(&mut h, "3 Editor");
     h.run();
     let titles =
         |h: &Harness<'static, App>| -> Vec<String> { h.state().editor.marks.iter().map(|m| m.title.clone()).collect() };
@@ -1467,7 +1474,7 @@ fn open_in_editor(h: &mut Harness<'static, App>, f: &Path) {
     s.layout.set_open(&crate::panes::PROCESSING, false);
     s.layout.set_open(&crate::panes::LOG, false);
     add_files(h, &[f.to_path_buf()]);
-    click(h, "Editor");
+    click(h, "3 Editor");
     // The clip scan of a long show takes a while in a debug build.
     let start = Instant::now();
     while !h.state().editor.settled() {
@@ -1669,7 +1676,7 @@ fn made_up_plugins() -> Vec<taper_core::plugins::PluginInfo> {
 /// plugin list open.
 fn plugin_list_open() -> Harness<'static, App> {
     let mut h = app();
-    click(&mut h, "Editor");
+    click(&mut h, "3 Editor");
     let s = h.state_mut();
     s.process.available = made_up_plugins();
     s.process.scanned = true;
@@ -1751,7 +1758,7 @@ fn docs_plugin_pictures() {
     std::fs::create_dir_all(&mine).unwrap();
     taper_core::plugins::add_user_dir(&mine).unwrap();
     let mut h = app();
-    click(&mut h, "Editor");
+    click(&mut h, "3 Editor");
     h.state_mut().process.scanned = true;
     h.run();
     click(&mut h, "Plugin folders");
@@ -2297,7 +2304,7 @@ fn found_on_lma(h: &mut Harness<'static, App>, rights: &str) {
 }
 
 fn upload_enabled(h: &Harness<'static, App>) -> bool {
-    !h.get_by_label("Upload to archive.org").accesskit_node().is_disabled()
+    !h.get_by_role_and_label(egui::accesskit::Role::Button, "Upload").accesskit_node().is_disabled()
 }
 
 use taper_core::upload::lma::{Destination, LmaCheck};
@@ -2501,7 +2508,7 @@ fn docs_upload_photos_picture() {
     h.state_mut().add_upload_photos(vec![jpg, heic]);
     h.state_mut().upload.photo_cover = Some(1);
     h.run();
-    h.hover_at(egui::pos2(1270.0, 890.0));
+    h.hover_at(egui::pos2(1270.0, 820.0));
     h.run();
     let from = h.get_by_label("Show photos").rect().top() as u32 - 8;
     let end = h.get_by_label_contains("archive.org will show").rect().bottom() as u32 + 8;
@@ -2564,7 +2571,7 @@ fn docs_upload_pictures() {
     let from = top(&h, "The band on the Live Music Archive") - 8;
     let item = top(&h, "The item") - 8;
     let confirm = top(&h, "Before uploading, confirm") - 8;
-    let end = h.get_by_label("Upload to archive.org").rect().bottom() as u32 + 8;
+    let end = h.get_by_label("Check on archive.org").rect().bottom() as u32 + 8;
     let img = h.render().unwrap();
     // The band and its notes, then the confirmations, without the item's
     // details between them.
@@ -2591,7 +2598,7 @@ fn docs_upload_pictures() {
     h.hover_at(egui::pos2(1270.0, 1290.0));
     h.run();
     let from = top(&h, "Check the band isn't on the Live Music Archive") - 8;
-    let end = h.get_by_label("Upload to archive.org").rect().bottom() as u32 + 8;
+    let end = h.get_by_label("Check on archive.org").rect().bottom() as u32 + 8;
     let img = h.render().unwrap();
     image::imageops::crop_imm(&img, 0, from, 1280, end - from)
         .to_image()
@@ -2857,7 +2864,7 @@ fn audit_small() {
             ] {
                 s.layout.saved.sizes.insert(p.name.into(), size);
             }
-            for label in ["Files", "Show info", "Editor", "Render", "Upload", "Tools"] {
+            for label in ["1 Files", "2 Show info", "3 Editor", "4 Render", "5 Upload", "Tools"] {
                 click(&mut h, label);
                 h.run();
                 let img = h.render().unwrap();
@@ -2997,7 +3004,7 @@ fn docs_accessibility_pictures() {
     let mut h = app();
     add_files(&mut h, &parts);
     h.state_mut().project_path = Some(dir.path().join("2024-05-04 Old Pine Ramblers.ttproj"));
-    h.hover_at(egui::pos2(1350.0, 890.0));
+    h.hover_at(egui::pos2(1350.0, 820.0));
     h.run();
     picture(&mut h, "files-tab.png", None);
 
@@ -3015,12 +3022,12 @@ fn docs_accessibility_pictures() {
     let mut h = app();
     h.state_mut().appearance.choice = crate::theme::Choice::Light;
     add_files(&mut h, std::slice::from_ref(&parts[0]));
-    click(&mut h, "Editor");
+    click(&mut h, "3 Editor");
     for _ in 0..200 {
         h.step();
         std::thread::sleep(Duration::from_millis(5));
     }
-    h.hover_at(egui::pos2(1350.0, 890.0));
+    h.hover_at(egui::pos2(1350.0, 820.0));
     h.run();
     picture(&mut h, "editor-light.png", None);
 }
@@ -3104,7 +3111,7 @@ fn docs_settings_picture() {
         h.step();
     }
     h.run();
-    h.hover_at(egui::pos2(1340.0, 880.0));
+    h.hover_at(egui::pos2(1340.0, 820.0));
     h.run();
     // The window and its shadow.
     let r = h.state().settings.rect.expect("the Settings window").expand(8.0);
@@ -3121,4 +3128,207 @@ fn docs_settings_picture() {
     .to_image()
     .save(images.join("settings-window.png"))
     .unwrap();
+}
+
+/// Saves the whole window, or the part from `top` to `bottom` (the full
+/// width), as a guide picture.
+fn picture_rows(h: &mut Harness<'static, App>, name: &str, top: f32, bottom: f32) {
+    let img = h.render().unwrap();
+    let ppp = img.width() as f32 / h.ctx.content_rect().width();
+    let (y, hgt) = ((top.max(0.0) * ppp) as u32, ((bottom - top.max(0.0)) * ppp) as u32);
+    let hgt = hgt.min(img.height() - y);
+    let images = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/src/images");
+    image::imageops::crop_imm(&img, 0, y, img.width(), hgt).to_image().save(images.join(name)).unwrap();
+}
+
+/// The status bar with Next: Show info, and the Upload tab's Send to, for
+/// the guide: `cargo test -p taper-gui docs_workflow_pictures -- --ignored`.
+#[test]
+#[ignore]
+fn docs_workflow_pictures() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("gd1977-05-08d1t01.wav");
+    cd_wav(&f, 44100 * 5, 4);
+    let mut h = app();
+    add_files(&mut h, std::slice::from_ref(&f));
+    h.hover_at(egui::pos2(700.0, 500.0));
+    h.run();
+    let bar = h.get_by_role_and_label(egui::accesskit::Role::Button, "Next: Show info").rect();
+    picture_rows(&mut h, "next-step.png", bar.top() - 10.0, 900.0);
+
+    // Upload, with a rendered show folder chosen.
+    let show = dir.path().join("gd1977-05-08.flac16");
+    std::fs::create_dir_all(&show).unwrap();
+    std::fs::write(show.join("gd1977-05-08.txt"), "Grateful Dead\n1977-05-08\n").unwrap();
+    h.state_mut().upload.folder = Some(show);
+    click(&mut h, "5 Upload");
+    h.hover_at(egui::pos2(1350.0, 600.0));
+    h.run();
+    let from = h.get_by_label("Show photos").rect().top() - 8.0;
+    let to = h.get_by_label("archive.org: Live Music Archive or Taper's Section").rect().bottom() + 8.0;
+    picture_rows(&mut h, "upload-send-to.png", from, to);
+}
+
+/// Pictures that were once made by hand, made here so they follow the
+/// app's look: Album art and From the recorder on Show info, and Tools ›
+/// Right-click menus, Burn a CD and Import from disc.
+/// `cargo test -p taper-gui docs_tools_and_show_pictures -- --ignored --test-threads=1`.
+#[test]
+#[ignore]
+fn docs_tools_and_show_pictures() {
+    use taper_core::bwf::{Bext, Marker, RecorderMeta};
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = app();
+    made_up_show(&mut h, dir.path());
+    // A poster for the show, as album art.
+    let poster = dir.path().join("poster.jpg");
+    let img = image::RgbImage::from_fn(600, 600, |x, y| {
+        image::Rgb([(40 + x / 5) as u8, (20 + y / 6) as u8, (90 + (x + y) / 12) as u8])
+    });
+    img.save(&poster).unwrap();
+    h.state_mut().show.cover = Some(poster);
+    // The app installs these when it starts (main.rs); the harness doesn't.
+    egui_extras::install_image_loaders(&h.ctx);
+    // What a Zoom F6 writes into its takes.
+    let rate = 48000;
+    h.state_mut().show.recorder = Some(RecorderMeta {
+        sample_rate: rate,
+        bext: Some(Bext {
+            description: "zSPEED=29.970DF\nzTAKE=007\nzNOTE=AKG 480 ORTF FOB".into(),
+            originator: "ZOOM F6".into(),
+            originator_reference: "F6-250714-007".into(),
+            origination_date: "2025-07-14".into(),
+            origination_time: "20:14:03".into(),
+            time_reference: 3_496_464_000,
+            coding_history: "A=PCM,F=48000,W=24,M=stereo,T=ZOOM F6".into(),
+            ..Default::default()
+        }),
+        ixml: Some(
+            "<BWFXML><PROJECT>Red Rocks</PROJECT><SCENE>Set 1</SCENE><TAKE>7</TAKE><TAPE>250714</TAPE>\
+             <NOTE>AKG 480 ORTF FOB</NOTE><SPEED><TIMECODE_RATE>30000/1001</TIMECODE_RATE>\
+             <TIMECODE_FLAG>DF</TIMECODE_FLAG></SPEED><TRACK_LIST><TRACK><CHANNEL_INDEX>1</CHANNEL_INDEX>\
+             <NAME>ORTF L</NAME></TRACK><TRACK><CHANNEL_INDEX>2</CHANNEL_INDEX><NAME>ORTF R</NAME></TRACK>\
+             </TRACK_LIST></BWFXML>"
+                .into(),
+        ),
+        markers: vec![
+            Marker { frame: 8 * rate as u64, length: 0, label: "Mark01".into(), note: String::new() },
+            Marker { frame: 19 * rate as u64, length: 0, label: "Mark02".into(), note: String::new() },
+        ],
+        other: Vec::new(),
+    });
+    click(&mut h, "2 Show info");
+    h.hover_at(egui::pos2(1350.0, 3190.0));
+    // The poster is read in the background.
+    for _ in 0..60 {
+        h.step();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    h.run();
+    let top = |h: &Harness<'static, App>, label: &str| {
+        h.query_all_by_label(label).map(|n| n.rect().top()).fold(f32::MAX, f32::min)
+    };
+    let art = top(&h, "Album art") - 8.0;
+    let rec = top(&h, "From the recorder") - 8.0;
+    picture_rows(&mut h, "show-info-album-art.png", art, rec - 2.0);
+    let end = h.get_by_label("Add to notes").rect().bottom() + 10.0;
+    picture_rows(&mut h, "show-info-recorder.png", rec, end);
+
+    // Tools › Right-click menus.
+    let mut h = app();
+    click(&mut h, "Tools");
+    click(&mut h, "Right-click menus");
+    h.hover_at(egui::pos2(1350.0, 820.0));
+    h.run();
+    let end = h.query_all_by_label("Rip a CD").map(|n| n.rect().top()).fold(f32::MAX, f32::min) - 4.0;
+    picture_rows(&mut h, "tools-right-click-menus.png", 0.0, end);
+
+    // Tools › Burn a CD: five tracks on the demo burner, burned and checked.
+    let files: Vec<PathBuf> = (1..=5).map(|i| dir.path().join(format!("teb1987-11-20t0{i}.wav"))).collect();
+    for (i, f) in files.iter().enumerate() {
+        cd_wav(f, 588 * 75 * (4 + i), i as u32 + 1);
+    }
+    let disc = dir.path().join("disc");
+    let mut h = app();
+    // SAFETY: this test is run on its own, by hand (after app()).
+    unsafe { std::env::set_var(taper_core::burn::DEMO_ENV, &disc) };
+    add_files(&mut h, &files);
+    h.state_mut().burn.burners =
+        Some(vec![taper_core::burn::BurnerInfo { path: "demo-burner:".into(), name: "TaperTools demo burner".into() }]);
+    click(&mut h, "Tools");
+    click(&mut h, "Burn a CD");
+    click(&mut h, "The Files tab's files");
+    press(&mut h, "Burn");
+    finish_job(&mut h);
+    h.hover_at(egui::pos2(1350.0, 600.0));
+    h.run();
+    picture_rows(&mut h, "tools-burn-cd.png", 0.0, 900.0);
+
+    // Tools › Import from disc: a disc of two shows, each with its
+    // checksum file, read. At a made-up mount point, as a disc would be.
+    let src = std::env::temp_dir().join("tapertools-docs").join("SHOWS_2001");
+    let _ = std::fs::remove_dir_all(&src);
+    for show in ["gd1977-05-08.shnf", "gd1977-05-09.shnf"] {
+        let d = src.join(show);
+        std::fs::create_dir_all(&d).unwrap();
+        let files: Vec<PathBuf> = (1..=3).map(|t| d.join(format!("{}d1t0{t}.wav", &show[..12]))).collect();
+        for (t, f) in files.iter().enumerate() {
+            cd_wav(f, 588 * 75 * 2, t as u32 + 1);
+        }
+        let kind = taper_core::checksum::ChecksumKind::Md5;
+        taper_core::checksum::create(kind, &files, &d.join(format!("{}.md5", &show[..12])), |_| {}).unwrap();
+    }
+    let mut h = app();
+    h.state_mut().store.import_dest = Some(PathBuf::from("/home/taper/Music"));
+    click(&mut h, "Tools");
+    click(&mut h, "Import from disc (CD-R, DVD, BD-R of files)");
+    h.state_mut().import_from(src.clone());
+    h.run();
+    finish_job(&mut h);
+    h.hover_at(egui::pos2(1350.0, 600.0));
+    h.run();
+    picture_rows(&mut h, "tools-import-disc.png", 0.0, 900.0);
+    let _ = std::fs::remove_dir_all(src.parent().unwrap());
+}
+
+/// The tabs are numbered steps, the one you're on in bold, and each
+/// step's main button at the bottom right goes to the next one; Render
+/// and Upload's are greyed until they can run. Text is 14 px and buttons
+/// at least 24 px tall.
+#[test]
+fn numbered_steps_and_their_main_buttons() {
+    use egui::accesskit::Role;
+    let mut h = app();
+    for label in ["1 Files", "2 Show info", "3 Editor", "4 Render", "5 Upload", "Tools"] {
+        h.get_by_label(label);
+    }
+    assert_eq!(h.ctx.global_style().text_styles[&egui::TextStyle::Body].size, crate::typography::BODY);
+    for (button, then) in [("Next: Show info", Tab::Show), ("Next: Editor", Tab::Editor), ("Next: Render", Tab::Render)]
+    {
+        let r = h.get_by_role_and_label(Role::Button, button);
+        assert!(r.rect().height() >= crate::typography::TARGET, "{button} is {:?}", r.rect());
+        assert!(r.rect().right() > 1300.0, "{button} isn't at the right: {:?}", r.rect());
+        press(&mut h, button);
+        assert!(h.state().tab == then, "{button} didn't go on");
+    }
+    // Nothing to render yet, so Render waits.
+    assert!(h.get_by_role_and_label(Role::Button, "Render").accesskit_node().is_disabled());
+    assert!(h.query_all_by_label_contains("Nothing to render yet").next().is_some());
+    // Upload: archive.org's section first; Send to shows another's.
+    click(&mut h, "5 Upload");
+    assert!(h.get_by_role_and_label(Role::Button, "Upload").accesskit_node().is_disabled());
+    let dir = tempfile::tempdir().unwrap();
+    h.state_mut().upload.folder = Some(dir.path().to_path_buf());
+    h.run();
+    h.get_by_label("archive.org: Live Music Archive or Taper's Section");
+    click(&mut h, "A .torrent");
+    assert!(h.query_by_label("archive.org: Live Music Archive or Taper's Section").is_none());
+    h.get_by_label("Makes a .torrent of the show folder, next to it.");
+    assert!(
+        !h.get_by_role_and_label(Role::Button, "Upload").accesskit_node().is_disabled(),
+        "a torrent needs only the folder"
+    );
+    // Tools isn't a step: no main button.
+    click(&mut h, "Tools");
+    assert!(h.query_all_by_label_contains("Next:").next().is_none());
 }

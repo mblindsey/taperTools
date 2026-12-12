@@ -52,7 +52,7 @@ setting you don't like, and a misspelled song title:
 2. Move the split in the Editor, change the EQ, and fix the title in the
    split list.
 3. On Render, tick **Replace files already there** (or choose a new folder)
-   and press **Render to output files**.
+   and press **Render**.
 
 The new tracks, tags, checksums and info file replace the old ones. Your
 recording is never touched, so you can do this as often as you like.

@@ -2195,8 +2195,10 @@ impl App {
         let mut picks: Vec<(usize, egui::Response)> = Vec::new();
         {
             layout.show(ui, &panes::MIXER, |ui| {
-                // Dark in both themes, like a mixing desk (see theme.rs).
+                // Dark in both themes, like a mixing desk (see theme.rs),
+                // and packed like one (see typography.rs).
                 crate::theme::dark_inside(ui);
+                crate::typography::compact(ui);
                 // One row, whatever the width: the note is shortened with
                 // "…" (whole on hover) so the strips keep their height.
                 ui.horizontal(|ui| {

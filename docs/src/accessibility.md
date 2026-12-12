@@ -46,6 +46,20 @@ back; the slider is in [Settings](settings.md#text-size), which also has
 **Reduce motion** to turn off the slide and fade of opening menus and
 sections. TaperTools remembers both.
 
+## Reading the window {#reading}
+
+- Text is 14 pixels (at 100%), code and paths 13. Each tab's title is
+  18 pixels and bold, and each section's title 15 pixels and bold, so the
+  parts of a tab stand out from each other.
+- Buttons, tick boxes and menus are at least 24 pixels tall (WCAG 2.2's
+  Target Size (Minimum)). The mixer's strips and the Editor's track
+  headers keep their smaller, packed controls, as on a mixing desk, for
+  now (see [Coming next](#coming-next)).
+- The tabs are numbered steps (1 Files to 5 Upload), and each has one
+  main button, filled and bold, at the bottom right (see
+  [Moving through the steps](getting-started.md#steps)). Tab reaches it
+  like any other button.
+
 ## Contrast {#contrast}
 
 In the Light and Dark themes:
@@ -64,4 +78,5 @@ change that makes text too faint fails before it reaches you.
 
 - A **High contrast** theme, with stronger borders and text.
 - The waveform, mixer and meters made readable and usable with a screen
-  reader.
+  reader, and the mixer's and track headers' controls brought up to the
+  24-pixel size.

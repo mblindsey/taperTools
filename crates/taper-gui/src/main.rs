@@ -50,6 +50,7 @@ mod shntool;
 mod show;
 mod theme;
 mod tracks;
+mod typography;
 mod upload_tab;
 mod verify;
 use help::HelpExt;
@@ -330,7 +331,20 @@ impl Tab {
     /// The tabs, in the order the tab bar shows them.
     const ALL: [Tab; 6] = [Tab::Files, Tab::Show, Tab::Editor, Tab::Render, Tab::Upload, Tab::Tools];
 
-    /// The tab's name in the tab bar.
+    /// The tab's name in the tab bar: the workflow's tabs are numbered
+    /// steps, in the order a show goes through them; Tools has no number.
+    fn label(self) -> &'static str {
+        match self {
+            Tab::Files => "1 Files",
+            Tab::Show => "2 Show info",
+            Tab::Editor => "3 Editor",
+            Tab::Render => "4 Render",
+            Tab::Upload => "5 Upload",
+            Tab::Tools => "Tools",
+        }
+    }
+
+    /// The tab's name, as its page title and the Next buttons say it.
     fn name(self) -> &'static str {
         match self {
             Tab::Files => "Files",
@@ -630,6 +644,74 @@ impl App {
         app
     }
 
+    /// The bar along the bottom of the window. At the right, the tab's
+    /// one main button: Next (the following step), Render or Upload;
+    /// Tools, not a step, has none. Then Clear log. At the left, a running
+    /// job's progress, or what the main button will do or still needs, or
+    /// the last status.
+    fn status_bar(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let next = match self.tab {
+            Tab::Files => Some(Tab::Show),
+            Tab::Show => Some(Tab::Editor),
+            Tab::Editor => Some(Tab::Render),
+            Tab::Render | Tab::Upload | Tab::Tools => None,
+        };
+        if self.tab == Tab::Render {
+            self.ensure_recording(ctx);
+        }
+        egui::Panel::bottom("status-bar").show(ui, |ui| {
+            let size = egui::vec2(ui.available_width(), typography::TARGET + 10.0);
+            ui.allocate_ui_with_layout(size, egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                // What the main button will do, and in which colour.
+                let mut note: Option<(String, Option<egui::Color32>)> = None;
+                if let Some(next) = next {
+                    let text = format!("Next: {}", next.name());
+                    if typography::primary(ui, true, &text).help("app.next").clicked() {
+                        self.tab = next;
+                    }
+                } else if self.tab == Tab::Render {
+                    let nothing = self.editor.recording().layout.is_empty();
+                    let problem = if nothing { None } else { self.render_problem() };
+                    let ok = !nothing && problem.is_none() && !self.busy();
+                    if typography::primary(ui, ok, "Render").help("render.run").clicked() {
+                        self.start_render(ctx);
+                    }
+                    note = if nothing {
+                        Some(("Nothing to render yet: add the recording on the Files tab.".into(), None))
+                    } else if let Some(p) = problem {
+                        // Tracks this session just rendered are in the way
+                        // of rendering them again: a note, since nothing
+                        // went wrong.
+                        let color = (!self.blocked_by_own_render()).then(|| theme::error(ui));
+                        Some((p, color))
+                    } else {
+                        self.render_folder().map(|f| (format!("Writes into {}", f.display()), None))
+                    };
+                } else if self.tab == Tab::Upload {
+                    if typography::primary(ui, self.upload.ready, "Upload").help("upload.run").clicked() {
+                        self.run_upload(ctx);
+                    }
+                    let does = self.upload.send_to.does();
+                    let when = if self.upload.ready { "" } else { ", once everything above is ready" };
+                    note = Some((format!("{does}{when}."), None));
+                }
+                if ui.button("Clear log").help("app.clear_log").clicked() {
+                    self.log.clear();
+                }
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    if let Some(job) = &mut self.job {
+                        progress::bar(ui, job);
+                    } else if let Some((text, color)) = note {
+                        let color = color.unwrap_or(ui.visuals().weak_text_color());
+                        ui.add(egui::Label::new(egui::RichText::new(text).color(color)).truncate());
+                    } else {
+                        ui.add(egui::Label::new(&self.status).truncate());
+                    }
+                });
+            });
+        });
+    }
+
     /// Render's settings and the Recording choice from the Settings
     /// window's New projects values, then the profile's names and info
     /// file style, as when it's picked by hand.
@@ -863,6 +945,7 @@ impl eframe::App for App {
         help::begin_frame(&ctx);
         self.appearance.apply(&ctx);
         self.settings.apply(&ctx);
+        typography::install(&ctx);
         let dropped: Vec<PathBuf> = ctx.input(|i| {
             i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| !p.as_os_str().is_empty()).collect()
         });
@@ -908,7 +991,13 @@ impl eframe::App for App {
         egui::Panel::top("tabs").show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 for t in Tab::ALL {
-                    ui.selectable_value(&mut self.tab, t, t.name()).help(t.help_key());
+                    if t == Tab::Tools {
+                        // Tools isn't a step: it stands apart.
+                        ui.separator();
+                    }
+                    // The tab you're on is in bold as well as highlighted.
+                    let text = if self.tab == t { typography::bold(t.label()) } else { egui::RichText::new(t.label()) };
+                    ui.selectable_value(&mut self.tab, t, text).help(t.help_key());
                 }
                 // The project buttons, Theme and Help sit at the right end.
                 // In a window too narrow for them beside the tabs they wrap
@@ -970,20 +1059,9 @@ impl eframe::App for App {
             });
         });
 
+        self.status_bar(ui, &ctx);
         let mut layout = std::mem::take(&mut self.layout);
         layout.show(ui, &panes::LOG, |ui| {
-            ui.horizontal(|ui| {
-                if let Some(job) = &mut self.job {
-                    progress::bar(ui, job);
-                } else {
-                    ui.label(&self.status);
-                }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("Clear log").help("app.clear_log").clicked() {
-                        self.log.clear();
-                    }
-                });
-            });
             egui::ScrollArea::vertical().stick_to_bottom(true).auto_shrink(false).show(ui, |ui| {
                 for l in &self.log {
                     let color =
@@ -1945,7 +2023,7 @@ impl App {
             ];
             let open = self.open_section.take();
             for (title, key, f) in sections {
-                egui::CollapsingHeader::new(egui::RichText::new(title).strong())
+                egui::CollapsingHeader::new(typography::section(title))
                     .id_salt(key)
                     .open((open == Some(key)).then_some(true))
                     .show(ui, |ui| f(self, ui, ctx))

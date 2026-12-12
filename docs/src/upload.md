@@ -11,6 +11,9 @@ folder, this tab shares it. You can:
   in sync, so that service's app uploads it for you;
 - **make a .torrent** of it for a tracker such as etree's.
 
+Pick one under **[Send to](#send-to)** and press **Upload** at the bottom
+right of the window.
+
 Before any of these you can add **photos from the show** to the folder
 ([Show photos](#show-photos)), so they go along with the recording.
 Apart from that, nothing on this tab changes the show folder: it's only
@@ -25,6 +28,23 @@ Render made** goes back.
 Under the folder's name you'll see how many files it holds, their size and
 the show's running time. If you add or remove files afterwards, click
 **Check folder again**.
+
+## Send to {#send-to}
+
+**Send to** picks where the **Upload** button sends the show folder:
+
+- **archive.org**: the [Live Music Archive or the Taper's
+  Section](#live-music-archive);
+- **A folder, drive or cloud folder**: [a copy](#copy), checked file by
+  file;
+- **A .torrent**: [a .torrent](#torrent) of the folder, next to it.
+
+Only the chosen one's settings are shown, below **Send to**. **Upload**,
+filled with the highlight colour at the bottom right, is grey until that
+destination has everything it needs (for archive.org: no red lines and
+every box ticked); the bar beside it says what it will do.
+
+![Send to, with archive.org picked](images/upload-send-to.png)
 
 ## Show photos {#show-photos}
 
@@ -250,7 +270,7 @@ can be, from your item's page on archive.org.
 
 The archive's guide uploads with archive.org's own web uploader (the green
 **Upload Files** button). **Open archive.org's uploader**, shown for the
-Taper's Section next to **Upload to archive.org**, does the same without S3
+Taper's Section next to **Update details on archive.org**, does the same without S3
 keys: once the checks pass and the boxes are ticked, it opens
 archive.org's uploader in your browser with the identifier (the page URL),
 title, creator, date, subjects (`taperssection` and your **More subjects**) and the
@@ -395,14 +415,14 @@ confirm** lists what TaperTools can't check for you, to tick one by one:
 - for the Taper's Section: it isn't studio material, and the band's
   written taping policy allows taping and non-commercial sharing.
 
-**Upload to archive.org** works only when there are no red lines and every
+**Upload** works only when there are no red lines and every
 box is ticked. The boxes clear after each upload and whenever you look the
 band up again, so every show is confirmed on its own. Uploading publishes
 the show for everyone.
 
 ### Uploading {#uploading}
 
-Click **Upload to archive.org**. The log shows each file as it goes, and
+With **Send to** on **archive.org**, click **Upload**. The log shows each file as it goes, and
 the [progress window](getting-started.md#progress) shows the file it's
 on, how much of the show is sent and left, the speed and the time left; a
 show of a few gigabytes can take an hour or more on a home connection.
@@ -428,7 +448,7 @@ ask them to look at your account.
 
 When an upload stopped or failed partway, open the same show folder, keep
 the same identifier, tick **Finish my earlier upload with this
-identifier** and click **Upload to archive.org** again. TaperTools reads
+identifier** and click **Upload** again. TaperTools reads
 the item's files and their MD5s from archive.org and compares them with
 the folder, as archive.org's own `ia upload --checksum` does:
 
@@ -488,7 +508,8 @@ new item shows none at first).
 
 ## Copy to a folder, drive or cloud folder {#copy}
 
-Pick a folder with **Choose…** and click **Copy the show folder**. The
+With **Send to** on **A folder, drive or cloud folder**, pick a folder
+with **Choose…** and click **Upload**. The
 show folder is copied inside it under its own name, and every copied file
 is read back and checked against the original. If files with the same
 names are already there, the copy stops, unless you tick **Replace files
@@ -531,7 +552,7 @@ these services: their own apps do the uploading.
 
 ## Torrent {#torrent}
 
-**Make .torrent** saves a `.torrent` of the show folder next to it, named
+With **Send to** on **A .torrent**, **Upload** saves a `.torrent` of the show folder next to it, named
 after it. The trackers and the **private** setting are the same as in
 [Tools › Torrents](tools.md#torrents): list your tracker's announce
 address (one per line), and tick **private** for private trackers.

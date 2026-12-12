@@ -337,7 +337,7 @@ the one it was saved in comes with this off and no output folder chosen
 
 ## Rendering {#rendering}
 
-**Render to output files** starts. If normalization or a true-peak ceiling
+**Render**, at the bottom right of the window, starts. If normalization or a true-peak ceiling
 is on, Render first goes through the whole show measuring it, then writes;
 the progress window says *Measuring levels (pass 1 of 2)* and then
 *Writing track 1 of …*, with the time left worked out again for the

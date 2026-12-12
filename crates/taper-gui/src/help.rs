@@ -137,7 +137,9 @@ impl HelpExt for egui::Response {
 
 /// A small "?" button that opens the guide at `key`.
 pub fn button(ui: &mut egui::Ui, key: &str) -> egui::Response {
-    let r = ui.small_button("?").help(key);
+    // At least 24 by 24 px, like every other control (WCAG 2.5.8).
+    let t = crate::typography::TARGET;
+    let r = ui.add(egui::Button::new("?").min_size(egui::vec2(t, t))).help(key);
     if r.clicked() {
         open(ui.ctx(), key);
     }
@@ -152,10 +154,10 @@ pub fn heading(ui: &mut egui::Ui, text: &str, key: &str) {
     });
 }
 
-/// A section title (bold) with a "?" button beside it.
+/// A section title (15 px bold) with a "?" button beside it.
 pub fn section(ui: &mut egui::Ui, text: &str, key: &str) {
     ui.horizontal(|ui| {
-        ui.strong(text).help(key);
+        ui.label(crate::typography::section(text)).help(key);
         button(ui, key);
     });
 }
