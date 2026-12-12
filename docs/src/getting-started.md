@@ -77,7 +77,8 @@ finished.
 
 The panel near the bottom shows what each job did, one line per file.
 Lines starting with **OK** worked; lines starting with **FAILED** (in red)
-didn't, and say why. Below it, the status bar along the bottom of the
+didn't, and say why. The [pre-render check](render.md#pre-render-check)
+adds **ERROR:** (red), **WARNING:** (amber) and **TIP:** (blue) lines. Below it, the status bar along the bottom of the
 window shows the last thing that happened, and while a job runs, a short
 progress bar with the percent and the time left and a **Stop** button
 (see [Progress](#progress)). **Clear log**, in the status bar, empties the
