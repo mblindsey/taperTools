@@ -595,3 +595,53 @@ fn dsd_converts_to_pcm_that_follows_the_signal() {
     assert!(len.contains("dsf") && len.contains("dff") && len.contains("wsd"), "{len}");
     ok(&["test", "a.dsf", "a.dff", "a.wsd"], d);
 }
+
+/// Lossy files are converted only to other lossy formats or to a WAV for
+/// listening, which says what it came from in its name and inside, lines up
+/// with the original, and is refused by everything but Convert (and by
+/// Upload).
+#[test]
+fn lossy_files_convert_only_to_lossy_or_a_listening_wav() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let pcm = recording(&d.join("song.wav"), Shape::CD, &[Part::Music(44100 * 2 + 333)], 31, false);
+    for f in ["mp3", "ogg", "opus"] {
+        ok(&["convert", "-f", f, "song.wav"], d);
+        // Never to FLAC or another lossless format.
+        for to in ["flac", "aiff", "wv"] {
+            let (good, out) = taper(&["convert", "-f", to, "-d", "no", &format!("song.{f}")], d);
+            assert!(!good && out.contains("transcode"), "{f} to {to}: {out}");
+        }
+        // To another lossy format: fine.
+        let other = if f == "mp3" { "opus" } else { "mp3" };
+        ok(&["convert", "-f", other, "-d", &format!("from-{f}"), &format!("song.{f}")], d);
+        // To a listening WAV, named for its source.
+        ok(&["convert", "-f", "wav", &format!("song.{f}")], d);
+        let wav = d.join(format!("song.from-{f}.wav"));
+        assert!(wav.exists(), "no {}", wav.display());
+        let back = wav_pcm(&wav);
+        if f == "opus" {
+            // Opus runs at 48 kHz.
+            assert_eq!(back.len() / 4, ((44100 * 2 + 333) * 48000usize).div_ceil(44100), "opus: length");
+        } else {
+            // Same length, and lined up with the original: the decoded
+            // copy is close to it sample for sample.
+            assert_eq!(back.len(), pcm.len(), "{f}: length");
+            let (mut sig, mut err) = (0f64, 0f64);
+            for (a, b) in pcm.chunks_exact(2).zip(back.chunks_exact(2)) {
+                let (a, b) = (i16::from_le_bytes([a[0], a[1]]) as f64, i16::from_le_bytes([b[0], b[1]]) as f64);
+                sig += a * a;
+                err += (a - b) * (a - b);
+            }
+            let snr = 10.0 * (sig / err).log10();
+            assert!(snr > 20.0, "{f}: the listening copy is {snr:.1} dB from the original");
+        }
+        // Refused by everything else, and it stays lossy.
+        let w = wav.to_string_lossy().to_string();
+        let (good, out) = taper(&["process", "--gain", "1", "-d", "p", &w], d);
+        assert!(!good && out.contains("listening only"), "{out}");
+        let (good, out) = taper(&["convert", "-f", "flac", "-d", "no", &w], d);
+        assert!(!good && out.contains("transcode"), "{out}");
+        ok(&["convert", "-f", "mp3", "-d", &format!("again-{f}"), &w], d);
+    }
+}

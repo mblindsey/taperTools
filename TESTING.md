@@ -83,6 +83,11 @@ out exactly as it went in wherever that is the promise:
   made from, in level and in time, and refused by everything but
   conversion; `ffmpeg` reads the test's DSD files channel for channel as
   taper does;
+- MP3, AAC (`.m4a` and ADTS) and Ogg Vorbis files made by `ffmpeg` decoded
+  as `ffmpeg` decodes them (above 50 dB SNR), and lossy files refused as a
+  source for FLAC and other lossless formats but converted to another
+  lossy format or to a marked listening WAV that the Editor and render
+  refuse;
 - CD tracks with sector boundary errors found, fixed, joined, given a cue
   sheet and split by it again;
 - Shorten files with appended and separate seek tables, converted to FLAC;

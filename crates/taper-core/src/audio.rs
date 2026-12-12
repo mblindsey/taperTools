@@ -203,13 +203,92 @@ pub struct SourceOptions {
     pub dsd: crate::dsd::DsdOptions,
 }
 
-/// Open a file to convert it: anything [`open`] opens, plus DSD (as
-/// 24-bit PCM, see [`crate::dsd`]). Only Convert uses this.
-pub fn open_source(path: &Path, opts: &SourceOptions) -> Result<Box<dyn PcmRead>> {
-    if detect(path)?.is_dsd() {
-        return Ok(Box::new(crate::dsd::DsdReader::open(path, &opts.dsd)?));
+/// What a file is, as far as Convert is concerned: which formats it may
+/// become. See [`Source::conversion_problem`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Source {
+    /// Lossless PCM: anything goes, and it can be edited.
+    Pcm(AudioKind),
+    /// DSD: converted to lossless PCM only, never edited.
+    Dsd(AudioKind),
+    /// MP3, AAC, Ogg Vorbis or Opus: another lossy format or a listening WAV.
+    Lossy(crate::lossyread::LossyKind),
+    /// A WAV TaperTools decoded from a lossy file (named): treated as that
+    /// lossy file.
+    Listening(String),
+}
+
+impl Source {
+    /// "FLAC", "DSD", "MP3", "a WAV decoded from MP3"...
+    pub fn describe(&self) -> String {
+        match self {
+            Source::Pcm(k) => k.name().to_ascii_uppercase(),
+            Source::Dsd(_) => "DSD".into(),
+            Source::Lossy(k) => k.name().into(),
+            Source::Listening(o) => format!("a WAV decoded from {o}"),
+        }
     }
-    open(path)
+
+    /// Lossy, or decoded from lossy.
+    pub fn is_lossy(&self) -> bool {
+        matches!(self, Source::Lossy(_) | Source::Listening(_))
+    }
+
+    /// Why this file can't become `out`, if it can't. The rules:
+    ///
+    /// | From | To |
+    /// | --- | --- |
+    /// | Lossless | anything |
+    /// | DSD | lossless formats only |
+    /// | Lossy | another lossy format, or a WAV for listening only |
+    pub fn conversion_problem(&self, out: OutputFormat) -> Option<String> {
+        match self {
+            Source::Pcm(_) => None,
+            Source::Dsd(_) if out.is_lossy() => Some(format!(
+                "DSD converts to lossless formats only, not {}: convert it to FLAC first, then make listening \
+                 copies from the FLAC",
+                out.label()
+            )),
+            Source::Dsd(_) => None,
+            _ if out.is_lossy() || out == OutputFormat::Wav => None,
+            src => Some(format!(
+                "{} is lossy: it can become another lossy format (MP3, Ogg Vorbis, Opus) or a WAV for listening, \
+                 but not {} or any other lossless format. That would be a transcode, which etree and the Live \
+                 Music Archive reject",
+                match src {
+                    Source::Lossy(k) => format!("{} audio", k.name()),
+                    other => other.describe(),
+                },
+                out.label()
+            )),
+        }
+    }
+}
+
+/// Classify a file for Convert (see [`Source`]).
+pub fn source(path: &Path) -> Result<Source> {
+    match detect(path) {
+        Ok(k) if k.is_dsd() => Ok(Source::Dsd(k)),
+        Ok(AudioKind::Wav) => match wav::parse_layout(path)?.lossy_origin {
+            Some(o) => Ok(Source::Listening(o)),
+            None => Ok(Source::Pcm(AudioKind::Wav)),
+        },
+        Ok(k) => Ok(Source::Pcm(k)),
+        Err(e) => crate::lossyread::detect(path).map(Source::Lossy).ok_or(e),
+    }
+}
+
+/// Open a file to convert it: anything [`open`] opens, plus DSD (as
+/// 24-bit PCM, see [`crate::dsd`]), lossy files and listening WAVs (as
+/// 32-bit float, see [`crate::lossyread`]). Only Convert uses this, and it
+/// checks [`Source::conversion_problem`] first.
+pub fn open_source(path: &Path, opts: &SourceOptions) -> Result<Box<dyn PcmRead>> {
+    match source(path)? {
+        Source::Dsd(_) => Ok(Box::new(crate::dsd::DsdReader::open(path, &opts.dsd)?)),
+        Source::Lossy(_) => crate::lossyread::open(path),
+        Source::Listening(_) => Ok(Box::new(wav::WavReader::open(path)?)),
+        Source::Pcm(_) => open(path),
+    }
 }
 
 /// The message for a file that can only be converted.
@@ -217,12 +296,18 @@ pub(crate) const DSD_ONLY_CONVERTS: &str = "DSD (1-bit) audio can't be edited or
      first (Tools › Convert, or `taper convert -f flac`), then work on the converted copy";
 
 /// Open any supported lossless file for reading, choosing the decoder from
-/// the file's contents. DSD is refused: it is only converted, with
-/// [`open_source`].
+/// the file's contents. DSD, and WAVs decoded from lossy files, are refused:
+/// they are only converted, with [`open_source`].
 pub fn open(path: &Path) -> Result<Box<dyn PcmRead>> {
     Ok(match detect(path)? {
         AudioKind::Dsf | AudioKind::Dff | AudioKind::Wsd => return Err(Error::format(path, DSD_ONLY_CONVERTS)),
-        AudioKind::Wav => Box::new(wav::WavReader::open(path)?),
+        AudioKind::Wav => {
+            let r = wav::WavReader::open(path)?;
+            if let Some(o) = &r.layout().lossy_origin {
+                return Err(Error::format(path, wav::lossy_origin_refusal(o)));
+            }
+            Box::new(r)
+        }
         AudioKind::Aiff => Box::new(aiff::AiffReader::open(path)?),
         AudioKind::Flac => Box::new(FlacReader::open(path)?),
         AudioKind::WavPack => Box::new(crate::wavpack::WavpackReader::open(path)?),

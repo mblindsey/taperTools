@@ -221,6 +221,41 @@ fn ffmpeg_reads_the_dsd_test_files_as_taper_does() {
     }
 }
 
+/// taper decodes AAC (in an M4A, and raw ADTS) and MP3 that ffmpeg makes
+/// to the same audio ffmpeg's own decoders give, lined up the same.
+#[test]
+fn taper_decodes_ffmpegs_lossy_files_as_ffmpeg_does() {
+    if !tool("ffmpeg", "-version") {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    recording(&d.join("song.wav"), Shape::CD, &[Part::Music(44100 * 2)], 41, false);
+    for (file, codec) in [("song.m4a", "aac"), ("song.aac", "aac"), ("song.mp3", "libmp3lame")] {
+        run("ffmpeg", &["-v", "error", "-y", "-i", "song.wav", "-c:a", codec, "-b:a", "192k", file], d);
+        let out = format!("t-{file}");
+        ok(&["convert", "-f", "wav", "-d", &out, file], d);
+        let tag = if codec == "aac" { "aac" } else { "mp3" };
+        let stem = Path::new(file).file_stem().unwrap().to_string_lossy().to_string();
+        let ours = wav_pcm(&d.join(&out).join(format!("{stem}.from-{tag}.wav")));
+        let theirs_file = format!("ff-{file}.wav");
+        run("ffmpeg", &["-v", "error", "-y", "-i", file, "-c:a", "pcm_s16le", &theirs_file], d);
+        let theirs = wav_pcm(&d.join(&theirs_file));
+        let n = ours.len().min(theirs.len()) / 2;
+        assert!(n > 44100 * 2 * 3 / 2, "{file}: too short ({n} samples)");
+        let (mut sig, mut err) = (0f64, 0f64);
+        for i in 0..n {
+            let a = i16::from_le_bytes([ours[2 * i], ours[2 * i + 1]]) as f64;
+            let b = i16::from_le_bytes([theirs[2 * i], theirs[2 * i + 1]]) as f64;
+            sig += b * b;
+            err += (a - b) * (a - b);
+        }
+        let snr = 10.0 * (sig / err.max(1.0)).log10();
+        // Both dither to 16 bits differently, so not bit for bit.
+        assert!(snr > 50.0, "{file}: taper's decode is {snr:.1} dB from ffmpeg's");
+    }
+}
+
 /// CD tracks with sector-boundary errors, as shntool sees them.
 fn cd_tracks(d: &Path) -> Vec<String> {
     let mut names = Vec::new();

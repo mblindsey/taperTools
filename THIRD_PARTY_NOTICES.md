@@ -69,6 +69,7 @@ a repair gives the same file on every system.
 | `alac` (Edward Barnard) | Reads Apple Lossless (ALAC) | MIT OR Apache-2.0 | |
 | `alac-encoder` 0.3.0 (Linus Unnebäck), vendored in `crates/alac-encoder` | Writes Apple Lossless | Apache-2.0 (the crate also offers MIT, but Apple's code it is derived from is Apache-2.0 only) | A Rust port (Copyright (c) 2019 Linus Unnebäck) of Apple's ALAC encoder, Copyright (c) 2011 Apple Inc., which Apple published under the Apache License 2.0. TaperTools' copy has small changes, listed in its `VENDORED.md` with Apple's notice; each changed file says so, and the license files are in that folder. |
 | `oxideav-tta` (Mark Karpeles) | Reads True Audio (.tta) | MIT | |
+| `symphonia` 0.5 (Philip Deljanov and the Symphonia contributors) | Reads MP3, AAC (in `.m4a` and ADTS) and Ogg Vorbis, only to convert them | MPL-2.0 | Used unmodified from crates.io; its source, under the MPL-2.0, is at <https://github.com/pdeljanov/Symphonia> and in TaperTools' own source release. The MPL-2.0 lets it be combined with GPL-3.0-or-later code. Opus is decoded with libopus (above). |
 | `lofty` | Tags | MIT OR Apache-2.0 | |
 | `zune-heic` (Caleb Etemesi) | Reads phones' HEIC photos, for Upload › Show photos | MIT OR Apache-2.0 OR Zlib | Its own HEIF reader and HEVC decoder, in Rust. JPEG, PNG and GIF photos are read and written with the `image` crate (MIT OR Apache-2.0). |
 

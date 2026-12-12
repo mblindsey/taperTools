@@ -356,14 +356,27 @@ impl FileRow {
         }
     }
 
-    /// A lossless PCM file TaperTools reads, edits and processes.
-    fn is_lossless(&self) -> bool {
-        self.kind().is_some_and(|k| !k.is_dsd())
+    /// The lossy format the file is (or a listening WAV was decoded from).
+    fn lossy(&self) -> Option<String> {
+        match &self.meta {
+            Some(m) => m.lossy.clone(),
+            None => match audio::source(&self.path) {
+                Ok(audio::Source::Lossy(k)) => Some(k.name().into()),
+                Ok(audio::Source::Listening(o)) => Some(o),
+                _ => None,
+            },
+        }
     }
 
-    /// A file Convert takes: lossless PCM, or DSD (which is only converted).
+    /// A lossless PCM file TaperTools reads, edits and processes.
+    fn is_lossless(&self) -> bool {
+        self.kind().is_some_and(|k| !k.is_dsd()) && self.lossy().is_none()
+    }
+
+    /// A file Convert takes: lossless PCM, DSD or lossy (the last two only
+    /// ever converted).
     fn is_convertible(&self) -> bool {
-        self.kind().is_some()
+        self.kind().is_some() || self.lossy().is_some()
     }
 
     /// DSD, which Convert turns into PCM.
@@ -657,6 +670,19 @@ impl App {
     fn converting_dsd(&self) -> bool {
         let any = self.files.iter().any(|f| f.selected);
         self.files.iter().any(|f| (f.selected || !any) && f.is_dsd())
+    }
+
+    /// The lossy format of one of Convert's files, if any is lossy.
+    fn converting_lossy(&self) -> Option<String> {
+        let any = self.files.iter().any(|f| f.selected);
+        self.files.iter().filter(|f| f.selected || !any).find_map(|f| f.lossy())
+    }
+
+    /// What Test files works on: the files whose format TaperTools reads
+    /// (lossless, DSD and listening WAVs; not lossy files).
+    fn test_targets(&self) -> Vec<PathBuf> {
+        let any = self.files.iter().any(|f| f.selected);
+        self.files.iter().filter(|f| (f.selected || !any) && f.kind().is_some()).map(|f| f.path.clone()).collect()
     }
 
     /// Take in file details read in the background.
@@ -1227,6 +1253,13 @@ impl App {
             )
             .help("files.dsd");
         }
+        if self.files.iter().any(|f| f.lossy().is_some()) {
+            ui.label(
+                "Lossy files (MP3, AAC, Ogg, Opus, and WAVs decoded from them) can't be edited, rendered or \
+                 uploaded: Tools › Convert makes other lossy copies of them, or a WAV to listen to.",
+            )
+            .help("files.lossy");
+        }
     }
 
     fn spec(&self) -> OutputSpec {
@@ -1247,6 +1280,25 @@ impl App {
     fn convert_section(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         ui.label("Copies of the Files tab's files in another format: say FLAC you made earlier to MP3 for a phone.");
         let dsd = self.converting_dsd();
+        let lossy = self.converting_lossy();
+        // Why Convert's files can't become a format, if they can't (the
+        // rules in audio::Source::conversion_problem).
+        let problem = |f: OutputFormat| -> Option<String> {
+            if let Some(k) = &lossy {
+                if let Some(p) = audio::Source::Listening(k.clone()).conversion_problem(f) {
+                    return Some(format!("{p}. Untick the lossy files to convert the others."));
+                }
+            }
+            if dsd && f.is_lossy() {
+                return Some(
+                    "DSD converts to lossless formats only: convert it to FLAC first, then make listening copies \
+                     from the FLAC. Untick the DSD files to convert the others."
+                        .into(),
+                );
+            }
+            None
+        };
+        let current_problem = problem(self.convert.format);
         let c = &mut self.convert;
         egui::Grid::new("convert").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
             ui.label("Output format").help("convert.format");
@@ -1254,7 +1306,15 @@ impl App {
                 .selected_text(c.format.label())
                 .show_ui(ui, |ui| {
                     for f in taper_core::project::FORMATS {
-                        ui.selectable_value(&mut c.format, f, f.label());
+                        match problem(f) {
+                            None => {
+                                ui.selectable_value(&mut c.format, f, f.label());
+                            }
+                            Some(why) => {
+                                ui.add_enabled(false, egui::Button::selectable(c.format == f, f.label()))
+                                    .on_disabled_hover_text(why);
+                            }
+                        }
                     }
                 })
                 .response
@@ -1325,8 +1385,14 @@ impl App {
         pick_dir_button(ui, "Output folder:", "convert.out_dir", &mut self.convert.out_dir);
         ui.add_space(8.0);
         let files = self.convert_targets();
+        if let Some(why) = &current_problem {
+            ui.colored_label(ui.visuals().error_fg_color, why);
+        }
         if ui
-            .add_enabled(!self.busy() && !files.is_empty(), egui::Button::new(format!("Convert {} files", files.len())))
+            .add_enabled(
+                !self.busy() && !files.is_empty() && current_problem.is_none(),
+                egui::Button::new(format!("Convert {} files", files.len())),
+            )
             .help("convert.run")
             .clicked()
         {
@@ -1334,14 +1400,14 @@ impl App {
             let (ffp, md5) = (self.convert.ffp && spec.format == OutputFormat::Flac, self.convert.md5);
             self.start(ctx, "Convert", move |r| {
                 let pairs: Vec<(&[PathBuf], PathBuf)> =
-                    files.iter().map(|f| (std::slice::from_ref(f), spec.path_for(f, ""))).collect();
+                    files.iter().map(|f| (std::slice::from_ref(f), spec.convert_path(f))).collect();
                 if let Err(e) = taper_core::util::check_batch_outputs(&pairs) {
                     r.line(format!("FAILED  {e}"));
                     return false;
                 }
                 let mut written = Vec::new();
                 let ok = each(&r, &files, |f| {
-                    let dest = spec.path_for(f, "");
+                    let dest = spec.convert_path(f);
                     ops::convert(f, &dest, &spec).map_err(s)?;
                     if spec.format.holds_tags() && !matches!(spec.format, OutputFormat::Wav | OutputFormat::Aiff) {
                         let _ = tags::copy(f, &dest);
@@ -1358,7 +1424,7 @@ impl App {
     fn verify_section(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let files = self.lossless_targets();
         // Test takes DSD too: it checks the file is complete.
-        let testable = self.convert_targets();
+        let testable = self.test_targets();
         ui.horizontal(|ui| {
             if ui
                 .add_enabled(!self.busy() && !testable.is_empty(), egui::Button::new("Test files (decode + MD5)"))

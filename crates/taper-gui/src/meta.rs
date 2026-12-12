@@ -29,6 +29,9 @@ pub struct Details {
     pub kind: Option<AudioKind>,
     /// Its sample format, when it is lossless.
     pub format: Option<PcmFormat>,
+    /// The lossy format the file is ("MP3"), or for a listening WAV
+    /// TaperTools decoded from one, was: such files are only converted.
+    pub lossy: Option<String>,
     /// Size on disk.
     pub size: u64,
 }
@@ -68,20 +71,37 @@ pub fn describe(p: &Path) -> Details {
             if i.extra_chunks {
                 probs.push("extra chunks");
             }
-            Details {
-                summary: format!("{}  {}  {}", infofile::length(secs), i.kind.name(), i.format),
-                problems: probs.join(", "),
-                kind: Some(i.kind),
-                format: Some(i.format),
-                size,
+            let lossy = if i.kind == AudioKind::Wav {
+                taper_core::wav::parse_layout(p).ok().and_then(|l| l.lossy_origin)
+            } else {
+                None
+            };
+            let mut summary = format!("{}  {}  {}", infofile::length(secs), i.kind.name(), i.format);
+            if i.kind.is_dsd() {
+                summary.push_str("  (DSD: convert only)");
             }
+            if let Some(o) = &lossy {
+                summary.push_str(&format!("  (listening copy from {o}: convert only)"));
+            }
+            Details { summary, problems: probs.join(", "), kind: Some(i.kind), format: Some(i.format), lossy, size }
         }
         Err(_) => {
+            if let Some(k) = taper_core::lossyread::detect(p) {
+                let summary = format!("lossy {}: convert only", k.name());
+                return Details {
+                    summary,
+                    problems: String::new(),
+                    kind: None,
+                    format: None,
+                    lossy: Some(k.name().into()),
+                    size,
+                };
+            }
             let (summary, problems) = match tags::read(p) {
                 Ok(_) => ("lossy (tags only)".into(), String::new()),
                 Err(e) => (String::new(), e.to_string()),
             };
-            Details { summary, problems, kind: None, format: None, size }
+            Details { summary, problems, kind: None, format: None, lossy: None, size }
         }
     }
 }

@@ -134,6 +134,12 @@ tip = """DSD (1-bit) recordings, as the Korg MR series and other recorders make,
 Convert them to 24-bit PCM on the Tools tab first; the converted copies open in the Editor like any WAV."""
 doc = "convert.md#dsd"
 
+[files.lossy]
+tip = """Lossy files (MP3, AAC, Ogg Vorbis, Opus) and WAVs decoded from them are left out of the Editor, Render and
+Upload. Convert can make other lossy copies of them (an MP3 to Opus for a phone), or a WAV for listening, named
+like song.from-mp3.wav; they never become FLAC or another lossless format."""
+doc = "convert.md#what-converts-to-what"
+
 [files.add_files]
 tip = "Choose audio files to add to the list. You can also drag files or folders anywhere onto the window."
 doc = "files.md#adding-files"
@@ -563,7 +569,8 @@ doc = "editor.md#splitting"
 [convert.format]
 tip = """The kind of file to make. FLAC is the standard for trading: lossless (sounds identical to the original)
 and about half the size of WAV. W64, CAF and AU are uncompressed, for software that asks for them. MP3, Ogg
-and Opus are much smaller but lossy, for listening copies only."""
+and Opus are much smaller but lossy, for listening copies only. Greyed-out formats are ones the files can't
+become: lossy files never become lossless (except a WAV to listen to), and DSD only becomes lossless."""
 doc = "convert.md#output-format"
 
 [convert.dsd_rate]

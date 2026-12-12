@@ -133,8 +133,10 @@ new version of TaperTools changes them. In short:
   Live, nugs streams) and nothing from XM / Sirius satellite radio.
 - **Lossless only.** FLAC, WAV, AIFF or SHN, made from lossless masters.
   Don't put MP3s in the folder: TaperTools refuses to upload a folder that
-  has them, or Apple Lossless (`.m4a`), Wave64, CAF, AU or DSD files,
-  which the LMA doesn't take: convert those to FLAC first.
+  has them (or AAC, Ogg or Opus, or a
+  [listening WAV](convert.md#what-converts-to-what) made from one), or
+  Apple Lossless (`.m4a`), Wave64, CAF, AU or DSD files, which the LMA
+  doesn't take: convert those to FLAC first.
 - **Live shows only.** No studio sessions or unreleased demos (never in
   the Taper's Section; on the LMA only where the band allows them).
 
