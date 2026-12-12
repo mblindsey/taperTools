@@ -1,6 +1,6 @@
 //! Splitting one recording into separate shows: a recorder left running
 //! from the opening band through the headliner (often several files the
-//! recorder started at 2 GB or 4 GB, joined end to end) holds two or more
+//! recorder started at its size limit, joined end to end) holds two or more
 //! bands' sets, and each should be its own show, with its own folder,
 //! info file and project.
 //!

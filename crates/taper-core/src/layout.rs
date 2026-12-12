@@ -1,5 +1,5 @@
 //! How a recording's files fit together: files played one after another on
-//! one track (a recorder that started a new file at the 2 GB or 4 GB limit),
+//! one track (a recorder that started a new file at its size limit),
 //! and tracks played side by side (separate mics or recorders).
 //!
 //! A *layout* is a list of tracks; each track is a list of files joined end
@@ -129,9 +129,12 @@ pub fn part_starts(track: &[PathBuf]) -> Result<Vec<u64>> {
     Ok(out)
 }
 
-/// Recorders on FAT32 cards stop a file just under 2 GiB (some at 4 GiB,
-/// the most a plain WAV can hold) and carry on in a new one. A file at least
-/// this close to either limit was most likely cut off there.
+/// Many recorders start a new file when one nears 2 GiB or 4 GiB (a plain
+/// WAV, and a file on a FAT32 card, can't pass 4 GiB; 2 GiB suits older
+/// software). Not all: some split at 1 GB or a size the user picks, some
+/// stop recording at the limit, and some lose a little audio at the split,
+/// so this is only a guess. A file at least this close under either size
+/// most likely stopped there.
 const NEAR_LIMIT: u64 = 64 << 20;
 
 /// Whether a file this big (bytes on disk) stopped at a file size limit.
@@ -140,7 +143,7 @@ pub fn stopped_at_limit(size: u64) -> bool {
 }
 
 /// Group files (in the order given) into recordings: a file that stopped
-/// at the 2 GB or 4 GB limit is joined with the file after it when that one
+/// just under 2 GiB or 4 GiB is joined with the file after it when that one
 /// is in the same folder and has the same format. Everything else stands
 /// alone. Files that can't be read stand alone too.
 pub fn group_parts(files: &[PathBuf]) -> Layout {

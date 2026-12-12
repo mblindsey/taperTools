@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Recorder file splits described accurately
+- The Files tab, tooltips, user guide and README no longer say every
+  recorder splits at 2 GB and carries on without losing audio. Recorders
+  split at different sizes (commonly near 2 GB or 4 GB, some at 1 GB or a
+  size you pick), some lose a little audio at the split, and some stop
+  recording at the limit. TaperTools' own join still adds and drops
+  nothing; the guide now says what it recognises (files just under 2 GiB
+  or 4 GiB) and to put parts split at other sizes on one track.
+- New guide appendix, [Recorders and split files](docs/src/recorders.md):
+  what common taper recorders do when a file reaches its size limit,
+  checked against their makers' manuals, what TaperTools does with the
+  files, and what it doesn't handle (DAT, MiniDisc, Zaxcom MARF, audio
+  interfaces) and why.
+
 ### Acknowledgements
 - Help › About TaperTools, the macOS About panel, the README and the guide
   now thank the people who are part of the project, starting with Brian

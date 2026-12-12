@@ -42,7 +42,7 @@ the same show, it's what lines the two up, so it has to stay right:
 - **Every track gets its own time reference.** Split a show into tracks and
   each track's timecode is where it starts in the show, to the sample, not
   the time the whole take started. Trimming the head, padding the start with
-  silence, or joining a recorder's 2 GB parts back together does the same.
+  silence, or joining the parts a recorder split back together does the same.
 - **Changing the sample rate keeps the time.** The time reference counts
   samples, so at 44.1 kHz it's counted in 44.1 kHz samples: the time stays
   the same.

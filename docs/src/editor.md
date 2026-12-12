@@ -43,11 +43,13 @@ start out; change it here:
 
 Your splits stay where they were when you rearrange the same files.
 A dashed **join** line on the waveform marks where one file ends and the next
-begins; the audio runs straight across it, and a split can go anywhere,
-including on a join.
+begins. TaperTools adds and drops nothing there, so the audio runs straight
+across it when the recorder split cleanly; listen across a join if your
+recorder can lose audio at its splits (see [Files](files.md#two-gb-parts)).
+A split can go anywhere, including on a join.
 
 **Open…** opens other audio files as a new recording (parts the recorder
-split at 2 GB are joined). If only some channels of a
+split near 2 GB or 4 GB are joined). If only some channels of a
 [polywav](polywav.md) are open, the row says which; **all channels** shows
 them all.
 
@@ -584,7 +586,7 @@ project's set breaks are rendered as saved.
 ![Split into shows: the split to divide at, and each show's band, date and folder](images/editor-split-into-shows.png)
 
 When one recording holds more than one band's set, often a long run of
-files the recorder started at 2 GB or 4 GB and the Editor joins end to end,
+files the recorder started at its size limit and the Editor joins end to end,
 each band should be a show of its own, with its own folder, info file and
 tracks. That might be an opener and the headliner, or a whole day at a
 festival stage, five to eight acts recorded without ever pressing stop.
@@ -721,7 +723,7 @@ say), its marks are in the file, and the Editor offers them the same way:
 when you open a recording with no splits yet, each mark is a suggested split,
 labelled "the recorder's mark" with its name, to hear and accept or dismiss
 like any other. **Recorder marks (N)** brings them back after a Find gaps.
-Marks from every part of a recorder's 2 GB set are placed on the whole show.
+Marks from every part of a recording the recorder split are placed on the whole show.
 See [Recorder metadata and timecode](recorder-metadata.md#what-recorders-write).
 
 ![Recorder marks: the take's first mark offered as a suggested split, with the bar above naming it](images/editor-recorder-marks.png)

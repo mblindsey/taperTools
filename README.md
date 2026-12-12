@@ -1,56 +1,78 @@
+<div align="center">
+
+<img src="crates/taper-gui/assets/icon/tapertools-128.png" width="112" alt="The TaperTools icon">
+
 # TaperTools
 
-Lossless audio utilities for tapers: getting recordings of live concerts
-ready to share, in one self-contained program for Windows, macOS and Linux.
+**Get your live concert recordings ready to share.**<br>
+Split, fix, tag, render and upload a show in one free program for Windows, macOS and Linux.
 
-TaperTools brings together the features of
-[xACT](http://xact.scottcbrown.org/),
-[Trader's Little Helper](https://tlh.easytree.org/) and
-[CD Wave](http://www.milosoftware.com/en/index.php?body=cdwave.php). It is a new
-program: none of their code or binaries are included. Every codec is built
-into the binary (libFLAC, WavPack, LAME, libvorbis, libopus and pure-Rust
-Monkey's Audio, Shorten, TTA and Apple Lossless), so there is nothing else to
-install.
+[![Latest release](https://img.shields.io/github/v/release/mblindsey/taperTools?include_prereleases&label=release)](https://github.com/mblindsey/taperTools/releases)
+[![CI](https://github.com/mblindsey/taperTools/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mblindsey/taperTools/actions/workflows/ci.yml)
+[![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
+[![Windows | macOS | Linux](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-informational)](#download)
+[![User guide](https://img.shields.io/badge/user%20guide-online-brightgreen)](https://mblindsey.github.io/taperTools/)
 
-There are two programs: `taper`, the command-line tool, and `tapertools`, the
-desktop app. The app follows the taping workflow: **Files** (add the
-recording), **Show info** (the show's details for the tags and the info
-file), **Editor** (split it into tracks, trim the head and tail, cut out a
-set break, split a recording of two bands into two shows, with
-fades, a track mixer, EQ and VST® 3, CLAP, VST2 and Audio Unit plugins), **Render** (write the finished tracks with tags,
-checksums and an info file) and **Upload** (the Live Music Archive or its
-Taper's Section, a NAS or cloud folder, or a torrent), plus **Tools** for
-one-off jobs.
+**[Download](#download)** · **[Quick start](#quick-start)** · **[Features](#features)** · **[User guide](https://mblindsey.github.io/taperTools/)** · **[Command line](#command-line)** · **[Build from source](#building-from-source)**
 
 ![The TaperTools editor: a four-channel show with track lanes, the mixer along the bottom and the split list on the right](docs/src/images/tapertools-editor.png)
 
-| | |
-|---|---|
-| ![The Files tab](docs/src/images/files-tab.png) **Files**: a recorder's parts, joined into one recording | ![The Render tab](docs/src/images/render-tab.png) **Render**: format, tags, checksums and info file in one pass |
-| ![The Upload tab](docs/src/images/upload-lma.png) **Upload**: straight to the Live Music Archive or the Taper's Section | ![Tools › shntool functions](docs/src/images/tools-shntool-len-by-disc.png) **Tools**: shntool's jobs, such as len by disc |
+</div>
 
-## User guide
+## The bottom line
 
-A beginner-friendly guide to every tab is at
-**<https://mblindsey.github.io/taperTools/>** (sources in [`docs/`](docs/)).
-In the app, hover any control for a tooltip with a **Learn more** link, or
-press **F1** (**Cmd+?** on macOS) to open the guide at that control.
-Tooltips appear only while TaperTools is the app in front.
+- **What it is:** everything a taper does between the memory card and the
+  Live Music Archive, in one program. Add the recording, fill in the show's
+  details, split it into tracks, render FLAC with tags, checksums and an
+  info file, then upload it or make a torrent.
+- **What it replaces:** it brings together the features of
+  [xACT](http://xact.scottcbrown.org/),
+  [Trader's Little Helper](https://tlh.easytree.org/) and
+  [CD Wave](http://www.milosoftware.com/en/index.php?body=cdwave.php). It is
+  a new program: none of their code or binaries are included.
+- **Nothing else to install:** every codec is built in (libFLAC, WavPack,
+  LAME, libvorbis, libopus and pure-Rust Monkey's Audio, Shorten, TTA and
+  Apple Lossless). Old SHN, APE and TTA tapes and CD sector boundary
+  checks are first-class, not afterthoughts.
+- **Two programs, same engine:** `tapertools`, the desktop app, and
+  `taper`, the command-line tool for scripts and batches.
+- **Free and private:** GPL-3.0-or-later, collects nothing about you, and
+  goes online only when you ask it to.
+- **Status:** `v0.x` pre-releases, changing quickly. See the
+  [CHANGELOG](CHANGELOG.md) and [STATUS.md](STATUS.md).
+
+## Contents
+
+- [Download](#download)
+- [Quick start](#quick-start)
+- [Features](#features)
+- [User guide](#user-guide)
+- [Command line](#command-line)
+  - [Mastering a set](#mastering-a-set)
+  - [Rendering a show](#rendering-a-show)
+  - [Splitting a show into tracks (desktop app)](#splitting-a-show-into-tracks-desktop-app)
+  - [Levels and clipping (desktop app)](#levels-and-clipping-desktop-app)
+  - [Example: prepare a show for trading](#example-prepare-a-show-for-trading)
+- [Roadmap](#roadmap)
+- [Building from source](#building-from-source)
+- [Making a release](#making-a-release)
+- [License](#license)
 
 ## Download
 
-Every push to `main` builds binaries for:
+Get the newest version from the
+**[Releases page](https://github.com/mblindsey/taperTools/releases)**.
+Every `v0.x` version is a pre-release.
 
-| System | File |
-| --- | --- |
-| Windows 10/11 (x64) | `taper-windows-x86_64.exe` |
-| macOS 11+ (Apple Silicon and Intel) | `taper-macos-universal` |
-| Linux x64 / arm64 (static, any distribution) | `taper-linux-x86_64`, `taper-linux-arm64` |
-| Desktop app | `tapertools-windows-x86_64.exe`, `TaperTools-macos-universal.zip` (the app), `tapertools-linux-x86_64` (glibc, Ubuntu 22.04 or newer), with `tapertools.desktop` and `tapertools.png` for its launcher |
+| System | Desktop app | Command line |
+| --- | --- | --- |
+| Windows 10/11 (x64) | `tapertools-windows-x86_64.exe` | `taper-windows-x86_64.exe` |
+| macOS 11+ (Apple Silicon and Intel) | `TaperTools-macos-universal.zip` (the app) | `taper-macos-universal` |
+| Linux x64 | `tapertools-linux-x86_64` (glibc, Ubuntu 22.04 or newer), with `tapertools.desktop` and `tapertools.png` for its launcher | `taper-linux-x86_64` (static, any distribution) |
+| Linux arm64 | | `taper-linux-arm64` (static, any distribution) |
 
-Tagged versions (`v0.1.0`, ...) are published on the Releases page; every
-`v0.x` version is a pre-release. Builds of
-other commits are under the Actions tab, in each run's artifacts.
+Every push to `main` builds the same files; builds of other commits are
+under the Actions tab, in each run's artifacts.
 
 ### Opening it the first time
 
@@ -68,7 +90,75 @@ system warns you once:
   `~/.local/share/applications/` and `tapertools.png` to
   `~/.local/share/icons/hicolor/256x256/apps/`.
 
-## What it does
+## Quick start
+
+**In the desktop app**, the tabs follow a taping session from left to right:
+
+1. **Files**: add the recording (drag its files onto the window).
+2. **Show info**: the band, date, venue, setlist and your taper profile,
+   for the tags and the info file.
+3. **Editor**: listen, trim the head and tail, fix the sound and mark the
+   songs (press **S**, or accept the suggested splits).
+4. **Render**: write the finished tracks as FLAC with tags, an `.ffp` and
+   an info file. Your original files are never changed.
+5. **Upload**: send the show to the Live Music Archive or its Taper's
+   Section, copy it to a NAS or cloud folder, or make a torrent.
+
+**On the command line**, the same render is one command:
+
+```sh
+taper render ZOOM0001.WAV --at 4:12 9:30.500 \
+    --titles songs.txt --artist "The Band" --date 2024-05-04
+taper len --by-disc goose2026-11-04/   # lengths and problems, like shntool len
+```
+
+Run `taper --help`, or `taper COMMAND --help`, for every option.
+
+## Features
+
+| | |
+|---|---|
+| ![The Files tab](docs/src/images/files-tab.png) **Files**: a recorder's parts, joined into one recording | ![The Render tab](docs/src/images/render-tab.png) **Render**: format, tags, checksums and info file in one pass |
+| ![The Upload tab](docs/src/images/upload-lma.png) **Upload**: straight to the Live Music Archive or the Taper's Section | ![Tools › shntool functions](docs/src/images/tools-shntool-len-by-disc.png) **Tools**: shntool's jobs, such as len by disc |
+
+- **Editor laid out like a recording program**: a lane per channel, a
+  mixer, EQ, VST® 3, CLAP, VST2 and Audio Unit plugins heard live, fades,
+  stereo recentering, peak meters and clip finding, suggested splits in the
+  gaps between songs, set breaks cut out, and a recording of two bands
+  split into two shows.
+- **Every format tapers meet**: WAV and Broadcast WAV (recorder metadata
+  and timecode kept), FLAC, SHN with seek tables, APE, WavPack, TTA, ALAC,
+  AIFF, polywav ISO tracks, 32-bit float, DSD to PCM, and MP3, Ogg Vorbis
+  and Opus listening copies.
+- **Integrity first**: `.ffp`, `.md5`, `.st5` and `.sfv` checksums made and
+  verified, sector boundary errors found and fixed byte for byte like
+  `shntool fix`, full test decodes, and an MP3-source check.
+- **Show info done for you**: setlists from setlist.fm, band fan sites and
+  the Live Music Archive, band abbreviations, etree-style file and folder
+  names, taper profiles and info files.
+- **Sharing**: uploads to archive.org that check the Live Music Archive's
+  rules and the band's policy first, plus torrents and NAS or cloud
+  folders.
+- **Discs**: secure ripping of live CD-Rs, burning shows to audio CD,
+  copying shows off aging data discs with checksum checks, and printable
+  case inserts and J-cards.
+- **Right-click menus** in Finder, Explorer and Linux file managers, five
+  retro themes after old taping gear, and projects (`.ttproj`) that save the
+  whole show.
+
+## User guide
+
+A beginner-friendly guide to every tab is at
+**<https://mblindsey.github.io/taperTools/>** (sources in [`docs/`](docs/)).
+In the app, hover any control for a tooltip with a **Learn more** link, or
+press **F1** (**Cmd+?** on macOS) to open the guide at that control.
+Tooltips appear only while TaperTools is the app in front.
+
+## Command line
+
+`taper` does the same jobs from a terminal, one command each, so they fit
+in scripts and batches.
+
 
 | Task | Command | Notes |
 | --- | --- | --- |
@@ -96,7 +186,7 @@ system warns you once:
 | Tags | `taper tags show\|set\|copy\|remove FILES` | FLAC, WavPack, APE, MP3, M4A, Ogg, Opus, WAV, AIFF. Album art (`--cover`, `--no-cover`), taper fields (`--venue`, `--source`, `--lineage`, `--taper`, `--field KEY=VALUE`), `--number`, `--titles FILE`, `--from-cue` |
 | ReplayGain | `taper replaygain FILES [-n]` | ReplayGain 2.0 (EBU R128 loudness); album gain per folder |
 | Resample | `taper resample FILES -r 44100 -b 16 [--dither shaped]` | High-quality sinc resampler; dither `none`, `rpdf`, `tpdf` (default) or `shaped` (noise-shaped) |
-| Render a show | `taper render show.ttproj`, `taper render PARTS... --at 4:12 9:30 --titles songs.txt` | The app's Render in one command: joins a recorder's 2 GB parts, applies the processing, cuts the tracks and writes them with tags, `.ffp`, info file and a project file. See [Rendering a show](#rendering-a-show) |
+| Render a show | `taper render show.ttproj`, `taper render PARTS... --at 4:12 9:30 --titles songs.txt` | The app's Render in one command: joins the parts a recorder split at its file size limit, applies the processing, cuts the tracks and writes them with tags, `.ffp`, info file and a project file. See [Rendering a show](#rendering-a-show) |
 | Fades, EQ, normalize | `taper process FILES --fade-in 3 --fade-out 8 --eq highpass:40 --normalize lufs:-16 --true-peak -1` | See [Mastering a set](#mastering-a-set) |
 | VST3, CLAP, VST2 and Audio Unit plugins | `taper plugins list`, `taper plugins params NAME`, `taper plugins add-folder FOLDER`, `taper process FILES --plugin "NAME\|PARAM=0.5"` | Effect plugins in the processing chain, with latency compensated |
 | Loudness and peaks | `taper levels FILES [-c 7,8]` | Integrated LUFS, sample peak and true peak (dBTP) per file and for the set |
@@ -233,7 +323,7 @@ taper process --combine L.wav R.wav -t 1,pan=L80 -t 2,pan=R80 -o show.flac
 ### Rendering a show
 
 The desktop app follows a taping session: **Files** (the recording: one
-WAV, the parts a recorder split at the 2 GB limit, or a polywav), **Show
+WAV, the parts a recorder split at its file size limit, or a polywav), **Show
 info** (the details for the tags and the info file), **Editor** (listen,
 fix the sound, mark the songs), **Render** (write the finished tracks) and
 **Upload** (share them: the Live Music Archive or its Taper's Section, a
@@ -373,8 +463,8 @@ taper torrent create flac16 -t https://tracker.example/announce --private
    drop, a job queue, tooltips with Learn more links into the user guide,
    light and dark themes that follow the computer's setting (or a fixed
    choice, under Theme) plus five retro themes after old taping gear and
-   screens, and projects (`.ttproj`) that save the whole show. Files joins a
-   recorder's 2 GB parts and handles polywavs; Render writes tracks, tags,
+   screens, and projects (`.ttproj`) that save the whole show. Files joins the
+   parts a recorder split at its size limit and handles polywavs; Render writes tracks, tags,
    checksums, cue sheet and info file in one pass (also `taper render`),
    the info file saying what the show was recorded in (down to the poly
    WAV's ISO tracks), the encoder settings and briefly what was done;
