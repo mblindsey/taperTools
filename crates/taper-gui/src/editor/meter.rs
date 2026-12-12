@@ -56,7 +56,44 @@ fn to_db(v: f32) -> f32 {
     }
 }
 
+/// A peak as a screen reader reads it: "-3.2 dB", or "silent".
+fn peak_text(db: f32) -> String {
+    if db.is_finite() {
+        format!("{db:+.1} dB")
+    } else {
+        "silent".into()
+    }
+}
+
+/// Names a meter for screen readers: `name`, read as `value` (its peaks
+/// and clip lights).
+fn describe_meter(resp: &egui::Response, name: &str, value: String) {
+    resp.widget_info(|| {
+        let mut info = egui::WidgetInfo::labeled(egui::accesskit::Role::Meter, true, name);
+        info.current_text_value = Some(value.clone());
+        info
+    });
+}
+
+/// Names the area that resets a meter's peaks and clip lights.
+fn describe_reset(ui: &egui::Ui, resp: &egui::Response) {
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::accesskit::Role::Button, ui.is_enabled(), "Reset peaks"));
+}
+
 impl Meter {
+    /// What a screen reader reads for the meter: each side's highest peak
+    /// since the last reset, and which clip lights are on.
+    fn reading(&self) -> String {
+        let clips: Vec<&str> =
+            ["left", "right"].into_iter().zip(self.clip).filter(|(_, c)| *c).map(|(s, _)| s).collect();
+        let clip = match clips.as_slice() {
+            [] => "no clips".to_string(),
+            [one] => format!("clipped {one}"),
+            _ => "clipped left and right".to_string(),
+        };
+        format!("highest peak left {}, right {}, {clip}", peak_text(self.max[0]), peak_text(self.max[1]))
+    }
+
     /// Clear the peak numbers and clip lights.
     pub fn reset(&mut self) {
         self.max = [f32::NEG_INFINITY; 2];
@@ -183,6 +220,8 @@ impl Meter {
         if reset.clicked() {
             self.reset();
         }
+        describe_reset(ui, &reset);
+        describe_meter(&resp, "Playback level", self.reading());
         resp.help("editor.meters");
     }
 }
@@ -282,10 +321,13 @@ impl Meter {
         let num = Rect::from_min_size(rect.min, Vec2::new(rect.width(), num_h));
         let led = Rect::from_min_max(Pos2::new(rect.left(), rect.bottom() - led_h), rect.max);
         for (i, r) in [num, led].into_iter().enumerate() {
-            if ui.interact(r, resp.id.with(("reset", i)), Sense::click()).help("editor.clip_light").clicked() {
+            let reset = ui.interact(r, resp.id.with(("reset", i)), Sense::click()).help("editor.clip_light");
+            if reset.clicked() {
                 self.reset();
             }
+            describe_reset(ui, &reset);
         }
+        describe_meter(&resp, "Master level", self.reading());
         resp.help("mixer.master_meter");
     }
 }
@@ -332,7 +374,9 @@ impl TrackMeter {
     /// The shortest [`TrackMeter::show`] draws.
     pub const MIN_H: f32 = 60.0;
 
-    pub fn show(&mut self, ui: &mut egui::Ui, height: f32) -> egui::Response {
+    /// Draws the bar, named `name` for screen readers. Click it to put the
+    /// light out.
+    pub fn show(&mut self, ui: &mut egui::Ui, height: f32, name: &str) -> egui::Response {
         let bar_w = 8.0;
         let led_h = 8.0;
         let (rect, resp) = ui.allocate_exact_size(Vec2::new(bar_w + 12.0, height.max(Self::MIN_H)), Sense::click());
@@ -348,6 +392,9 @@ impl TrackMeter {
         if resp.clicked() {
             self.over = false;
         }
+        let peak = if self.hold > FLOOR_DB { format!("{:+.0} dB", self.hold) } else { "silent".into() };
+        let value = if self.over { format!("{peak}, reached full scale") } else { peak };
+        describe_meter(&resp, name, value);
         resp.help("mixer.track_meter")
     }
 }

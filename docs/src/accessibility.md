@@ -18,10 +18,40 @@ the mixer's M, S and Ø buttons are "Mute", "Solo" and "Invert
 polarity"). The app's own tests fail if a control has no name, so a new
 one can't slip in without one.
 
-The waveform, the mixer's faders and pan knobs and the level meters
-can't yet be read or moved with a screen reader: use the Editor's
-[keyboard shortcuts](keyboard.md#editor), the split list and the mixer's
-number boxes instead.
+The Editor's drawn controls read out too:
+
+- **The waveform** reads as the playhead: where it is, in which track and
+  that track's name ("playhead at 1:23.45 of 2:01:10.00, in track 03 of
+  14, Tennessee Jed"). Tab to it and the Editor's
+  [keyboard shortcuts](keyboard.md#editor) work there, as they do with
+  nothing focused; a screen reader's increase and decrease go to the next
+  and previous split. The **overview** strip above it reads the stretch
+  the waveform shows.
+- **The split list** names each row's controls by its track: "Track 03,
+  starts at 12:40.00, 5:02.33 long", "Track 03 set", "Track 03 name" and
+  "Track 03 name menu".
+- **The mixer**: each track's lane header and strip is a group named
+  after the track ("Strip 3 Soundboard L"), so its Mute, Solo, Gain,
+  **Fader** and **Pan** (**Balance** for a stereo track) say which track
+  they're on. Faders and pan knobs read their value ("+2.0 dB",
+  "left 30") and move with the arrow keys (see
+  [Mixer keys](keyboard.md#mixer)).
+- **The meters** read their peaks: a track's meter its latest peak and
+  whether it reached full scale; the playback and master meters the
+  highest peak on each side since the last reset, and which clip lights
+  are on. **Reset peaks** clears them.
+
+New lines in the [log](#status-line) are read out as they arrive, and so
+is a running job's progress.
+
+## The status line {#status-line}
+
+The bottom bar has a status line that screen readers read on their own,
+without the keyboard focus moving (a polite live region, WCAG's Status
+Messages): each new line in the log (a burst of more than three is summed
+up as how many came and the last of them), and a running job's progress at
+each tenth done ("Render 40%"). The log's own progress lines, indented,
+aren't read, so it doesn't talk over you.
 
 ## Keyboard {#keyboard}
 
@@ -52,9 +82,10 @@ sections. TaperTools remembers both.
   18 pixels and bold, and each section's title 15 pixels and bold, so the
   parts of a tab stand out from each other.
 - Buttons, tick boxes and menus are at least 24 pixels tall (WCAG 2.2's
-  Target Size (Minimum)). The mixer's strips and the Editor's track
-  headers keep their smaller, packed controls, as on a mixing desk, for
-  now (see [Coming next](#coming-next)).
+  Target Size (Minimum)), the mixer's strips and the Editor's track
+  headers included: their M, S, Ø, FX and power buttons, pan knobs and
+  level boxes are 24 pixels, packed close as on a mixing desk, with
+  smaller text.
 - The tabs are numbered steps (1 Files to 5 Upload), and each has one
   main button, filled and bold, at the bottom right (see
   [Moving through the steps](getting-started.md#steps)). Tab reaches it
@@ -89,9 +120,3 @@ A test measures those pairs too. The Editor's lanes and mixer stay as in
 Dark.
 
 ![The Editor in High contrast, with the keyboard focus on Play](images/high-contrast.png)
-
-## Coming next {#coming-next}
-
-- The waveform, mixer and meters made readable and usable with a screen
-  reader, and the mixer's and track headers' controls brought up to the
-  24-pixel size.

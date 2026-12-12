@@ -361,7 +361,8 @@ them, or the file's name)."""
 doc = "editor.md#track-lanes"
 
 [mixer.fader]
-tip = "The track's level. Drag it (hold Shift for fine steps), scroll on it, or double-click it for 0 dB."
+tip = """The track's level. Drag it (hold Shift for fine steps), scroll on it, or double-click it for 0 dB. With the
+keyboard focus on it, the arrow keys move it 1 dB (Shift: 0.1 dB) and Home sets 0 dB."""
 doc = "editor.md#mixer-dock"
 
 [mixer.track_meter]
@@ -871,7 +872,8 @@ tip = "Make this channel louder or quieter, in decibels (dB). +6 dB is about twi
 doc = "process.md#mixer-controls"
 
 [process.pan]
-tip = "Where the channel sits between the left and right speakers. C is centre."
+tip = """Where the channel sits between the left and right speakers. C is centre. On a knob with the keyboard focus, the
+arrow keys turn it 5% (Shift: 1%) and Home centres it."""
 doc = "process.md#mixer-controls"
 
 [process.balance]

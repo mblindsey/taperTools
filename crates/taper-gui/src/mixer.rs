@@ -10,6 +10,7 @@ use taper_core::effects::{FxGroup, Track};
 
 use crate::help::HelpExt;
 use crate::theme::desk;
+use crate::typography::TARGET;
 
 /// Colours that tell the tracks apart (lane stripes and strip labels).
 pub const TRACK_COLORS: [Color32; 8] = [
@@ -71,8 +72,8 @@ const INVERT_ON: Color32 = Color32::from_rgb(120, 150, 230);
 const PANEL: u8 = 38;
 const PANEL_DARK: u8 = 28;
 
-/// Width of a track strip in the dock.
-pub const STRIP_W: f32 = 78.0;
+/// Width of a track strip in the dock: room for M, S and Ø at 24 px.
+pub const STRIP_W: f32 = 90.0;
 /// Width of the master strip.
 pub const MASTER_W: f32 = 112.0;
 
@@ -97,7 +98,6 @@ pub fn db_text(db: f64) -> String {
 /// A small lit button: dark when off, filled with `color` when on.
 pub fn lit_button(ui: &mut egui::Ui, on: bool, text: &str, color: Color32, size: Vec2) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::accesskit::Role::Button, ui.is_enabled(), text));
     if ui.is_rect_visible(rect) {
         let hover = resp.hovered();
         let fill = match (on, hover) {
@@ -164,10 +164,112 @@ pub fn power_toggle(ui: &mut egui::Ui, on: &mut bool, size: Vec2) -> egui::Respo
     resp
 }
 
+/// What the keyboard and a screen reader asked of a hand-drawn slider (a
+/// pan knob or fader) this frame.
+struct SliderAsk {
+    /// Steps up (or down, below 0): arrow keys while it has the focus
+    /// (Shift for fine steps), and a screen reader's Increment and Decrement.
+    steps: f64,
+    /// Shift was held, for fine steps.
+    fine: bool,
+    /// Home: back to its resting place (centre, 0 dB).
+    home: bool,
+    /// A value a screen reader set outright.
+    set: Option<f64>,
+}
+
+/// Reads [`SliderAsk`] for `resp`. While the slider has the keyboard focus
+/// it keeps the arrow keys, so they move it rather than the focus.
+fn slider_ask(ui: &egui::Ui, resp: &egui::Response) -> SliderAsk {
+    use egui::accesskit::{Action, ActionData};
+    use egui::Key;
+    let focused = resp.has_focus();
+    if focused {
+        ui.memory_mut(|m| {
+            m.set_focus_lock_filter(
+                resp.id,
+                egui::EventFilter { horizontal_arrows: true, vertical_arrows: true, ..Default::default() },
+            )
+        });
+    }
+    ui.input(|i| {
+        let mut steps = 0.0;
+        let mut home = false;
+        if focused {
+            let up = i.num_presses(Key::ArrowUp) + i.num_presses(Key::ArrowRight);
+            let down = i.num_presses(Key::ArrowDown) + i.num_presses(Key::ArrowLeft);
+            steps = up as f64 - down as f64;
+            home = i.key_pressed(Key::Home);
+        }
+        steps += i.num_accesskit_action_requests(resp.id, Action::Increment) as f64;
+        steps -= i.num_accesskit_action_requests(resp.id, Action::Decrement) as f64;
+        let set = i
+            .accesskit_action_requests(resp.id, Action::SetValue)
+            .filter_map(|r| match r.data {
+                Some(ActionData::NumericValue(v)) => Some(v),
+                _ => None,
+            })
+            .last();
+        SliderAsk { steps, fine: i.modifiers.shift, home, set }
+    })
+}
+
+/// Names a hand-drawn slider for screen readers: its `name`, its value
+/// (`value` as a number in `range`, read out as `text`) and the actions
+/// that move it.
+fn describe_slider(
+    ui: &egui::Ui,
+    resp: &egui::Response,
+    name: &str,
+    value: f64,
+    range: std::ops::RangeInclusive<f64>,
+    step: f64,
+    text: String,
+) {
+    let enabled = ui.is_enabled();
+    resp.widget_info(|| {
+        let mut info = egui::WidgetInfo::slider(enabled, value, name);
+        info.current_text_value = Some(text.clone());
+        info
+    });
+    ui.ctx().accesskit_node_builder(resp.id, |node| {
+        use egui::accesskit::Action;
+        node.set_min_numeric_value(*range.start());
+        node.set_max_numeric_value(*range.end());
+        node.set_numeric_value_step(step);
+        node.add_action(Action::SetValue);
+        if value < *range.end() {
+            node.add_action(Action::Increment);
+        }
+        if value > *range.start() {
+            node.add_action(Action::Decrement);
+        }
+    });
+}
+
 /// A pan knob: drag up/right for right, down/left for left; double-click
-/// for centre. The arc shows where it points from the centre.
-pub fn pan_knob(ui: &mut egui::Ui, pan: &mut f64, diameter: f32) -> egui::Response {
+/// for centre. The arc shows where it points from the centre. With the
+/// keyboard focus, the arrow keys turn it 5% at a time (Shift: 1%) and
+/// Home centres it; a screen reader reads it as `name`, from L100 to R100.
+pub fn pan_knob(ui: &mut egui::Ui, pan: &mut f64, diameter: f32, name: &str) -> egui::Response {
     let (rect, mut resp) = ui.allocate_exact_size(Vec2::splat(diameter), Sense::click_and_drag());
+    let ask = slider_ask(ui, &resp);
+    let step = if ask.fine { 0.01 } else { 0.05 };
+    let mut v = *pan;
+    if ask.steps != 0.0 {
+        v = ((v + ask.steps * step) * 100.0).round() / 100.0;
+    }
+    if ask.home {
+        v = 0.0;
+    }
+    if let Some(set) = ask.set {
+        v = set / 100.0;
+    }
+    let v = v.clamp(-1.0, 1.0);
+    if v != *pan {
+        *pan = v;
+        resp.mark_changed();
+    }
     if resp.dragged() {
         let d = resp.drag_delta();
         let fine = ui.input(|i| i.modifiers.shift);
@@ -220,6 +322,12 @@ pub fn pan_knob(ui: &mut egui::Ui, pan: &mut f64, diameter: f32) -> egui::Respon
             Stroke::new(2.0, desk().gray(20)),
         );
     }
+    let text = match pan_text(*pan).as_str() {
+        "C" => "centre".to_string(),
+        t if t.starts_with('L') => format!("left {}", &t[1..]),
+        t => format!("right {}", &t[1..]),
+    };
+    describe_slider(ui, &resp, name, (*pan * 100.0).round(), -100.0..=100.0, 5.0, text);
     resp
 }
 
@@ -254,9 +362,27 @@ fn fader_db(pos: f64) -> f64 {
 }
 
 /// A vertical fader for a level in dB. Drag the cap (Shift for fine
-/// steps), double-click for 0 dB.
-pub fn fader(ui: &mut egui::Ui, db: &mut f64, size: Vec2) -> egui::Response {
+/// steps), double-click for 0 dB. With the keyboard focus, the arrow keys
+/// move it 1 dB at a time (Shift: 0.1 dB) and Home puts it at 0 dB; a
+/// screen reader reads it as `name`, in dB.
+pub fn fader(ui: &mut egui::Ui, db: &mut f64, size: Vec2, name: &str) -> egui::Response {
     let (rect, mut resp) = ui.allocate_exact_size(size, Sense::click_and_drag());
+    let ask = slider_ask(ui, &resp);
+    let mut v = *db;
+    if ask.steps != 0.0 {
+        v += ask.steps * if ask.fine { 0.1 } else { 1.0 };
+    }
+    if ask.home {
+        v = 0.0;
+    }
+    if let Some(set) = ask.set {
+        v = set;
+    }
+    let v = (v.clamp(FADER_MIN, FADER_MAX) * 10.0).round() / 10.0;
+    if v != *db {
+        *db = v;
+        resp.mark_changed();
+    }
     let cap_h = 22.0;
     let top = rect.top() + cap_h / 2.0;
     let bottom = rect.bottom() - cap_h / 2.0;
@@ -302,6 +428,8 @@ pub fn fader(ui: &mut egui::Ui, db: &mut f64, size: Vec2) -> egui::Response {
             Stroke::new(2.0, desk().gray(30)),
         );
     }
+    let text = if *db <= FADER_MIN { "off".to_string() } else { format!("{:+.1} dB", *db) };
+    describe_slider(ui, &resp, name, *db, FADER_MIN..=FADER_MAX, 1.0, text);
     resp
 }
 
@@ -337,11 +465,11 @@ fn fx_buttons(ui: &mut egui::Ui, t: &mut Track, look: &mut TrackLook, act: &mut 
         }
     };
     let lit = fx_open || (plugins > 0 && !*bypass);
-    if lit_button(ui, lit, &label, color, Vec2::new(w, 20.0)).help(help).clicked() {
+    if lit_button(ui, lit, &label, color, Vec2::new(w, TARGET)).help(help).clicked() {
         act.open_fx = true;
     }
     let mut on = !*bypass;
-    let r = power_toggle(ui, &mut on, Vec2::new(20.0, 20.0)).help("mixer.fx_power");
+    let r = power_toggle(ui, &mut on, Vec2::splat(TARGET)).help("mixer.fx_power");
     if r.changed() {
         *bypass = !on;
     }
@@ -366,6 +494,16 @@ fn msp_buttons(ui: &mut egui::Ui, t: &mut Track, act: &mut StripAction, size: Ve
 /// menu (see [`crate::tracks`]).
 pub fn lane_header(ui: &mut egui::Ui, rect: Rect, t: &mut Track, mut look: TrackLook, dim: bool) -> StripAction {
     let mut act = StripAction::default();
+    // A group named after the track, so a screen reader says which track
+    // its Mute, Solo, pan and gain belong to.
+    let name = look.name(t);
+    let mut group = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(rect)
+            .accessibility_role(egui::accesskit::Role::Group)
+            .accessibility_label(format!("Track {} {name}", t.channel_text())),
+    );
+    let ui = &mut group;
     // First, so the buttons drawn over it get their own clicks.
     let pick = ui.interact(rect, ui.scope_id().with(("lane-pick", look.index)), Sense::click()).help("tracks.pick");
     let painter = ui.painter_at(rect);
@@ -388,8 +526,8 @@ pub fn lane_header(ui: &mut egui::Ui, rect: Rect, t: &mut Track, mut look: Track
     }
     painter.line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, desk().gray(18)));
     act.pick = Some(pick);
-    let inner = Rect::from_min_max(rect.min + Vec2::new(10.0, 4.0), rect.max - Vec2::new(6.0, 4.0));
-    if inner.height() < 16.0 {
+    let inner = Rect::from_min_max(rect.min + Vec2::new(10.0, 2.0), rect.max - Vec2::new(6.0, 2.0));
+    if inner.height() < TARGET {
         // Too short for a row of controls (a window too small for every
         // lane's smallest height): the colour stripe alone, rather than
         // controls cut in half.
@@ -403,11 +541,11 @@ pub fn lane_header(ui: &mut egui::Ui, rect: Rect, t: &mut Track, mut look: Track
     let ui = &mut child;
     crate::typography::compact(ui);
     ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
-    let tall = inner.height() >= 46.0;
+    let tall = inner.height() >= 2.0 * TARGET + 4.0;
     // The name gets the room a header wider than its starting width adds
     // (less the room a stereo track's longer number takes).
     let number = t.channel_text();
-    let name_w = 62.0 + (rect.width() - 234.0).max(0.0) - 7.0 * (number.len() as f32 - 1.0);
+    let name_w = 62.0 + (rect.width() - 250.0).max(0.0) - 7.0 * (number.len() as f32 - 1.0);
     ui.horizontal(|ui| {
         // Not selectable text, so a click on the number or name picks the
         // track, as a click anywhere else on the header does.
@@ -417,10 +555,10 @@ pub fn lane_header(ui: &mut egui::Ui, rect: Rect, t: &mut Track, mut look: Track
         );
         ui.add_sized(
             [name_w.max(20.0), 18.0],
-            egui::Label::new(egui::RichText::new(look.name(t)).strong()).truncate().selectable(false),
+            egui::Label::new(egui::RichText::new(&name).strong()).truncate().selectable(false),
         )
         .help("mixer.track_name");
-        msp_buttons(ui, t, &mut act, Vec2::new(20.0, 20.0));
+        msp_buttons(ui, t, &mut act, Vec2::splat(TARGET));
         if !tall {
             fx_buttons(ui, t, &mut look, &mut act, 34.0);
         }
@@ -428,7 +566,8 @@ pub fn lane_header(ui: &mut egui::Ui, rect: Rect, t: &mut Track, mut look: Track
     if tall {
         ui.horizontal(|ui| {
             let mut pan = t.pan.unwrap_or_else(|| t.default_pan(look.total));
-            let r = pan_knob(ui, &mut pan, 22.0).help(if t.is_stereo() && !t.mono {
+            let balance = t.is_stereo() && !t.mono;
+            let r = pan_knob(ui, &mut pan, TARGET, if balance { "Balance" } else { "Pan" }).help(if balance {
                 "process.balance"
             } else {
                 "process.pan"
@@ -437,7 +576,7 @@ pub fn lane_header(ui: &mut egui::Ui, rect: Rect, t: &mut Track, mut look: Track
                 t.pan = Some(pan);
             }
             act.take(&r);
-            ui.add_sized([30.0, 18.0], egui::Label::new(egui::RichText::new(pan_text(pan)).monospace().small()));
+            ui.add_sized([30.0, TARGET], egui::Label::new(egui::RichText::new(pan_text(pan)).monospace().small()));
             let r = ui
                 .add(
                     egui::DragValue::new(&mut t.gain_db)
@@ -446,7 +585,7 @@ pub fn lane_header(ui: &mut egui::Ui, rect: Rect, t: &mut Track, mut look: Track
                         .fixed_decimals(1)
                         .suffix(" dB"),
                 )
-                .accessible_name(format!("{} gain", look.name(t)))
+                .accessible_name("Gain")
                 .help("process.gain");
             act.take(&r);
             fx_buttons(ui, t, &mut look, &mut act, 34.0);
@@ -464,10 +603,10 @@ const PAD_TOP: f32 = 4.0;
 /// A track strip's parts above its fader: pan knob, pan readout, FX row.
 const KNOB: f32 = 26.0;
 const PAN_TEXT_H: f32 = 12.0;
-const ROW_H: f32 = 20.0;
+const ROW_H: f32 = TARGET;
 /// A track strip's parts below its fader: level readout, M/S/Ø.
-const READOUT_H: f32 = 18.0;
-const MSP_H: f32 = 18.0;
+const READOUT_H: f32 = TARGET;
+const MSP_H: f32 = TARGET;
 
 /// The fixed parts of a track strip, top to bottom, without its fader.
 const TRACK_FIXED_H: f32 =
@@ -528,6 +667,14 @@ pub fn track_strip(
 ) -> StripAction {
     let mut act = StripAction::default();
     let (rect, _) = ui.allocate_exact_size(Vec2::new(STRIP_W, height.max(STRIP_MIN_H)), Sense::hover());
+    // A group named after the track, as the lane headers are.
+    let mut group = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(rect)
+            .accessibility_role(egui::accesskit::Role::Group)
+            .accessibility_label(format!("Strip {} {}", t.channel_text(), look.name(t))),
+    );
+    let ui = &mut group;
     ui.painter_at(rect).rect_filled(rect, 3.0, desk().gray(if look.selected { PANEL + 16 } else { PANEL }));
     if let Some((g, _)) = &look.group {
         ui.painter_at(rect).rect_filled(
@@ -570,7 +717,11 @@ pub fn track_strip(
     ui_top.spacing_mut().item_spacing = Vec2::new(GAP, GAP);
     let mut pan = t.pan.unwrap_or_else(|| t.default_pan(look.total));
     let balance = t.is_stereo() && !t.mono;
-    let r = pan_knob(ui_top, &mut pan, KNOB).help(if balance { "process.balance" } else { "process.pan" });
+    let r = pan_knob(ui_top, &mut pan, KNOB, if balance { "Balance" } else { "Pan" }).help(if balance {
+        "process.balance"
+    } else {
+        "process.pan"
+    });
     if r.changed() {
         t.pan = Some(pan);
     }
@@ -581,13 +732,13 @@ pub fn track_strip(
     );
     ui_top.horizontal(|ui| {
         ui.add_space(1.0);
-        fx_buttons(ui, t, &mut look, &mut act, inner.width() - 26.0);
+        fx_buttons(ui, t, &mut look, &mut act, inner.width() - TARGET - 2.0 * GAP);
     });
     let fh = ui_top.available_height().max(crate::editor::meter::TrackMeter::MIN_H);
     ui_top.horizontal(|ui| {
-        let r = fader(ui, &mut t.gain_db, Vec2::new(30.0, fh)).help("mixer.fader");
+        let r = fader(ui, &mut t.gain_db, Vec2::new(30.0, fh), "Fader").help("mixer.fader");
         act.take(&r);
-        meter.show(ui, fh);
+        meter.show(ui, fh, "Level");
     });
 
     // Level readout and M/S/Ø, fixed just above the name plate.
@@ -604,12 +755,12 @@ pub fn track_strip(
                 .speed(0.1)
                 .custom_formatter(|v, _| db_text(v)),
         )
-        .accessible_name(format!("{} gain", look.name(t)))
+        .accessible_name("Gain")
         .help("process.gain");
     act.take(&r);
     ui_foot.horizontal(|ui| {
         ui.add_space(2.0);
-        msp_buttons(ui, t, &mut act, Vec2::new(20.0, MSP_H));
+        msp_buttons(ui, t, &mut act, Vec2::new(TARGET, MSP_H));
     });
     act
 }
@@ -634,6 +785,13 @@ pub fn master_strip(
 ) -> StripAction {
     let mut act = StripAction::default();
     let (rect, _) = ui.allocate_exact_size(Vec2::new(MASTER_W, height.max(STRIP_MIN_H)), Sense::hover());
+    let mut group = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(rect)
+            .accessibility_role(egui::accesskit::Role::Group)
+            .accessibility_label("Master strip"),
+    );
+    let ui = &mut group;
     ui.painter_at(rect).rect_filled(rect, 3.0, desk().gray(44));
     name_plate(ui, rect, "MASTER", desk().gray(70), desk().gray(230));
     let inner = Rect::from_min_max(
@@ -657,7 +815,7 @@ pub fn master_strip(
     });
     ui.horizontal(|ui| {
         ui.add_space(4.0);
-        let r = power_toggle(ui, m.fx_on, Vec2::new(20.0, 20.0)).help("mixer.fx_power");
+        let r = power_toggle(ui, m.fx_on, Vec2::splat(TARGET)).help("mixer.fx_power");
         act.take(&r);
         let r = ui
             .add_sized(
@@ -673,7 +831,7 @@ pub fn master_strip(
     });
     let fh = (ui.available_height() - 4.0).max(crate::editor::meter::Meter::VERTICAL_MIN_H);
     ui.horizontal(|ui| {
-        let r = fader(ui, m.gain_db, Vec2::new(30.0, fh)).help("mixer.master_gain");
+        let r = fader(ui, m.gain_db, Vec2::new(30.0, fh), "Master fader").help("mixer.master_gain");
         act.take(&r);
         meter.show_vertical(ui, fh);
     });

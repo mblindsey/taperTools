@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Screen readers in the Editor, and 24-pixel mixer controls
+- The waveform reads as the playhead (time, track and title), and with
+  the keyboard focus on it (Tab) the Editor's keys work; a screen reader's
+  increase and decrease go from split to split. The overview strip reads
+  the stretch in view.
+- Faders and pan knobs read their value and move with the arrow keys
+  (Shift for fine steps, Home for 0 dB or centre); meters read their
+  peaks and clip lights. Each lane header and strip is a group named
+  after its track, and the split list names each row's controls by track.
+- New log lines and a running job's progress (each tenth) are read out
+  from a status line in the bottom bar.
+- The mixer strips' and track headers' buttons, knobs and level boxes are
+  24 pixels, like the rest of the app (strips are a little wider, the
+  track headers start a little wider).
+
 ### High contrast theme
 - New **Theme › High contrast**: white text and yellow highlights on
   black, every text colour at 7:1 or more (WCAG 2.2 AAA), 2-pixel edges on

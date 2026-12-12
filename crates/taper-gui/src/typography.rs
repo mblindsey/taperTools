@@ -79,15 +79,13 @@ fn sizes(style: &mut egui::Style) {
     style.spacing.interact_size.y = TARGET;
 }
 
-/// egui's own smaller sizes, for the mixer strips and the Editor's track
+/// egui's own smaller text, for the mixer strips and the Editor's track
 /// headers: hand-laid-out controls, packed like a mixing desk's, whose
-/// geometry is fixed in pixels (see `mixer.rs`). Everything else in the
-/// app uses the sizes above.
+/// geometry is fixed in pixels (see `mixer.rs`). Their buttons, knobs and
+/// boxes are still at least [`TARGET`] tall. Everything else in the app
+/// uses the sizes above.
 pub fn compact(ui: &mut egui::Ui) {
-    let style = ui.style_mut();
-    let plain = egui::Style::default();
-    style.text_styles = plain.text_styles;
-    style.spacing.interact_size.y = plain.spacing.interact_size.y;
+    ui.style_mut().text_styles = egui::Style::default().text_styles;
 }
 
 /// The tab's main button: filled with the highlight colour, in bold, and

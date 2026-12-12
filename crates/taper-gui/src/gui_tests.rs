@@ -3729,3 +3729,75 @@ fn video_overview_frames() {
 
     std::fs::write(out.join("shots.txt"), v.list).unwrap();
 }
+
+/// The Editor's drawn controls can be read and used without a mouse: the
+/// waveform reads as the playhead and takes the Editor's keys once Tab
+/// reaches it; faders and pan knobs read their value and move with the
+/// arrow keys; meters read their peaks; each strip is a group named after
+/// its track; and new log lines are read out from the status line.
+#[test]
+fn screen_readers_can_read_and_move_the_editor() {
+    use egui::accesskit::Role;
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("show.wav");
+    songs_wav(&f, 2, &[6, 6]);
+    let mut h = app();
+    open_in_editor(&mut h, &f);
+    h.state_mut().process.labels = vec!["Stage".into()];
+    h.run();
+
+    let wave = h.get_by_role_and_label(Role::Slider, "Waveform");
+    assert_eq!(wave.value().as_deref(), Some("playhead at 0:00.00 of 0:12.00, in track 01 of 1"));
+    wave.focus();
+    h.run();
+    // The Editor's keys work with the focus on the waveform: one CD frame on.
+    h.key_press(egui::Key::ArrowRight);
+    h.run();
+    let at = h.state().editor.playhead();
+    assert!(at > 0, "the arrow key moved the playhead");
+    assert!(h.get_by_label("Waveform").value().unwrap().starts_with("playhead at 0:00.01"));
+
+    // A fader: arrows move it a dB at a time, and don't move the playhead.
+    let fader = h.get_by_role_and_label(Role::Slider, "Fader");
+    assert_eq!(fader.value().as_deref(), Some("+0.0 dB"));
+    fader.focus();
+    h.run();
+    h.key_press(egui::Key::ArrowUp);
+    h.key_press(egui::Key::ArrowUp);
+    h.run();
+    assert_eq!(h.state().process.tracks[0].gain_db, 2.0);
+    assert_eq!(h.get_by_label("Fader").value().as_deref(), Some("+2.0 dB"));
+    assert_eq!(h.state().editor.playhead(), at);
+    h.key_press(egui::Key::Home);
+    h.run();
+    assert_eq!(h.state().process.tracks[0].gain_db, 0.0);
+
+    // A stereo track's knob is its balance, in steps of 5%.
+    let knobs: Vec<_> = h.query_all_by_label("Balance").collect();
+    assert_eq!(knobs.len(), 2, "the lane header's and the strip's");
+    knobs[1].focus();
+    h.run();
+    h.key_press(egui::Key::ArrowLeft);
+    h.run();
+    assert_eq!(h.state().process.tracks[0].pan, Some(-0.05));
+    assert_eq!(h.query_all_by_label("Balance").nth(1).unwrap().value().as_deref(), Some("left 5"));
+
+    // Meters, and the strips as groups named after their tracks.
+    assert_eq!(h.get_by_role_and_label(Role::Meter, "Level").value().as_deref(), Some("silent"));
+    assert_eq!(
+        h.get_by_role_and_label(Role::Meter, "Master level").value().as_deref(),
+        Some("highest peak left silent, right silent, no clips")
+    );
+    h.get_by_role_and_label(Role::Group, "Strip 1+2 Stage");
+    h.get_by_role_and_label(Role::Group, "Track 1+2 Stage");
+    h.get_by_role_and_label(Role::Group, "Master strip");
+
+    // The split list names each row's controls by its track.
+    h.get_by_label("Track 01, starts at 0:00.00, 0:12.00 long");
+    h.get_by_label("Track 01 name");
+
+    // New log lines are read out.
+    h.state_mut().log.push("FAILED  01.flac: disk full".into());
+    h.run();
+    h.get_by_role_and_label(Role::Status, "FAILED  01.flac: disk full");
+}
