@@ -61,7 +61,7 @@ enum Cmd {
         files: Vec<PathBuf>,
     },
     /// Convert audio files between WAV, AIFF, Wave64, CAF, AU, FLAC, WavPack, APE, SHN, TTA and ALAC, or to MP3, Ogg
-    /// Vorbis and Opus for listening copies
+    /// Vorbis, Opus and (on Mac and Windows) AAC for listening copies
     Convert(ConvertArgs),
     /// Encode to FLAC (same as `convert -f flac`)
     Encode(ConvertArgs),
@@ -551,7 +551,8 @@ struct RenderArgs {
     /// Output folder, used as named (default: the project's, or a folder named by --folder next to the recording)
     #[arg(short = 'd', long)]
     dir: Option<PathBuf>,
-    /// Output format: flac, wav, aiff, wv, ape, shn, tta, alac, or (for listening copies) mp3, ogg, opus
+    /// Output format: flac, wav, aiff, wv, ape, shn, tta, alac, or (for listening copies) mp3, ogg, opus, aac (Mac
+    /// and Windows)
     #[arg(short = 'f', long)]
     format: Option<OutputFormat>,
     /// Sample format: 16, 24, 32 or 32f (default: as recorded)
@@ -682,7 +683,8 @@ struct OutArgs {
     /// Output folder (default: next to each input)
     #[arg(short = 'd', long)]
     dir: Option<PathBuf>,
-    /// Output format: wav, aiff, w64, caf, au, flac, wv, ape, shn, tta, alac, or (for listening copies) mp3, ogg, opus
+    /// Output format: wav, aiff, w64, caf, au, flac, wv, ape, shn, tta, alac, or (for listening copies) mp3, ogg,
+    /// opus, aac (Mac and Windows, through the system's encoder)
     #[arg(short = 'f', long)]
     format: Option<OutputFormat>,
     /// FLAC compression level, 0 (fast) to 8 (small)
@@ -716,6 +718,10 @@ struct OutArgs {
     /// Opus bitrate in kbps
     #[arg(long, default_value_t = 160, value_parser = clap::value_parser!(u32).range(6..=510))]
     opus_kbps: u32,
+    /// AAC bitrate in kbps: 96, 128, 160, 192 or (Mac only) 256; other
+    /// values go down to the nearest of those
+    #[arg(long, default_value_t = taper_core::aac::DEFAULT_KBPS, value_parser = clap::value_parser!(u32).range(96..=320))]
+    aac_kbps: u32,
     /// Replace files that already exist
     #[arg(long)]
     force: bool,
@@ -755,6 +761,7 @@ impl OutArgs {
                     mp3: self.mp3,
                     vorbis_quality: self.vorbis_quality.clamp(-1.0, 10.0),
                     opus_kbps: self.opus_kbps,
+                    aac_kbps: self.aac_kbps,
                 },
             },
             overwrite: self.force,
@@ -3113,7 +3120,7 @@ fn render_project(a: &RenderArgs) -> Result<taper_core::project::Project> {
         unused.push("--dither");
     }
     if !format.has_rate_choice() && a.rate.is_some() {
-        unused.push("-r (Opus always runs at 48 kHz)");
+        unused.push("-r (Opus always runs at 48 kHz, AAC at 44.1 or 48 kHz)");
     }
     if format != OutputFormat::Flac && a.flac_level.is_some() {
         unused.push("-l");

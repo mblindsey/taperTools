@@ -568,9 +568,10 @@ doc = "editor.md#splitting"
 
 [convert.format]
 tip = """The kind of file to make. FLAC is the standard for trading: lossless (sounds identical to the original)
-and about half the size of WAV. W64, CAF and AU are uncompressed, for software that asks for them. MP3, Ogg
-and Opus are much smaller but lossy, for listening copies only. Greyed-out formats are ones the files can't
-become: lossy files never become lossless (except a WAV to listen to), and DSD only becomes lossless."""
+and about half the size of WAV. W64, CAF and AU are uncompressed, for software that asks for them. MP3, AAC,
+Ogg and Opus are much smaller but lossy, for listening copies only. Greyed-out formats are ones the files
+can't become: lossy files never become lossless (except a WAV to listen to), DSD only becomes lossless, and
+AAC is made only on Mac and Windows. Point at one to see why."""
 doc = "convert.md#output-format"
 
 [convert.dsd_rate]
@@ -596,6 +597,10 @@ doc = "convert.md#vorbis-quality"
 [convert.opus]
 tip = "Opus bit rate in kilobits per second. 128 to 160 kbps is very good for music; Opus sounds good at lower rates than MP3."
 doc = "convert.md#opus-bit-rate"
+
+[convert.aac]
+tip = "AAC bit rate. 192 kbps is very good for music; 256 kbps (Mac only) is what Apple sells music at. AAC is made by the system's own encoder, so it's offered on Mac and Windows only."
+doc = "convert.md#aac-bit-rate"
 
 [convert.ffp]
 tip = """Also write an .ffp file per folder: a FLAC fingerprint that lets anyone check the audio is unchanged,
@@ -959,7 +964,8 @@ doc = "render.md#pick-tracks"
 
 [render.format]
 tip = """The kind of file to make. FLAC is the standard for trading: lossless (sounds identical to the original)
-and about half the size of WAV. MP3, Ogg and Opus are much smaller but lossy, for listening copies only."""
+and about half the size of WAV. MP3, AAC, Ogg and Opus are much smaller but lossy, for listening copies only.
+AAC is made by the computer's own encoder, so it's greyed out except on Mac and Windows."""
 doc = "render.md#format"
 
 [render.bits]
