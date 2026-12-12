@@ -21,7 +21,9 @@
 //!
 //! Light and Dark meet WCAG 2.2 AA ([`standard`]: text and hints at 4.5:1,
 //! control edges and the keyboard focus ring at 3:1; [`focus_ring`] draws
-//! the ring). The retro themes are for fun and aren't held to it.
+//! the ring). High contrast ([`high_contrast`]) goes further: every text
+//! colour at 7:1 (AAA), 2-pixel control edges and a 3-pixel focus ring.
+//! The retro themes are for fun and aren't held to either.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -41,6 +43,8 @@ pub enum Choice {
     System,
     Light,
     Dark,
+    /// White and yellow on black, with heavy edges (WCAG AAA text contrast).
+    HighContrast,
     // Retro themes: original looks after an era of gear or screens.
     /// A late-70s silver cassette deck.
     SilverDeck,
@@ -56,7 +60,7 @@ pub enum Choice {
 
 impl Choice {
     /// The standard themes, then the retro ones (the menu's two groups).
-    pub const STANDARD: [Choice; 3] = [Choice::System, Choice::Light, Choice::Dark];
+    pub const STANDARD: [Choice; 4] = [Choice::System, Choice::Light, Choice::Dark, Choice::HighContrast];
     pub const RETRO: [Choice; 5] =
         [Choice::SilverDeck, Choice::StudioConsole, Choice::DeckLcd, Choice::MediaPlayer, Choice::Phosphor];
 
@@ -65,6 +69,7 @@ impl Choice {
             Choice::System => "Match system",
             Choice::Light => "Light",
             Choice::Dark => "Dark",
+            Choice::HighContrast => "High contrast",
             Choice::SilverDeck => "Brushed Silver Deck",
             Choice::StudioConsole => "Studio Console",
             Choice::DeckLcd => "Digital Deck LCD",
@@ -85,7 +90,7 @@ struct Saved {
 pub struct Appearance {
     pub choice: Choice,
     /// `None` in tests and when there's no settings folder.
-    path: Option<PathBuf>,
+    pub(crate) path: Option<PathBuf>,
     /// The desktop's light/dark preference where eframe can't see it
     /// (Linux), from [`watch_system`]: see [`NONE`], [`LIGHT`], [`DARK`].
     system: Option<Arc<AtomicU8>>,
@@ -138,7 +143,7 @@ impl Appearance {
         }
         match self.choice {
             Choice::Light => ThemePreference::Light,
-            Choice::Dark => ThemePreference::Dark,
+            Choice::Dark | Choice::HighContrast => ThemePreference::Dark,
             _ => match self.system.as_ref().map(|s| s.load(Ordering::Relaxed)) {
                 Some(LIGHT) => ThemePreference::Light,
                 Some(DARK) => ThemePreference::Dark,
@@ -160,6 +165,10 @@ impl Appearance {
                     let base = if r.look.dark { Theme::Dark } else { Theme::Light };
                     ctx.set_visuals_of(base, r.look.visuals());
                 }
+                None if self.choice == Choice::HighContrast => {
+                    ctx.set_visuals_of(Theme::Dark, high_contrast());
+                    ctx.set_visuals_of(Theme::Light, high_contrast());
+                }
                 None => {
                     ctx.set_visuals_of(Theme::Dark, standard(true));
                     ctx.set_visuals_of(Theme::Light, standard(false));
@@ -169,6 +178,7 @@ impl Appearance {
             self.applied = Some(now);
         }
         DESK.with(|d| d.set(retro(self.choice).map_or(STANDARD_DESK, |r| r.desk)));
+        HIGH.with(|h| h.set(self.choice == Choice::HighContrast));
     }
 
     /// The Theme button: a menu of System, Light and Dark.
@@ -228,10 +238,79 @@ pub fn standard(dark: bool) -> egui::Visuals {
     v
 }
 
+/// The High contrast look: white text and yellow highlights on black, for
+/// people who need more than AA (WCAG 2.2 level AAA for text, 1.4.6
+/// Contrast (Enhanced)):
+/// - every text colour (text, hints, links, warnings, errors, selected
+///   text) at 7:1 or more against what's behind it;
+/// - 2-pixel edges on every button, tick box and text box, in light grey;
+/// - a 3-pixel focus ring in yellow ([`focus_ring`]);
+/// - the selection (the tab you're on, the main buttons) black on yellow.
+///
+/// `high_contrast_meets_aaa` in the tests measures every pair.
+pub fn high_contrast() -> egui::Visuals {
+    let mut v = egui::Visuals::dark();
+    let (black, white, field, edge) = (Color32::BLACK, Color32::WHITE, Color32::from_gray(18), Color32::from_gray(200));
+    let yellow = Color32::from_rgb(255, 230, 0);
+    v.panel_fill = black;
+    v.window_fill = black;
+    v.extreme_bg_color = field;
+    v.text_edit_bg_color = Some(field);
+    v.faint_bg_color = Color32::from_gray(24);
+    v.code.bg_color = Color32::from_gray(24);
+    v.override_text_color = None;
+    v.weak_text_color = Some(Color32::from_gray(215));
+    v.hyperlink_color = Color32::from_rgb(120, 210, 255);
+    v.warn_fg_color = Color32::from_rgb(255, 200, 60);
+    v.error_fg_color = Color32::from_rgb(255, 130, 130);
+    v.selection.bg_fill = yellow;
+    v.selection.stroke = Stroke::new(2.0, black);
+    v.window_stroke = Stroke::new(2.0, white);
+    let w = &mut v.widgets;
+    w.noninteractive.bg_fill = black;
+    w.noninteractive.weak_bg_fill = black;
+    w.noninteractive.fg_stroke = Stroke::new(1.0, white);
+    w.noninteractive.bg_stroke = Stroke::new(1.0, edge);
+    for (wv, fill) in [
+        (&mut w.inactive, Color32::from_gray(20)),
+        (&mut w.hovered, Color32::from_gray(50)),
+        (&mut w.active, Color32::from_gray(70)),
+        (&mut w.open, Color32::from_gray(50)),
+    ] {
+        wv.bg_fill = fill;
+        wv.weak_bg_fill = fill;
+        wv.fg_stroke = Stroke::new(1.5, white);
+        wv.expansion = 0.0;
+    }
+    w.inactive.bg_stroke = Stroke::new(2.0, edge);
+    w.hovered.bg_stroke = Stroke::new(2.0, yellow);
+    w.active.bg_stroke = Stroke::new(3.0, yellow);
+    w.open.bg_stroke = Stroke::new(2.0, yellow);
+    v
+}
+
+thread_local! {
+    /// High contrast is in use (for the focus ring's width), set by
+    /// [`Appearance::apply`].
+    static HIGH: Cell<bool> = const { Cell::new(false) };
+}
+
 /// The colour of the keyboard focus ring: the selection's text colour,
 /// which stands out against the panels in either standard theme.
 fn focus_color(v: &egui::Visuals) -> Color32 {
+    if HIGH.with(Cell::get) {
+        return v.selection.bg_fill;
+    }
     v.override_text_color.unwrap_or(v.selection.stroke.color)
+}
+
+/// The focus ring's width: 2 pixels, 3 in High contrast.
+fn focus_width() -> f32 {
+    if HIGH.with(Cell::get) {
+        3.0
+    } else {
+        2.0
+    }
 }
 
 /// Draws a 2-pixel ring around the control that has the keyboard focus,
@@ -250,7 +329,7 @@ pub fn focus_ring(ctx: &egui::Context) {
     painter.with_clip_rect(r.interact_rect.expand(4.0)).rect_stroke(
         r.rect.expand(2.0),
         CornerRadius::same(6),
-        Stroke::new(2.0, color),
+        Stroke::new(focus_width(), color),
         egui::StrokeKind::Outside,
     );
 }
@@ -434,7 +513,7 @@ pub struct Retro {
 
 pub fn retro(c: Choice) -> Option<Retro> {
     Some(match c {
-        Choice::System | Choice::Light | Choice::Dark => return None,
+        Choice::System | Choice::Light | Choice::Dark | Choice::HighContrast => return None,
         // Light aluminium panels, black legends, amber meter needles.
         Choice::SilverDeck => Retro {
             look: Look {
@@ -615,6 +694,9 @@ pub fn retro(c: Choice) -> Option<Retro> {
 
 /// A warning's text colour (orange), readable on the window's background.
 pub fn warn(ui: &egui::Ui) -> Color32 {
+    if HIGH.with(Cell::get) {
+        return ui.visuals().warn_fg_color;
+    }
     warn_for(ui.visuals().dark_mode)
 }
 
@@ -628,7 +710,9 @@ fn warn_for(dark: bool) -> Color32 {
 
 /// A pass's text colour (green), readable on the window's background.
 pub fn ok(ui: &egui::Ui) -> Color32 {
-    if ui.visuals().dark_mode {
+    if HIGH.with(Cell::get) {
+        HIGH_OK
+    } else if ui.visuals().dark_mode {
         Color32::from_rgb(110, 200, 110)
     } else {
         Color32::from_rgb(20, 130, 40)
@@ -637,8 +721,14 @@ pub fn ok(ui: &egui::Ui) -> Color32 {
 
 /// An error's text colour (red), readable on the window's background.
 pub fn error(ui: &egui::Ui) -> Color32 {
+    if HIGH.with(Cell::get) {
+        return ui.visuals().error_fg_color;
+    }
     error_for(ui.visuals().dark_mode)
 }
+
+/// A pass's colour in High contrast.
+const HIGH_OK: Color32 = Color32::from_rgb(120, 235, 120);
 
 fn error_for(dark: bool) -> Color32 {
     if dark {
@@ -853,6 +943,43 @@ mod tests {
             // Hints stay quieter than text, so the two still read apart.
             assert!(contrast(v.text_color(), panel) > contrast(v.weak_text_color(), panel) + 1.0);
         }
+    }
+
+    /// High contrast meets WCAG 2.2 AAA for text: every text colour at 7:1
+    /// on every background it's drawn on; heavy edges and focus ring.
+    #[test]
+    fn high_contrast_meets_aaa() {
+        let v = high_contrast();
+        let panel = v.panel_fill;
+        let backs = [panel, over(v.faint_bg_color, panel), v.text_edit_bg_color(), v.window_fill];
+        let texts = [
+            ("text", v.text_color()),
+            ("hint", v.weak_text_color()),
+            ("link", v.hyperlink_color),
+            ("warn_fg", v.warn_fg_color),
+            ("error_fg", v.error_fg_color),
+            ("ok", HIGH_OK),
+        ];
+        for (name, fg) in texts {
+            for bg in backs {
+                let c = contrast(over(fg, bg), bg);
+                assert!(c >= 7.0, "{name} {fg:?} on {bg:?} is {c:.2}:1");
+            }
+        }
+        for w in [&v.widgets.inactive, &v.widgets.hovered, &v.widgets.active] {
+            let c = contrast(w.fg_stroke.color, w.weak_bg_fill);
+            assert!(c >= 7.0, "button text is {c:.2}:1");
+        }
+        let c = contrast(v.selection.stroke.color, v.selection.bg_fill);
+        assert!(c >= 7.0, "selected text is {c:.2}:1");
+        let c = contrast(v.widgets.inactive.bg_stroke.color, panel);
+        assert!(c >= 7.0, "control edge is {c:.2}:1");
+        assert!(v.widgets.inactive.bg_stroke.width >= 2.0);
+        HIGH.with(|h| h.set(true));
+        let c = contrast(focus_color(&v), panel);
+        assert!(c >= 7.0, "focus ring is {c:.2}:1");
+        assert_eq!(focus_width(), 3.0);
+        HIGH.with(|h| h.set(false));
     }
 
     #[test]

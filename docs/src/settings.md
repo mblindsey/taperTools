@@ -13,7 +13,7 @@ change is kept at once, in `settings.toml` in TaperTools' settings folder.
 - **Text size** makes all of TaperTools' text and controls larger, from
   100% to 200% (see [below](#text-size)).
 - **Theme** is the same choice as the **Theme** menu: Match system, Light,
-  Dark, or one of the retro themes.
+  Dark, High contrast, or one of the retro themes.
 - **Reduce motion** turns off the short slide and fade when menus,
   sections and windows open and close.
 - **Ask before rendering when the check finds something** shows the

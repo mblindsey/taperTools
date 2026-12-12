@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### High contrast theme
+- New **Theme › High contrast**: white text and yellow highlights on
+  black, every text colour at 7:1 or more (WCAG 2.2 AAA), 2-pixel edges on
+  every control and a 3-pixel yellow focus ring. A test measures every
+  colour pair. Also in Settings › App.
+- New picture and section on the guide's Accessibility page.
+
 ### Pre-render check
 - Pressing **Render** first looks the show over and writes what it finds
   to the log as plain-text **ERROR:** (red), **WARNING:** (amber) and
