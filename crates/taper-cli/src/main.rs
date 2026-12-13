@@ -482,6 +482,7 @@ taper render ZOOM0001.WAV ZOOM0001_002.WAV --at 4:12 9:30.500 --titles songs.txt
 taper render SD_0001.wav --channels 7,8 --cue show.cue -b 16 --dither shaped\n  \
 taper render show.wav --at 4:12 9:30.500 --start 0:21.400 --end 118:02\n  \
 taper render show.ttproj --tracks 3,7 --force\n  \
+taper render show.ttproj --cover stage.heic --photos ticket.jpg rig.jpg\n  \
 taper render show.ttproj --dry-run")]
 struct RenderArgs {
     /// A project file (.ttproj) saved by the app, or the recording's audio files in play order
@@ -548,6 +549,22 @@ struct RenderArgs {
     /// Taper profile to fill in source, lineage and taper (default: the project's, or your default)
     #[arg(short = 'P', long)]
     profile: Option<String>,
+    /// The show's cover photo (JPEG, HEIC, PNG or GIF): album art in every track, and written into the
+    /// folder as <name>_cover.jpg, the picture archive.org shows next to its player
+    #[arg(long)]
+    cover: Option<PathBuf>,
+    /// More photos from the show, written into the folder as <name>_photo01.jpg and on
+    #[arg(long, num_args = 1..)]
+    photos: Vec<PathBuf>,
+    /// Don't write the cover and photos into the folder (the cover is still the tracks' album art)
+    #[arg(long)]
+    no_photos: bool,
+    /// Keep photos full size (default: larger ones are shrunk to 1000 pixels, as the Live Music Archive asks)
+    #[arg(long)]
+    photos_full_size: bool,
+    /// Keep where each photo was taken (its GPS position; default: removed)
+    #[arg(long)]
+    photos_keep_location: bool,
     /// Output folder, used as named (default: the project's, or a folder named by --folder next to the recording)
     #[arg(short = 'd', long)]
     dir: Option<PathBuf>,
@@ -3054,6 +3071,15 @@ fn render_project(a: &RenderArgs) -> Result<taper_core::project::Project> {
             *field = v.clone();
         }
     }
+    if let Some(c) = &a.cover {
+        show.cover = Some(std::path::absolute(c).unwrap_or_else(|_| c.clone()));
+    }
+    for ph in &a.photos {
+        let ph = std::path::absolute(ph).unwrap_or_else(|_| ph.clone());
+        if show.cover.as_ref() != Some(&ph) && !show.photos.contains(&ph) {
+            show.photos.push(ph);
+        }
+    }
     if show.abbr.trim().is_empty() && !show.artist.trim().is_empty() {
         // Your own list first; the core falls back to the built-in list
         // and the band's initials.
@@ -3104,6 +3130,9 @@ fn render_project(a: &RenderArgs) -> Result<taper_core::project::Project> {
     r.info &= !a.no_info;
     r.tags &= !a.no_tags;
     r.save_project &= !a.no_project;
+    r.photos &= !a.no_photos;
+    r.photos_full_size |= a.photos_full_size;
+    r.photos_keep_location |= a.photos_keep_location;
     r.overwrite |= a.force;
     if let Some(name) = &a.profile {
         p.profile = Some(name.clone());
@@ -3214,6 +3243,22 @@ fn render_cmd(a: RenderArgs) -> Result<bool> {
             }
         }
         println!("also:      {}", if also.is_empty() { "nothing".to_string() } else { also.join(", ") });
+        if r.photos && a.tracks.is_none() {
+            let stem = p.side_stem(&folder);
+            for (from, dest) in
+                taper_core::upload::photos::show_photo_plan(&folder, &stem, p.show.cover.as_deref(), &p.show.photos)
+            {
+                match dest {
+                    Ok(d) => println!(
+                        "photo:     {} from {}{}",
+                        d.file_name().unwrap_or_default().to_string_lossy(),
+                        from.display(),
+                        if d.exists() && !r.overwrite { "  (already there: --force replaces it)" } else { "" }
+                    ),
+                    Err(e) => println!("photo:     {}: {e}", from.display()),
+                }
+            }
+        }
         if let Some(pr) = &profile {
             println!("profile:   {}", pr.name);
         }

@@ -265,6 +265,106 @@ pub fn add(
     Ok(out)
 }
 
+/// A HEIC / HEIF photo at `path`, decoded and upright (for the case
+/// inserts, which print the cover).
+pub(crate) fn read_heif(path: &Path) -> Result<DynamicImage> {
+    let data = crate::util::read_capped(path, MAX_READ)?;
+    decode_heif(&data).map(|(img, _, _)| img).map_err(|e| Error::format(path, format!("can't read this photo: {e}")))
+}
+
+/// The extension a photo gets once [`prepare`]d: HEIC becomes `jpg`.
+pub fn prepared_ext(path: &Path) -> Result<&'static str> {
+    match Kind::of_file(path)? {
+        Kind::Jpeg | Kind::Heif => Ok("jpg"),
+        Kind::Png => Ok("png"),
+        Kind::Gif => Ok("gif"),
+        Kind::Other => Err(Error::format(path, "not a JPEG, PNG, GIF or HEIC photo")),
+    }
+}
+
+/// Where Render puts the show's photos in `folder`, named after `base`
+/// (the info file's name, `wgb2026-12-09`; see [`safe_base`]): `cover`
+/// as `<base>_cover.jpg`, `others` as `<base>_photo01.jpg` and on, in
+/// order. Each entry is the photo, then where it goes or why it can't
+/// (a missing file, or not a picture).
+pub fn show_photo_plan(
+    folder: &Path,
+    base: &str,
+    cover: Option<&Path>,
+    others: &[PathBuf],
+) -> Vec<(PathBuf, std::result::Result<PathBuf, String>)> {
+    let base = safe_base(base);
+    let mut out = Vec::new();
+    let mut number = 0;
+    let all = cover.map(|c| (c, true)).into_iter().chain(others.iter().map(|p| (p.as_path(), false)));
+    for (p, is_cover) in all {
+        let stem = if is_cover {
+            format!("{base}_cover")
+        } else {
+            number += 1;
+            format!("{base}_photo{number:02}")
+        };
+        let dest = prepared_ext(p).map(|ext| folder.join(format!("{stem}.{ext}"))).map_err(|e| e.to_string());
+        out.push((p.to_path_buf(), dest));
+    }
+    out
+}
+
+/// Write the photos [`show_photo_plan`] placed (those it could), each
+/// [`prepare`]d with `options`, replacing a file already there only when
+/// `replace`. Returns what was written and, for each photo that wasn't,
+/// the photo and why.
+pub fn write_show_photos(
+    plan: &[(PathBuf, std::result::Result<PathBuf, String>)],
+    options: Options,
+    replace: bool,
+) -> (Vec<Added>, Vec<(PathBuf, String)>) {
+    let mut done = Vec::new();
+    let mut failed = Vec::new();
+    for (from, dest) in plan {
+        let dest = match dest {
+            Ok(d) => d,
+            Err(e) => {
+                failed.push((from.clone(), e.clone()));
+                continue;
+            }
+        };
+        let photo = match prepare(from, options) {
+            Ok(p) => p,
+            Err(e) => {
+                failed.push((from.clone(), e.to_string()));
+                continue;
+            }
+        };
+        match crate::util::write_file_new_or_replacing(dest, replace, &photo.data) {
+            Ok(()) => done.push(Added {
+                from: from.clone(),
+                name: dest.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+                width: photo.width,
+                height: photo.height,
+                bytes: photo.data.len() as u64,
+                location_removed: photo.location_removed,
+                location_kept: photo.location_kept,
+            }),
+            Err(e) => failed.push((from.clone(), e.to_string())),
+        }
+    }
+    (done, failed)
+}
+
+/// The cover made ready to embed as album art in every track: shrunk to
+/// [`MAX_SIDE`] pixels if larger (every track carries its own copy) and
+/// without where it was taken. HEIC photos become JPEG.
+pub fn album_art(path: &Path) -> Result<crate::tags::Cover> {
+    let p = prepare(path, Options { remove_location: true, shrink: true })?;
+    let mime = match p.ext {
+        "png" => "image/png",
+        "gif" => "image/gif",
+        _ => "image/jpeg",
+    };
+    Ok(crate::tags::Cover { mime: mime.into(), data: p.data })
+}
+
 /// A photo ready to write.
 #[derive(Debug)]
 pub struct Prepared {

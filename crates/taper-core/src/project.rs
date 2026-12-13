@@ -379,7 +379,14 @@ pub struct Show {
     pub transfer: String,
     /// Info file notes (one per line); also the tags' comment.
     pub notes: String,
+    /// The cover: the show photo used as every track's album art, on the
+    /// case insert and, written into the show folder as `<name>_cover.jpg`,
+    /// next to archive.org's player.
     pub cover: Option<PathBuf>,
+    /// The show's other photos (stage, band, ticket, rig), which Render
+    /// writes into the show folder as `<name>_photo01.jpg` and on.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub photos: Vec<PathBuf>,
     /// A setlist page to read instead of looking the show up.
     pub setlist_url: String,
     /// The songs, one per line (" >" at the end for a segue).
@@ -744,6 +751,14 @@ pub struct RenderSettings {
     /// Keep the recorder's metadata (BWF `bext`, iXML, markers, timecode)
     /// in WAV output too, as Broadcast WAV. FLAC always keeps it.
     pub bwf_wav: bool,
+    /// Write the show's cover and photos into the folder (see
+    /// [`crate::upload::photos::write_show_photos`]).
+    pub photos: bool,
+    /// Keep photos full size instead of shrinking large ones to
+    /// [`crate::upload::photos::MAX_SIDE`] pixels.
+    pub photos_full_size: bool,
+    /// Keep where each photo was taken (its GPS position).
+    pub photos_keep_location: bool,
 }
 
 impl Default for RenderSettings {
@@ -769,6 +784,9 @@ impl Default for RenderSettings {
             save_project: true,
             overwrite: false,
             bwf_wav: false,
+            photos: true,
+            photos_full_size: false,
+            photos_keep_location: false,
         }
     }
 }
@@ -1145,6 +1163,7 @@ impl Project {
         if let Some(c) = &mut self.show.cover {
             fix(c);
         }
+        self.show.photos.iter_mut().for_each(fix);
         moved
     }
 
@@ -1537,11 +1556,20 @@ pub fn render_tracks(
         folder.join(format!("{}.cue", ops::sanitize_file_name(&name)))
     });
     let info_path = p.render.info.then(|| side_path(&folder, &stem, "txt"));
+    // The show's cover and photos, on a whole-show render (a render of
+    // picked tracks leaves the folder's photos as they are).
+    let photo_plan = if p.render.photos && only.is_none() {
+        crate::upload::photos::show_photo_plan(&folder, &stem, p.show.cover.as_deref(), &p.show.photos)
+    } else {
+        Vec::new()
+    };
     if !spec.overwrite {
         // Every file this render writes, checked before anything is written,
         // so a folder's earlier tracks and side files are never replaced
         // without "Replace files already there".
-        let sides = checksums.iter().map(|&k| checksum_path(k)).chain(cue_path.clone()).chain(info_path.clone());
+        let photos = photo_plan.iter().filter_map(|(_, d)| d.as_ref().ok().cloned());
+        let sides =
+            checksums.iter().map(|&k| checksum_path(k)).chain(cue_path.clone()).chain(info_path.clone()).chain(photos);
         let tracks = dests.iter().enumerate().filter(|(i, _)| edit.writes(*i)).map(|(_, d)| d.clone());
         if let Some(d) = tracks.chain(sides).find(|d| d.exists()) {
             return Err(Error::msg(format!("{} already exists", d.display())));
@@ -1633,7 +1661,7 @@ pub fn render_tracks(
             base.ascii_only();
         }
         if let Some(c) = &p.show.cover {
-            match tags::Cover::from_file(c) {
+            match crate::upload::photos::album_art(c) {
                 Ok(c) => base.cover = Some(c),
                 Err(e) => failed(&mut note, format!("album art: {e}")),
             }
@@ -1743,6 +1771,25 @@ pub fn render_tracks(
         let mut show = p.show.clone();
         show.catch_up_generated(&info.render());
         write(side_path(&folder, &stem, "txt"), show.info_file_text(&info), "info file", &mut note);
+    }
+    if !photo_plan.is_empty() {
+        let options = crate::upload::photos::Options {
+            remove_location: !p.render.photos_keep_location,
+            shrink: !p.render.photos_full_size,
+        };
+        let (done, problems) = crate::upload::photos::write_show_photos(&photo_plan, options, spec.overwrite);
+        for a in done {
+            note(Note::Done(format!(
+                "wrote the photo {} ({} × {}, {} kB)",
+                folder.join(&a.name).display(),
+                a.width,
+                a.height,
+                a.bytes.div_ceil(1000)
+            )));
+        }
+        for (from, e) in problems {
+            failed(&mut note, format!("photo {}: {e}", from.display()));
+        }
     }
     if p.render.save_project {
         // Always brought up to date: it's how this render is done again.
@@ -2451,5 +2498,98 @@ mod tests {
         assert!(!names.iter().any(|n| n.ends_with("t01.flac") || n.ends_with("t02.flac")), "{names:?}");
         let ffp = std::fs::read_to_string(one.join("just-one.ffp")).unwrap();
         assert_eq!(ffp.lines().count(), 1, "{ffp}");
+    }
+
+    /// A gradient picture, as a JPEG or PNG file.
+    fn picture(path: &Path, w: u32, h: u32) {
+        let img = image::RgbImage::from_fn(w, h, |x, y| image::Rgb([(x * 255 / w) as u8, 120, (y * 255 / h) as u8]));
+        img.save(path).unwrap();
+    }
+
+    #[test]
+    fn render_writes_the_cover_and_photos_named_like_the_info_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = dir.path().join("show.wav");
+        wav(&a, 44100 * 4, 5);
+        let (cover, ticket, stage) =
+            (dir.path().join("IMG_0001.JPG"), dir.path().join("ticket.png"), dir.path().join("stage.jpeg"));
+        picture(&cover, 2000, 1500);
+        picture(&ticket, 300, 200);
+        picture(&stage, 1200, 1600);
+        let mut p = Project {
+            recording: Recording::joined(vec![a.clone()]),
+            splits: vec![Mark::at(0), Mark::at(44100 * 2)],
+            ..Default::default()
+        };
+        p.show.artist = "Wild Goose Band".into();
+        p.show.abbr = "wgb".into();
+        p.show.date = "2026-12-09".into();
+        p.show.cover = Some(cover.clone());
+        p.show.photos = vec![ticket.clone(), stage.clone()];
+        let mut notes = Vec::new();
+        let r = render(&p, None, |n| notes.push(n), |_, _, _| Ok(())).unwrap();
+        assert!(r.ok, "{notes:?}");
+        let folder = r.folder;
+        let size = |f: &str| {
+            let i = image::open(folder.join(f)).unwrap();
+            (i.width(), i.height())
+        };
+        // Named like the info file (no format suffix), the cover first by
+        // name, large ones shrunk to 1000 pixels and the PNG kept a PNG.
+        assert!(folder.join("wgb2026-12-09.txt").exists());
+        assert_eq!(size("wgb2026-12-09_cover.jpg"), (1000, 750));
+        assert_eq!(size("wgb2026-12-09_photo01.png"), (300, 200));
+        assert_eq!(size("wgb2026-12-09_photo02.jpg"), (750, 1000));
+        let mut names: Vec<String> = std::fs::read_dir(&folder)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        assert_eq!(
+            crate::upload::photos::player_picture(&names.iter().map(PathBuf::from).collect::<Vec<_>>()),
+            Some(&PathBuf::from("wgb2026-12-09_cover.jpg"))
+        );
+        // Every track's album art is the shrunk cover, the same bytes.
+        let art = tags::read(&folder.join("wgb2026-12-09t01.flac")).unwrap().cover.unwrap();
+        assert_eq!(art.mime, "image/jpeg");
+        assert_eq!(art.data, std::fs::read(folder.join("wgb2026-12-09_cover.jpg")).unwrap());
+        // The checksums cover the tracks only.
+        let ffp = std::fs::read_to_string(folder.join("wgb2026-12-09.ffp")).unwrap();
+        assert_eq!(ffp.lines().count(), 2, "{ffp}");
+
+        // Rendering again doesn't write over them without "Replace files
+        // already there"; a render of picked tracks leaves them alone.
+        p.show.photos.clear();
+        std::fs::remove_file(folder.join("wgb2026-12-09t01.flac")).unwrap();
+        std::fs::remove_file(folder.join("wgb2026-12-09t02.flac")).unwrap();
+        std::fs::remove_file(folder.join("wgb2026-12-09.ffp")).unwrap();
+        std::fs::remove_file(folder.join("wgb2026-12-09.txt")).unwrap();
+        let e = render(&p, None, |_| {}, |_, _, _| Ok(())).unwrap_err().to_string();
+        assert!(e.contains("wgb2026-12-09_cover.jpg already exists"), "{e}");
+        let r = render_tracks(&p, None, Some(&[0]), |_| {}, |_, _, _| Ok(())).unwrap();
+        assert!(r.ok);
+        // Off: none written, but the cover is still the album art.
+        let mut off = p.clone();
+        off.render.photos = false;
+        off.render.out_dir = Some(dir.path().join("no-photos"));
+        render(&off, None, |_| {}, |_, _, _| Ok(())).unwrap();
+        let out = dir.path().join("no-photos");
+        assert!(!std::fs::read_dir(&out).unwrap().any(|e| e.unwrap().path().extension().is_some_and(|x| x == "jpg")));
+        assert!(tags::read(&out.join("wgb2026-12-09t01.flac")).unwrap().cover.is_some());
+
+        // A photo that is gone fails the render's photos, not its tracks.
+        let mut gone = p.clone();
+        gone.show.photos = vec![dir.path().join("missing.jpg")];
+        gone.render.out_dir = Some(dir.path().join("gone"));
+        let mut notes = Vec::new();
+        let r = render(&gone, None, |n| notes.push(n), |_, _, _| Ok(())).unwrap();
+        assert!(!r.ok);
+        assert!(dir.path().join("gone/wgb2026-12-09t02.flac").exists());
+        assert!(dir.path().join("gone/gone_cover.jpg").exists());
+        assert!(notes.iter().any(|n| matches!(n, Note::Failed(m) if m.contains("missing.jpg"))), "{notes:?}");
+
+        // Old projects (album art only) load, and save no photos list.
+        let saved: serde_json::Value = serde_json::from_str(&p.to_text()).unwrap();
+        assert!(saved["show"].get("photos").is_none(), "{saved}");
     }
 }

@@ -59,13 +59,14 @@ accents (ő as o), and other scripts as `?`.
 
 - **Front picture** goes on the fronts: the CD front insert, the DVD
   front and the J-cards. It is Show info's
-  [album art](show-info.md#album-art) unless you choose another, such as a
-  photo you took at the show. It fills its space, trimmed evenly at the
+  [cover](show-info.md#album-art) unless you choose another, such as
+  another photo you took at the show. It fills its space, trimmed evenly at the
   sides or top and bottom to fit.
 - **Second picture** goes on the backs, whole: beside the setlist on the
   CD tray card and the DVD's back, and on a J-card's flap.
 
-JPEG, PNG and GIF pictures can be used. A phone photo is turned upright
+JPEG, PNG and GIF pictures can be used (and Show info's cover can also
+be a HEIC photo straight from an iPhone). A phone photo is turned upright
 as the phone took it. Pictures larger than 2000 pixels are made smaller
 in the PDF, which is still about 400 dpi on the largest insert.
 

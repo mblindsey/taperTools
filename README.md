@@ -159,7 +159,7 @@ Run `taper --help`, or `taper COMMAND --help`, for every option.
   through them, each with one bold main button at the bottom right (Next,
   Render, Upload); go back and forth as often as you like. Render first
   checks the show (dither, CD sector boundaries, etree names, missing
-  details and album art) and lists what it finds in the log.
+  details and show photos) and lists what it finds in the log.
 - **Settings** (Cmd/Ctrl+,): text size, theme, reduce motion, and what
   every new project starts with (see [Settings](docs/src/settings.md)).
 
@@ -346,8 +346,11 @@ fix the sound, mark the songs), **Render** (write the finished tracks) and
 **Upload** (share them: the Live Music Archive or its Taper's Section, a
 copy to a NAS or a Dropbox / Google Drive / Box / OneDrive / iCloud Drive /
 Proton Drive folder, or a
-.torrent, with photos from the show added to the folder first: phones'
-HEIC photos become JPEGs, shrunk and without their GPS position). Nothing is written
+.torrent). Photos from the show go on Show info with the details: one is the
+cover (the tracks' album art and the picture archive.org shows next to its
+player), and Render writes them all into the show folder, named after the
+show (phones' HEIC photos become JPEGs, shrunk and without their GPS
+position). Nothing is written
 until you render, and your original files are never changed. **Save project**
 keeps all of it in a `.ttproj` file, and Render saves one with the tracks.
 
@@ -359,6 +362,7 @@ or on another computer:
 taper render "1977-05-08 Grateful Dead.ttproj"               # as the app saved it
 taper render show.ttproj -f mp3 -d ~/Music/mp3s --no-project  # listening copies
 taper render show.ttproj --dry-run                            # what it would write
+taper render show.ttproj --cover stage.heic --photos ticket.jpg rig.jpg  # with show photos
 ```
 
 Or give it the recording's files and the splits, without the app:
@@ -487,7 +491,7 @@ taper torrent create flac16 -t https://tracker.example/announce --private
    checksums, cue sheet and info file in one pass (also `taper render`),
    the info file saying what the show was recorded in (down to the poly
    WAV's ISO tracks), the encoder settings and briefly what was done;
-   Show info holds the tags, album art (drag and drop), profile and setlist;
+   Show info holds the tags, show photos and their cover (drag and drop), profile and setlist;
    Tools has Convert, checksums, Fix SBEs, Edit tags, ReplayGain, resample,
    rename, torrents, CD ripping and burning, import from disc, printable
    case inserts and J-cards and the shntool functions, and
@@ -525,10 +529,11 @@ taper torrent create flac16 -t https://tracker.example/announce --private
    by MD5, and shows whether archive.org has made the MP3s; **Update
    details on archive.org** fixes an uploaded item's details from Show info.
    Tools › Download from archive.org (`taper download`) brings a show back
-   down, every file checked against archive.org's MD5. **Show photos**
-   adds a taper's phone pictures to the show folder: HEIC becomes JPEG,
+   down, every file checked against archive.org's MD5. Show photos
+   (on Show info, written by Render; Upload › Show photos adds more later)
+   puts a taper's phone pictures in the show folder: HEIC becomes JPEG,
    large photos shrink to the LMA's 1000 pixels, GPS positions come out,
-   and the photo picked for archive.org's player is named to come first.
+   and the cover, for archive.org's player, is named to come first.
 7. **CD extraction and desktop integration** (done): secure ripping of live
    recordings from CD-R and CD-RW (`taper rip`, Tools › Rip a CD): two
    reads and re-reads, C2 error pointers, read offset correction, slower

@@ -50,6 +50,8 @@ fn picture_type(ext: &str) -> Option<&'static str> {
         "jpg" | "jpeg" | "jpe" => Some("public.jpeg"),
         "png" => Some("public.png"),
         "gif" => Some("com.compuserve.gif"),
+        "heic" => Some("public.heic"),
+        "heif" => Some("public.heif"),
         _ => None,
     }
 }

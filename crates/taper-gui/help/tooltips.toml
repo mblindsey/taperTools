@@ -34,7 +34,7 @@ tip = "Light or dark, High contrast (white and yellow on black, heavy edges), or
 doc = "getting-started.md#theme"
 
 [render.check]
-tip = "The pre-render check: before rendering, TaperTools looks the show over and writes what it finds to the log as ERROR: (red), WARNING: (amber) and TIP: (blue) lines, such as no dither going from 24 to 16 bits, missing album art or a folder name that doesn't follow etree's naming. Some come with a one-click fix. It never stops a render."
+tip = "The pre-render check: before rendering, TaperTools looks the show over and writes what it finds to the log as ERROR: (red), WARNING: (amber) and TIP: (blue) lines, such as no dither going from 24 to 16 bits, no show photos (album art) or a folder name that doesn't follow etree's naming. Some come with a one-click fix. It never stops a render."
 doc = "render.md#pre-render-check"
 
 [settings.render_popup]
@@ -1093,6 +1093,23 @@ doc = "render.md#save-project"
 tip = "Make the WAV tracks Broadcast WAVs carrying what the recorder wrote (the bext and iXML chunks, marks and timecode), each track with its own timecode. Off, they are plain 44-byte-header WAVs, as shntool and CD burners expect. FLAC tracks always keep it."
 doc = "render.md#recorder-metadata"
 
+[render.photos]
+tip = """Write Show info's photos into the show folder: the cover as ..._cover.jpg (the picture archive.org shows next to
+its player, first by name) and the others as ..._photo01.jpg and on, named like the info file. HEIC photos become
+JPEGs, turned upright. Off: none are written, and the cover is still the tracks' album art."""
+doc = "render.md#photos"
+
+[render.photo_shrink]
+tip = """The Live Music Archive asks for pictures under about 500 kB and around 1000 pixels at most. On: photos larger
+than that are shrunk to 1000 pixels on their long side (a phone photo comes out about 300 kB). Off: full size. The
+album art in the tracks is always shrunk."""
+doc = "render.md#photos"
+
+[render.photo_location]
+tip = """Phones record where each photo was taken (its GPS position), and anyone can read it once the photo is online.
+On: the position is removed, and nothing else (camera, date) changes. Off: kept. The album art never keeps it."""
+doc = "render.md#photos"
+
 [render.overwrite]
 tip = "Replace track files already in the output folder. When off, Render stops rather than write over them. Your recording's own files are never replaced."
 doc = "render.md#replace-files"
@@ -1108,9 +1125,9 @@ tip = "The show folder to share. Until you choose one, it's the folder Render wr
 doc = "upload.md#show-folder"
 
 [upload.photos]
-tip = """Photos from the show (stage, band, ticket), straight from a phone: JPEG, HEIC, PNG or GIF. They're converted
-and put in the show folder, so the archive.org upload, a copy and a torrent carry them. You can also drop them on
-the window while the Upload tab is open."""
+tip = """More photos for a show already rendered (Show info's photos go in when you render): JPEG, HEIC, PNG or GIF,
+straight from a phone. They're converted and put in the show folder, so the archive.org upload, a copy and a torrent
+carry them. You can also drop them on the window while the Upload tab is open."""
 doc = "upload.md#show-photos"
 
 [upload.cover]
@@ -1613,8 +1630,17 @@ tip = "Anything else to say about the recording, such as problems, patches or th
 doc = "show-info.md#show-details"
 
 [show.cover]
-tip = "Drop a JPEG, PNG or GIF here (or click to choose). Render embeds it as album art in every track: FLAC, MP3, Ogg, Opus, WavPack, APE, WAV and AIFF. SHN and TTA can't hold it, and Wave64, CAF and AU get none."
+tip = """The cover: Render embeds it as album art in every track (FLAC, MP3, Ogg, Opus, WavPack, APE, WAV and AIFF; SHN
+and TTA can't hold it), shrunk to 1000 pixels if larger. It's also the case insert's front picture, and Render writes
+it into the show folder as ..._cover.jpg, the picture archive.org shows next to its player. Make cover picks another
+photo."""
 doc = "show-info.md#album-art"
+
+[show.photos]
+tip = """Photos from the show (stage, band, ticket, rig), straight from a phone: JPEG, HEIC, PNG or GIF. Drop them here
+or anywhere on the window (except Upload and Tools), or click the square to choose. The first is the cover. Render
+writes them into the show folder; your originals aren't changed."""
+doc = "show-info.md#photos"
 
 [show.setlist]
 tip = "The songs, one per line. Looked up online when the show is there, or type or paste them yourself. They name the splits in the Editor and go into the info file."
@@ -2095,7 +2121,7 @@ lengths and disc breaks when the show is split), or the info file of a show you 
 doc = "inserts.md#details"
 
 [tools.inserts.picture]
-tip = """The picture on the fronts: Show info's album art unless you choose another, such as a photo from the show.
+tip = """The picture on the fronts: Show info's cover unless you choose another, such as another photo from the show.
 JPEG, PNG or GIF; a phone photo is turned upright as the phone took it."""
 doc = "inserts.md#pictures"
 

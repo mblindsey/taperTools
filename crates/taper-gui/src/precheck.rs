@@ -234,12 +234,32 @@ impl App {
             }
         }
 
-        // Album art.
+        // Photos and album art.
         if self.show.cover.is_none() && self.render.tags {
             out.push(Finding::new(
                 Severity::Tip,
-                "The show has no album art. Drop a picture (a poster, the ticket, a photo) on Album art on \
-                 Show info, and players will show it with the tracks.",
+                "The show has no photos. Drop photos from the show (or a poster, the ticket) on Show info › Photos: \
+                 the cover becomes the tracks' album art and the picture archive.org shows next to its player.",
+            ));
+        }
+        let missing: Vec<String> = self
+            .show
+            .cover
+            .iter()
+            .chain(&self.show.photos)
+            .filter(|p| !p.is_file())
+            .map(|p| p.display().to_string())
+            .collect();
+        if !missing.is_empty() {
+            out.push(Finding::new(
+                Severity::Warning,
+                format!(
+                    "{} on Show info › Photos {} not found, so Render can't use {}: {}.",
+                    if missing.len() == 1 { "A photo" } else { "Photos" },
+                    if missing.len() == 1 { "was" } else { "were" },
+                    if missing.len() == 1 { "it" } else { "them" },
+                    missing.join(", ")
+                ),
             ));
         }
         out.sort_by_key(|f| f.severity);

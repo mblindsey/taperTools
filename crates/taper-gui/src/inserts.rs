@@ -35,9 +35,9 @@ pub struct InsertsState {
     pub kinds: Vec<Kind>,
     pub paper: Paper,
     pub from: From,
-    /// The front picture: Show info's album art until one is chosen here.
+    /// The front picture: Show info's cover until one is chosen here.
     pub picture: Option<PathBuf>,
-    /// Whether `picture` was chosen here (else it follows the album art).
+    /// Whether `picture` was chosen here (else it follows the cover).
     pub picture_chosen: bool,
     /// The second picture, for the backs.
     pub picture2: Option<PathBuf>,
@@ -160,7 +160,7 @@ impl App {
                 }
             }
         });
-        // The front picture follows Show info's album art until one is
+        // The front picture follows Show info's cover until one is
         // chosen here.
         if !st.picture_chosen {
             st.picture.clone_from(&self.show.cover);
@@ -179,7 +179,7 @@ impl App {
                         let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                         ui.monospace(name).on_hover_text(p.display().to_string());
                         if slot == 0 && !st.picture_chosen {
-                            ui.weak("(Show info's album art)");
+                            ui.weak("(Show info's cover)");
                         }
                     }
                     None => {
@@ -205,7 +205,7 @@ impl App {
                         st.picture2 = None;
                     }
                 }
-                if slot == 0 && st.picture_chosen && self.show.cover.is_some() && ui.button("Use album art").clicked() {
+                if slot == 0 && st.picture_chosen && self.show.cover.is_some() && ui.button("Use the cover").clicked() {
                     st.picture_chosen = false;
                 }
             });

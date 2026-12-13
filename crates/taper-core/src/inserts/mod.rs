@@ -1,7 +1,7 @@
 //! Printable inserts for a show's cases: the front insert and tray card of
 //! a CD jewel case, the wrap of a DVD case, and J-cards for cassettes and
 //! DATs. Each carries the show's band, date and venue, its setlist and up
-//! to two pictures (album art, a photo from the show).
+//! to two pictures (Show info's cover, another photo from the show).
 //!
 //! The inserts are laid out at their real sizes on plain Letter or A4
 //! paper, to print at home at 100 % and cut out: a thin solid outline is
@@ -357,15 +357,22 @@ impl std::fmt::Debug for Picture {
 /// front, plenty for an inkjet.
 pub const MAX_PIXELS: u32 = 2000;
 
-/// Read a JPEG, PNG or GIF for an insert.
+/// Read a JPEG, PNG, GIF or HEIC (a phone's photo, as Show info's cover
+/// can be) for an insert.
 pub fn load_picture(path: &Path) -> Result<Picture> {
+    use crate::upload::photos::{read_heif, Kind};
     use image::{DynamicImage, ImageDecoder, ImageReader};
     let bad = |e: image::ImageError| Error::format(path, format!("not a picture TaperTools can print: {e}"));
-    let reader = ImageReader::open(path).at(path)?.with_guessed_format().at(path)?;
-    let mut dec = reader.into_decoder().map_err(bad)?;
-    let orientation = dec.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
-    let mut img = DynamicImage::from_decoder(dec).map_err(bad)?;
-    img.apply_orientation(orientation);
+    let mut img = if Kind::of_file(path)? == Kind::Heif {
+        read_heif(path)?
+    } else {
+        let reader = ImageReader::open(path).at(path)?.with_guessed_format().at(path)?;
+        let mut dec = reader.into_decoder().map_err(bad)?;
+        let orientation = dec.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
+        let mut img = DynamicImage::from_decoder(dec).map_err(bad)?;
+        img.apply_orientation(orientation);
+        img
+    };
     if img.width().max(img.height()) > MAX_PIXELS {
         img = img.resize(MAX_PIXELS, MAX_PIXELS, image::imageops::FilterType::Triangle);
     }

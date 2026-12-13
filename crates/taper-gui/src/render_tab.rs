@@ -39,6 +39,12 @@ pub(crate) struct RenderState {
     pub overwrite: bool,
     /// Keep recorder metadata in WAV output too (Broadcast WAV).
     pub bwf_wav: bool,
+    /// Write Show info's cover and photos into the show folder.
+    pub photos: bool,
+    /// Keep photos full size (not shrunk to 1000 pixels).
+    pub photos_full_size: bool,
+    /// Keep where each photo was taken.
+    pub photos_keep_location: bool,
     /// Render only the tracks in `picked`, not all of them. Not saved in
     /// projects: a project always renders the whole show.
     pub pick: bool,
@@ -145,6 +151,19 @@ impl App {
         }
         let parent = self.render.save_in.clone().or_else(|| first.parent().map(Path::to_path_buf)).unwrap_or_default();
         Some(parent.join(name))
+    }
+
+    /// The name Render gives the info file, checksums and photos
+    /// (`wgb2026-12-09`): the folder's, less its format, or the chosen
+    /// folder's own name.
+    pub(crate) fn photo_base(&self) -> String {
+        let named = self.render.naming.side_files(&self.name_parts());
+        if self.render.out_dir.is_none() && !named.is_empty() {
+            return named;
+        }
+        self.render_folder()
+            .and_then(|f| f.file_name().map(|n| n.to_string_lossy().into_owned()))
+            .unwrap_or_else(|| "show".into())
     }
 
     pub(crate) fn render_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
@@ -412,6 +431,8 @@ impl App {
             for w in &warnings {
                 ui.colored_label(ui.visuals().warn_fg_color, w);
             }
+            let photo_count = usize::from(self.show.cover.is_some()) + self.show.photos.len();
+            let photo_base = taper_core::upload::photos::safe_base(&self.photo_base());
             let r = &mut self.render;
             ui.horizontal_wrapped(|ui| {
                 // Like the format's settings above, a box that doesn't apply
@@ -432,6 +453,40 @@ impl App {
                     ui.checkbox(&mut r.bwf_wav, "Keep recorder metadata (BWF)").help("render.bwf");
                 }
             });
+            // Show info's photos, when there are any.
+            if photo_count > 0 {
+                ui.horizontal_wrapped(|ui| {
+                    let label =
+                        if photo_count == 1 { "Show photo (the cover)".to_string() } else { format!("Show photos ({photo_count})") };
+                    ui.checkbox(&mut r.photos, label).help("render.photos");
+                    if r.photos {
+                        let mut shrink = !r.photos_full_size;
+                        if ui
+                            .checkbox(
+                                &mut shrink,
+                                format!("Shrink to {} pixels", taper_core::upload::photos::MAX_SIDE),
+                            )
+                            .help("render.photo_shrink")
+                            .changed()
+                        {
+                            r.photos_full_size = !shrink;
+                        }
+                        let mut remove = !r.photos_keep_location;
+                        if ui
+                            .checkbox(&mut remove, "Remove where each was taken (GPS)")
+                            .help("render.photo_location")
+                            .changed()
+                        {
+                            r.photos_keep_location = !remove;
+                        }
+                    }
+                });
+                if r.photos {
+                    let more = if photo_count > 1 { format!(", then {photo_base}_photo01.jpg and on") } else { String::new() };
+                    let picked = if r.pick { " Not written when you render only the tracks you pick." } else { "" };
+                    ui.weak(format!("Written as {photo_base}_cover.jpg{more}.{picked}"));
+                }
+            }
         });
     }
 

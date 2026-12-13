@@ -268,13 +268,42 @@ written `and`, spaces are written `_`, and accents are folded.
 **Write tags from Show info** gives each track its title and number (and
 the number of tracks), and the show's artist, album title, date, genre,
 venue, city, source, lineage, taper, transferer, notes (as the comment) and
-album art, from the [Show info](show-info.md) tab. Titles leave out the
+album art (the [cover](show-info.md#album-art)), from the [Show info](show-info.md) tab. Titles leave out the
 footnote marks typed in the info file
 ([what goes into the tags](show-info.md#tag-titles)). Gaps in source, lineage and taper
 are filled from your [profile](profiles.md). Tags, album art included, are
 written for FLAC, WAV, AIFF, APE, WavPack, ALAC, AAC, MP3, Ogg and Opus files
 ([where the art goes in each](tags.md#album-art-formats)); SHN, TTA,
 Wave64, CAF and AU get none, so the box isn't shown for them.
+
+## Show photos {#photos}
+
+When Show info has [photos](show-info.md#photos), **Show photos** writes
+them into the show folder with the tracks, named like the info file
+([without the format](#folder-name)): the cover as
+`wgb2026-12-09_cover.jpg`, the picture archive.org shows next to its player,
+and the others as `wgb2026-12-09_photo01.jpg` and on. Your original photos
+aren't changed. Each photo is:
+
+- **converted** if it's HEIC (archive.org shows only JPEG, PNG and GIF),
+  and **turned upright** the way your phone shows it;
+- **shrunk** to 1000 pixels on its long side if larger, as the Live Music
+  Archive asks (around 1000 pixels and under about 500 KB). Untick
+  **Shrink to 1000 pixels** to keep them full size. A JPEG that is
+  already small enough is kept as it is, and GIFs are never shrunk;
+- **without where it was taken** (its GPS position, which phones record
+  and anyone can read once a photo is online). Untick **Remove where each
+  was taken (GPS)** to keep it.
+
+Photos aren't in the `.ffp` or `.md5`, which cover the tracks. Unticking
+**Show photos** writes none; the cover is still the tracks' album art. A
+render of [only the tracks you pick](#pick-tracks) leaves the folder's
+photos as they are. With **Replace files already there** off, Render
+stops before writing anything if a photo of the same name is already in
+the folder, as for the tracks.
+
+To add photos to a folder rendered before, use
+[Upload › Show photos](upload.md#show-photos).
 
 ## Checksums {#checksums}
 
@@ -350,7 +379,7 @@ the log, one line each, in plain text:
   etree's naming; track files that **Replace files already there** will
   replace; or a true peak over 0 dBTP when making MP3, AAC, Ogg or Opus
   files.
-- **TIP:** (blue): a suggestion, such as album art for the show.
+- **TIP:** (blue): a suggestion, such as photos (album art) for the show.
 
 When it finds anything, a window lists the findings and asks: **Render
 anyway** or **Go back**. Some findings have a one-click fix in it:
