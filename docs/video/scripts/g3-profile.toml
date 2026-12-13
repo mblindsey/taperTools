@@ -21,7 +21,7 @@ capture = [
   { shot = "taper", at_start = "Taper (name or handle)" },
   { type = "Schoeps CMC6/MK4 (ORTF, FOB) > Sound Devices MixPre-6 II", beside = "Source (recording chain)" },
   { shot = "source", at_start = "Source (recording chain)" },
-  { type = "MixPre-6 II > SD card > TaperTools > FLAC", beside = "Lineage (transfer chain)" },
+  { type = "MixPre-6 II > SD card > TaperBench > FLAC", beside = "Lineage (transfer chain)" },
   { shot = "lineage", at_start = "Lineage (transfer chain)" },
   { shot = "notes", at = "Transfer by" },
   { shot = "style" },
@@ -67,7 +67,7 @@ chapter = "Source and lineage"
 show = ["source", "lineage"]
 say = """
 Source is your usual recording chain, mics to recorder, the way tapers write it. \
-Lineage is your usual transfer: recorder, to card, to TaperTools, to FLAC. You can still change either one for a single show.\
+Lineage is your usual transfer: recorder, to card, to TaperBench, to FLAC. You can still change either one for a single show.\
 """
 
 [[beat]]
@@ -104,7 +104,7 @@ chapter = "Save and make default"
 show = ["saved!", "default!"]
 say = """
 Press Save profile. It's stored on this computer, and nothing is uploaded. Then press Make default, \
-so TaperTools uses this profile whenever you don't pick one. The trash can deletes a profile, after asking.\
+so TaperBench uses this profile whenever you don't pick one. The trash can deletes a profile, after asking.\
 """
 
 [[beat]]

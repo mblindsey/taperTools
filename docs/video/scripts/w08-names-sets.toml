@@ -1,0 +1,158 @@
+# W8. Editor: track names and sets. Naming every split from the setlist,
+# handling banter and stories that aren't on it, and getting the sets right.
+# (How a script works: see g1-overview.toml.)
+
+title = "Track names and sets"
+subtitle = "Name every split from the setlist"
+next = "Next: Trims, fades and set breaks"
+guide = "mblindsey.github.io/taperTools"
+
+capture = [
+  { app = {} },
+  { preset = "editor-show" },
+  { preset = "untitled" },
+  { preset = "cedar-hollow" },
+  { click = "3 Editor" },
+  { click = "Mixer" },
+  { shot = "untitled", at = "Track 01 name" },
+  { shot = "from-split", at = "from split" },
+  { press = "Fill names" },
+  { shot = "filled", at_button = "Fill names" },
+  { shot = "get-setlist", at_button = "Get setlist" },
+  { shot = "segue", at = "Track 02 name" },
+  { click = "Track 03 name menu" },
+  { shot = "menu", at = "Insert a name here (the rest move down)" },
+  { click = "Insert a name here (the rest move down)" },
+  { shot = "inserted", at = "Track 03 name" },
+  { click = "Track 03 name menu" },
+  { shot = "menu-story", at = "Story" },
+  { click = "Story" },
+  { shot = "story", at = "Track 03 name" },
+  { click = "Track 03 name menu" },
+  { shot = "menu-remove", at = "Remove this name (the rest move up)" },
+  { key = "Escape" },
+  { shot = "not-on-split", at_start = "Not on a split yet" },
+  { click = "Track 04 name" },
+  { click = "Last Bus Home" },
+  { shot = "placed", at = "Track 04 name" },
+  { click = "Delete this split" },
+  { shot = "deleted", at = "@" },
+  { shot = "keep-order", at_button = "Keep names in order" },
+  { press = "Keep names in order" },
+  { shot = "in-order", at = "@" },
+  { press = "Undo" },
+  { shot = "undo", at_button = "Undo" },
+  { shot = "sets", at = "Set" },
+  { click = "2 Show info" },
+  { scroll = "Info file preview" },
+  { shot = "preview", at = "Info file preview" },
+]
+
+[[page]]
+name = "guide-sets"
+source = "editor.html"
+at = "#sets"
+
+[[beat]]
+chapter = "Why names matter"
+show = ["title", "untitled"]
+say = """
+Every split needs a name. It becomes the track's title tag and its line in the info file. \
+With the setlist from Show info, this takes seconds.\
+"""
+
+[[beat]]
+chapter = "Fill names"
+show = ["from-split", "filled!"]
+say = """
+You can type a name in any split's Title box. But press Fill names instead. Choose the split the first song goes on \
+in from split. If you split off stage banter before the first song, name that track yourself, and fill from split 2.\
+"""
+
+[[beat]]
+show = ["get-setlist", "segue"]
+say = """
+No setlist yet? Get setlist here does the same lookup as Show info. \
+Songs that run straight into the next end in a segue mark, when mark segues is ticked on Show info.\
+"""
+
+[[beat]]
+chapter = "When names drift"
+show = ["filled"]
+say = """
+A recording rarely has exactly one track per song. There's banter, a long story, tuning, an encore break. \
+When the names drift out of line, here's how to fix them.\
+"""
+
+[[beat]]
+chapter = "Insert and remove"
+show = ["menu", "inserted!"]
+say = """
+Every name has a dot-dot-dot menu. Insert a name here gives this split an empty name and pushes every later name down one. \
+Then name it.\
+"""
+
+[[beat]]
+show = ["menu-story", "story!"]
+say = """
+The menu also names common tracks in one click: Intro, Crowd, Banter, Tuning, Story, Encore Break and Outro. \
+Or type your own words.\
+"""
+
+[[beat]]
+show = ["menu-remove"]
+say = "Remove this name does the opposite, moving later names up one. Setlist song picks any song from the list."
+
+[[beat]]
+chapter = "Not on a split yet"
+show = ["not-on-split", "placed!"]
+say = """
+Songs not on any split yet are listed under Not on a split yet. Click a split's name, then click a song. \
+The song goes on, and the next split is selected, so you can click songs one after another, like a CD ripper's track list.\
+"""
+
+[[beat]]
+chapter = "Keep names in order"
+show = ["deleted"]
+say = """
+Deleting a split deletes its name too. That's right for a song you don't want. But if the names came from the setlist \
+and the split was a false one, a gap inside a song, the later names are now one split early.\
+"""
+
+[[beat]]
+show = ["keep-order", "in-order!"]
+say = """
+So after you delete a named split, Keep names in order appears above the list. Press it, and the names line up \
+with the setlist again. Delete two false splits in a row, and one press fixes both.\
+"""
+
+[[beat]]
+show = ["undo!"]
+say = "Undo takes back any fill, insert or removal."
+
+[[beat]]
+chapter = "Sets"
+show = ["sets", "guide-sets"]
+say = """
+Now sets. The Set column shows each track's set, from the setlist's headings. Grey means it came from the setlist. \
+Click a set to change it. Sets play in a row, so picking Set 2 on the track that opened the second set moves every track after it, \
+up to the encore, in one go. With no setlist, the first pick puts the whole show in that set, and each later pick splits it.\
+"""
+
+[[beat]]
+show = ["guide-sets"]
+say = """
+A set you picked that differs from the setlist is white, with a little arrow that gives it back. \
+Type a name of your own, like Late Show, in the box under the list.\
+"""
+
+[[beat]]
+show = ["preview"]
+say = """
+The set heads each track's section in the info file, and with set numbers turned on in Render, \
+it's the s1 or s2 in the file name. An encore counts as part of the set before it.\
+"""
+
+[[beat]]
+show = ["end"]
+say = "Next: trims, fades, and cutting out a set break."

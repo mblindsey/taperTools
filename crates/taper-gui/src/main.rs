@@ -1607,7 +1607,10 @@ impl App {
         if ui
             .add_enabled(
                 !self.busy() && !files.is_empty() && current_problem.is_none(),
-                egui::Button::new(format!("Convert {} files", files.len())),
+                egui::Button::new(match files.len() {
+                    1 => "Convert 1 file".to_string(),
+                    n => format!("Convert {n} files"),
+                }),
             )
             .help("convert.run")
             .clicked()

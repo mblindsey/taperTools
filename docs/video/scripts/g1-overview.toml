@@ -1,4 +1,4 @@
-# G1. TaperTools in 3 minutes: what it does, one show from recorder files
+# G1. TaperBench in 3 minutes: what it does, one show from recorder files
 # to a shared folder, and which video comes next.
 #
 # How a script works:
@@ -13,7 +13,7 @@
 #   lists the steps). The show is made up and generated: no real band,
 #   recording or person, and never a real key.
 
-title = "TaperTools in 3 minutes"
+title = "TaperBench in 3 minutes"
 subtitle = "Get your live concert recordings ready to share"
 next = "Next: Install and first launch"
 guide = "mblindsey.github.io/taperTools"
@@ -76,13 +76,13 @@ show = ["title"]
 say = """
 You've just got home from a show. The recorder holds two big WAV files, and the band starts mid-file \
 somewhere around minute eight. You simply want a clean, tracked, tagged FLAC set on the Live Music Archive, \
-as quickly and easily as possible. That's the job TaperTools does.\
+as quickly and easily as possible. That's the job TaperBench does.\
 """
 
 [[beat]]
 show = ["readme-top"]
 say = """
-TaperTools is a free, open-source program for people who record live music. \
+TaperBench is a free, open-source program for people who record live music. \
 It runs on Windows, Mac and Linux, and every codec is built in, so there's nothing else to install. \
 It brings together the audio post-processing jobs tapers used to spread across multiple apps.\
 """
@@ -100,7 +100,7 @@ chapter = "Files"
 show = ["files", "files-join"]
 say = """
 First, Files. Drag the recorder's folder onto the window. \
-TaperTools sees that these two files look like one long take, split by the recorder near its size limit, \
+TaperBench sees that these two files look like one long take, split by the recorder near its size limit, \
 and joins them back into one recording, adding and dropping nothing at the join.\
 """
 
@@ -170,7 +170,7 @@ chapter = "Help"
 show = ["tooltip"]
 say = """
 Hover anything for a tooltip, with a Learn more link, or press F1 to open the guide right where you are. \
-Next, we'll install TaperTools and take a tour of the window.\
+Next, we'll install TaperBench and take a tour of the window.\
 """
 
 [[beat]]

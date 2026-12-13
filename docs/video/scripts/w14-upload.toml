@@ -1,0 +1,244 @@
+# W14. Upload to archive.org: the band's rules followed, photos ready, the
+# identifier right, and the upload checked afterwards.
+# (How a script works: see g1-overview.toml.) Nothing is uploaded: the
+# lookups and the upload need archive.org, so they're shown from the guide.
+# No keys are ever typed on screen.
+
+title = "Upload to archive.org"
+subtitle = "Share it with the Live Music Archive, properly"
+next = "Next: Share by copy or torrent"
+guide = "mblindsey.github.io/taperTools"
+
+capture = [
+  { app = {} },
+  { preset = "cedar-hollow" },
+  { preset = "upload-folder" },
+  { click = "5 Upload" },
+  { shot = "upload", at = "5 Upload" },
+  { shot = "folder", at = "Show folder:" },
+  { click = "Show photos" },
+  { shot = "photos", at = "Show photos" },
+  { shot = "gps", at = "Remove where each photo was taken (its GPS position)" },
+  { click = "Show photos" },
+  { scroll = "I've read these rules and will follow them" },
+  { shot = "rules", at = "I've read these rules and will follow them" },
+  { click = "I've read these rules and will follow them" },
+  { shot = "rules-read", at = "@" },
+  { scroll = "Your archive.org keys" },
+  { shot = "keys", at = "Your archive.org keys" },
+  { shot = "find-band", at_button = "Find the band" },
+  { scroll = "Identifier" },
+  { shot = "identifier", at = "Identifier" },
+  { click = "Details sent with the files" },
+  { scroll = "Details sent with the files" },
+  { shot = "details", at = "Details sent with the files" },
+  { scroll = "Before uploading, confirm" },
+  { shot = "confirm", at = "Before uploading, confirm" },
+  { scroll = "Check on archive.org" },
+  { shot = "finish", at = "Finish my earlier upload with this identifier" },
+  { shot = "update", at_button = "Update details on archive.org" },
+  { shot = "check", at_button = "Check on archive.org" },
+]
+
+[[page]]
+name = "guide-photos"
+source = "upload.html"
+at = "#show-photos"
+
+[[page]]
+name = "guide-rules"
+source = "upload.html"
+at = "#rules"
+
+[[page]]
+name = "guide-lma"
+source = "upload.html"
+at = "#live-music-archive"
+
+[[page]]
+name = "guide-keys"
+source = "upload.html"
+at = "#archive-keys"
+
+[[page]]
+name = "guide-notes"
+source = "upload.html"
+at = "#policy-notes"
+
+[[page]]
+name = "guide-same"
+source = "upload.html"
+at = "#same-show"
+
+[[page]]
+name = "guide-before"
+source = "upload.html"
+at = "#before-uploading"
+
+[[page]]
+name = "guide-uploading"
+source = "upload.html"
+at = "#uploading"
+
+[[page]]
+name = "guide-tapers"
+source = "upload.html"
+at = "#tapers-section"
+
+[[beat]]
+chapter = "The Live Music Archive"
+show = ["title"]
+say = """
+The Live Music Archive keeps live recordings of bands that allow taping and trading, free for anyone to stream and download. \
+Uploading makes a page for your show on archive.org, with your files and every detail from Show info. Let's do it properly.\
+"""
+
+[[beat]]
+chapter = "The show folder"
+show = ["upload", "folder"]
+say = """
+The Upload tab starts with the folder Render just made. Choose picks another, like a show you rendered last week. \
+Under it: how many files, their size, and the running time.\
+"""
+
+[[beat]]
+chapter = "Show photos"
+show = ["photos", "guide-photos"]
+say = """
+First, photos. Tapers often snap the stage, the ticket, the rig. Add photos, straight from your phone, \
+including iPhone HEIC photos. Pick one to show Next to the player on archive.org.\
+"""
+
+[[beat]]
+show = ["gps"]
+say = """
+Leave Remove where each photo was taken ticked. Phones record a GPS position down to a few metres, \
+and if you photographed the ticket at home, that's your address. Leave Shrink large photos ticked too. \
+archive.org asks for about a thousand pixels. Press Put the photos in the show folder. \
+HEIC becomes JPEG, each is turned upright and named after the show.\
+"""
+
+[[beat]]
+chapter = "The rules"
+show = ["rules", "guide-rules"]
+say = """
+Now archive.org. The first time, the section opens with archive.org's rules. Read them. \
+archive.org doesn't check uploads beforehand. It trusts uploaders, and a band whose wishes are ignored \
+can pull its permission for everyone.\
+"""
+
+[[beat]]
+show = ["guide-rules", "rules-read!"]
+say = """
+In short: the band must allow it. Follow the band's policy notes. Nothing commercial. No stream or broadcast rips. \
+Lossless only. And live shows only. Tick I've read these rules, and they fold away.\
+"""
+
+[[beat]]
+chapter = "Upload to"
+show = ["guide-lma"]
+say = """
+Upload to shows where the show goes, and it isn't a choice. TaperBench looks the band up. \
+A band with an LMA collection goes to the Live Music Archive. A taper-friendly band without one goes to the Taper's Section.\
+"""
+
+[[beat]]
+chapter = "Your keys"
+show = ["keys", "guide-keys"]
+say = """
+Next, your archive.org keys. Sign in to archive.org and open the S3 keys page. Copy the access key and secret key here. \
+Tick Remember them in the system keychain and they're kept in your computer's own password store. \
+They're never written to a project, a settings file or the log.\
+"""
+
+[[beat]]
+chapter = "The band's policy notes"
+show = ["find-band", "guide-notes"]
+say = """
+Find the band fills in its collection, its abbreviation, and its policy notes, quoted from the collection's page. \
+Read them before every upload. Bands add limits over time.\
+"""
+
+[[beat]]
+show = ["guide-notes"]
+say = """
+Many notes start with flags in the LMA's shorthand, and TaperBench spells each one out. NoSBD means no soundboards, \
+so if your source says soundboard, the upload stops. Lim flags mean some shows or dates are off limits, \
+so you confirm yours is allowed. If the notes mention your show's date, that passage is quoted.\
+"""
+
+[[beat]]
+chapter = "Same show already there"
+show = ["guide-same"]
+say = """
+TaperBench also lists recordings of the same show already on archive.org, with their source and taper. \
+The archive keeps every source, but its curators remove duplicates, so you confirm yours isn't one.\
+"""
+
+[[beat]]
+chapter = "The identifier"
+show = ["identifier"]
+say = """
+The identifier is the end of the item's address, and it can never change. TaperBench suggests one in the usual style: \
+abbreviation, date, sbd or aud, your last name, and the format. It checks it isn't already taken. \
+More subjects adds your own topics, like your team name.\
+"""
+
+[[beat]]
+show = ["details"]
+say = "Details sent with the files shows exactly what the page will say. To change something, change it on Show info."
+
+[[beat]]
+chapter = "Red and yellow lines"
+show = ["confirm", "guide-before"]
+say = """
+Red lines are what's missing or not allowed. Venue, source and setlist are required. \
+A source that mentions nugs, YouTube or a livestream stops the upload. So do MP3 files in the folder. \
+Yellow lines are advice, like reminding you that WAV uploads get untagged MP3 copies, so FLAC is better.\
+"""
+
+[[beat]]
+chapter = "Confirm"
+show = ["confirm"]
+say = """
+Before uploading, confirm lists what TaperBench can't check for you. Tick them one by one: it's live, not commercial, \
+not a stream rip, and it follows the band's notes. They clear after every upload, so every show is confirmed on its own.\
+"""
+
+[[beat]]
+chapter = "Uploading"
+show = ["guide-uploading"]
+say = """
+Press Upload to archive.org. The progress window shows the file it's on, the speed and the time left. \
+A few gigabytes can take an hour or more. Each file's MD5 goes along with it, so archive.org refuses a damaged copy \
+rather than keeping it. When it's done, the log gives the item's address.\
+"""
+
+[[beat]]
+chapter = "Finish or fix"
+show = ["finish", "update"]
+say = """
+The page appears once archive.org has processed the files, from minutes to a few hours. Stopped partway? \
+Tick Finish my earlier upload, and only missing or different files are sent. Spot a typo after it's up? \
+Fix it on Show info and press Update details on archive.org. Only the details that changed are updated.\
+"""
+
+[[beat]]
+chapter = "Check on archive.org"
+show = ["check"]
+say = """
+Later, press Check on archive.org. It compares every file and MD5 with your folder, shows what archive.org is doing \
+with the item, and how often it's been played or downloaded.\
+"""
+
+[[beat]]
+chapter = "Taper's Section"
+show = ["guide-tapers"]
+say = """
+For the Taper's Section, the same steps apply, with a link to the band's taping policy and four statements to confirm. \
+Open archive.org's uploader can do it in your browser instead, with the details filled in.\
+"""
+
+[[beat]]
+show = ["end"]
+say = "Not uploading to the archive? Next, copying to a drive or cloud folder, and making a torrent."

@@ -1,0 +1,179 @@
+# T1. Convert: lossless to lossless without loss, listening copies, SHN
+# seek tables, DSD, and checksum files written as it goes.
+# (How a script works: see g1-overview.toml.)
+
+title = "Convert"
+subtitle = "From any format TaperBench reads, to any it writes"
+next = "Next: Checksums and checks"
+guide = "mblindsey.github.io/taperTools"
+
+capture = [
+  { app = {} },
+  { fixture = "shn" },
+  { shot = "files", at = "1 Files" },
+  { click = "Tools" },
+  { section = "tools.convert" },
+  { shot = "convert", at = "Output format" },
+  { preset = "open-format-list" },
+  { shot = "list-flac", at = "FLAC" },
+  { shot = "list-wav", at = "AIFF" },
+  { scroll = "ALAC" },
+  { shot = "list-alac", at = "ALAC" },
+  { scroll = "TTA" },
+  { shot = "list-old", at = "SHN" },
+  { scroll = "OPUS" },
+  { shot = "list-lossy", at = "MP3" },
+  { key = "Escape" },
+  { shot = "go", at_button = "Convert 4 files" },
+  { press = "Convert 4 files" },
+  { wait = true },
+  { shot = "done", at = "Clear log" },
+  { shot = "level", at = "FLAC level" },
+  { preset = "format", value = "mp3" },
+  { shot = "mp3", at = "MP3 mode" },
+  { preset = "format", value = "ogg" },
+  { shot = "vorbis", at = "Vorbis quality" },
+  { preset = "format", value = "opus" },
+  { shot = "opus", at = "Opus kbps" },
+  { preset = "format", value = "shn" },
+  { shot = "to-shn", at = "Output format" },
+  { app = {} },
+  { fixture = "dsf" },
+  { click = "Tools" },
+  { section = "tools.convert" },
+  { shot = "dsd", at = "DSD becomes" },
+  { open = "DSD becomes" },
+  { shot = "dsd-list", at = "24-bit PCM, 88.2 kHz" },
+  { key = "Escape" },
+  { shot = "ffp", at = ".ffp" },
+  { click = ".md5" },
+  { shot = "md5", at = ".md5" },
+  { shot = "choose", at = "Choose…" },
+  { shot = "replace", at = "Replace existing files" },
+]
+
+[[page]]
+name = "guide-lossy"
+source = "convert.html"
+at = "#output-format"
+
+[[page]]
+name = "guide-seek"
+source = "convert.html"
+at = "#shn-seek-tables"
+
+[[page]]
+name = "readme-cli"
+source = "README.md"
+at = "#command-line"
+
+[[beat]]
+chapter = "Tools work on the Files list"
+show = ["title", "files", "convert"]
+say = """
+The Tools tab is for one-off jobs on files you already have. Each job works on the Files tab's list: \
+the ticked files, or all of them. First up, Convert: from any format TaperBench reads, to any it writes.\
+"""
+
+[[beat]]
+chapter = "Lossless formats"
+show = ["list-flac"]
+say = """
+Lossless formats keep every bit. Convert from one lossless format to another and back, \
+and you get exactly what you started with. FLAC is the standard for trading: about half the size of WAV.\
+"""
+
+[[beat]]
+show = ["list-wav", "list-alac", "list-old"]
+say = """
+WAV and AIFF are uncompressed, for burning or editing software. Apple Lossless is for iPhones and Apple Music. \
+And WavPack, APE, SHN and TTA are the older formats you'll still meet on old trades. \
+Use FLAC unless someone asks for those.\
+"""
+
+[[beat]]
+chapter = "SHN to FLAC"
+show = ["go!", "done"]
+say = """
+Here's a classic job: an old SHN trade you want in FLAC. Add the folder, pick FLAC, and convert. \
+The audio comes out bit for bit the same.\
+"""
+
+[[beat]]
+chapter = "FLAC level"
+show = ["level"]
+say = """
+FLAC level only decides how hard it works to shrink the file. Level 8 is a little smaller than 5, \
+and slower to encode. Every level sounds identical, and plays back at the same speed.\
+"""
+
+[[beat]]
+chapter = "Lossy formats"
+show = ["list-lossy", "guide-lossy"]
+say = """
+Lossy formats throw away detail to make files much smaller. Fine for listening, \
+but never trade or archive lossy files, and never convert them back to FLAC. \
+The lost detail doesn't come back, and the lossy check will spot it.\
+"""
+
+[[beat]]
+show = ["mp3", "vorbis", "opus"]
+say = """
+MP3 plays everywhere. V0 is the highest quality variable bit rate and the usual choice. \
+MP3s are written gapless, so live tracks play back to back. \
+Ogg Vorbis at quality 5 or 6 sounds transparent to most people. \
+Opus is the most efficient: 128 to 160 kilobits is very good for music.\
+"""
+
+[[beat]]
+chapter = "SHN seek tables"
+show = ["guide-seek"]
+say = """
+Now SHN seek tables. A Shorten file can only play from the start. To jump into the middle, \
+a player has to decode everything before it. A seek table notes where a player can pick up, every 100 blocks, \
+so players like foobar2000 can skip around.\
+"""
+
+[[beat]]
+show = ["to-shn"]
+say = """
+TaperBench adds one to every SHN it makes, byte for byte the same as shorten 3.6.1 writes, from its own code. \
+Tables never change the audio or its checksums, and players that don't know them just ignore them.\
+"""
+
+[[beat]]
+chapter = "DSD"
+show = ["dsd"]
+say = """
+DSD is the one-bit format of SACDs and recorders like the Korg MR series and the Tascam DA-3000. \
+TaperBench reads DSF, DSDIFF and WSD files. DSD can't be edited, so it's only converted, to 24-bit PCM. \
+Convert straight to FLAC to do both at once.\
+"""
+
+[[beat]]
+show = ["dsd-list!"]
+say = """
+DSD becomes picks the rate: 88.2 kilohertz for DSD64 is plenty. \
+An SACD-level recording peaks around minus six, so raise it in the Editor if you like.\
+"""
+
+[[beat]]
+chapter = "Checksums"
+show = ["ffp", "md5!"]
+say = "Tick .ffp and .md5 to write checksum files into each output folder as you go."
+
+[[beat]]
+chapter = "Output folder"
+show = ["choose", "replace"]
+say = """
+Out of the box, each new file goes next to the file it came from. Choose picks one folder for all of them. \
+Replace existing files decides whether to overwrite.\
+"""
+
+[[beat]]
+show = ["readme-cli"]
+say = "The command line does it too: taper convert, with the format."
+
+[[beat]]
+show = ["end"]
+say = "Next: checking files before you share them, and after you download them."

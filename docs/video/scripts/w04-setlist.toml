@@ -1,0 +1,186 @@
+# W4. Show info: look up the setlist. Getting a setlist into the songs box
+# by lookup, pasting or a link, fixing it, and laying the tracks out on discs.
+# (How a script works: see g1-overview.toml.) The lookups need the network,
+# so they're shown from the guide; pasting, the menus and discs are the app.
+
+title = "Look up the setlist"
+subtitle = "Name your tracks, and lay them out on discs"
+next = "Next: The info file"
+guide = "mblindsey.github.io/taperTools"
+
+capture = [
+  { app = {} },
+  { preset = "editor-show", split = false },
+  { preset = "cedar-hollow" },
+  { preset = "setlist", value = "" },
+  { click = "2 Show info" },
+  { scroll = "Look up the setlist" },
+  { shot = "lookup", at_button = "Look up the setlist" },
+  { click = "Search in your browser" },
+  { shot = "browser", at = "Search in your browser" },
+  { key = "Escape" },
+  { preset = "setlist", value = """
+The Cedar Hollow Band
+2026-06-14 Grange Hall, Millbrook, VT
+Source: Schoeps MK4 > MixPre-6 II
+Disc 1
+d1t01. Lantern Road  9:12
+d1t02. Copper Kettle ->  12:31
+d1t03. Night Ferry *  14:05
+Encore:
+d1t04. Last Bus Home  6:40
+* with Ada Lin on fiddle
+""" },
+  { shot = "pasted", at = "Read pasted setlist" },
+  { press = "Read pasted setlist" },
+  { shot = "read", at = "@" },
+  { click = "My setlist sources" },
+  { shot = "sources", at = "My setlist sources" },
+  { click = "My setlist sources" },
+
+  { app = {} },
+  { preset = "long-show" },
+  { size = [1600, 900] },
+  { click = "2 Show info" },
+  { scroll = "Lay the show out on discs" },
+  { click = "Lay the show out on discs" },
+  { shot = "tracks", at = "Tracks" },
+  { click = "Lay the show out on discs" },
+  { shot = "discs", at = "Lay the show out on discs" },
+  { press = "Suggest discs" },
+  { shot = "suggested", at_button = "Suggest discs" },
+  { shot = "overfull", at = "Allow discs that are too long" },
+]
+
+[[page]]
+name = "guide-setlist"
+source = "show-info.html"
+at = "#setlist"
+
+[[page]]
+name = "guide-sources"
+source = "show-info.html"
+at = "#my-sources"
+
+[[page]]
+name = "guide-nearby"
+source = "show-info.html"
+at = "#nearby"
+
+[[page]]
+name = "guide-link"
+source = "show-info.html"
+at = "#setlist-link"
+
+[[beat]]
+chapter = "Why the setlist"
+show = ["title"]
+say = """
+The setlist names your tracks, heads each set in the info file, and is what the Live Music Archive requires. \
+TaperBench can find it for you.\
+"""
+
+[[beat]]
+chapter = "Look up the setlist"
+show = ["lookup", "guide-setlist"]
+say = """
+With Artist and Date filled in, press Look up the setlist. One search asks every site that covers the band. \
+The band's own fan site comes first, when TaperBench knows one, because those are often the most accurate. \
+Then setlist.fm, then the Live Music Archive.\
+"""
+
+[[beat]]
+show = ["guide-setlist"]
+say = """
+The songs land one per line, under set headings like Set 1 and Encore. Empty Venue, City and Notes fill in too, \
+with guests, teases and covers. Also found at lists other sites with the show and their song counts. \
+Click one to use its list instead.\
+"""
+
+[[beat]]
+show = ["guide-setlist"]
+say = """
+Every setlist found is saved on this computer, so the site isn't asked twice. \
+The info file ends with a line crediting the site, as the sites ask.\
+"""
+
+[[beat]]
+chapter = "Search in your browser"
+show = ["browser"]
+say = """
+TaperBench only reads sites that let programs read them. It checks each site's robots.txt and stops at bot checks. \
+Those sites move to Search in your browser, beside the lookup. \
+That menu opens each site in your own browser at the show's page. It includes the etree tracker, \
+with the search already built from the date, so you can read a torrent's description.\
+"""
+
+[[beat]]
+chapter = "Read a pasted setlist"
+show = ["pasted", "read!"]
+say = """
+Found it somewhere else? Copy the setlist, from a torrent description, an info file or a forum post, \
+paste it into the songs box, and press Read pasted setlist. It keeps the songs and set headings, \
+turns arrows into segue marks, and moves footnotes and notes into Notes. \
+Track times, disc headings, source and checksum lines are dropped.\
+"""
+
+[[beat]]
+chapter = "Setlist link"
+show = ["guide-link"]
+say = """
+Or paste a link to the show's page beside the button. A known site uses its own reader. \
+Any other site gets a general reader that looks for set headings or a numbered list.\
+"""
+
+[[beat]]
+chapter = "Nearby shows"
+show = ["guide-nearby"]
+say = """
+No luck for the date? Try nearby shows looks up the same band up to three days either side. \
+For a band that plays a similar set each night, that tells you what to listen for.\
+"""
+
+[[beat]]
+chapter = "My setlist sources"
+show = ["sources", "guide-sources"]
+say = """
+Your favorite fan site isn't listed? Add it under My setlist sources. Give it a name, the artists it covers, \
+and its address. A link source opens in your browser, with blanks like year, month and day filled in from the show's date.\
+"""
+
+[[beat]]
+chapter = "Editing the songs"
+show = ["read"]
+say = """
+The songs box is yours to edit. Fix a song, add one, or type the whole list. \
+End a line with a space and a greater-than sign when a song runs straight into the next, \
+or tick mark segues to add them.\
+"""
+
+[[beat]]
+chapter = "Tracks"
+show = ["tracks"]
+say = """
+Below, Tracks lists one line per Editor split: number, title, set and length. \
+Two songs on one track? Name the split with both, joined by a segue mark, and the sets after it still line up.\
+"""
+
+[[beat]]
+chapter = "Discs"
+show = ["discs!", "suggested!"]
+say = """
+Trading on CD-R? Tick Lay the show out on discs. Suggest discs fits the show on as few discs as it can, \
+breaking at a set's end where possible, so a great segue isn't split. \
+Disc times turn red when a disc won't fit on an 80 or 74 minute CD-R.\
+"""
+
+[[beat]]
+show = ["overfull"]
+say = """
+Times count whole CD frames, as a burner writes them, and Render won't start with an overfull disc \
+unless you tick Allow discs that are too long.\
+"""
+
+[[beat]]
+show = ["end"]
+say = "With the songs in, the Editor's Fill names can name every split. Next, the info file itself."

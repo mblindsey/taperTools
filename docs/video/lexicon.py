@@ -23,6 +23,7 @@ LEX = [
     (r"\bFLACs\b", "flacks"),
     (r"\bFLAC\b", "flack"),
     (r"\bTaperTools\b", "Taper Tools"),
+    (r"\bTaperBench\b", "Taper Bench"),
     (r"\bshntool\b", "shin tool"),
     (r"\bxACT\b", "ex-act"),
     # Initialisms are spelled with hyphens, never spaces: "T T A" makes
