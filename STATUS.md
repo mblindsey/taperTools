@@ -1,6 +1,6 @@
 # TaperTools status
 
-Updated for the 0.1.20 release (December 2026); the sections below 0.1.11
+Updated for the 0.1.21 release (December 2026); the sections below 0.1.11
 were not rewritten in between. The next coordinator reads
 this with SPEC.md and CLAUDE.md. Details of each release are in CHANGELOG.md.
 
@@ -50,6 +50,9 @@ this with SPEC.md and CLAUDE.md. Details of each release are in CHANGELOG.md.
   (#149), pre-render check (#150), High contrast theme (#151), Editor
   screen reader and keyboard use, 24 px mixer controls (#152); demo video
   made from the repo (#145).
+- **0.1.21** (pre-release): show photos on Show info, written by Render
+  (#155, with Windows picture previews fixed); no doubled files on
+  re-add, squeezed lane controls kept, FX buttons say FX (#154).
 
 ## In flight
 - None. Merged branches remain on the remote; delete them.
