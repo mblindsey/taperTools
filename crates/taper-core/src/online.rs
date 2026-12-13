@@ -16,7 +16,7 @@ use crate::naming::ShowDate;
 pub(crate) const USER_AGENT_PRODUCT: &str = "TaperBench";
 
 const USER_AGENT: &str =
-    concat!("TaperBench/", env!("CARGO_PKG_VERSION"), " (+https://github.com/mblindsey/taperTools)");
+    concat!("TaperBench/", env!("CARGO_PKG_VERSION"), " (+https://github.com/mblindsey/taperbench)");
 
 pub(crate) fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()

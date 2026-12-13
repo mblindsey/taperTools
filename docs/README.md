@@ -10,6 +10,6 @@ cargo install mdbook   # once
 mdbook serve docs --open
 ```
 
-Pushes to `main` publish it to <https://mblindsey.github.io/taperTools/>
+Pushes to `main` publish it to <https://mblindsey.github.io/taperbench/>
 (see `.github/workflows/docs.yml`). The app's tooltips link here: see
 [src/contributing.md](src/contributing.md) for how the two fit together.

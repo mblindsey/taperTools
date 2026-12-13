@@ -6,9 +6,9 @@ language = "en"
 src = "src"
 
 [output.html]
-git-repository-url = "https://github.com/mblindsey/tapertools"
-edit-url-template = "https://github.com/mblindsey/tapertools/edit/main/docs/{path}"
-site-url = "/taperTools/"
+git-repository-url = "https://github.com/mblindsey/taperbench"
+edit-url-template = "https://github.com/mblindsey/taperbench/edit/main/docs/{path}"
+site-url = "/taperbench/"
 
 [output.html.search]
 enable = true

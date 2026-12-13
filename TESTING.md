@@ -35,7 +35,7 @@ merge). Release runs are retried up to the cap. To see what it would do
 with a past run, without re-running anything:
 
 ```sh
-GH_REPO=mblindsey/tapertools RUN_ID=<run id> DRY_RUN=1 ci/retry-no-runner.sh
+GH_REPO=mblindsey/taperbench RUN_ID=<run id> DRY_RUN=1 ci/retry-no-runner.sh
 ```
 
 All the Mac downloads are built in one job (`macos-universal`), so a full

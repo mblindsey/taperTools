@@ -765,7 +765,7 @@ fn agent(timeout: Option<Duration>) -> ureq::Agent {
         // Long uploads: give up only when the connection stalls.
         .timeout_per_write(Some(Duration::from_secs(120)))
         .timeout_recv_response(Some(Duration::from_secs(600)))
-        .user_agent(concat!("TaperBench/", env!("CARGO_PKG_VERSION"), " (+https://github.com/mblindsey/taperTools)"))
+        .user_agent(concat!("TaperBench/", env!("CARGO_PKG_VERSION"), " (+https://github.com/mblindsey/taperbench)"))
         // Redirects are followed by hand, only to archive.org (the keys
         // must never go anywhere else).
         .max_redirects(0)
