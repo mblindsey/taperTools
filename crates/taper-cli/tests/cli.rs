@@ -763,6 +763,35 @@ fn render_cuts_out_a_set_break() {
     assert!(!ok && out.contains("falls inside the set break"), "{out}");
 }
 
+/// `taper markers` writes a rendered project's splits for other editors:
+/// the trimmed start, the split and the end, in each program's layout.
+#[test]
+fn markers_from_a_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = dir.path().join("cfg");
+    let d = dir.path();
+    write_cd_wav(&d.join("show.wav"), 176400 * 6, 3);
+    let args = ["render", "show.wav", "--at", "0:03", "--start", "0:01", "--end", "0:05", "-f", "wav", "-d", "out"];
+    let (ok, out) = taper_env(&args, d, &cfg);
+    assert!(ok, "{out}");
+    let (ok, out) = taper_env(&["markers", "out/show.ttproj", "-f", "reaper"], d, &cfg);
+    assert!(ok, "{out}");
+    assert!(out.contains("#,Name,Start,End,Length"), "{out}");
+    assert!(out.contains("R1,Track 01,0:00:01.000,0:00:03.000,0:00:02.000"), "{out}");
+    assert!(out.contains("R2,Track 02,0:00:03.000,0:00:05.000,0:00:02.000"), "{out}");
+    let (ok, out) = taper_env(&["markers", "out/show.ttproj", "-f", "audacity"], d, &cfg);
+    assert!(ok && out.contains("1.000000\t3.000000\tTrack 01"), "{out}");
+    let (ok, out) = taper_env(&["markers", "out/show.ttproj", "-f", "midi"], d, &cfg);
+    assert!(!ok && out.contains("-o FILE.mid"), "{out}");
+    let (ok, out) = taper_env(&["markers", "out/show.ttproj", "-f", "midi", "-o", "m.mid"], d, &cfg);
+    assert!(ok, "{out}");
+    assert_eq!(&std::fs::read(d.join("m.mid")).unwrap()[..4], b"MThd");
+    let (ok, out) = taper_env(&["markers", "out/show.ttproj", "-f", "cue"], d, &cfg);
+    assert!(ok && out.contains("FILE \"show.wav\" WAVE") && out.contains("INDEX 01 00:03:00"), "{out}");
+    let (ok, out) = taper_env(&["markers", "out/show.ttproj", "-f", "word"], d, &cfg);
+    assert!(!ok && out.contains("unknown marker format"), "{out}");
+}
+
 #[test]
 fn tags_cover_and_no_cover() {
     let dir = tempfile::tempdir().unwrap();

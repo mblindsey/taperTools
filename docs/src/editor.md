@@ -823,16 +823,50 @@ and what it's called. It's a common way to share track splits.
   next to a one-file recording, with the same name, is loaded when it opens.
   Tracks that start after the end of the recording are left out; if all of
   them do, your splits stay as they were.
-- **Export cue…** saves your splits and titles as a cue sheet for the
-  recording's own file, to use in other programs (such as CD burning
-  software). It's for the recording as it is, so it ignores the
-  [trims](#trims). It needs a one-file recording; [Render](render.md#cue-sheet) can
-  write a cue sheet for the finished tracks. To keep your work, save a
+- **Export markers… › Cue sheet (.cue)** saves your splits and titles as a
+  cue sheet for the recording's own file (see [Export markers](#export-markers)).
+  It's for the recording as it is, so it ignores the [trims](#trims). It
+  needs a one-file recording; [Render](render.md#cue-sheet) can write a cue
+  sheet for the finished tracks. To keep your work, save a
   [project](projects.md): it keeps much more than a cue sheet.
 
 A cue sheet's own PERFORMER fills in the Artist on Show info. A PERFORMER
 on a single track is left out: every track takes the
 show's artist, and a guest musician goes in the info file's notes.
+
+## Export markers {#export-markers}
+
+![Export markers: the formats, with the suggested splits included](images/editor-export-markers.png)
+
+**Export markers…** saves your splits as markers for another audio editor,
+so you can fine-tune them there (or keep working in a program you already
+know). Each track becomes a marker named after its title (an unnamed one is
+"Track 03"), with its set where the format has room for it. The tracks are
+the ones Render would cut: the first starts at the [trimmed](#trims) start,
+the last ends at the trimmed end, and a [set break cut out](#set-breaks)
+is left between two tracks. While there are [suggested
+splits](#finding-gaps) you haven't answered, **Include the suggested
+splits** puts them in too, named "(suggested)".
+
+| Choice | File | How to load it |
+|---|---|---|
+| Adobe Audition (.csv) | Audition's marker list (tab-separated). Each track is a range marker. | **Markers** panel › **Import markers**. **File › Export › Audio from range markers** then writes the tracks. |
+| REAPER regions (.csv) | A region per track. | **View › Region/Marker Manager** › **Import**. |
+| Audacity labels (.txt) | A region label per track. | **File › Import › Labels…**. **File › Export › Export Multiple** then writes the tracks. |
+| Pro Tools marker list (.txt) | The marker list as Pro Tools' **Export Session Info as Text** writes it. | Marker tools for Pro Tools read it. Pro Tools itself reads markers from a MIDI file: use the next choice. |
+| Logic Pro, Pro Tools and others: MIDI markers (.mid) | A MIDI file holding only markers (at 120 BPM). | Logic Pro: **File › Import › MIDI File**. Pro Tools: **File › Import › MIDI**, with **Import Markers** and **Import Tempo Map** ticked. Cubase, Nuendo and Studio One read it too. |
+| Cue sheet (.cue) | A cue sheet for the recording's own file, times on CD frames. | CD burning and splitting programs. One-file recordings only. |
+| Spreadsheet (.csv) | Track, title, set, start, end and length, in time, seconds and samples. | Any spreadsheet. |
+
+Times are in the recording as the Editor shows it. For a recording made of
+more than one file (two sets, or a recorder's split files), load the files
+joined, as one, in the other program, so the markers line up. Markers
+don't come back in from these files; to bring finished splits back, use
+**Import cue…**, or keep working in a [project](projects.md).
+
+The command line does the same from a saved project:
+`taper markers show.ttproj -f reaper -o show.reaper.csv` (formats:
+`audition`, `reaper`, `audacity`, `protools`, `midi`, `cue`, `csv`).
 
 ## Track names {#track-names}
 

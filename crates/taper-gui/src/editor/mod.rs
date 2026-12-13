@@ -42,8 +42,9 @@ use peaks::PeakJob;
 use player::Player;
 pub use prefs::Prefs;
 use source::SeekSource;
-use taper_core::cue::{self, CueSheet, CueTrack};
+use taper_core::cue::{self, CueTrack};
 use taper_core::effects::ProcessOptions;
+use taper_core::markers::{MarkerFormat, Markers};
 use taper_core::recenter::{Recenter, Status, MAX_CORRECTION_DB};
 use taper_core::silence::{self, Gap, GapSettings};
 use taper_core::PcmFormat;
@@ -376,6 +377,8 @@ pub(crate) struct EditorState {
     suggested: Option<usize>,
     /// Labels of suggestions that are recorder marks, by frame.
     marker_labels: Vec<(u64, String)>,
+    /// Export markers… writes the suggested splits too.
+    pub(crate) export_suggested: bool,
     /// A meter for each mixer track.
     track_meters: Vec<meter::TrackMeter>,
     /// The recording the mixer's tracks were last made for.
@@ -437,6 +440,7 @@ impl Default for EditorState {
             suggestions: Vec::new(),
             suggested: None,
             marker_labels: Vec::new(),
+            export_suggested: true,
             track_meters: Vec::new(),
             tracks_for: None,
             fill_from: 0,
@@ -471,10 +475,6 @@ fn round_fade(secs: f64) -> f64 {
 /// Frames of one CD frame (1/75 s), the unit of cue sheets.
 fn cd_frame(rate: u32) -> f64 {
     rate as f64 / 75.0
-}
-
-fn to_cd_frames(frame: u64, rate: u32) -> u64 {
-    (frame as f64 / cd_frame(rate)).round() as u64
 }
 
 fn from_cd_frames(cd: u64, rate: u32) -> u64 {
@@ -1372,35 +1372,51 @@ impl EditorState {
         self.suggested = None;
     }
 
-    /// A cue sheet for a one-file recording, with these show details.
-    fn cue_sheet(&self, title: &str, performer: &str) -> Option<(CueSheet, String)> {
+    /// The splits as markers for another editor (see
+    /// [`taper_core::markers`]): the tracks Render would cut, with their
+    /// titles and sets (`sets`, as the info file shows them) and, when
+    /// `suggested`, the suggested splits not yet accepted.
+    pub(crate) fn markers(
+        &self,
+        title: Option<String>,
+        artist: &str,
+        sets: &[Option<String>],
+        suggested: bool,
+    ) -> Option<Markers> {
         let f = self.file.as_ref()?;
-        if f.rec.files().count() != 1 {
-            return None;
-        }
         let rate = f.format.sample_rate;
-        let name = f.rec.first()?.file_name()?.to_string_lossy().to_string();
-        let opt = |s: &str| (!s.trim().is_empty()).then(|| s.trim().to_string());
-        let sheet = CueSheet {
-            title: opt(title),
-            performer: opt(performer),
-            files: vec![name.clone()],
-            tracks: self
-                .marks
-                .iter()
-                .enumerate()
-                .map(|(i, m)| CueTrack {
-                    number: i as u32 + 1,
-                    title: opt(&m.title),
-                    performer: None,
-                    index0: None,
-                    index1: to_cd_frames(m.frame, rate),
-                    file: Some(name.clone()),
-                    ..Default::default()
-                })
-                .collect(),
-        };
-        Some((sheet, name))
+        let mut m = Markers::from_marks(&self.marks, self.trim, f.frames, rate, sets);
+        if suggested {
+            let frames: Vec<u64> = self.suggestions.iter().map(|g| self.snap_frame(g.split as f64, rate)).collect();
+            m = m.with_suggestions(&frames);
+        }
+        m.file = (f.rec.files().count() == 1)
+            .then(|| f.rec.first().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()))
+            .flatten();
+        m.title = title;
+        m.performer = Some(artist.trim().to_string()).filter(|s| !s.is_empty());
+        Some(m)
+    }
+
+    /// Save the markers in `format`, asking where.
+    fn export_markers(&mut self, markers: &Markers, format: MarkerFormat) {
+        let stem = self
+            .rec
+            .first()
+            .and_then(|p| p.file_stem())
+            .map_or_else(|| "markers".to_string(), |s| s.to_string_lossy().into_owned());
+        let mut d = rfd::FileDialog::new()
+            .filter(format.label(), &[format.extension()])
+            .set_file_name(format!("{stem}{}", format.file_suffix()));
+        if let Some(dir) = self.rec.first().and_then(|p| p.parent()) {
+            d = d.set_directory(dir);
+        }
+        if let Some(p) = d.save_file() {
+            self.message = match taper_core::util::write_file_replacing(&p, &markers.write(format)) {
+                Ok(()) => format!("Wrote {} markers to {}", markers.tracks.len(), p.display()),
+                Err(e) => format!("Can't write {}: {e}", p.display()),
+            };
+        }
     }
 
     /// Move the playhead to the next (or previous) clip found in the file,
@@ -2099,26 +2115,41 @@ impl App {
                 }
             }
             let one_file = ed.rec.files().count() == 1;
-            if ui
-                .add_enabled(one_file, egui::Button::new("Export cue…"))
-                .help("editor.export_cue")
-                .on_disabled_hover_text("A cue sheet for the recording's own file needs a one-file recording. Render can write one for the tracks.")
-                .clicked()
-            {
-                if let Some((sheet, name)) = ed.cue_sheet(&show.album_title().unwrap_or_default(), &show.artist) {
-                    let mut d = rfd::FileDialog::new().filter("Cue sheet", &["cue"]).set_file_name(format!(
-                        "{}.cue",
-                        Path::new(&name).file_stem().unwrap_or_default().to_string_lossy()
-                    ));
-                    if let Some(dir) = ed.rec.first().and_then(|p| p.parent()) {
-                        d = d.set_directory(dir);
+            let mut export = None;
+            // Kept on one line: at the row's end it moves to the next row
+            // instead of breaking its name in two.
+            let wrap = ui.style().wrap_mode;
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+            let has_file = ed.file.is_some();
+            ui.menu_button("Export markers…", |ui| {
+                if !ed.suggestions.is_empty() {
+                    ui.checkbox(&mut ed.export_suggested, "Include the suggested splits").help("editor.export_suggested");
+                    ui.separator();
+                }
+                for format in MarkerFormat::ALL {
+                    let cue = format == MarkerFormat::Cue;
+                    let r = ui
+                        .add_enabled(has_file && (one_file || !cue), egui::Button::new(format.label()))
+                        .on_disabled_hover_text(if has_file {
+                            "A cue sheet for the recording's own file needs a one-file recording. Render can write one for the tracks."
+                        } else {
+                            "Open a recording first."
+                        });
+                    if r.clicked() {
+                        export = Some(format);
+                        ui.close();
                     }
-                    if let Some(p) = d.save_file() {
-                        ed.message = match taper_core::util::write_file_replacing(&p, sheet.to_text(&name).as_bytes()) {
-                            Ok(()) => format!("Wrote {}", p.display()),
-                            Err(e) => format!("Can't write {}: {e}", p.display()),
-                        };
-                    }
+                }
+            })
+            .response
+            .help("editor.export_markers");
+            ui.style_mut().wrap_mode = wrap;
+            if let Some(format) = export {
+                let planned = ed.planned_tracks();
+                let sets: Vec<Option<String>> =
+                    show.info(profile, &planned, Default::default()).tracks.into_iter().map(|t| t.set).collect();
+                if let Some(m) = ed.markers(show.album_title(), &show.artist, &sets, ed.export_suggested && !ed.suggestions.is_empty()) {
+                    ed.export_markers(&m, format);
                 }
             }
             ui.label(&ed.message);
@@ -4022,7 +4053,6 @@ mod tests {
 
     #[test]
     fn cd_frame_conversion() {
-        assert_eq!(to_cd_frames(588 * 75, 44100), 75);
         assert_eq!(from_cd_frames(75, 48000), 48000);
         let mut ed = EditorState::default();
         assert_eq!(ed.snap_frame(600.0, 44100), 588);

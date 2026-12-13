@@ -194,6 +194,7 @@ in scripts and batches.
 | Split | `taper split FILE --cue show.cue` | Also `--points FILE`, `--at 3:12.37 ...`, `--every 10` (minutes); names with `-n "%n %t"` |
 | Suggest splits | `taper gaps FILE -o points.txt` | One per gap between songs, applause and crowd noise included; check them, then `taper split FILE --points points.txt`. `--sensitivity 1-10`, `--songs N` |
 | Cue sheet | `taper cue FILES [--per-file]` | |
+| Markers for other editors | `taper markers PROJECT [-f audition\|reaper\|audacity\|protools\|midi\|cue\|csv] [-o FILE]` | A project's splits as markers for Adobe Audition, REAPER, Audacity, Pro Tools, Logic Pro (MIDI), a cue sheet or CSV |
 | Compare audio | `taper cmp A B` | |
 | Trim silence | `taper trim FILES [--sector-aligned]` | |
 | Pad | `taper pad FILES [--begin]` | |
@@ -432,8 +433,11 @@ back. A set break left running between two splits is cut out the same way
 (or a festival stage's whole day of acts) is divided into a show for each with **Split into shows…**: each gets its own
 folder, its part of the audio copied sample for sample into a new WAV, and
 its own project. A cue sheet
-next to the file is loaded automatically; **Import cue…** and **Export cue…**
-read and write single-file cue sheets. The Render tab writes one file per
+next to the file is loaded automatically and **Import cue…** reads one;
+**Export markers…** saves the splits, with titles and sets, as markers for
+Adobe Audition, REAPER, Audacity, Pro Tools, Logic Pro (MIDI markers), a
+cue sheet or a spreadsheet, to fine-tune them in another editor (also
+`taper markers`). The Render tab writes one file per
 track, named the etree way (`goose2026-11-04t01.flac`); titles go in the
 tags, and into file names only when you add `{title}` to the pattern.
 
@@ -503,7 +507,7 @@ taper torrent create flac16 -t https://tracker.example/announce --private
    splits in the gaps between songs (applause included) for you to accept
    or dismiss, trimming the head and tail and fading the show or single
    tracks by dragging on the waveform, cutting out set breaks, splitting a
-   recording of more than one band into separate shows, cue sheet import/export, resizable
+   recording of more than one band into separate shows, cue sheet import/export, marker export for other editors (Audition, REAPER, Audacity, Pro Tools, Logic), resizable
    panes, track controls, overview strip and lanes that remember their
    size. Long SHN, APE and TTA recordings are read and written as they
    stream, without holding the whole show in memory.

@@ -1642,6 +1642,48 @@ fn picture(h: &mut Harness<'static, App>, name: &str, part: Option<egui::Rect>) 
     img.save(images.join(name)).unwrap();
 }
 
+/// Export markers… lists every format, and the markers hold the splits
+/// and, while there are some, the suggested splits not yet answered.
+#[test]
+fn export_markers_lists_the_formats_and_takes_suggestions() {
+    let dir = tempfile::tempdir().unwrap();
+    let songs = [70, 50, 65];
+    let f = dir.path().join("show.wav");
+    songs_wav(&f, 2, &songs);
+    let mut h = app();
+    open_in_editor(&mut h, &f);
+    h.state_mut().editor.marks = marks(&songs, &["One", "", "Three"]);
+    h.run();
+    click(&mut h, "Export markers…");
+    for format in taper_core::markers::MarkerFormat::ALL {
+        h.get_by_label(format.label());
+    }
+    // No suggestions yet, so no box for them.
+    assert!(h.query_by_label("Include the suggested splits").is_none());
+    let ed = &h.state().editor;
+    let m = ed.markers(Some("Show".into()), "Band", &[], false).unwrap();
+    let names: Vec<String> = (0..m.tracks.len()).map(|i| m.name(i)).collect();
+    assert_eq!(names, ["One", "Track 02", "Three"]);
+    assert_eq!(m.file.as_deref(), Some("show.wav"));
+    let text = String::from_utf8(m.write(taper_core::markers::MarkerFormat::Audacity)).unwrap();
+    assert!(text.starts_with("0.000000\t70.000000\tOne\n"), "{text}");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+
+    // Find gaps on a show with no splits: the suggestions go in when asked.
+    h.state_mut().editor.marks = marks(&songs[..1], &[""]);
+    click(&mut h, "Find gaps");
+    run_until(&mut h, "the suggested splits", |a| a.editor.suggestion_count() > 0);
+    click(&mut h, "Export markers…");
+    h.get_by_label("Include the suggested splits");
+    let ed = &h.state().editor;
+    let n = ed.suggestion_count();
+    let m = ed.markers(None, "", &[], true).unwrap();
+    assert_eq!(m.tracks.len(), n + 1);
+    assert!(m.tracks[1..].iter().all(|t| t.suggested) && !m.tracks[0].suggested);
+    assert_eq!(ed.markers(None, "", &[], false).unwrap().tracks.len(), 1);
+}
+
 /// A set break cut out between two splits, then the recording split into
 /// two shows (an opener and a headliner) through the Editor's buttons:
 /// each show's folder gets its part of the audio, sample for sample, and a
@@ -2006,6 +2048,23 @@ fn docs_editor_pictures() {
     run_until(&mut h, "the suggested splits", |a| a.editor.suggestion_count() > 0);
     park(&mut h);
     picture(&mut h, "editor-suggested-splits.png", None);
+
+    // Export markers…: the formats, with the suggestions not yet answered.
+    click(&mut h, "Export markers…");
+    park(&mut h);
+    h.run_steps(5);
+    let menu = h.get_by_label("Include the suggested splits").rect().union(h.get_by_label("Spreadsheet (.csv)").rect());
+    let button = h.get_by_label("Export markers…").rect();
+    picture(
+        &mut h,
+        "editor-export-markers.png",
+        Some(egui::Rect::from_min_max(
+            egui::pos2(menu.left().min(button.left()) - 16.0, button.top() - 12.0),
+            egui::pos2(menu.right().max(button.right()) + 24.0, menu.bottom() + 16.0),
+        )),
+    );
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
 
     // The recorder's marks, offered as suggested splits.
     let songs = [8, 12, 10];
