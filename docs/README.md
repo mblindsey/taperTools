@@ -13,3 +13,7 @@ mdbook serve docs --open
 Pushes to `main` publish it to <https://mblindsey.github.io/taperbench/>
 (see `.github/workflows/docs.yml`). The app's tooltips link here: see
 [src/contributing.md](src/contributing.md) for how the two fit together.
+
+`theme/head.hbs` adds link-preview tags (Open Graph and Twitter cards) to
+every page, using `src/images/social-preview.png`; see
+[src/contributing.md](src/contributing.md#screenshots) for how to remake it.

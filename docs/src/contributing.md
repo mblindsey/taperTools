@@ -97,6 +97,13 @@ Tools › shntool functions running len by disc (also in the README); the
 eighth the Files tab (also in the README), the Editor in the light theme
 and the keyboard focus ring.
 
+The social preview picture (`images/social-preview.png`, 1280×640), which
+link previews show for the guide and which is uploaded by hand as the
+GitHub repository's Settings › Social preview, is put together from the
+icon, the name and the Editor picture above. After changing any of them, run
+`python3 ci/social/make_social_preview.py`, look at the result, commit it
+and upload it to GitHub again.
+
 ## Making the demo videos {#videos}
 
 The demo videos are made the same way, from scripts in
