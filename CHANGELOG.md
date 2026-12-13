@@ -1,6 +1,13 @@
 # Changes
 
-## Unreleased
+## 0.1.21
+
+Show info takes the show's photos, straight from a phone, with one as the
+cover, and Render writes them into the show folder, upright, shrunk and
+without their location; the cover becomes every track's album art. Files
+re-added to the Files list are no longer doubled, the Editor's lane
+controls shrink to fit instead of disappearing, every mixer FX button says
+FX, and picture previews load on Windows.
 
 ### Show photos come in on Show info and go out with Render
 - Show info's **Album art** square is now **Photos**: the show's photos
