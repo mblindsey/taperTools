@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### TaperTools is now TaperBench
+- The app has a new name, TaperBench, because another tool for tapers
+  uses the old one. The desktop app is now `taperbench` (TaperBench.app
+  on macOS, bundle ID `io.github.taperbench`) and its downloads are named
+  to match; the command-line tool is still `taper`, and projects are still
+  `.ttproj` files. The icon's tape label says TaperBench.
+- Nothing needs setting up again: the first time it runs, TaperBench
+  copies the settings folder from `TaperTools` to `TaperBench` (the old
+  one is left as it was), picks up archive.org keys saved in the keychain
+  under the old name, and still reads `TAPERTOOLS_CONFIG_DIR` and
+  `TAPERTOOLS_PLUGIN_PATH` when the new `TAPERBENCH_…` names aren't set.
+  On macOS the Keychain may ask once to let TaperBench read the keys.
+- Tools › Right-click menus (and `taper integrate`) replace menus added
+  under the old name instead of adding a second set; removing them
+  removes both.
+
 ### Export split markers for other editors
 - The Editor's **Export cue…** is now **Export markers…**: the splits,
   with their titles and sets, as markers for Adobe Audition, REAPER

@@ -156,7 +156,7 @@ almost every audience recording.
 ## Plugins (VST3, CLAP, VST2, Audio Units) {#plugins}
 
 Plugins are add-on effects (compressors, de-noisers, reverbs, EQs) made by
-other companies. TaperTools loads them in four formats: **VST3**, which most
+other companies. TaperBench loads them in four formats: **VST3**, which most
 audio software uses; **CLAP**, a newer open format; **VST2**, the older
 format many plugins (REAPER's free ReaPlugs among them) still come in; and
 on a Mac **Audio Units** (AU), Apple's own, which includes the effects that
@@ -164,7 +164,7 @@ come with macOS. You can add them to the processing chain. They run after
 the EQ. The list shows each plugin's format after its name, so a plugin
 installed as both VST3 and VST2 appears twice; either works, and the VST3
 or CLAP one is the better choice when you have it.
-[How TaperTools' VST2 support was written](vst2-provenance.md) explains
+[How TaperBench's VST2 support was written](vst2-provenance.md) explains
 where its VST2 code comes from.
 
 ### Finding plugins {#finding-plugins}
@@ -175,7 +175,7 @@ format's own documentation names, and in the folders inside them:
 - Windows: `C:\Program Files\Common Files\VST3` and
   `C:\Program Files\Common Files\CLAP`, and for plugins installed for you
   alone, `VST3` and `CLAP` in `%LOCALAPPDATA%\Programs\Common`. VST2
-  plugins have no single standard folder on Windows: TaperTools looks in the
+  plugins have no single standard folder on Windows: TaperBench looks in the
   folder installers record in the registry
   (`HKEY_LOCAL_MACHINE\SOFTWARE\VST`, `VSTPluginsPath`), then
   `C:\Program Files\VSTPlugins`, `C:\Program Files\Steinberg\VSTPlugins`,
@@ -200,18 +200,18 @@ format's own documentation names, and in the folders inside them:
 
 Plugins installed somewhere else can still be found: open **Plugin
 folders** under the plugin list, press **Add folder…** and pick the folder.
-TaperTools looks for plugins again straight away, and keeps looking there
+TaperBench looks for plugins again straight away, and keeps looking there
 every time (the folder is saved with your settings, not with a project).
 The trash can beside a folder stops looking there. The section also lists
 the standard folders, greyed out where they aren't on your computer. On the
 command line, `taper plugins add-folder FOLDER`, `taper plugins
 remove-folder FOLDER` and `taper plugins folders` do the same.
 
-The `TAPERTOOLS_PLUGIN_PATH` environment variable also adds folders
-(several separated as in `PATH`); `VST3_PATH`, `CLAP_PATH`, `VST_PATH`
+The `TAPERBENCH_PLUGIN_PATH` environment variable also adds folders
+(several separated as in `PATH`; the older name `TAPERTOOLS_PLUGIN_PATH` still works); `VST3_PATH`, `CLAP_PATH`, `VST_PATH`
 and `LXVST_PATH` work too.
 
-TaperTools loads VST3, CLAP and VST2 plugins only from these folders: a project
+TaperBench loads VST3, CLAP and VST2 plugins only from these folders: a project
 that names a plugin anywhere else (say, one from someone else pointing into
 the show folder) gets a message instead, so opening a project can't run a
 program you didn't install. So add only folders you install plugins into,
@@ -219,14 +219,14 @@ not a show folder. Audio Units are always taken from macOS's list
 of installed ones, by name, never from a file a project points at. See
 [Projects](projects.md).
 
-#### Plugins TaperTools can't use {#plugins-not-found}
+#### Plugins TaperBench can't use {#plugins-not-found}
 
 - **Effects built into a recording program**, such as REAPER's ReaEQ and
   ReaComp inside REAPER, or Logic's Channel EQ, are part of that program and
   only work inside it. REAPER's free ReaPlugs download is a separate set of
-  VST2 plugins, and those do work: point TaperTools at the folder you
+  VST2 plugins, and those do work: point TaperBench at the folder you
   installed them in if it isn't one of the folders above.
-- **VST2 instruments and shell plugins**: TaperTools loads VST2 effects. A
+- **VST2 instruments and shell plugins**: TaperBench loads VST2 effects. A
   VST2 instrument (a synthesizer) isn't listed, and a "shell" library that
   holds many plugins in one file (as some makers' bundles do) is skipped
   with a note in the log; install those plugins' VST3 version instead.
@@ -234,10 +234,10 @@ of installed ones, by name, never from a file a project points at. See
   can only add their sound to what's already in the output instead of
   replacing it, aren't loaded.
 - **32-bit plugins** (in `C:\Program Files (x86)`) can't be loaded by
-  64-bit TaperTools.
+  64-bit TaperBench.
 
 Each plugin is tested in a separate process first, so a broken plugin is
-skipped (and listed in the log) instead of crashing TaperTools. **Rescan**
+skipped (and listed in the log) instead of crashing TaperBench. **Rescan**
 looks again after you install more.
 
 ![Plugin folders opened: one folder of your own, Add folder, and the standard folders, greyed out where they aren't on this computer](images/plugin-folders.png)
@@ -257,7 +257,7 @@ all ("riverbend limiter"). **Enter** picks the first plugin left.
 **Group by** sorts the list into groups:
 
 - **kind**: the kind of effect each plugin says it is (EQ, Dynamics,
-  Reverb, Delay, Restoration, Mastering, Analyzer and so on). TaperTools
+  Reverb, Delay, Restoration, Mastering, Analyzer and so on). TaperBench
   reads this from the categories the plugin reports itself (a VST3
   plugin's sub-categories, a CLAP plugin's features), never from its name,
   so it's only as good as the maker's labelling. A plugin that reports
@@ -271,11 +271,11 @@ all ("riverbend limiter"). **Enter** picks the first plugin left.
 
 ![Typing "lantern" with the list grouped by maker: only that maker's three plugins are left](images/plugin-list-search.png)
 
-The first time a plugin is added or used after TaperTools starts, it is
-also tried out in a separate copy of TaperTools: switched on, given a few
+The first time a plugin is added or used after TaperBench starts, it is
+also tried out in a separate copy of TaperBench: switched on, given a few
 moments of silence, and its settings saved and restored. This takes a
 second or two. If the plugin crashes or stops responding there, it isn't
-loaded, and a red note says so, instead of the plugin taking TaperTools and
+loaded, and a red note says so, instead of the plugin taking TaperBench and
 your unsaved work down with it.
 
 ### The plugin chain {#plugin-chain}
@@ -286,7 +286,7 @@ off (bypass) while keeping it in the chain, to compare with and without.
 **Master chain on** switches the whole chain off and on.
 
 When a plugin works on a different number of channels than the recording,
-TaperTools bridges the gap: a mono track through a stereo-only plugin is fed
+TaperBench bridges the gap: a mono track through a stereo-only plugin is fed
 to both of its inputs and its two outputs are mixed back to one; a mono-only
 plugin on a stereo track hears only the left channel; a plugin with
 fewer outputs than the recording has channels repeats its last output on the
@@ -305,7 +305,7 @@ again after you close it. The window can go anywhere on the screen, and the
 plugin may open more windows of its own. What you change there is heard as
 the Editor plays, and is kept with the plugin (all its settings are saved
 when you close its window, and when you save the [project](projects.md)).
-The FX chain window can be moved outside TaperTools' window too.
+The FX chain window can be moved outside TaperBench's window too.
 
 A plugin without a window of its own has **Settings** instead: its
 controls as plain sliders, with **reset** to go back to the default.
@@ -317,7 +317,7 @@ without the layout its maker designed.
 Some formats differ a little:
 
 - A **CLAP** plugin that only makes its own free-standing window (rather
-  than drawing inside one TaperTools gives it) opens that window instead.
+  than drawing inside one TaperBench gives it) opens that window instead.
 - An **Audio Unit** without an interface of its own opens in Apple's generic
   view: a slider for each of its controls. Audio Units on a Mac are listed by
   maker and name; the command line shows their ID (three four-letter codes)

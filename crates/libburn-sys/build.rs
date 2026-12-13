@@ -1,5 +1,5 @@
 //! Builds libburn (vendor/libburn, unaltered upstream 1.5.6) and
-//! src/shim.c into a static library, on Linux only: elsewhere TaperTools
+//! src/shim.c into a static library, on Linux only: elsewhere TaperBench
 //! burns through the system's own CD writer and this crate is empty.
 
 use std::env;

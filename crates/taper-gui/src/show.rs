@@ -49,7 +49,7 @@ pub(crate) struct ShowState {
     pub artist: String,
     /// The band's abbreviation for file and folder names.
     pub abbr: String,
-    /// The abbreviation was filled in by TaperTools (not typed), so it
+    /// The abbreviation was filled in by TaperBench (not typed), so it
     /// follows the artist.
     pub abbr_auto: bool,
     /// Where the abbreviation came from ("built-in list", "etree wiki").
@@ -123,7 +123,7 @@ pub(crate) struct ShowState {
     pub unreadable: Vec<taper_core::setlists::BrowserLink>,
     /// How the info file is laid out.
     pub style: InfoStyle,
-    /// The info file as edited by hand, and the one TaperTools made when
+    /// The info file as edited by hand, and the one TaperBench made when
     /// the edits started (see [`taper_core::project::Show::info_base`]).
     pub info_text: Option<String>,
     pub info_base: String,
@@ -363,7 +363,7 @@ impl ShowState {
         }
     }
 
-    /// Keep an abbreviation TaperTools filled in up to date with the
+    /// Keep an abbreviation TaperBench filled in up to date with the
     /// artist, without going online: your list, the built-in list, or the
     /// band's initials. A typed one is left alone, and so is the box while
     /// you're typing in it (`editing`): emptying it to type another isn't
@@ -914,7 +914,7 @@ impl App {
                 let f = s.also_found[i].clone();
                 s.use_setlist(&f, true);
             }
-            // Sites TaperTools doesn't (or can't) read: one menu that opens
+            // Sites TaperBench doesn't (or can't) read: one menu that opens
             // the show's page or search in the browser.
             s.sources.refresh();
             let date = ShowDate::parse(s.date.trim());

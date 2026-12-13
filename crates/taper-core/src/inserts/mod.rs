@@ -362,7 +362,7 @@ pub const MAX_PIXELS: u32 = 2000;
 pub fn load_picture(path: &Path) -> Result<Picture> {
     use crate::upload::photos::{read_heif, Kind};
     use image::{DynamicImage, ImageDecoder, ImageReader};
-    let bad = |e: image::ImageError| Error::format(path, format!("not a picture TaperTools can print: {e}"));
+    let bad = |e: image::ImageError| Error::format(path, format!("not a picture TaperBench can print: {e}"));
     let mut img = if Kind::of_file(path)? == Kind::Heif {
         read_heif(path)?
     } else {
@@ -1121,7 +1121,7 @@ mod tests {
     #[test]
     fn reads_an_info_file_back() {
         let text = "Goose\n2023-04-14\nCapitol Theatre\nPort Chester, NY\n\n\
-                    Source: DPA 4060 > Zoom F6\nLineage: F6 > WAV > TaperTools\n\n\
+                    Source: DPA 4060 > Zoom F6\nLineage: F6 > WAV > TaperBench\n\n\
                     Disc 1 [64:02]\nSet 1:\n01. Arrival > [3:10]\n02. Hot Tea [12:05]\n\n\
                     Disc 2\nEncore:\nd2t01 - Madhuvan (5:55)\n\nTotal time: 1:30:00\n";
         let c = Content::from_info_file(text);

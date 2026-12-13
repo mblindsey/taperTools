@@ -27,7 +27,7 @@ fn field_recording_to_flac_release() {
 
     // What the recorder wrote is read back.
     let out = ok(&["info", "STAPE01.WAV"], d);
-    assert!(out.contains("TAPERTOOLS-TEST") && out.contains("2024-05-04"), "{out}");
+    assert!(out.contains("TAPERBENCH-TEST") && out.contains("2024-05-04"), "{out}");
 
     // Split at a sample-exact point and a time.
     fs::create_dir(d.join("songs")).unwrap();
@@ -201,7 +201,7 @@ fn rip_a_cdr_bit_for_bit() {
         ));
     }
     fs::write(disc.join("disc.cue"), "PERFORMER \"Test Band\"\nTITLE \"Made-up Hall 2024\"\nMEDIUM CD-R\n").unwrap();
-    let env = [("TAPERTOOLS_DEMO_DRIVE", disc.as_path())];
+    let env = [("TAPERBENCH_DEMO_DRIVE", disc.as_path())];
 
     let (good, out) = taper_with(&["rip", "--list"], d, &env);
     assert!(good && out.contains("demo"), "{out}");
@@ -264,7 +264,7 @@ fn burn_a_cue_sheet_and_verify() {
     .unwrap();
     let disc = d.join("disc");
     fs::create_dir(&disc).unwrap();
-    let env = [("TAPERTOOLS_DEMO_BURNER", disc.as_path()), ("TAPERTOOLS_DEMO_DRIVE", disc.as_path())];
+    let env = [("TAPERBENCH_DEMO_BURNER", disc.as_path()), ("TAPERBENCH_DEMO_DRIVE", disc.as_path())];
 
     let (good, out) = taper_with(&["burn", "--dry-run", "show.cue"], d, &env);
     assert!(good && out.contains("hidden") && out.contains("0:02.00"), "{out}");
@@ -307,7 +307,7 @@ fn burn_a_cue_sheet_and_verify() {
     let store = d.join(".taper-config").join("profiles.toml");
     let text = fs::read_to_string(&store).unwrap();
     assert!(text.contains("[drive_offsets]\n"), "{text}");
-    let text = text.replace("[drive_offsets]\n", "[drive_offsets]\n\"TaperTools demo burner\" = 0\n");
+    let text = text.replace("[drive_offsets]\n", "[drive_offsets]\n\"TaperBench demo burner\" = 0\n");
     fs::write(&store, text).unwrap();
     let (good, out) = taper_with(&["burn", "--drive", "demo-burner:", "show.cue", "--write-offset", "12"], d, &env);
     assert!(!good && out.contains("--write-offset 0"), "{out}");

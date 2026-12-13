@@ -2,7 +2,7 @@
 //!
 //! One rule, as in Apple's Human Interface Guidelines, Microsoft's Fluent
 //! and Google's Material:
-//! - [`delete`], a trash can, deletes something TaperTools made: a split,
+//! - [`delete`], a trash can, deletes something TaperBench made: a split,
 //!   an EQ band, a plugin and its settings, a profile.
 //! - [`remove`], an ✕, takes something off a list while the thing itself
 //!   survives: cover art (the image stays on disk).

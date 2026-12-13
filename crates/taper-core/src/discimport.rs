@@ -19,7 +19,7 @@
 //!    possible is saved. A sector that never reads is filled with zeros and
 //!    its place is reported. A file with unreadable parts is never given
 //!    its real name: it is saved as `NAME.damaged`, so nothing mistakes it
-//!    for a good copy. Files are written as `NAME.tapertools-part` and only
+//!    for a good copy. Files are written as `NAME.taperbench-part` and only
 //!    renamed when complete, so a stopped import leaves no half file behind.
 //! 3. Names are made safe for the computer copied to: ISO 9660 version
 //!    suffixes (`TRACK01.FLA;1`) and trailing dots are dropped, and
@@ -60,7 +60,7 @@ const BLOCK: usize = 128 * SECTOR;
 /// How deep folders are followed on a disc.
 const MAX_DEPTH: usize = 12;
 /// Suffix of a file being written.
-const PART: &str = ".tapertools-part";
+const PART: &str = ".taperbench-part";
 /// Suffix of a copy with unreadable parts.
 pub const DAMAGED: &str = ".damaged";
 
@@ -1512,7 +1512,7 @@ mod tests {
         let r = import(&RealDisc, &disc, &opts(&dest), &mut |_| {}, &|| true).unwrap();
         assert!(r.stopped && !r.ok());
         assert!(!dest.join("s/a.shn").exists());
-        assert!(!dest.join("s/a.shn.tapertools-part").exists());
+        assert!(!dest.join("s/a.shn.taperbench-part").exists());
     }
 
     /// Stopping while the check looks for missing files stops it there,

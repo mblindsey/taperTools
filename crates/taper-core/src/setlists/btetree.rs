@@ -1,10 +1,10 @@
 //! The etree BitTorrent tracker, [bt.etree.org](https://bt.etree.org):
 //! links to its search, opened in the user's browser.
 //!
-//! TaperTools never reads the tracker itself. Its `robots.txt` asks every
+//! TaperBench never reads the tracker itself. Its `robots.txt` asks every
 //! program to stay off the whole site (`User-agent: *` / `Disallow: /`) and
 //! it sits behind a Cloudflare bot check, so [`super::fetch`] refuses its
-//! host outright. What TaperTools can do is build the search a taper would
+//! host outright. What TaperBench can do is build the search a taper would
 //! type: the show's date, the band's category and "include torrents with no
 //! seeders". The taper opens it, picks the torrent, copies its description
 //! and pastes it into the songs box, where [`super::pasted`] reads it.

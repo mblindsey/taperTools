@@ -25,12 +25,12 @@ pub struct Details {
     pub summary: String,
     /// Problems shntool would flag, comma-separated.
     pub problems: String,
-    /// The lossless format, when it is one TaperTools reads.
+    /// The lossless format, when it is one TaperBench reads.
     pub kind: Option<AudioKind>,
     /// Its sample format, when it is lossless.
     pub format: Option<PcmFormat>,
     /// The lossy format the file is ("MP3"), or for a listening WAV
-    /// TaperTools decoded from one, was: such files are only converted.
+    /// TaperBench decoded from one, was: such files are only converted.
     pub lossy: Option<String>,
     /// Size on disk.
     pub size: u64,

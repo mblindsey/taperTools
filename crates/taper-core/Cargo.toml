@@ -1,6 +1,6 @@
 [package]
 name = "taper-core"
-description = "Core library for TaperTools: lossless audio, checksums, shntool-style PCM operations, cue sheets and torrents"
+description = "Core library for TaperBench: lossless audio, checksums, shntool-style PCM operations, cue sheets and torrents"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

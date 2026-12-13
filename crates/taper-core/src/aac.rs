@@ -1,7 +1,7 @@
 //! AAC encoding (AAC-LC in an `.m4a` file) through the operating system's
 //! own encoder: Core Audio's AudioToolbox on macOS (what Music and
 //! `afconvert` use) and Media Foundation on Windows. Neither is shipped with
-//! TaperTools, so nothing here carries a patent licence of its own; Linux
+//! TaperBench, so nothing here carries a patent licence of its own; Linux
 //! has no system AAC encoder, so AAC output is refused there with
 //! [`unavailable`]'s reason.
 //!

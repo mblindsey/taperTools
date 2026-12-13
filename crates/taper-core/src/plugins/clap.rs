@@ -10,13 +10,13 @@
 //! (asking for its main-thread callback, a flush of parameter changes, a
 //! window resize, and on Linux timers and file descriptors for its window).
 //!
-//! The CLAP threading rules are kept as TaperTools keeps the VST3 ones:
+//! The CLAP threading rules are kept as TaperBench keeps the VST3 ones:
 //! plugins are created, activated, saved, restored, shown and destroyed on
 //! the main thread ([`super::on_main_thread`]), and process audio on
 //! whichever thread runs the chain.
 //!
 //! Parameters are plain values between a minimum and a maximum in CLAP;
-//! TaperTools' [`Plugin`] trait (and project files) use 0..1, so values are
+//! TaperBench's [`Plugin`] trait (and project files) use 0..1, so values are
 //! mapped onto each parameter's range here.
 
 use std::ffi::{c_char, c_void, CStr, CString};
@@ -132,7 +132,7 @@ impl Module {
             let e = entry.as_ref().ok_or_else(|| fail("not a CLAP plugin"))?;
             if !clap_version_is_compatible(e.clap_version) {
                 return Err(fail(&format!(
-                    "made for CLAP {}.{}, which this version of TaperTools can't load",
+                    "made for CLAP {}.{}, which this version of TaperBench can't load",
                     e.clap_version.major, e.clap_version.minor
                 )));
             }
@@ -226,7 +226,7 @@ struct Instance {
     _module: Arc<Module>,
 }
 
-/// The plugin's side of the extensions TaperTools uses (null when it
+/// The plugin's side of the extensions TaperBench uses (null when it
 /// doesn't have one). Tables the plugin owns, valid while it lives.
 struct Exts {
     params: *const clap_plugin_params,
@@ -245,8 +245,8 @@ unsafe impl Sync for Instance {}
 unsafe impl Send for Exts {}
 unsafe impl Sync for Exts {}
 
-const HOST_NAME: &CStr = c"TaperTools";
-const HOST_VENDOR: &CStr = c"TaperTools";
+const HOST_NAME: &CStr = c"TaperBench";
+const HOST_VENDOR: &CStr = c"TaperBench";
 const HOST_URL: &CStr = c"https://github.com/mblindsey/tapertools";
 const HOST_VERSION: &CStr = match CStr::from_bytes_with_nul(concat!(env!("CARGO_PKG_VERSION"), "\0").as_bytes()) {
     Ok(s) => s,
@@ -284,11 +284,11 @@ unsafe extern "C" fn host_get_extension(_host: *const clap_host, id: *const c_ch
 }
 
 /// A restart (deactivate and activate again) is how a plugin changes its
-/// latency or ports. TaperTools rebuilds its chains often enough (on every
+/// latency or ports. TaperBench rebuilds its chains often enough (on every
 /// change while playing, for every job otherwise) that it waits for that.
 unsafe extern "C" fn host_request_restart(_host: *const clap_host) {}
 
-/// TaperTools calls `process` whenever there is audio, so there's nothing
+/// TaperBench calls `process` whenever there is audio, so there's nothing
 /// to start.
 unsafe extern "C" fn host_request_process(_host: *const clap_host) {}
 
@@ -1281,7 +1281,7 @@ mod run_loop {
     //! Timers and file descriptors for a Linux plugin's window
     //! (`clap.timer-support`, `clap.posix-fd-support`): the plugin registers
     //! its X connection's socket and its timers, and the host calls it back
-    //! on the main thread. TaperTools does that each frame while the
+    //! on the main thread. TaperBench does that each frame while the
     //! plugin's window is open.
     use std::ffi::{c_int, c_short, c_void, CStr};
     use std::sync::atomic::{AtomicU32, Ordering};

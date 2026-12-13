@@ -3,7 +3,7 @@
 //! own list, the built-in list of well-known trading bands, the etree wiki's
 //! [BandAbbreviations](https://wiki.etree.org/index.php?page=BandAbbreviations)
 //! page (fetched when needed and kept for 30 days, not shipped with
-//! TaperTools, since the wiki reserves its rights), the band's Live Music
+//! TaperBench, since the wiki reserves its rights), the band's Live Music
 //! Archive collection, and last the band's initials.
 
 use std::path::PathBuf;
@@ -67,7 +67,7 @@ pub fn initials(band: &str) -> String {
 pub enum AbbrSource {
     /// From your own list in Settings (always wins).
     Yours,
-    /// From TaperTools' built-in list of well-known bands.
+    /// From TaperBench's built-in list of well-known bands.
     BuiltIn,
     /// From the etree wiki's BandAbbreviations page.
     Etree,

@@ -50,7 +50,7 @@ pub struct WavLayout {
     pub trailing_bytes: u64,
     /// The file starts with an ID3v2 tag before RIFF.
     pub id3v2: bool,
-    /// The lossy format this WAV was decoded from, when TaperTools made it
+    /// The lossy format this WAV was decoded from, when TaperBench made it
     /// as a listening copy (see [`LOSSY_ORIGIN`]): such a file is never
     /// edited, rendered or uploaded.
     pub lossy_origin: Option<String>,
@@ -275,14 +275,14 @@ pub fn parse_layout(path: &Path) -> Result<WavLayout> {
     })
 }
 
-/// The chunk TaperTools adds to a WAV it decoded from a lossy file, for
+/// The chunk TaperBench adds to a WAV it decoded from a lossy file, for
 /// listening only. Its text names the lossy format. Players ignore it.
 pub const LOSSY_ORIGIN: &[u8; 4] = b"lsyo";
 
 /// The message for a WAV that was decoded from `origin` (lossy).
 pub fn lossy_origin_refusal(origin: &str) -> String {
     format!(
-        "this WAV was decoded from lossy {origin} for listening only: TaperTools won't edit, process, render or \
+        "this WAV was decoded from lossy {origin} for listening only: TaperBench won't edit, process, render or \
          upload it (use the original lossless recording)"
     )
 }
@@ -293,7 +293,7 @@ pub fn lossy_origin_refusal(origin: &str) -> String {
 pub fn mark_lossy_origin(path: &Path, origin: &str) -> Result<()> {
     use std::fs::OpenOptions;
     let body = format!(
-        "Decoded from lossy {origin}. For listening only: not for editing, rendering or trading (TaperTools).\n"
+        "Decoded from lossy {origin}. For listening only: not for editing, rendering or trading (TaperBench).\n"
     )
     .into_bytes();
     let mut f = OpenOptions::new().read(true).write(true).open(path).at(path)?;

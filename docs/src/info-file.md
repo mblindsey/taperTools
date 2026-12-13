@@ -6,7 +6,7 @@ set list with track times, and often the checksums.
 
 For a show you render, [Render](render.md#info-file) writes it for you. This
 section of the [Tools](tools.md) tab makes one for a folder of tracks you
-already have (from before TaperTools, say), in the usual etree style.
+already have (from before TaperBench, say), in the usual etree style.
 
 ## Making an info file {#making-an-info-file}
 
@@ -14,7 +14,7 @@ already have (from before TaperTools, say), in the usual etree style.
    venue, city, notes and, if you have one, the setlist link.
 2. In **Info file for a finished folder**, choose the **Show folder**
    holding the tracks.
-3. Press **Generate preview**. TaperTools reads the files' tags, names and
+3. Press **Generate preview**. TaperBench reads the files' tags, names and
    lengths, adds the show's details, your profile and the set list, and
    shows the result below. Nothing is saved yet.
 4. Edit the text if you like, then press **Save**.
@@ -28,7 +28,7 @@ same choice as on Show info, so a profile chosen here also brings its
 
 ## Set list {#set-list}
 
-With **Look up the setlist online** ticked, TaperTools fetches the set list
+With **Look up the setlist online** ticked, TaperBench fetches the set list
 and show notes for that artist and date (or reads the setlist link) from the
 same sites as [Show info](show-info.md#setlist), and matches the songs to
 the tracks in order when their numbers agree. Check the result: if you split

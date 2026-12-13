@@ -911,7 +911,7 @@ fn plugin_groups(available: &[PluginInfo], search: &str, grouping: Grouping) -> 
 /// at all. Enter picks the first plugin shown.
 fn plugin_picker(ui: &mut egui::Ui, id: &str, available: &[PluginInfo], pick: &mut usize) {
     let search_id = egui::Id::unique(("plugsearch", id));
-    // One choice of grouping for every chain, kept while TaperTools runs.
+    // One choice of grouping for every chain, kept while TaperBench runs.
     let group_id = egui::Id::unique("plugin-grouping");
     let label = available.get(*pick).map_or(String::new(), |i| i.to_string());
     egui::ComboBox::from_id_salt(("plugpick", id))
@@ -1205,7 +1205,7 @@ impl App {
         let mut open = true;
         let mut scan = false;
         // A window of its own, which can be moved anywhere (even outside
-        // TaperTools' window).
+        // TaperBench's window).
         let builder = egui::ViewportBuilder::default()
             .with_title(title)
             .with_inner_size([560.0, 420.0])

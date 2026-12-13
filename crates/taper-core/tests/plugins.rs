@@ -61,11 +61,11 @@ fn built_test_plugin() -> PathBuf {
             .expect("cargo runs");
         assert!(st.success(), "test plugin build failed");
         let lib = if cfg!(windows) {
-            "tapertools_test_plugin.dll"
+            "taperbench_test_plugin.dll"
         } else if cfg!(target_os = "macos") {
-            "libtapertools_test_plugin.dylib"
+            "libtaperbench_test_plugin.dylib"
         } else {
-            "libtapertools_test_plugin.so"
+            "libtaperbench_test_plugin.so"
         };
         // A fresh copy for this run's bundles (the build may have changed).
         let _ = std::fs::remove_dir_all(target.join("debug/bundle"));
@@ -285,7 +285,7 @@ fn clap_scan_params_state_and_process() {
     // The instrument in the same file is left out.
     let names: Vec<&str> = mine.iter().map(|p| p.name.as_str()).collect();
     assert_eq!(names, ["Gain (CLAP)", "Delayed Gain (CLAP)"]);
-    assert!(mine.iter().all(|p| p.format == plugins::Format::Clap && p.vendor == "TaperTools tests"));
+    assert!(mine.iter().all(|p| p.format == plugins::Format::Clap && p.vendor == "TaperBench tests"));
     let gain = mine[0].clone();
     let delayed = mine[1].clone();
     assert_eq!(plugins::find(file.to_str().unwrap(), &[]).unwrap(), gain);
@@ -359,7 +359,7 @@ fn vst2_scan_params_state_and_process() {
     assert_eq!(mine.len(), 1, "{list:?}");
     let info = mine[0].clone();
     assert_eq!(info.name, "Gain (VST2)");
-    assert_eq!(info.vendor, "TaperTools tests");
+    assert_eq!(info.vendor, "TaperBench tests");
     assert_eq!(info.format, plugins::Format::Vst2);
     assert_eq!(info.id, "5454676E", "TTgn");
     assert_eq!(plugins::find(file.to_str().unwrap(), &[]).unwrap(), info);

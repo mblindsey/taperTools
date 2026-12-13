@@ -12,7 +12,7 @@ and Apple Lossless in `.m4a`) convert to any format. DSD and lossy files
 convert too, but only along the paths in
 [What converts to what](#what-converts-to-what). Tags and album art are
 copied to the new files, except into WAV and AIFF (kept plain for trading)
-and Wave64, CAF and AU (which have no tags TaperTools writes). Your original
+and Wave64, CAF and AU (which have no tags TaperBench writes). Your original
 files are left as they are.
 
 ## What converts to what {#what-converts-to-what}
@@ -29,7 +29,7 @@ Blocked, with the reason shown when you point at the greyed-out format:
   encoder threw away doesn't come back, and a FLAC made from an MP3 would
   pass for a real lossless copy. The only lossless-looking file a lossy one
   can become is a **listening WAV** (below).
-- **Writing DSD, AC3, Sound Designer II or WMA.** TaperTools reads DSD but
+- **Writing DSD, AC3, Sound Designer II or WMA.** TaperBench reads DSD but
   doesn't make it, and doesn't read or write the others.
 
 A **listening WAV** is what you get converting a lossy file to WAV: a
@@ -68,13 +68,13 @@ it.
 | --- | --- |
 | MP3 | Plays everywhere. |
 | Ogg Vorbis | Open format, a little better than MP3 at the same size. |
-| AAC | What Apple Music, iPhones and most phones and cars play best, in an `.m4a` file. **Mac and Windows only** (greyed out elsewhere, with the reason): it's made by the computer's own AAC encoder, Core Audio on a Mac and Media Foundation on Windows, so TaperTools ships none. |
+| AAC | What Apple Music, iPhones and most phones and cars play best, in an `.m4a` file. **Mac and Windows only** (greyed out elsewhere, with the reason): it's made by the computer's own AAC encoder, Core Audio on a Mac and Media Foundation on Windows, so TaperBench ships none. |
 | Opus | The most efficient: sounds good at the smallest sizes. |
 
 ## DSD {#dsd}
 
 DSD is the 1-bit format of SACDs and of recorders such as the Korg MR-1,
-MR-1000 and MR-2000S, the Tascam DA-3000 and Sony's PCM-D100. TaperTools
+MR-1000 and MR-2000S, the Tascam DA-3000 and Sony's PCM-D100. TaperBench
 reads it in all three of the files those recorders write: **DSF** (`.dsf`),
 **DSDIFF** (`.dff`, not DST-compressed) and **WSD** (`.wsd`), from DSD64
 (2.8 MHz) up to DSD512.
@@ -138,7 +138,7 @@ good at lower bit rates than MP3.
 at 192). 192 kbps is very good for music and the default; 256 kbps is what
 Apple sells music at. AAC is encoded at 44.1 kHz (from 88.2 or 176.4 kHz
 recordings) or 48 kHz (from everything else), in mono or stereo; the
-encoder's start-up delay is recorded in the file, so players and TaperTools
+encoder's start-up delay is recorded in the file, so players and TaperBench
 line it up with the original. On the command line: `taper convert -f aac
 --aac-kbps 256`.
 
@@ -149,9 +149,9 @@ a player has to decode everything before it. A **seek table** fixes that by
 noting, every 100 blocks (about every 0.6 seconds of CD audio), where a player can pick
 up. Players such as foobar2000 use it to skip around long `.shn` files.
 
-`shorten` 3.x appends one to every file it makes, and so does TaperTools.
+`shorten` 3.x appends one to every file it makes, and so does TaperBench.
 The tables are byte for byte the ones `shorten` 3.6.1 writes, made by
-TaperTools' own code, not `shorten`'s. A table can
+TaperBench's own code, not `shorten`'s. A table can
 also sit in a separate `.skt` file beside the `.shn`, which is how older
 circulations often carry them. Players that don't know about tables just
 ignore them, and they never change the audio or its checksums (`.st5`,

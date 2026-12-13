@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=TaperTools
+Name=TaperBench
 Comment=Get concert tapes ready to share
-Exec=tapertools %F
-Icon=tapertools
+Exec=taperbench %F
+Icon=taperbench
 Terminal=false
 Categories=AudioVideo;Audio;
-StartupWMClass=tapertools
+StartupWMClass=taperbench

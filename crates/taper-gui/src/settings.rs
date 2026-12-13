@@ -135,7 +135,7 @@ impl Settings {
         }
         let now = (self.saved.text_scale, self.saved.reduce_motion);
         if self.applied != Some(now) {
-            // TaperTools does its own zoom keys, kept between 100% and 200%
+            // TaperBench does its own zoom keys, kept between 100% and 200%
             // and saved; egui's own would go anywhere and be forgotten.
             ctx.options_mut(|o| o.zoom_with_keyboard = false);
             ctx.set_zoom_factor(now.0);
@@ -242,7 +242,7 @@ impl Settings {
                         ui.separator();
                         crate::help::section(ui, "New projects", "settings.new_projects");
                         ui.label(
-                            "What the Render tab and the Files tab's Recording choice start with when TaperTools \
+                            "What the Render tab and the Files tab's Recording choice start with when TaperBench \
                          opens. A project you open keeps its own.",
                         );
                         egui::Grid::new("settings-new").num_columns(2).spacing([12.0, 4.0]).striped(true).show(
@@ -258,7 +258,7 @@ impl Settings {
                         ui.horizontal_wrapped(|ui| {
                             take_current |=
                                 ui.button("Use this project's settings").help("settings.use_current").clicked();
-                            reset_new |= ui.button("TaperTools' own").help("settings.new_projects").clicked();
+                            reset_new |= ui.button("TaperBench's own").help("settings.new_projects").clicked();
                         });
                     });
             });
@@ -361,7 +361,7 @@ mod tests {
         s.set_text_scale(1.5);
         let back: Saved = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(back.text_scale, 1.5);
-        // An empty or older file is 100%, with TaperTools' own new-project values.
+        // An empty or older file is 100%, with TaperBench's own new-project values.
         let empty: Saved = toml::from_str("").unwrap();
         assert_eq!(empty, Saved::default());
         assert_eq!(clamp_scale(f32::NAN), 1.0);

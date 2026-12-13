@@ -53,6 +53,13 @@ pub fn natural_cmp(a: &str, b: &str) -> Ordering {
     }
 }
 
+/// The environment variable `TAPERBENCH_<name>`, or, when it isn't set,
+/// `TAPERTOOLS_<name>`: the app was called TaperTools up to 0.1.21, and
+/// settings made under that name keep working.
+pub fn env_var_os(name: &str) -> Option<std::ffi::OsString> {
+    std::env::var_os(format!("TAPERBENCH_{name}")).or_else(|| std::env::var_os(format!("TAPERTOOLS_{name}")))
+}
+
 /// The user's Music folder (where CD rips go by default), or the home folder.
 pub fn music_dir() -> Option<PathBuf> {
     dirs::audio_dir().or_else(dirs::home_dir)
@@ -60,7 +67,7 @@ pub fn music_dir() -> Option<PathBuf> {
 
 /// The Windows folder (`%SystemRoot%`, usually `C:\Windows`), for running
 /// Windows' own programs by their full path. Run by name, Windows looks in
-/// TaperTools' own folder first (often Downloads), where a stray program of
+/// TaperBench's own folder first (often Downloads), where a stray program of
 /// the same name could be waiting.
 pub fn windows_dir() -> PathBuf {
     let root = std::env::var_os("SystemRoot").filter(|r| Path::new(r).is_absolute());
@@ -557,7 +564,7 @@ pub fn rel_slash(path: &Path, base: &Path) -> String {
 /// These files come from anywhere (a download, a trade), so a listed name is
 /// never allowed to lead outside `base`: `None` for a name with a `..`
 /// component or a Windows drive (`C:`), so a hostile checksum file can't make
-/// TaperTools read, say, a key file elsewhere on the computer. A leading
+/// TaperBench read, say, a key file elsewhere on the computer. A leading
 /// slash is ignored (the name is taken as relative), as old tools did.
 pub fn resolve_listed(base: &Path, listed: &str) -> Option<PathBuf> {
     let mut p = base.to_path_buf();

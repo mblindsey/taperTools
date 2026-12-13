@@ -1,5 +1,5 @@
 # Configuration for `cargo about`, which writes THIRD_PARTY_LICENSES.html:
-# the license text and copyright lines of every Rust crate TaperTools ships.
+# the license text and copyright lines of every Rust crate TaperBench ships.
 #
 #   cargo install cargo-about --locked --version 0.9.3 --features cli
 #   cargo about generate -c ci/about.toml ci/about.hbs -o THIRD_PARTY_LICENSES.html

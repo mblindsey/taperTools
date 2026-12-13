@@ -1,6 +1,6 @@
 [package]
 name = "taper-gui"
-description = "TaperTools desktop app"
+description = "TaperBench desktop app"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,7 +8,7 @@ repository.workspace = true
 rust-version.workspace = true
 
 [[bin]]
-name = "tapertools"
+name = "taperbench"
 path = "src/main.rs"
 
 [dependencies]

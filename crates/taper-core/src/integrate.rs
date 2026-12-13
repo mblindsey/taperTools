@@ -9,8 +9,8 @@
 //!
 //! | System | What is written |
 //! | --- | --- |
-//! | macOS | `~/Library/Services/TaperTools - NAME.workflow` (Automator Quick Actions) |
-//! | Windows | `HKEY_CURRENT_USER\Software\Classes`: a TaperTools submenu on audio files, checksum files, folders and drives |
+//! | macOS | `~/Library/Services/TaperBench - NAME.workflow` (Automator Quick Actions) |
+//! | Windows | `HKEY_CURRENT_USER\Software\Classes`: a TaperBench submenu on audio files, checksum files, folders and drives |
 //! | Linux | GNOME Files and Caja scripts, Nemo actions, a Dolphin service menu |
 //!
 //! The content of every file is worked out by pure functions ([`plan`]), so
@@ -32,7 +32,7 @@ use crate::error::{Error, Result};
 /// folders, and works on the audio or checksum files inside them).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Targets {
-    /// Audio files TaperTools reads losslessly.
+    /// Audio files TaperBench reads losslessly.
     Audio,
     /// Checksum files (`.md5`, `.ffp`, `.st5`, `.sfv`).
     Checksums,
@@ -59,7 +59,7 @@ pub struct MenuAction {
 pub const ACTIONS: &[MenuAction] = &[
     MenuAction {
         id: "open",
-        label: "Open in TaperTools",
+        label: "Open in TaperBench",
         help: "Adds the files (or the audio in the folders) to the Files tab.",
         targets: Targets::Audio,
     },
@@ -156,7 +156,7 @@ impl System {
 #[derive(Clone, Debug, Default)]
 pub struct Plan {
     pub files: Vec<PlannedFile>,
-    /// Folders TaperTools owns outright (removed with everything in them),
+    /// Folders TaperBench owns outright (removed with everything in them),
     /// and single files, both deleted on uninstall. Installing removes them
     /// first, so a menu item dropped in a newer version doesn't linger.
     pub owned: Vec<PathBuf>,
@@ -167,21 +167,32 @@ pub struct Plan {
 }
 
 /// Works out the menus for `system`, with `app` the desktop app's
-/// executable (on macOS the binary inside `TaperTools.app`) and `home` the
+/// executable (on macOS the binary inside `TaperBench.app`) and `home` the
 /// user's home folder.
 pub fn plan(system: System, app: &Path, home: &Path) -> Plan {
-    match system {
+    let mut plan = match system {
         System::MacOs => plan_macos(app, home),
         System::Windows => plan_windows(app),
         System::Linux => plan_linux(app, home),
-    }
+    };
+    // Up to 0.1.21 the app was called TaperTools, and its menus were laid
+    // out the same way under that name: remove those too, so installing
+    // doesn't leave a second, old set behind.
+    let legacy: Vec<PathBuf> = plan.owned.iter().map(|p| PathBuf::from(legacy_name(&p.to_string_lossy()))).collect();
+    plan.owned.extend(legacy);
+    plan
+}
+
+/// `s` with the app's name as it was up to 0.1.21.
+fn legacy_name(s: &str) -> String {
+    s.replace("TaperBench", "TaperTools").replace("taperbench", "tapertools")
 }
 
 // ---------------------------------------------------------------- macOS
 
 /// Prefix of the Quick Action bundles, which is also how they show in
-/// Finder's menu ("TaperTools - Verify checksums").
-const MAC_PREFIX: &str = "TaperTools - ";
+/// Finder's menu ("TaperBench - Verify checksums").
+const MAC_PREFIX: &str = "TaperBench - ";
 
 fn plan_macos(app: &Path, home: &Path) -> Plan {
     let services = home.join("Library/Services");
@@ -432,12 +443,12 @@ fn sh_quote(s: &str) -> String {
 
 /// Registry key (under `HKEY_CURRENT_USER\Software\Classes`) holding each
 /// submenu's items; file types point at it with `ExtendedSubCommandsKey`.
-const WIN_MENU_AUDIO: &str = "TaperTools.AudioMenu";
-const WIN_MENU_CHECKSUMS: &str = "TaperTools.ChecksumMenu";
-const WIN_MENU_FOLDER: &str = "TaperTools.FolderMenu";
-const WIN_MENU_DRIVE: &str = "TaperTools.DriveMenu";
+const WIN_MENU_AUDIO: &str = "TaperBench.AudioMenu";
+const WIN_MENU_CHECKSUMS: &str = "TaperBench.ChecksumMenu";
+const WIN_MENU_FOLDER: &str = "TaperBench.FolderMenu";
+const WIN_MENU_DRIVE: &str = "TaperBench.DriveMenu";
 /// The verb added to each file type and to folders.
-const WIN_VERB: &str = "TaperTools";
+const WIN_VERB: &str = "TaperBench";
 
 fn win_targets() -> Vec<(String, &'static str)> {
     let mut v: Vec<(String, &str)> =
@@ -482,7 +493,7 @@ pub fn windows_reg_text(app: &Path, install: bool) -> String {
         let key = format!("{root}\\{target}\\shell\\{WIN_VERB}");
         if install {
             out.push_str(&format!(
-                "[{key}]\r\n\"MUIVerb\"=\"TaperTools\"\r\n\"Icon\"={}\r\n\"ExtendedSubCommandsKey\"={}\r\n\r\n",
+                "[{key}]\r\n\"MUIVerb\"=\"TaperBench\"\r\n\"Icon\"={}\r\n\"ExtendedSubCommandsKey\"={}\r\n\r\n",
                 reg_str(&format!("{},0", app.display())),
                 reg_str(menu)
             ));
@@ -503,9 +514,13 @@ fn utf16_bom(s: &str) -> Vec<u8> {
 }
 
 fn plan_windows(app: &Path) -> Plan {
+    let un = windows_reg_text(app, false);
+    // Also delete the keys of versions called TaperTools (see `plan`).
+    let header = "Windows Registry Editor Version 5.00\r\n\r\n";
+    let legacy = legacy_name(un.strip_prefix(header).unwrap_or(&un));
     Plan {
         reg_install: Some(utf16_bom(&windows_reg_text(app, true))),
-        reg_uninstall: Some(utf16_bom(&windows_reg_text(app, false))),
+        reg_uninstall: Some(utf16_bom(&format!("{un}{legacy}"))),
         ..Default::default()
     }
 }
@@ -553,13 +568,13 @@ fn exec_quote(p: &Path) -> String {
 fn plan_linux(app: &Path, home: &Path) -> Plan {
     let mut plan = Plan::default();
     let data = home.join(".local/share");
-    // GNOME Files (Nautilus) and Caja: one script per item, in a TaperTools
+    // GNOME Files (Nautilus) and Caja: one script per item, in a TaperBench
     // folder that shows as a submenu of Scripts. The selection comes as the
     // script's arguments.
-    for dir in [data.join("nautilus/scripts/TaperTools"), home.join(".config/caja/scripts/TaperTools")] {
+    for dir in [data.join("nautilus/scripts/TaperBench"), home.join(".config/caja/scripts/TaperBench")] {
         for a in ACTIONS {
             let script = format!(
-                "#!/bin/sh\n# Added by TaperTools (Tools > Right-click menus, or `taper integrate`).\nexec {} {} \"$@\"\n",
+                "#!/bin/sh\n# Added by TaperBench (Tools > Right-click menus, or `taper integrate`).\nexec {} {} \"$@\"\n",
                 sh_quote(&app.to_string_lossy()),
                 app_args(a.id, false).join(" ")
             );
@@ -569,9 +584,9 @@ fn plan_linux(app: &Path, home: &Path) -> Plan {
     }
     // Nemo (Cinnamon): one action file per item.
     for a in ACTIONS {
-        let path = data.join(format!("nemo/actions/tapertools-{}.nemo_action", a.id));
+        let path = data.join(format!("nemo/actions/taperbench-{}.nemo_action", a.id));
         let text = format!(
-            "[Nemo Action]\nName=TaperTools: {}\nComment={}\nExec={} {} %F\nIcon-Name=audio-x-generic\nSelection=notnone\nExtensions={}\n",
+            "[Nemo Action]\nName=TaperBench: {}\nComment={}\nExec={} {} %F\nIcon-Name=audio-x-generic\nSelection=notnone\nExtensions={}\n",
             a.label,
             a.help,
             exec_quote(app),
@@ -582,15 +597,15 @@ fn plan_linux(app: &Path, home: &Path) -> Plan {
         plan.owned.push(path);
     }
     // Dolphin (KDE): service menus, one file per kind of target so each
-    // shows only where it applies, both in a TaperTools submenu.
+    // shows only where it applies, both in a TaperBench submenu.
     for (name, t) in [
-        ("tapertools-audio", Targets::Audio),
-        ("tapertools-checksums", Targets::Checksums),
-        ("tapertools-folders", Targets::Folders),
+        ("taperbench-audio", Targets::Audio),
+        ("taperbench-checksums", Targets::Checksums),
+        ("taperbench-folders", Targets::Folders),
     ] {
         let items: Vec<&MenuAction> = ACTIONS.iter().filter(|a| a.targets == t).collect();
         let mut text = format!(
-            "[Desktop Entry]\nType=Service\nMimeType={}\nActions={}\nX-KDE-Submenu=TaperTools\nX-KDE-Priority=TopLevel\n",
+            "[Desktop Entry]\nType=Service\nMimeType={}\nActions={}\nX-KDE-Submenu=TaperBench\nX-KDE-Priority=TopLevel\n",
             linux_mime(t),
             items.iter().map(|a| format!("tt_{};", a.id)).collect::<String>()
         );
@@ -647,7 +662,7 @@ pub fn write_plan(plan: &Plan) -> Result<Vec<PathBuf>> {
 /// Imports a `.reg` file with `reg import` (Windows).
 fn reg_import(bytes: &[u8]) -> Result<()> {
     use std::io::Write;
-    let (file, mut f) = crate::util::create_exclusive(&std::env::temp_dir(), "tapertools-menus-", ".reg")?;
+    let (file, mut f) = crate::util::create_exclusive(&std::env::temp_dir(), "taperbench-menus-", ".reg")?;
     let written = f.write_all(bytes).and_then(|_| f.sync_all());
     drop(f);
     if let Err(e) = written {
@@ -677,7 +692,7 @@ pub fn home() -> Result<PathBuf> {
 /// `app`. Returns a line per thing written, for the report.
 pub fn install(app: &Path) -> Result<Vec<String>> {
     if !app.is_file() {
-        return Err(Error::msg(format!("{} isn't the TaperTools desktop app", app.display())));
+        return Err(Error::msg(format!("{} isn't the TaperBench desktop app", app.display())));
     }
     let plan = plan(System::current(), app, &home()?);
     let mut report: Vec<String> = write_plan(&plan)?.iter().map(|p| p.display().to_string()).collect();
@@ -687,7 +702,7 @@ pub fn install(app: &Path) -> Result<Vec<String>> {
             reg_import(un)?;
         }
         reg_import(reg)?;
-        report.push("HKEY_CURRENT_USER\\Software\\Classes (TaperTools submenu)".into());
+        report.push("HKEY_CURRENT_USER\\Software\\Classes (TaperBench submenu)".into());
     }
     refresh();
     Ok(report)
@@ -696,7 +711,7 @@ pub fn install(app: &Path) -> Result<Vec<String>> {
 /// Removes the right-click menus [`install`] added.
 pub fn uninstall() -> Result<()> {
     // The app's path doesn't matter for removal.
-    let plan = plan(System::current(), Path::new("tapertools"), &home()?);
+    let plan = plan(System::current(), Path::new("taperbench"), &home()?);
     for p in &plan.owned {
         remove_owned(p)?;
     }
@@ -735,7 +750,7 @@ pub fn status() -> Status {
             }
         }
         sys => {
-            let plan = plan(sys, Path::new("tapertools"), &home);
+            let plan = plan(sys, Path::new("taperbench"), &home);
             let first = plan.files.iter().find(|f| f.path.exists());
             match first {
                 None => Status::NotInstalled,
@@ -757,15 +772,15 @@ fn app_in_file(p: &Path) -> Option<PathBuf> {
 /// Where the desktop app most likely is, for `taper integrate install`
 /// without `--app`: next to this program, then the usual install places.
 pub fn find_app() -> Option<PathBuf> {
-    let name = if cfg!(windows) { "tapertools.exe" } else { "tapertools" };
+    let name = if cfg!(windows) { "taperbench.exe" } else { "taperbench" };
     let mut candidates = Vec::new();
     if let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf)) {
         candidates.push(dir.join(name));
     }
     if cfg!(target_os = "macos") {
-        candidates.push(PathBuf::from("/Applications/TaperTools.app/Contents/MacOS/tapertools"));
+        candidates.push(PathBuf::from("/Applications/TaperBench.app/Contents/MacOS/taperbench"));
         if let Ok(h) = home() {
-            candidates.push(h.join("Applications/TaperTools.app/Contents/MacOS/tapertools"));
+            candidates.push(h.join("Applications/TaperBench.app/Contents/MacOS/taperbench"));
         }
     }
     candidates.into_iter().find(|p| p.is_file())
@@ -774,7 +789,7 @@ pub fn find_app() -> Option<PathBuf> {
 // ---------------------------------------------------------------- gather
 
 /// Collects the files of separate starts of the same menu item into one
-/// list. Explorer starts `tapertools --action len --gather -- FILE` once per
+/// list. Explorer starts `taperbench --action len --gather -- FILE` once per
 /// selected file, all at nearly the same moment.
 ///
 /// Each start drops its file's path into a spool folder. The first one to
@@ -785,7 +800,7 @@ pub fn find_app() -> Option<PathBuf> {
 /// path is still there after the leader finished becomes the next leader,
 /// so no file is lost if it arrived late.
 pub fn gather(action: &str, paths: Vec<PathBuf>) -> Option<Vec<PathBuf>> {
-    let spool = std::env::temp_dir().join(format!("tapertools-gather-{}", crate::util::safe_file_name(action, '_')));
+    let spool = std::env::temp_dir().join(format!("taperbench-gather-{}", crate::util::safe_file_name(action, '_')));
     gather_in(&spool, paths, Duration::from_millis(400))
 }
 
@@ -892,39 +907,39 @@ mod tests {
 
     #[test]
     fn linux_plan_covers_each_file_manager() {
-        let app = Path::new("/opt/Taper Tools/tapertools");
+        let app = Path::new("/opt/Taper Bench/taperbench");
         let plan = plan(System::Linux, app, Path::new("/home/u"));
         let script = plan
             .files
             .iter()
-            .find(|f| f.path == Path::new("/home/u/.local/share/nautilus/scripts/TaperTools/Verify checksums"))
+            .find(|f| f.path == Path::new("/home/u/.local/share/nautilus/scripts/TaperBench/Verify checksums"))
             .unwrap();
         assert!(script.executable);
         let text = String::from_utf8(script.contents.clone()).unwrap();
         assert!(text.starts_with("#!/bin/sh\n"));
-        assert!(text.contains("exec '/opt/Taper Tools/tapertools' --action verify -- \"$@\""), "{text}");
-        assert!(plan.files.iter().any(|f| f.path.starts_with("/home/u/.config/caja/scripts/TaperTools")));
+        assert!(text.contains("exec '/opt/Taper Bench/taperbench' --action verify -- \"$@\""), "{text}");
+        assert!(plan.files.iter().any(|f| f.path.starts_with("/home/u/.config/caja/scripts/TaperBench")));
         let nemo = plan
             .files
             .iter()
-            .find(|f| f.path.ends_with("nemo/actions/tapertools-flac.nemo_action"))
+            .find(|f| f.path.ends_with("nemo/actions/taperbench-flac.nemo_action"))
             .map(|f| String::from_utf8(f.contents.clone()).unwrap())
             .unwrap();
-        assert!(nemo.contains("Exec=\"/opt/Taper Tools/tapertools\" --action flac -- %F\n"), "{nemo}");
+        assert!(nemo.contains("Exec=\"/opt/Taper Bench/taperbench\" --action flac -- %F\n"), "{nemo}");
         assert!(nemo
             .contains("Extensions=wav;wave;aif;aiff;aifc;flac;wv;ape;shn;tta;m4a;w64;au;snd;caf;dsf;dff;wsd;dir;\n"));
         let dolphin =
-            plan.files.iter().find(|f| f.path.ends_with("kio/servicemenus/tapertools-checksums.desktop")).unwrap();
+            plan.files.iter().find(|f| f.path.ends_with("kio/servicemenus/taperbench-checksums.desktop")).unwrap();
         assert!(dolphin.executable);
         let d = String::from_utf8(dolphin.contents.clone()).unwrap();
         assert!(d.contains("Actions=tt_verify;\n"), "{d}");
         let folders =
-            plan.files.iter().find(|f| f.path.ends_with("kio/servicemenus/tapertools-folders.desktop")).unwrap();
+            plan.files.iter().find(|f| f.path.ends_with("kio/servicemenus/taperbench-folders.desktop")).unwrap();
         let d = String::from_utf8(folders.contents.clone()).unwrap();
         assert!(d.contains("MimeType=inode/directory;\nActions=tt_import;\n"), "{d}");
-        let nemo = plan.files.iter().find(|f| f.path.ends_with("nemo/actions/tapertools-import.nemo_action")).unwrap();
+        let nemo = plan.files.iter().find(|f| f.path.ends_with("nemo/actions/taperbench-import.nemo_action")).unwrap();
         assert!(String::from_utf8(nemo.contents.clone()).unwrap().contains("Extensions=dir;\n"));
-        assert!(d.contains("X-KDE-Submenu=TaperTools"));
+        assert!(d.contains("X-KDE-Submenu=TaperBench"));
         // Everything written is removed again on uninstall.
         for f in &plan.files {
             assert!(plan.owned.iter().any(|o| f.path.starts_with(o)), "{}", f.path.display());
@@ -939,26 +954,30 @@ mod tests {
 
     #[test]
     fn macos_plan_writes_a_quick_action_per_item() {
-        let app = Path::new("/Applications/TaperTools.app/Contents/MacOS/tapertools");
+        let app = Path::new("/Applications/TaperBench.app/Contents/MacOS/taperbench");
         let plan = plan(System::MacOs, app, Path::new("/Users/u"));
-        assert_eq!(plan.owned.len(), ACTIONS.len());
+        // Each Quick Action, and the same one under the old name TaperTools.
+        assert_eq!(plan.owned.len(), 2 * ACTIONS.len());
+        assert!(plan
+            .owned
+            .contains(&PathBuf::from("/Users/u/Library/Services/TaperTools - Test audio files.workflow")));
         let wf = plan
             .files
             .iter()
-            .find(|f| f.path.ends_with("TaperTools - Test audio files.workflow/Contents/document.wflow"))
+            .find(|f| f.path.ends_with("TaperBench - Test audio files.workflow/Contents/document.wflow"))
             .map(|f| String::from_utf8(f.contents.clone()).unwrap())
             .unwrap();
         assert!(wf.contains(
-            "<string>'/Applications/TaperTools.app/Contents/MacOS/tapertools' --action test -- \"$@\" &gt;/dev/null 2&gt;&amp;1 &amp;\n</string>"
+            "<string>'/Applications/TaperBench.app/Contents/MacOS/taperbench' --action test -- \"$@\" &gt;/dev/null 2&gt;&amp;1 &amp;\n</string>"
         ), "{wf}");
         assert!(wf.contains("<string>com.apple.Automator.servicesMenu</string>"));
         let info = plan
             .files
             .iter()
-            .find(|f| f.path.ends_with("TaperTools - Verify checksums.workflow/Contents/Info.plist"))
+            .find(|f| f.path.ends_with("TaperBench - Verify checksums.workflow/Contents/Info.plist"))
             .map(|f| String::from_utf8(f.contents.clone()).unwrap())
             .unwrap();
-        assert!(info.contains("<string>TaperTools - Verify checksums</string>"));
+        assert!(info.contains("<string>TaperBench - Verify checksums</string>"));
         assert!(info.contains("<string>public.folder</string>"));
         // The app path is read back for `status`.
         let dir = tempfile::tempdir().unwrap();
@@ -968,27 +987,39 @@ mod tests {
     }
 
     #[test]
+    fn windows_uninstall_also_removes_the_old_tapertools_keys() {
+        let app = Path::new(r"C:\Program Files\TaperBench\taperbench.exe");
+        let bytes = plan(System::Windows, app, Path::new("C:\\Users\\u")).reg_uninstall.unwrap();
+        let units: Vec<u16> = bytes[2..].chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        let un = String::from_utf16(&units).unwrap();
+        assert_eq!(un.matches("Windows Registry Editor").count(), 1);
+        assert!(un.contains("[-HKEY_CURRENT_USER\\Software\\Classes\\TaperBench.AudioMenu]"));
+        assert!(un.contains("[-HKEY_CURRENT_USER\\Software\\Classes\\TaperTools.AudioMenu]"));
+        assert!(un.contains("[-HKEY_CURRENT_USER\\Software\\Classes\\Directory\\shell\\TaperTools]"));
+    }
+
+    #[test]
     fn windows_reg_file_adds_and_removes_the_submenu() {
-        let app = Path::new(r"C:\Program Files\TaperTools\tapertools.exe");
+        let app = Path::new(r"C:\Program Files\TaperBench\taperbench.exe");
         let text = windows_reg_text(app, true);
         assert!(text.starts_with("Windows Registry Editor Version 5.00\r\n"));
         assert!(text.contains(
-            "[HKEY_CURRENT_USER\\Software\\Classes\\SystemFileAssociations\\.flac\\shell\\TaperTools]\r\n\"MUIVerb\"=\"TaperTools\"\r\n"
+            "[HKEY_CURRENT_USER\\Software\\Classes\\SystemFileAssociations\\.flac\\shell\\TaperBench]\r\n\"MUIVerb\"=\"TaperBench\"\r\n"
         ));
-        assert!(text.contains("\"ExtendedSubCommandsKey\"=\"TaperTools.ChecksumMenu\""));
+        assert!(text.contains("\"ExtendedSubCommandsKey\"=\"TaperBench.ChecksumMenu\""));
         assert!(text.contains(
-            "[HKEY_CURRENT_USER\\Software\\Classes\\TaperTools.AudioMenu\\shell\\03test\\command]\r\n@=\"\\\"C:\\\\Program Files\\\\TaperTools\\\\tapertools.exe\\\" --action test --gather -- \\\"%1\\\"\"\r\n"
+            "[HKEY_CURRENT_USER\\Software\\Classes\\TaperBench.AudioMenu\\shell\\03test\\command]\r\n@=\"\\\"C:\\\\Program Files\\\\TaperBench\\\\taperbench.exe\\\" --action test --gather -- \\\"%1\\\"\"\r\n"
         ), "{text}");
         // The folder menu has every item; the checksum menu only Verify.
-        assert_eq!(text.matches("TaperTools.FolderMenu\\shell\\").count(), ACTIONS.len() * 2);
-        assert_eq!(text.matches("TaperTools.ChecksumMenu\\shell\\").count(), 2);
+        assert_eq!(text.matches("TaperBench.FolderMenu\\shell\\").count(), ACTIONS.len() * 2);
+        assert_eq!(text.matches("TaperBench.ChecksumMenu\\shell\\").count(), 2);
         let un = windows_reg_text(app, false);
-        assert!(un.contains("[-HKEY_CURRENT_USER\\Software\\Classes\\TaperTools.AudioMenu]"));
-        assert!(un.contains("[-HKEY_CURRENT_USER\\Software\\Classes\\Directory\\shell\\TaperTools]"));
+        assert!(un.contains("[-HKEY_CURRENT_USER\\Software\\Classes\\TaperBench.AudioMenu]"));
+        assert!(un.contains("[-HKEY_CURRENT_USER\\Software\\Classes\\Directory\\shell\\TaperBench]"));
         // A disc in its drive gets the menu too, as a drive.
-        assert_eq!(text.matches("TaperTools.DriveMenu\\shell\\").count(), ACTIONS.len() * 2);
-        assert!(text.contains("[HKEY_CURRENT_USER\\Software\\Classes\\Drive\\shell\\TaperTools]"));
-        assert!(un.contains("[-HKEY_CURRENT_USER\\Software\\Classes\\Drive\\shell\\TaperTools]"));
+        assert_eq!(text.matches("TaperBench.DriveMenu\\shell\\").count(), ACTIONS.len() * 2);
+        assert!(text.contains("[HKEY_CURRENT_USER\\Software\\Classes\\Drive\\shell\\TaperBench]"));
+        assert!(un.contains("[-HKEY_CURRENT_USER\\Software\\Classes\\Drive\\shell\\TaperBench]"));
         assert!(!un.contains("command"));
         let bytes = plan(System::Windows, app, Path::new("C:\\Users\\u")).reg_install.unwrap();
         assert_eq!(&bytes[..4], &[0xFF, 0xFE, b'W', 0]);
@@ -997,7 +1028,7 @@ mod tests {
     #[test]
     fn install_and_uninstall_write_and_remove_files() {
         let dir = tempfile::tempdir().unwrap();
-        let plan = plan(System::Linux, Path::new("/usr/bin/tapertools"), dir.path());
+        let plan = plan(System::Linux, Path::new("/usr/bin/taperbench"), dir.path());
         let written = write_plan(&plan).unwrap();
         assert_eq!(written.len(), plan.files.len());
         #[cfg(unix)]
@@ -1006,7 +1037,7 @@ mod tests {
             let m = fs::metadata(&written[0]).unwrap().permissions().mode();
             assert_eq!(m & 0o111, 0o111);
         }
-        assert_eq!(app_in_file(&written[0]), Some(PathBuf::from("/usr/bin/tapertools")));
+        assert_eq!(app_in_file(&written[0]), Some(PathBuf::from("/usr/bin/taperbench")));
         for p in &plan.owned {
             remove_owned(p).unwrap();
         }

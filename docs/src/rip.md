@@ -38,17 +38,17 @@ only checksums against other people's rips of the same disc differ.
 
 ### Find the offset from a reference rip {#find-offset}
 
-If you can't find your drive in a list, TaperTools can work the offset
+If you can't find your drive in a list, TaperBench can work the offset
 out from a *reference rip*: one track of a CD-R you have, already ripped
-bit for bit with the right offset (by TaperTools on a drive whose offset
+bit for bit with the right offset (by TaperBench on a drive whose offset
 you know, or by EAC or XLD with theirs set). Put that disc in the drive,
 click **Find from a reference rip…** and choose the track's file (FLAC,
-WAV or any format TaperTools reads). TaperTools finds which track it is
+WAV or any format TaperBench reads). TaperBench finds which track it is
 by its length, lines the file's audio up with the disc's to the sample,
 and saves the difference as the drive's offset.
 
 The track must be whole, as ripped (gaps at the end of the track before
-them, the usual way), and not a pressed commercial CD: TaperTools doesn't
+them, the usual way), and not a pressed commercial CD: TaperBench doesn't
 look discs up in any database, so any disc you have both in the drive and
 as a correct rip will do. If the track is silence or repeats itself, pick
 another.
@@ -76,7 +76,7 @@ rip, too.
 
 ## Ripping {#ripping}
 
-1. Click **Read disc**. TaperTools shows what is in the drive: CD-R or
+1. Click **Read disc**. TaperBench shows what is in the drive: CD-R or
    CD-RW, its CD-Text names, the tracks and their lengths, any hidden
    audio before track 1, and tracks with pre-emphasis.
 2. Choose the format (FLAC is the usual choice) and the folder.
@@ -149,7 +149,7 @@ time to archive it. A quick (one read) rip has no track quality.
 
 ## Error recovery {#error-recovery}
 
-**Error recovery** sets how hard TaperTools works on a sector whose reads
+**Error recovery** sets how hard TaperBench works on a sector whose reads
 disagree, like EAC's error recovery quality:
 
 | Level | Identical reads needed | Re-reads up to |
@@ -168,7 +168,7 @@ Choosing a level sets **Re-reads up to**, which you can still change.
 
 A worn or fading spot often reads well at a lower speed. With **Slow down
 on errors** on (the default), when a stretch keeps reading differently
-TaperTools lowers the drive's speed, a step at a time (16x, 8x, 4x, 2x,
+TaperBench lowers the drive's speed, a step at a time (16x, 8x, 4x, 2x,
 1x) every few re-reads, until it settles, like EAC's speed reduction. It
 goes back to the rip's own speed 30 seconds of audio later, so one bad
 spot doesn't slow the whole disc. The log says where it slowed down. Turn
@@ -188,13 +188,13 @@ are fine; for those, turn it off (`--no-c2`).
 ## Gaps and hidden tracks {#gaps-and-hidden-tracks}
 
 Most traded CD-Rs were burned *disc-at-once* (DAO): one track runs
-straight into the next, with no gap. TaperTools reads the disc as one
+straight into the next, with no gap. TaperBench reads the disc as one
 continuous stretch, so the track files join back together without a
 single sample added or lost, and a show split mid-song plays on without a
 click.
 
 Discs burned *track-at-once* (TAO) have a 2-second gap before every
-track, and some discs have gaps of other lengths. TaperTools finds each
+track, and some discs have gaps of other lengths. TaperBench finds each
 track's gap (its *pregap*, index 00) from the disc's subchannel. The
 audio of a gap stays at the end of the track before it, as on the disc,
 and the cue sheet records where each gap starts (`INDEX 00`), so burning
@@ -262,7 +262,7 @@ instead of a lead-out, so it isn't read.
 
 Each rip log ends with a line `Log checksum (SHA-256): …`, a checksum of
 the log's text. **Check a rip log…** (or `taper rip --check-log FILE`)
-says whether a log is unchanged since TaperTools wrote it, so a log that
+says whether a log is unchanged since TaperBench wrote it, so a log that
 was edited, or damaged in copying, shows. Line ends changed between
 Windows and other systems don't count as changes. The checksum can't
 prove who wrote a log, since anyone can compute it; like EAC's, it guards
@@ -271,7 +271,7 @@ against edits that aren't owned up to.
 ## CD-Text {#cd-text}
 
 Many CD burners wrote the album, performer and track titles onto the disc
-itself as *CD-Text*. TaperTools reads it and uses it for the folder and
+itself as *CD-Text*. TaperBench reads it and uses it for the folder and
 file names and the tags. Without CD-Text the tracks are named "01 Track
 01" and so on; name them afterwards with [Edit tags](tags.md) or a
 [setlist](show-info.md).
@@ -294,9 +294,9 @@ You can also de-emphasize later with [De-emphasize](tools.md#de-emphasis).
 ## CD-RW and worn discs {#cd-rw-and-worn-discs}
 
 A CD-RW reflects about a third as much light as a CD-R, so it is harder to
-read. TaperTools tells CD-R from CD-RW by the disc itself, and reads a
+read. TaperBench tells CD-R from CD-RW by the disc itself, and reads a
 CD-RW at 4x with at least 40 re-reads. Drives made before about 1998
-(without "MultiRead") often can't read CD-RW at all: TaperTools says so
+(without "MultiRead") often can't read CD-RW at all: TaperBench says so
 instead of reading garbage. Try another drive.
 
 **Speed** sets the read speed for any disc. A slower speed often helps a

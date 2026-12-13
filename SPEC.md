@@ -1,10 +1,10 @@
-# TaperTools specification
+# TaperBench specification
 
-What TaperTools must do, for whom, and what 1.0 means. CLAUDE.md has
+What TaperBench must do, for whom, and what 1.0 means. CLAUDE.md has
 the working rules; STATUS.md has where things stand.
 
 ## What it is and who it's for
-TaperTools takes concert tapes that were already recorded in the field,
+TaperBench takes concert tapes that were already recorded in the field,
 with microphones and a recorder, and gets them ready to share. It is one
 self-contained program (a desktop app and the `taper` command line) with
 every codec built in.
@@ -66,7 +66,7 @@ This must work well before anything else:
   fixes give byte-identical output and the same report text as shntool.
 - **Reference parity**: decoded audio and `.ffp` values match `flac` and
   `metaflac`; WavPack matches `wavpack`/`wvunpack`; `ffmpeg` decodes the
-  APE, TTA, ALAC and Shorten files TaperTools writes to the same audio.
+  APE, TTA, ALAC and Shorten files TaperBench writes to the same audio.
 - **Shorten parity**: Shorten output, seek tables included, matches the
   original `shorten` byte for byte (CI does not check this yet).
 - **Lossless means lossless**: converting, splitting, joining and rendering

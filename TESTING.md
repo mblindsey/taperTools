@@ -1,4 +1,4 @@
-# Testing TaperTools
+# Testing TaperBench
 
 Every test below runs on every pull request, every push to `main` and
 every release, on Linux, macOS (Apple silicon) and Windows, in GitHub
@@ -89,16 +89,16 @@ out exactly as it went in wherever that is the promise:
   lossy format or to a marked listening WAV that the Editor and render
   refuse;
 - AAC made through the system's encoder (Mac and Windows) read back by
-  TaperTools' own decoder in line with the source
+  TaperBench's own decoder in line with the source
   (44.1 kHz stereo as is, 96 kHz mono resampled to 48 kHz), and refused
   with the reason on Linux;
 - CD tracks with sector boundary errors found, fixed, joined, given a cue
   sheet and split by it again;
 - Shorten files with appended and separate seek tables, converted to FLAC;
-- a CD-R ripped through the demo drive (`TAPERTOOLS_DEMO_DRIVE`, a folder
+- a CD-R ripped through the demo drive (`TAPERBENCH_DEMO_DRIVE`, a folder
   of WAV files played as a disc), compared with the disc bit for bit;
 - a show burned from its cue sheet (hidden audio, a gap, CD-Text) through
-  the demo burner (`TAPERTOOLS_DEMO_BURNER`, which writes the disc as a
+  the demo burner (`TAPERBENCH_DEMO_BURNER`, which writes the disc as a
   folder the demo drive reads), checked, ripped back bit for bit, and a
   wrong write offset caught;
 - an audio CD image (BIN/CUE) imported track by track;
@@ -130,7 +130,7 @@ a filter), write the new checksums and commit them with the change, saying
 why in the pull request:
 
 ```sh
-TAPERTOOLS_BLESS=1 cargo test -p taper-cli --test golden
+TAPERBENCH_BLESS=1 cargo test -p taper-cli --test golden
 ```
 
 If it fails on only one platform, the output depends on the platform (most
@@ -157,12 +157,12 @@ decades:
   `trim`, `split` and `hash`.
 
 A test whose program isn't installed is skipped, with a note. CI installs
-them on Linux, where `TAPERTOOLS_REQUIRE_REFERENCE_TOOLS=1` makes a missing
+them on Linux, where `TAPERBENCH_REQUIRE_REFERENCE_TOOLS=1` makes a missing
 one a failure, and on macOS where it can. To run them yourself:
 
 ```sh
 sudo apt-get install flac shntool wavpack ffmpeg   # or: brew install flac shntool wavpack ffmpeg
-TAPERTOOLS_REQUIRE_REFERENCE_TOOLS=1 cargo test -p taper-cli --test reference
+TAPERBENCH_REQUIRE_REFERENCE_TOOLS=1 cargo test -p taper-cli --test reference
 ```
 
 ### Desktop app {#gui}

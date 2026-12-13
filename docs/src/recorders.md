@@ -3,9 +3,9 @@
 Many field recorders split a long take into several files, but they don't
 all split at the same size or in the same way. This page lists what the
 recorders tapers use most actually do, as their makers document it, and
-what TaperTools does with the files. Checked December 2026.
+what TaperBench does with the files. Checked December 2026.
 
-## What TaperTools does with split files
+## What TaperBench does with split files
 
 - **Recognised automatically**: a file that stops just under 2 GiB or
   4 GiB (within 64 MB) is joined with the next file in the list that has
@@ -15,7 +15,7 @@ what TaperTools does with the files. Checked December 2026.
   recorder): choose **Put all the files on one track** on the Files tab.
 - **Joins are exact**: every sample of every part, nothing added or
   dropped. If the recorder itself lost audio at a split, that gap stays;
-  TaperTools can't put it back. A dashed join line in the Editor shows
+  TaperBench can't put it back. A dashed join line in the Editor shows
   where to listen.
 - **One file past 4 GB**: RF64, BW64 and Wave64 files are read, so
   nothing needs joining.
@@ -25,7 +25,7 @@ what TaperTools does with the files. Checked December 2026.
 "At the split" is what the maker's manual or support page says happens
 when a file reaches its size limit.
 
-| Recorder | Splits at | At the split | Source | In TaperTools |
+| Recorder | Splits at | At the split | Source | In TaperBench |
 | --- | --- | --- | --- | --- |
 | Sound Devices 722 | 512 MB, 1 GB, 2 GB (default) or 4 GB | No samples lost | [722 manual](https://www.manualsdir.com/manuals/594212/sound-devices-722.html?page=42) | 2 GB and 4 GB: joined automatically. Smaller: one track |
 | Sound Devices MixPre II (3, 6, 10) | 4 GB (cards formatted exFAT) | No audio lost | [MixPre II guide](https://guides.sounddevices.com/mixpre-ii/) | Joined automatically |
@@ -59,4 +59,4 @@ them on one track.
 | Zaxcom MARF (`.zax`; Maxx, Nomad, Nova) | Zaxcom's own format, with no public specification | Convert to Broadcast WAV with Zaxcom's ZaxConvert, or use the BWF files the recorder writes |
 | Audio interfaces (Sound Devices MixPre-D and USBPre 2, RME Babyface, DPA d:vice, Core Sound PDAudio-CF) | Not recorders: the app on the phone or computer writes the files and decides how they split | Open the files the app wrote |
 
-TaperTools never records. It works on files a recorder has already made.
+TaperBench never records. It works on files a recorder has already made.

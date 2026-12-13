@@ -2,7 +2,7 @@
 //
 // This one file is offered under any of those three licenses, so that the
 // test plugin (`crates/test-plugin`, MIT OR Apache-2.0) can compile it too.
-// The rest of TaperTools is GPL-3.0-or-later.
+// The rest of TaperBench is GPL-3.0-or-later.
 
 //! A description of the VST 2.4 binary interface: the numbers, memory
 //! layouts and function signatures a host and a VST2 plugin must agree on
@@ -10,7 +10,7 @@
 //!
 //! # Where this comes from
 //!
-//! Written for TaperTools by Claude (an AI model) in December 2026, as a
+//! Written for TaperBench by Claude (an AI model) in December 2026, as a
 //! list of interface facts. No Steinberg SDK file (Steinberg no longer
 //! licenses the VST2 SDK) and no source file from any other project was
 //! copied, translated or adapted into it or into `vst2.rs`. Because the
@@ -23,17 +23,17 @@
 //! A VST2 plugin only works with a host that uses exactly the same numbers
 //! and memory layout the plugin was built with, so the *values* here
 //! necessarily match every other VST2 implementation; that is what
-//! interoperability means. The names are TaperTools' own choices, mostly
+//! interoperability means. The names are TaperBench's own choices, mostly
 //! plain words (`ID_TAG`, `Transport`, `Edges`, `op::OPEN`), some of which
 //! inevitably coincide with words other implementations use.
 //!
 //! The values were checked two ways: by comparing each one with the
 //! `vst2-sys` 0.2.0 (MIT OR Apache-2.0) and `vst` 0.4.0 (MIT) Rust crates,
 //! and by running real VST2 plugins built with four different frameworks
-//! (DPF, JUCE, LSP's own and Dragonfly's) through TaperTools on Linux.
+//! (DPF, JUCE, LSP's own and Dragonfly's) through TaperBench on Linux.
 //!
 //! The same file is compiled into the test plugin (`crates/test-plugin`),
-//! so both sides of TaperTools' VST2 tests share one definition.
+//! so both sides of TaperBench's VST2 tests share one definition.
 
 #![allow(dead_code)]
 
@@ -43,7 +43,7 @@ use std::ffi::c_void;
 /// read as a big-endian 32-bit number.
 pub const ID_TAG: i32 = i32::from_be_bytes(*b"VstP");
 
-/// The interface version TaperTools reports (2.4).
+/// The interface version TaperBench reports (2.4).
 pub const HOST_VERSION: isize = 2400;
 
 /// What a plugin calls to talk to the host: the plugin, the request (one of
@@ -92,14 +92,14 @@ pub type EntryPoint = unsafe extern "C" fn(host: HostCallback) -> *mut Effect;
 pub const ENTRY_NAMES: [&[u8]; 2] = [b"VSTPluginMain\0", b"main_macho\0"];
 
 /// A plugin instance, as the plugin lays it out in memory. Field order and
-/// sizes are fixed by the interface; the names are TaperTools' own.
+/// sizes are fixed by the interface; the names are TaperBench's own.
 #[repr(C)]
 pub struct Effect {
     /// Always [`ID_TAG`].
     pub id_tag: i32,
     pub dispatch: Option<Dispatch>,
     /// The original, adding (rather than replacing) process call. Unused:
-    /// TaperTools needs [`feature::REPLACING`].
+    /// TaperBench needs [`feature::REPLACING`].
     pub process_adding: Option<Process32>,
     pub set_param: Option<SetParam>,
     pub get_param: Option<GetParam>,
@@ -255,7 +255,7 @@ pub mod category {
     pub const SURROUND: isize = 7;
     pub const RESTORATION: isize = 8;
     pub const OFFLINE: isize = 9;
-    /// A library holding many plugins (TaperTools doesn't load these).
+    /// A library holding many plugins (TaperBench doesn't load these).
     pub const SHELL: isize = 10;
     pub const GENERATOR: isize = 11;
 }
@@ -315,7 +315,7 @@ pub mod transport {
 mod tests {
     use super::*;
 
-    /// The layout the interface fixes, on 64-bit systems (TaperTools'
+    /// The layout the interface fixes, on 64-bit systems (TaperBench's
     /// only kind).
     #[test]
     fn layouts() {

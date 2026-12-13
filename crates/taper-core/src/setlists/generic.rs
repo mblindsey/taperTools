@@ -1,5 +1,5 @@
 //! The generic reader: a best guess at the setlist on any web page, for fan
-//! sites TaperTools has no reader for. Every site lays its pages out
+//! sites TaperBench has no reader for. Every site lays its pages out
 //! differently, so the result is marked [`Setlist::guessed`] for the user to
 //! check.
 //!

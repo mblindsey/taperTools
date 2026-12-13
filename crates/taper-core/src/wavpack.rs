@@ -111,7 +111,7 @@ const CONFIG_HYBRID_FLAG: c_int = 0x8;
 #[cfg(test)]
 thread_local! {
     /// Tests set this to write a hybrid (lossy) file at this many bits per
-    /// sample, with no `.wvc`; TaperTools itself only writes lossless files.
+    /// sample, with no `.wvc`; TaperBench itself only writes lossless files.
     static HYBRID_BITS: std::cell::Cell<Option<f32>> = const { std::cell::Cell::new(None) };
 }
 
@@ -338,7 +338,7 @@ pub enum WavpackMode {
     /// Default.
     #[default]
     Normal,
-    /// `-h`: smaller, slower (TaperTools' default).
+    /// `-h`: smaller, slower (TaperBench's default).
     High,
     /// `-hh`: smallest, slowest to encode and decode.
     VeryHigh,

@@ -1,6 +1,6 @@
 # Glossary {#glossary}
 
-Plain-English meanings of the audio words used in TaperTools.
+Plain-English meanings of the audio words used in TaperBench.
 
 ## Bit depth {#bit-depth}
 
@@ -16,13 +16,13 @@ fixed afterwards. Reducing bit depth should be done with
 
 A CD drive's own flags for bytes it couldn't correct after the disc's
 built-in error correction. They are an early sign of a scratched disc or a
-CD-R whose dye is fading. TaperTools re-reads flagged sectors when
+CD-R whose dye is fading. TaperBench re-reads flagged sectors when
 [ripping](rip.md#c2-error-pointers).
 
 ## CD-Text {#cd-text}
 
 Album, performer and track titles written onto a CD itself, usually by
-the CD burner. TaperTools uses them to [name and tag a rip](rip.md#cd-text).
+the CD burner. TaperBench uses them to [name and tag a rip](rip.md#cd-text).
 
 ## Checksum {#checksum}
 
@@ -129,7 +129,7 @@ cue sheet keeps it as `INDEX 00`.
 
 A WAV file for audio over 4 GB, the most a plain WAV can describe: the same
 layout with 64-bit sizes in an extra `ds64` chunk. Also called BW64.
-Some field recorders write one for a long take; TaperTools reads them, and
+Some field recorders write one for a long take; TaperBench reads them, and
 a Broadcast WAV it writes becomes one past 4 GB.
 
 ## Read offset {#read-offset}
@@ -174,5 +174,5 @@ players and MP3 encoders.
 ## Write offset {#write-offset}
 
 The burning counterpart of the read offset: every burner model writes
-its audio a fixed number of samples early or late. TaperTools finds it by
+its audio a fixed number of samples early or late. TaperBench finds it by
 reading a burned disc back ([Burn a CD](burn.md#write-offset)).

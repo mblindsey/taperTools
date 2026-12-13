@@ -4,7 +4,7 @@
 (the CD, DVD and BD writing library behind cdrskin and xorriso), unaltered:
 the `libburn/` source folder of the release tarball `libburn-1.5.6.tar.gz`,
 with its `COPYING`, `COPYRIGHT`, `AUTHORS`, `CONTRIBUTORS` and `README`.
-libburn is GPL-2.0-or-later; TaperTools uses it under GPL-3.0-or-later.
+libburn is GPL-2.0-or-later; TaperBench uses it under GPL-3.0-or-later.
 
 `vendor.sha256` lists every vendored file's SHA-256. CI's Dependency
 licenses job checks them (`sha256sum -c`), so a change to the vendored copy
@@ -14,12 +14,12 @@ Ubuntu carries it (`libburn_1.5.6.orig.tar.gz`, SHA-256
 file is identical.
 
 `build.rs` compiles it with the `cc` crate on Linux only (on macOS and
-Windows TaperTools burns through the system's own Disc Recording and
+Windows TaperBench burns through the system's own Disc Recording and
 IMAPI2, and this crate builds nothing). For musl builds, which have no
 Linux kernel headers of their own, it adds a copy of the system's
 `linux/`, `scsi/` and `asm/` headers after musl's.
 
-`src/shim.c` is TaperTools' own (GPL-3.0-or-later): the few calls it needs
+`src/shim.c` is TaperBench's own (GPL-3.0-or-later): the few calls it needs
 to scan for writers, read the disc's state, blank a CD-RW and write an
 audio CD disc-at-once (index points, pre-emphasis and copy flags, CD-Text),
 in plain C types so the Rust side (`src/lib.rs`,

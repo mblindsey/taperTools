@@ -1,7 +1,7 @@
 // Derived from Apple's ALAC encoder, Copyright (c) 2011 Apple Inc., licensed
 // under the Apache License, Version 2.0 (see LICENSE-APACHE). Rust port
 // (alac-encoder 0.3.0) Copyright (c) 2019 Linus Unnebäck. Changed for
-// TaperTools: see VENDORED.md.
+// TaperBench: see VENDORED.md.
 
 pub struct BitBuffer<'a> {
     pub buffer: &'a mut [u8],
@@ -17,7 +17,7 @@ impl<'a> BitBuffer<'a> {
         self.buffer.len()
     }
 
-    // TaperTools change: upstream read and wrote a `u32` through a raw
+    // TaperBench change: upstream read and wrote a `u32` through a raw
     // pointer, which could run past the end of the buffer. These do the same
     // with bounds checks (bytes past the end are treated as zero and never
     // written; a write that really needs them panics instead of corrupting

@@ -1,5 +1,5 @@
 //! Lossy output for listening copies: MP3 (LAME), Ogg Vorbis (aoTuV libvorbis)
-//! and Opus (libopus in Ogg). These are write-only; TaperTools never treats
+//! and Opus (libopus in Ogg). These are write-only; TaperBench never treats
 //! a lossy file as a source.
 //!
 //! All three encoders take floating-point samples, so integer PCM is converted
@@ -191,7 +191,7 @@ impl Mp3Writer {
         // Float sources can hold NaN, infinity or absurd levels. LAME's own
         // checks stop the whole program on those (they guard a table read
         // that would otherwise go out of bounds), so such a file from
-        // someone else would crash TaperTools. Silence what isn't a number
+        // someone else would crash TaperBench. Silence what isn't a number
         // and limit the rest to +24 dBFS, far above any real recording's
         // overs; samples from integer sources (within +/-1) don't change.
         for x in &mut floats {
@@ -374,7 +374,7 @@ impl OpusWriter {
         head.extend_from_slice(&0i16.to_le_bytes());
         head.push(0); // mapping family 0: mono or stereo
         ogg.write_packet(head, serial, ogg::PacketWriteEndInfo::EndPage, 0).at(path)?;
-        let vendor = format!("TaperTools {} ({})", env!("CARGO_PKG_VERSION"), opus::version());
+        let vendor = format!("TaperBench {} ({})", env!("CARGO_PKG_VERSION"), opus::version());
         let mut tags = Vec::new();
         tags.extend_from_slice(b"OpusTags");
         tags.extend_from_slice(&(vendor.len() as u32).to_le_bytes());

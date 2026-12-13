@@ -1,4 +1,4 @@
-//! TaperTools desktop app: the `taper` command-line features in a window,
+//! TaperBench desktop app: the `taper` command-line features in a window,
 //! with drag and drop, a file list and background jobs.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -74,8 +74,8 @@ fn main() -> eframe::Result {
             .with_min_inner_size([760.0, 480.0])
             .with_drag_and_drop(true)
             .with_icon(about::window_icon())
-            // Matches tapertools.desktop, so Wayland desktops show its icon.
-            .with_app_id("tapertools"),
+            // Matches taperbench.desktop, so Wayland desktops show its icon.
+            .with_app_id("taperbench"),
         ..Default::default()
     };
     // Files given on the command line (or dropped on the app icon) start in
@@ -87,7 +87,7 @@ fn main() -> eframe::Result {
         rightclick::Launch::Quit => return Ok(()),
     };
     let result = eframe::run_native(
-        "TaperTools",
+        "TaperBench",
         options,
         Box::new(move |cc| {
             // Previews of album art (file:// pictures).
@@ -384,7 +384,7 @@ impl FileRow {
         FileRow { path, meta: None, selected: false }
     }
 
-    /// The file's format, when TaperTools reads it. Asks the file itself
+    /// The file's format, when TaperBench reads it. Asks the file itself
     /// only while its details are still being read.
     fn kind(&self) -> Option<AudioKind> {
         match &self.meta {
@@ -405,7 +405,7 @@ impl FileRow {
         }
     }
 
-    /// A lossless PCM file TaperTools reads, edits and processes.
+    /// A lossless PCM file TaperBench reads, edits and processes.
     fn is_lossless(&self) -> bool {
         self.kind().is_some_and(|k| !k.is_dsd()) && self.lossy().is_none()
     }
@@ -539,7 +539,7 @@ struct App {
     /// Hides the mouse from egui while another app is in front, so no
     /// tooltips pop up behind it.
     background_pointer: help::BackgroundPointer,
-    /// The About window (Help › About TaperTools).
+    /// The About window (Help › About TaperBench).
     about: about::AboutState,
     /// The Editor's Split into shows window, while it's open.
     divide: Option<editor::DivideForm>,
@@ -558,7 +558,7 @@ impl App {
         let selected_profile = store.default.clone().or_else(|| store.profiles.first().map(|p| p.name.clone()));
         let profile_edit = selected_profile.as_deref().and_then(|n| store.get(n)).cloned().unwrap_or_default();
         // Open on a given tab (handy for screenshots and docs).
-        let tab = match std::env::var("TAPERTOOLS_TAB").unwrap_or_default().to_ascii_lowercase().as_str() {
+        let tab = match std::env::var("TAPERBENCH_TAB").unwrap_or_default().to_ascii_lowercase().as_str() {
             "editor" => Tab::Editor,
             "render" => Tab::Render,
             "upload" => Tab::Upload,
@@ -848,7 +848,7 @@ impl App {
         self.files.iter().filter(|f| f.selected || !any).find_map(|f| f.lossy())
     }
 
-    /// What Test files works on: the files whose format TaperTools reads
+    /// What Test files works on: the files whose format TaperBench reads
     /// (lossless, DSD and listening WAVs; not lossy files).
     fn test_targets(&self) -> Vec<PathBuf> {
         let any = self.files.iter().any(|f| f.selected);
@@ -1076,7 +1076,7 @@ impl eframe::App for App {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.menu_button("Help", |ui| {
                         let guide = if cfg!(target_os = "macos") { "Cmd+?" } else { "F1" };
-                        if ui.add(egui::Button::new("TaperTools guide").shortcut_text(guide)).help("app.help").clicked()
+                        if ui.add(egui::Button::new("TaperBench guide").shortcut_text(guide)).help("app.help").clicked()
                         {
                             help::open(&ctx, self.tab.help_key());
                         }
@@ -1087,7 +1087,7 @@ impl eframe::App for App {
                             ctx.open_url(egui::OpenUrl::new_tab(concat!(env!("CARGO_PKG_REPOSITORY"), "/issues")));
                         }
                         ui.separator();
-                        if ui.button("About TaperTools").help("app.about").clicked() {
+                        if ui.button("About TaperBench").help("app.about").clicked() {
                             self.about.open = true;
                         }
                     })
@@ -1153,7 +1153,7 @@ impl eframe::App for App {
         });
         self.sync_plugin_windows();
         if cfg!(target_os = "linux") && !self.process.windows.is_empty() {
-            // Linux plugins draw and animate (meters) from timers TaperTools
+            // Linux plugins draw and animate (meters) from timers TaperBench
             // runs for them each frame (see taper_core's plugin windows).
             ctx.request_repaint_after(std::time::Duration::from_millis(15));
         }
@@ -1177,7 +1177,7 @@ impl eframe::App for App {
     /// Quitting with plugins loaded: end the process here, once eframe has
     /// saved. Tearing down normally frees plugins while playback threads
     /// still hand theirs to a main thread that has stopped taking work,
-    /// which crashed TaperTools on quit (and some plugins crash in their own
+    /// which crashed TaperBench on quit (and some plugins crash in their own
     /// clean-up code anyway).
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         if taper_core::plugins::any_loaded() {
@@ -1981,7 +1981,7 @@ impl App {
                                 match sl {
                                     Some(sl) => {
                                         if sl.guessed {
-                                            r.line("Setlist read from a page TaperTools doesn't know: check it in the preview");
+                                            r.line("Setlist read from a page TaperBench doesn't know: check it in the preview");
                                         }
                                         let site = sl.source.clone();
                                         let matched = info.apply_setlist(sl, false);

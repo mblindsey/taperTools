@@ -54,7 +54,7 @@ jobs:
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -a "$tag" -m "TaperTools $version" "$GITHUB_SHA"
+          git tag -a "$tag" -m "TaperBench $version" "$GITHUB_SHA"
           # Fails, rather than overwrites, if the tag appeared meanwhile.
           git push origin "refs/tags/$tag"
           echo "created=true" >> "$GITHUB_OUTPUT"

@@ -1,5 +1,5 @@
 //! A setlist pasted as text: a torrent's description from a trading site
-//! (bt.etree.org, which TaperTools never reads itself), a show's info file,
+//! (bt.etree.org, which TaperBench never reads itself), a show's info file,
 //! or a forum post.
 //!
 //! Tapers write these many ways, so this reads what they have in common:

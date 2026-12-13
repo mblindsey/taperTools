@@ -8,7 +8,7 @@
 //!   read into the lead-out (overread).
 //! - [`find_offset`] finds a drive's read offset from a *reference rip*:
 //!   a track of the disc in the drive that was already ripped bit for bit
-//!   with the right offset (by TaperTools on a drive whose offset is known,
+//!   with the right offset (by TaperBench on a drive whose offset is known,
 //!   or by EAC or XLD). The disc's audio is lined up with the reference
 //!   to the sample, and the shift is the offset.
 
@@ -109,8 +109,8 @@ impl DriveTest {
                 "Caches audio:      {}",
                 yn(
                     self.caches,
-                    "yes: TaperTools reads elsewhere before every re-read so it can't answer from its cache",
-                    "probably not (TaperTools defeats the cache anyway)"
+                    "yes: TaperBench reads elsewhere before every re-read so it can't answer from its cache",
+                    "probably not (TaperBench defeats the cache anyway)"
                 )
             ),
             format!(
@@ -189,7 +189,7 @@ pub fn find_offset(drive: &mut dyn Drive, reference: &[u8]) -> Result<OffsetMatc
     if candidates.is_empty() {
         return Err(Error::msg(format!(
             "no track on this disc is as long as the reference ({} samples). Use a track ripped from this same \
-             disc, whole and offset-corrected (gaps kept at the end of the track before them, as TaperTools and \
+             disc, whole and offset-corrected (gaps kept at the end of the track before them, as TaperBench and \
              EAC rip by default)",
             reference.len() / 4
         )));
@@ -249,7 +249,7 @@ pub fn find_offset(drive: &mut dyn Drive, reference: &[u8]) -> Result<OffsetMatc
 }
 
 /// [`find_offset`] with the reference read from an audio file (any format
-/// TaperTools reads; it must be CD audio).
+/// TaperBench reads; it must be CD audio).
 pub fn find_offset_from_file(drive: &mut dyn Drive, reference: &std::path::Path) -> Result<OffsetMatch> {
     let mut r = crate::audio::open(reference)?;
     if !r.format().is_cd_quality() {

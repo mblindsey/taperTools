@@ -116,7 +116,7 @@ fn taper_env(args: &[&str], cwd: &Path, cfg: &Path) -> (bool, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_taper"))
         .args(args)
         .current_dir(cwd)
-        .env("TAPERTOOLS_CONFIG_DIR", cfg)
+        .env("TAPERBENCH_CONFIG_DIR", cfg)
         .env_remove("SETLISTFM_API_KEY")
         .env_remove("PHISHNET_API_KEY")
         .output()
@@ -408,11 +408,11 @@ fn build_gain_plugin() -> std::path::PathBuf {
         .unwrap();
     assert!(st.success());
     let lib = if cfg!(windows) {
-        "tapertools_test_plugin.dll"
+        "taperbench_test_plugin.dll"
     } else if cfg!(target_os = "macos") {
-        "libtapertools_test_plugin.dylib"
+        "libtaperbench_test_plugin.dylib"
     } else {
-        "libtapertools_test_plugin.so"
+        "libtaperbench_test_plugin.so"
     };
     target.join("debug").join(lib)
 }
@@ -496,7 +496,7 @@ fn your_own_plugin_folders() {
 }
 
 /// A plugin that crashes when loaded is tried in a helper copy first, so
-/// TaperTools reports it instead of crashing.
+/// TaperBench reports it instead of crashing.
 #[test]
 fn plugin_that_crashes_on_load_is_refused() {
     let dir = tempfile::tempdir().unwrap();
@@ -508,7 +508,7 @@ fn plugin_that_crashes_on_load_is_refused() {
         let mut c = Command::new(env!("CARGO_BIN_EXE_taper"));
         c.args(args).current_dir(d);
         if crash {
-            c.env("TAPERTOOLS_TEST_PLUGIN_CRASH", "1");
+            c.env("TAPERBENCH_TEST_PLUGIN_CRASH", "1");
         }
         let out = c.output().unwrap();
         let text = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
@@ -522,7 +522,7 @@ fn plugin_that_crashes_on_load_is_refused() {
         let (st, out) = run(&args, true);
         // An ordinary failure with a message, not a crash of taper itself.
         assert!(matches!(st.code(), Some(c) if c != 0), "{out}");
-        assert!(out.contains("crashed when TaperTools tried it"), "{out}");
+        assert!(out.contains("crashed when TaperBench tried it"), "{out}");
     }
     assert!(!d.join("t-processed.wav").exists());
 }
