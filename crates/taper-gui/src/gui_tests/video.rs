@@ -525,6 +525,11 @@ fn polywav(r: &Run) -> PathBuf {
 /// - `download`: a FLAC show with its .ffp and .md5, one track retagged,
 ///   one damaged and one missing, plus a FLAC made from an MP3;
 /// - `sbe`: five CD tracks, two off a sector boundary, added out of order;
+/// - `untagged`: an old FLAC show folder, plain names, song titles but the
+///   show's details only in the first file's tags, with its .ffp and .md5;
+/// - `messy`: an old trade's FLACs with mixed-up names;
+/// - `dat-transfer`: a 48 kHz, 24-bit transfer with a DC offset and a click;
+/// - `two-discs`: a two-disc show as CD tracks, and a FLAC of the first;
 /// - `polywav`: a four-input recorder's take, with the recorder's
 ///   details (see [`polywav`]).
 fn fixture(r: &mut Run, name: &str) -> Vec<PathBuf> {
@@ -701,13 +706,109 @@ fn fixture(r: &mut Run, name: &str) -> Vec<PathBuf> {
             }
             [0, 2, 1, 3, 4].iter().map(|&i| files[i].clone()).collect()
         }
+        "untagged" => {
+            // A show folder from before TaperBench: plain names, song
+            // titles in the tags but the show's details only in the first
+            // file's, with its .ffp and .md5.
+            use taper_core::checksum::{self, ChecksumKind};
+            let dir = r.path("chb2005-10-01");
+            std::fs::create_dir_all(&dir).unwrap();
+            let spec = OutputSpec { format: OutputFormat::Flac, ..Default::default() };
+            let files: Vec<PathBuf> = (1..=5u32)
+                .map(|i| {
+                    let wav = r.path("t.wav");
+                    cd_wav(&wav, 588 * 75 * (8 + i as usize), 40 + i);
+                    let flac = dir.join(format!("Track 0{i}.flac"));
+                    ops::convert(&wav, &flac, &spec).unwrap();
+                    std::fs::remove_file(&wav).unwrap();
+                    flac
+                })
+                .collect();
+            let titles = ["Lantern Road", "Copper Kettle", "Night Ferry", "Hollow Pines", "Last Bus Home"];
+            for (i, f) in files.iter().enumerate() {
+                let mut t = taper_core::tags::TagSet { title: Some(titles[i].into()), ..Default::default() };
+                if i == 0 {
+                    t.artist = Some("The Cedar Hollow Band".into());
+                    t.date = Some("2005-10-01".into());
+                }
+                taper_core::tags::write(f, &t, taper_core::tags::WriteMode::Merge).unwrap();
+            }
+            for kind in [ChecksumKind::Ffp, ChecksumKind::Md5] {
+                let sums = dir.join(format!("chb2005-10-01.{}", format!("{kind:?}").to_lowercase()));
+                std::fs::write(&sums, checksum::create(kind, &files, &sums, |_| {}).unwrap()).unwrap();
+            }
+            files
+        }
+        "messy" => {
+            // An old trade's names, each file tagged with its track number.
+            let dir = r.path("cedar hollow 10-01-05");
+            std::fs::create_dir_all(&dir).unwrap();
+            let spec = OutputSpec { format: OutputFormat::Flac, ..Default::default() };
+            ["Track 01.flac", "show part 2.flac", "untitled.flac", "Track04 (encore).flac"]
+                .iter()
+                .enumerate()
+                .map(|(i, name)| {
+                    let wav = r.path("t.wav");
+                    cd_wav(&wav, 44100 * 6, 60 + i as u32);
+                    let flac = dir.join(name);
+                    ops::convert(&wav, &flac, &spec).unwrap();
+                    std::fs::remove_file(&wav).unwrap();
+                    let t = taper_core::tags::TagSet { track: Some(i as u32 + 1), ..Default::default() };
+                    taper_core::tags::write(&flac, &t, taper_core::tags::WriteMode::Merge).unwrap();
+                    flac
+                })
+                .collect()
+        }
+        "dat-transfer" => {
+            // A 48 kHz, 24-bit transfer with a DC offset on the left channel
+            // and a click at 0:12.345.
+            let tmp = r.path("t.wav");
+            songs_wav(&tmp, 2, &[20]);
+            let pcm = read_pcm(&tmp);
+            std::fs::remove_file(&tmp).unwrap();
+            let click = (12.345 * 48000.0) as usize;
+            let mut data = Vec::with_capacity(pcm.len() / 2 * 3);
+            for (i, s) in pcm.chunks_exact(2).enumerate() {
+                let mut v = i16::from_le_bytes([s[0], s[1]]) as i32 * 256;
+                if i % 2 == 0 {
+                    v += 60_000;
+                }
+                if (click * 2..click * 2 + 6).contains(&i) {
+                    v = 7_500_000;
+                }
+                data.extend_from_slice(&v.to_le_bytes()[..3]);
+            }
+            let fmt = taper_core::PcmFormat { sample_rate: 48000, channels: 2, bits_per_sample: 24, float: false };
+            let path = r.path("1994-03-19_dat-transfer.wav");
+            let spec = OutputSpec { format: OutputFormat::Wav, ..Default::default() };
+            ops::write_audio(&path, &spec, fmt, None, |w| w.write(&data)).unwrap();
+            vec![path]
+        }
+        "two-discs" => {
+            // A two-disc show as CD tracks, and a FLAC made from the first.
+            let dir = r.path("chb2005-10-01.wav");
+            std::fs::create_dir_all(&dir).unwrap();
+            let mut files = Vec::new();
+            for (i, (disc, track, secs)) in [(1, 1, 94), (1, 2, 109), (2, 1, 101), (2, 2, 116)].into_iter().enumerate()
+            {
+                let wav = dir.join(format!("chb2005-10-01d{disc}t0{track}.wav"));
+                cd_wav(&wav, 44100 * secs, 80 + i as u32);
+                files.push(wav);
+            }
+            let flac = dir.join("chb2005-10-01d1t01.flac");
+            let spec = OutputSpec { format: OutputFormat::Flac, ..Default::default() };
+            ops::convert(&files[0], &flac, &spec).unwrap();
+            files.push(flac);
+            files
+        }
         other => panic!("no fixture {other}"),
     }
 }
 
 /// State that would take many clicks:
 ///
-/// - `cedar-hollow`: Show info filled in with the made-up show;
+/// - `cedar-hollow`: Show info filled in with the made-up show (`date`
+///   for another night);
 /// - `editor-show`: the show's recording open in the Editor, split and
 ///   titled (adds the `show` fixture); `split = false` leaves it unsplit;
 /// - `trims`: the Editor's head and tail trims and fades;
@@ -729,6 +830,13 @@ fn fixture(r: &mut Run, name: &str) -> Vec<PathBuf> {
 /// - `copy-dest`: Upload's Copy into folder, a made-up NAS share;
 /// - `iso-folder`: the polywav panel's ISO folder, in the made-up music
 ///   folder;
+/// - `tick`: ticks files on the Files tab by their place (`files = [0, 2]`);
+/// - `tags-cover`: a made-up poster as Edit tags' album art;
+/// - `info-folder`: Info file for a finished folder's show folder (the
+///   `untagged` fixture's);
+/// - `disc-folder`: a made-up DVD-R of files chosen in Import from disc;
+/// - `demo-drive`: a made-up CD-R in the demo drive, offset set;
+/// - `demo-burner`: the demo burner, writing into the music folder;
 /// - `fix-folder`: Fix SBEs' output folder, in the made-up music folder;
 /// - `fixed-files`: the Files list replaced by what Fix SBEs wrote;
 /// - `open-format-list`: opens Convert's format list.
@@ -736,6 +844,9 @@ fn preset(r: &mut Run, name: &str, step: &toml::Table) {
     match name {
         "cedar-hollow" => {
             cedar_hollow(r.h().state_mut());
+            if let Some(d) = step.get("date").and_then(|v| v.as_str()) {
+                r.h().state_mut().show.date = d.into();
+            }
             r.h().run();
         }
         "editor-show" => {
@@ -898,6 +1009,116 @@ fn preset(r: &mut Run, name: &str, step: &toml::Table) {
             let d = r.path("ISO tracks");
             r.h().state_mut().poly.iso_dir = Some(d);
             r.h().run();
+        }
+        "tick" => {
+            // Ticks these files on the Files tab, by their place in the list.
+            let picks: Vec<usize> = step
+                .get("files")
+                .and_then(|v| v.as_array())
+                .expect("files = [0, 2]")
+                .iter()
+                .map(|v| v.as_integer().unwrap() as usize)
+                .collect();
+            let h = r.h();
+            for (i, f) in h.state_mut().files.iter_mut().enumerate() {
+                f.selected = picks.contains(&i);
+            }
+            h.run();
+        }
+        "tags-cover" => {
+            preset(r, "photos", step);
+            let h = r.h();
+            let cover = h.state_mut().show.cover.take();
+            h.state_mut().tags.cover = cover;
+            h.run();
+        }
+        "info-folder" => {
+            let d = r.path("chb2005-10-01");
+            r.h().state_mut().info.folder = Some(d);
+            r.h().run();
+        }
+        "disc-folder" => {
+            // A DVD-R of files, as a folder: an SHN show with its .md5,
+            // one name shortened as an old ISO disc does, and a FLAC show
+            // with its .ffp.
+            use taper_core::checksum::{self, ChecksumKind};
+            let disc = r.path("DVD-R");
+            let shn = disc.join("chb1996-04-12.shnf");
+            let flac = disc.join("chb2001-07-04.flac16");
+            std::fs::create_dir_all(&shn).unwrap();
+            std::fs::create_dir_all(&flac).unwrap();
+            let make = |dir: &Path, name: String, format, seed| {
+                let wav = r.path("t.wav");
+                cd_wav(&wav, 588 * 75 * 6, seed);
+                let out = dir.join(name);
+                ops::convert(&wav, &out, &OutputSpec { format, ..Default::default() }).unwrap();
+                std::fs::remove_file(&wav).unwrap();
+                out
+            };
+            let shns: Vec<PathBuf> =
+                (1..=4).map(|i| make(&shn, format!("chb96-04-12d1t0{i}.shn"), OutputFormat::Shn, 90 + i)).collect();
+            let flacs: Vec<PathBuf> =
+                (1..=3).map(|i| make(&flac, format!("chb2001-07-04t0{i}.flac"), OutputFormat::Flac, 95 + i)).collect();
+            let md5 = shn.join("chb1996-04-12.md5");
+            std::fs::write(&md5, checksum::create(ChecksumKind::Md5, &shns, &md5, |_| {}).unwrap()).unwrap();
+            let ffp = flac.join("chb2001-07-04.ffp");
+            std::fs::write(&ffp, checksum::create(ChecksumKind::Ffp, &flacs, &ffp, |_| {}).unwrap()).unwrap();
+            std::fs::rename(&shns[2], shn.join("CHB96-~3.SHN")).unwrap();
+            let dest = r.path("Imported");
+            let h = r.h();
+            h.state_mut().store.import_dest = Some(dest);
+            h.state_mut().import_from(disc);
+            h.run();
+        }
+        "demo-drive" => {
+            // A made-up CD-R in the demo drive (a folder of tracks and the
+            // disc's CD-Text), with the drive's read offset set.
+            let disc = r.path("CD-R");
+            std::fs::create_dir_all(&disc).unwrap();
+            let titles = ["Copper Kettle", "Night Ferry", "Lantern Road", "Hollow Pines", "Goodnight Grange"];
+            for (i, secs) in [5u32, 7, 4, 9, 6].into_iter().enumerate() {
+                let frames = secs as usize * 44100;
+                let (f1, f2) = (220.0 * (i + 2) as f64, 331.0 + 40.0 * i as f64);
+                let data: Vec<u8> = (0..frames)
+                    .flat_map(|n| {
+                        let t = n as f64 / 44100.0;
+                        let v =
+                            0.3 * (std::f64::consts::TAU * f1 * t).sin() + 0.2 * (std::f64::consts::TAU * f2 * t).sin();
+                        let s = ((v * 32767.0) as i16).to_le_bytes();
+                        [s[0], s[1], s[0], s[1]]
+                    })
+                    .collect();
+                let spec = OutputSpec { format: OutputFormat::Wav, ..Default::default() };
+                let path = disc.join(format!("{:02}.wav", i + 1));
+                ops::write_audio(&path, &spec, taper_core::PcmFormat::CD, None, |w| w.write(&data)).unwrap();
+            }
+            let mut cue =
+                "PERFORMER \"The Cedar Hollow Band\"\nTITLE \"1999-08-14 Grange Hall\"\nMEDIUM CD-R\n".to_string();
+            for (i, t) in titles.iter().enumerate() {
+                cue.push_str(&format!("TRACK {:02} AUDIO\nTITLE \"{t}\"\n", i + 1));
+            }
+            std::fs::write(disc.join("disc.cue"), cue).unwrap();
+            // SAFETY: the video test runs on its own, one step at a time.
+            unsafe { std::env::set_var(taper_core::rip::DEMO_ENV, &disc) };
+            let out = r.path("CD rips");
+            let h = r.h();
+            let name = "TaperBench demo drive".to_string();
+            let s = h.state_mut();
+            s.cd.drives = Some(vec![taper_core::rip::DriveInfo { path: "demo:".into(), name: name.clone() }]);
+            s.cd.offset_for = name.clone();
+            s.cd.offset = 6;
+            s.store.drive_offsets.insert(name, 6);
+            s.cd.out_dir = Some(out);
+            h.run();
+        }
+        "demo-burner" => {
+            let disc = r.path("burned CD-R");
+            let h = r.h();
+            h.state_mut().burn.burners = Some(vec![taper_core::burn::BurnerInfo {
+                path: format!("demo-burner:{}", disc.display()),
+                name: "TaperBench demo burner".into(),
+            }]);
+            h.run();
         }
         "fix-folder" => {
             let d = r.path("fixed");

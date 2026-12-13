@@ -1,0 +1,114 @@
+# T5. Info file for a finished folder: an etree-style info file, and
+# matching tags, for a folder of tracks made before TaperBench.
+# (How a script works: see g1-overview.toml.)
+
+title = "Info file for a finished folder"
+subtitle = "Bring an old show folder up to today's standard"
+next = "Next: Repair and level"
+guide = "mblindsey.github.io/taperbench"
+
+capture = [
+  { app = {} },
+  { preset = "profile" },
+  { fixture = "untagged" },
+  { shot = "folder", at = "Track 01.flac" },
+  { preset = "cedar-hollow", date = "2005-10-01" },
+  { preset = "setlist", value = "Set 1:\nLantern Road\nCopper Kettle\nNight Ferry\nHollow Pines\nEncore:\nLast Bus Home" },
+  { click = "2 Show info" },
+  { shot = "show-info", at = "Date" },
+  { click = "Tools" },
+  { section = "tools.info" },
+  { shot = "section", at = "Info file for a finished folder" },
+  { preset = "info-folder" },
+  { open = "Profile:" },
+  { shot = "profile", at = "Schoeps rig" },
+  { click = "Schoeps rig" },
+  { shot = "setlist", at = "Look up the setlist online" },
+  { click = "Look up the setlist online" },
+  { click = "Include checksum files" },
+  { shot = "checksums", at = "Include checksum files" },
+  { click = "Write titles and show details to tags" },
+  { shot = "write-tags", at = "Write titles and show details to tags" },
+  { press = "Generate preview" },
+  { wait = true },
+  { shot = "preview", at_button = "Generate preview" },
+  { press = "Save" },
+  { wait = true },
+  { shot = "saved", at_button = "Save" },
+]
+
+[[page]]
+name = "guide-set-list"
+source = "info-file.html"
+at = "#set-list"
+
+[[beat]]
+chapter = "Why an info file"
+show = ["title", "folder"]
+say = """
+Every traded show comes with a text file: the band, date, venue, source, lineage, who taped it, the setlist with times. \
+Render writes one for every show it makes. But what about the folders you made years ago, with no info file, or a scrappy one?\
+"""
+
+[[beat]]
+chapter = "Show info first"
+show = ["show-info"]
+say = "Start on Show info. Fill in the artist, date, venue and city, and any notes."
+
+[[beat]]
+chapter = "Folder and profile"
+show = ["section", "profile"]
+say = """
+Then Tools, Info file for a finished folder. Choose the Show folder, and pick your profile, \
+the same choice as on Show info, so your source, lineage and info file style come along.\
+"""
+
+[[beat]]
+chapter = "Setlist"
+show = ["setlist!"]
+say = """
+Tick Look up the setlist online. It uses the same sites as Show info, and matches songs to tracks in order when the counts agree.\
+"""
+
+[[beat]]
+chapter = "Checksums"
+show = ["checksums!"]
+say = """
+Tick Include checksum files to copy the folder's ffp, md5 and st5 into the end of the file, as many traders like. \
+Make them first in Checksums and checks.\
+"""
+
+[[beat]]
+chapter = "Writing tags"
+show = ["write-tags!"]
+say = """
+Tick Write titles and show details to tags, and the song titles, track numbers, artist, date, venue and city \
+go into the files' tags too, so the files and the info file agree. This one changes the files.\
+"""
+
+[[beat]]
+chapter = "Preview and edit"
+show = ["preview"]
+say = """
+Press Generate preview. TaperBench reads the files' tags, names and lengths, adds the show's details and the setlist, \
+and shows the result. Nothing is saved yet.\
+"""
+
+[[beat]]
+show = ["guide-set-list"]
+say = """
+Check it. If the old folder has banter or tuning as separate tracks, the songs may need shifting by hand. \
+The box is plain text, so just type.\
+"""
+
+[[beat]]
+chapter = "Save"
+show = ["saved"]
+say = "Press Save. It's written into the show folder, named after the folder, the way traders expect."
+
+[[beat]]
+show = ["end"]
+say = """
+Together with Edit tags and Checksums, that brings an old folder up to today's standard in a couple of minutes. \
+Next: ReplayGain, de-emphasis and other audio fixes.\
+"""

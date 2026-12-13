@@ -1,0 +1,111 @@
+# T7. Batch rename and torrents: etree-style names for an old folder, and
+# a torrent of a finished one.
+# (How a script works: see g1-overview.toml.)
+
+title = "Batch rename and torrents"
+subtitle = "Tidy names for an old folder, and a torrent for sharing"
+next = "Next: shntool, part 1"
+guide = "mblindsey.github.io/taperbench"
+
+capture = [
+  { app = {} },
+  { fixture = "messy" },
+  { shot = "messy", at = "show part 2.flac" },
+  { click = "Tools" },
+  { section = "tools.misc" },
+  { shot = "pattern", at = "Rename pattern" },
+  { type = "chb2005-10-01d1t%n", beside = "Rename pattern" },
+  { shot = "typed", at = "Rename pattern" },
+  { press = "Rename" },
+  { wait = true },
+  { shot = "renamed", at_button = "Rename" },
+  { click = "1 Files" },
+  { shot = "order", at = "Sort by name" },
+  { click = "Tools" },
+  { section = "tools.torrent_section" },
+  { type = "https://tracker.example.org/announce", beside = "Torrent trackers (one per line)", below = true },
+  { shot = "trackers", at = "Torrent trackers (one per line)" },
+  { click = "private" },
+  { shot = "private", at = "private" },
+  { shot = "create", at_button = "Create torrent of a folder…" },
+]
+
+[[page]]
+name = "guide-rename"
+source = "tools.html"
+at = "#batch-rename"
+
+[[page]]
+name = "guide-torrents"
+source = "tools.html"
+at = "#torrents"
+
+[[beat]]
+chapter = "Batch rename"
+show = ["title", "messy"]
+say = """
+Old trades come with all sorts of file names: Track 01, show part 1, untitled. \
+Batch rename gives every file in the list a name from one pattern.\
+"""
+
+[[beat]]
+chapter = "Tokens"
+show = ["guide-rename"]
+say = """
+The pattern uses tokens, filled from each file's tags or position. Percent a is the artist, percent t the title, \
+percent n the track number, percent d the disc, percent y the date, percent i its position in the list, \
+and percent f its current name.\
+"""
+
+[[beat]]
+chapter = "etree-style names"
+show = ["pattern", "typed"]
+say = """
+For the classic etree style, type the abbreviation and date, then d1t and percent n. \
+The files become chb2005-10-01d1t01, 02 and so on.\
+"""
+
+[[beat]]
+chapter = "Renaming"
+show = ["renamed"]
+say = """
+Rename happens straight away, so check the pattern first. The log lists each rename, old name to new, \
+in case you need to undo one by hand. The command line can preview first with taper rename minus n.\
+"""
+
+[[beat]]
+show = ["order"]
+say = "Make sure the list is in the right order first, since track numbers and positions come from it."
+
+[[beat]]
+chapter = "Torrents"
+show = ["trackers"]
+say = """
+Now torrents. To share a folder on a tracker, you need a torrent file. Under Torrent trackers, \
+paste the tracker's announce address, one per line. Your tracker shows it on its upload page, often with your personal key in it.\
+"""
+
+[[beat]]
+chapter = "Private trackers"
+show = ["private!"]
+say = """
+Tick private for private trading trackers, which is most of them. Then the torrent only finds peers through the tracker.\
+"""
+
+[[beat]]
+chapter = "Creating the torrent"
+show = ["create"]
+say = """
+Press Create torrent of a folder, pick the show folder, and the torrent is saved next to it, named after it.\
+"""
+
+[[beat]]
+show = ["guide-torrents"]
+say = """
+Make the torrent last, after every other change. Changing any file afterwards breaks it. \
+A project file in the folder is left out, since it holds your computer's paths.\
+"""
+
+[[beat]]
+show = ["end"]
+say = "For a show you've just rendered, the Upload tab makes the same torrent in one click. Next: shntool's jobs, part one."

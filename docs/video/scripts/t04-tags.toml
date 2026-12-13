@@ -1,0 +1,130 @@
+# T4. Edit tags: fixing or filling in tags on files you already have,
+# taper fields, album art and track numbers.
+# (How a script works: see g1-overview.toml.)
+
+title = "Edit tags"
+subtitle = "Fix or fill in the tags on files you already have"
+next = "Next: Info file for a finished folder"
+guide = "mblindsey.github.io/taperbench"
+
+capture = [
+  { app = {} },
+  { fixture = "untagged" },
+  { click = "Tools" },
+  { section = "tools.tags" },
+  { shot = "tags", at = "Edit tags" },
+  { press = "Load from first file" },
+  { shot = "loaded", at_button = "Load from first file" },
+  { type = "2005-10-01 Grange Hall", beside = "Album" },
+  { type = "Rock", beside = "Genre" },
+  { shot = "basics", at = "Album" },
+  { type = "Grange Hall", beside = "Venue" },
+  { type = "Millbrook, VT", beside = "Location" },
+  { type = "AUD: Schoeps MK4 > Sony TCD-D8 (DAT)", beside = "Source" },
+  { type = "DAT > Edirol UA-5 > WAV > TaperBench > FLAC", beside = "Lineage" },
+  { type = "Sam Okafor", beside = "Taper" },
+  { shot = "taper-fields", at = "Lineage" },
+  { shot = "empty", at = "Comment" },
+  { preset = "tags-cover" },
+  { shot = "art", at = "Album art" },
+  { scroll = "Replace all tags (remove fields left empty)" },
+  { click = "Number tracks 1..N in list order" },
+  { shot = "number", at = "Number tracks 1..N in list order" },
+  { shot = "replace", at = "Replace all tags (remove fields left empty)" },
+  { press = "Write tags to 5 files" },
+  { wait = true },
+  { shot = "written", at = "Clear log" },
+]
+
+[[page]]
+name = "guide-taper-fields"
+source = "tags.html"
+at = "#taper-fields"
+
+[[page]]
+name = "guide-art-formats"
+source = "tags.html"
+at = "#album-art-formats"
+
+[[beat]]
+chapter = "What tags are"
+show = ["title", "tags"]
+say = """
+Tags are the details stored inside an audio file: artist, title, date. Players, phones and the Live Music Archive show them. \
+Render tags the shows it writes. Edit tags is for files you already have, and it changes the files themselves.\
+"""
+
+[[beat]]
+chapter = "Load from first file"
+show = ["loaded"]
+say = "Load from first file fills the boxes from the first file, so you can copy its tags to the rest, or fix a mistake."
+
+[[beat]]
+chapter = "Basic fields"
+show = ["basics"]
+say = """
+The basics: Artist, Album, which for a live show is usually the date and venue, \
+Date, written year-month-day so it sorts everywhere, Genre and Comment.\
+"""
+
+[[beat]]
+chapter = "Taper fields"
+show = ["taper-fields", "guide-taper-fields"]
+say = """
+Then the taper fields traders use. Venue. Location, the city and state, or country, as archive.org writes it. \
+Source, the chain from mics to recorder. Lineage, every step from the recorder to these files. And Taper.\
+"""
+
+[[beat]]
+show = ["empty"]
+say = "Empty boxes leave the files' existing tags alone. Only what you fill in changes."
+
+[[beat]]
+show = ["empty"]
+say = """
+Song titles are per track, so they aren't set here. Render writes them from the Editor's splits, \
+and Info file for a finished folder can write them from the setlist. That's next video.\
+"""
+
+[[beat]]
+chapter = "Album art"
+show = ["art"]
+say = """
+Album art: drop a ticket stub, poster or stage photo on the square. JPEG, PNG or GIF. \
+The picture is copied into every track, so keep it under about 500 kilobytes. \
+A five megabyte photo on a twenty-track show adds a hundred megabytes.\
+"""
+
+[[beat]]
+show = ["guide-art-formats"]
+say = """
+FLAC, MP3, M4A, Ogg and Opus hold art that nearly every player shows. WavPack and APE store it too. \
+SHN and TTA hold no tags at all.\
+"""
+
+[[beat]]
+chapter = "Checksums"
+show = ["guide-art-formats"]
+say = """
+Writing art or tags never changes the sound, so ffp and st5 checksums stay valid. A plain md5 of the whole file will change.\
+"""
+
+[[beat]]
+chapter = "Track numbers"
+show = ["number!"]
+say = "Number tracks 1 to N in list order sets every track number, and the total, from the Files list's order."
+
+[[beat]]
+chapter = "Replace all tags"
+show = ["replace"]
+say = """
+Replace all tags is the big hammer: every tag you didn't fill in here is removed. Leave it off unless you mean it.\
+"""
+
+[[beat]]
+show = ["written"]
+say = "Press Write tags to however many files, and it's done. The command line has taper tags too."
+
+[[beat]]
+show = ["end"]
+say = "Next: an info file for a folder you already have."

@@ -1,0 +1,232 @@
+# T10. Rip a CD-R: archiving a live show from an aging CD-R bit for bit,
+# reading the rip log, and what to do when a disc fights back. Filmed on
+# the demo drive (a made-up CD-R), never a commercial CD.
+# (How a script works: see g1-overview.toml.)
+
+title = "Rip a CD-R"
+subtitle = "Archive live recordings bit for bit, before the disc gives out"
+next = "Next: Burn a CD"
+guide = "mblindsey.github.io/taperbench"
+
+capture = [
+  { app = {} },
+  { click = "Tools" },
+  { section = "tools.rip" },
+  { preset = "demo-drive" },
+  { shot = "rip", at = "Rip a CD" },
+  { shot = "drive", at = "Drive" },
+  { shot = "offset", at = "Read offset (samples)" },
+  { shot = "find-offset", at_button = "Find from a reference rip…" },
+  { shot = "test-drive", at_button = "Test drive" },
+  { press = "Read disc" },
+  { wait = true },
+  { shot = "read", at_button = "Read disc" },
+  { shot = "slow", at = "Slow down on errors" },
+  { shot = "c2", at = "Use C2 error pointers" },
+  { shot = "recovery", at = "Error recovery" },
+  { shot = "speed", at = "Speed" },
+  { shot = "image", at = "Whole disc as one file (image + cue)" },
+  { press = "Rip “1999-08-14 Grange Hall”" },
+  { wait = true },
+  { shot = "ripped", at = "Clear log" },
+  { shot = "repair", at_button = "Repair problem spots…" },
+  { shot = "check-log", at_button = "Check a rip log…" },
+]
+
+[[page]]
+name = "guide-rip"
+source = "rip.html"
+
+[[page]]
+name = "guide-secure"
+source = "rip.html"
+at = "#secure-reading"
+
+[[page]]
+name = "guide-quality"
+source = "rip.html"
+at = "#track-quality"
+
+[[page]]
+name = "guide-gaps"
+source = "rip.html"
+at = "#gaps-and-hidden-tracks"
+
+[[page]]
+name = "guide-emphasis"
+source = "rip.html"
+at = "#pre-emphasis"
+
+[[page]]
+name = "guide-repair"
+source = "rip.html"
+at = "#repair"
+
+[[beat]]
+chapter = "Why archive CD-Rs"
+show = ["title", "rip"]
+say = """
+Somewhere you have a box of CD-Rs: soundboards, audience tapes, FM broadcasts, traded in the 90s and 2000s. CD-R dye fades. \
+Rip a CD archives those live recordings bit for bit, and checks the copy is exact, before the disc gives out.\
+"""
+
+[[beat]]
+show = ["guide-rip"]
+say = """
+It's made for live music on CD-R and CD-RW, not for copying commercial CDs. So it doesn't look discs up online. \
+The disc's own CD-Text names the tracks.\
+"""
+
+[[beat]]
+chapter = "Secure and gapless"
+show = ["guide-rip"]
+say = """
+Why care? A worn disc, or a drive that misreads now and then, can give a copy with clicks or dropouts, and nothing warns you. \
+A rip that isn't gapless adds a few samples of silence at each track boundary, which you hear as a click. \
+A secure, gapless rip avoids both, or tells you exactly where the trouble is.\
+"""
+
+[[beat]]
+chapter = "Drive and offset"
+show = ["drive"]
+say = "Pick the drive. On a Mac, only drives with a disc in are listed, so insert the CD and click Look again."
+
+[[beat]]
+show = ["offset"]
+say = """
+Every drive model reads a fixed number of samples early or late: its read offset. Set it right, \
+and rips of the same disc from any drive match to the sample, so their ffp checksums match. \
+Published lists give the offset for most drives. Type it in once, and it's remembered.\
+"""
+
+[[beat]]
+show = ["find-offset"]
+say = """
+Can't find yours? Find from a reference rip works it out from one track you already ripped correctly. \
+Put that disc in, pick the track's file, and TaperBench lines it up to the sample and saves the offset.\
+"""
+
+[[beat]]
+chapter = "Test drive"
+show = ["test-drive"]
+say = """
+Test drive takes about a minute with any audio CD. It checks whether the drive gives C2 error pointers, \
+reads with accurate stream, caches audio, and can overread into the lead-out.\
+"""
+
+[[beat]]
+chapter = "Read and rip"
+show = ["read"]
+say = """
+Now Read disc. It shows whether it's a CD-R or CD-RW, its CD-Text names, the tracks and lengths, \
+any hidden audio before track 1, and tracks with pre-emphasis.\
+"""
+
+[[beat]]
+show = ["read"]
+say = "Choose FLAC and a folder, and press Rip."
+
+[[beat]]
+chapter = "Secure reading"
+show = ["guide-secure"]
+say = """
+Secure reading reads the whole disc twice. Where the two reads differ, that stretch is read again, up to twenty times, \
+reading elsewhere on the disc in between so the drive can't just repeat its memory. A sector is accepted when three reads agree.\
+"""
+
+[[beat]]
+show = ["slow"]
+say = """
+If a stretch keeps reading differently, Slow down on errors lowers the drive's speed a step at a time until it settles, \
+then speeds back up.\
+"""
+
+[[beat]]
+show = ["c2"]
+say = """
+Use C2 error pointers listens to the drive saying which bytes it couldn't correct, an early sign of fading dye. \
+Flagged sectors are always read again.\
+"""
+
+[[beat]]
+chapter = "Error recovery"
+show = ["recovery"]
+say = """
+For a worn disc, raise Error recovery to High or Highest, so more identical reads are needed. \
+On a good disc, every level takes the same time.\
+"""
+
+[[beat]]
+chapter = "The rip folder"
+show = ["ripped"]
+say = """
+When it's done, there's a folder named after the disc: tracks tagged from CD-Text, a cue sheet that describes the disc exactly, \
+an ffp, and the rip log. The tracks are added to the Files tab too.\
+"""
+
+[[beat]]
+chapter = "Reading the log"
+show = ["ripped"]
+say = """
+Read the log. Each track has a Test CRC from the first pass and a Copy CRC of the audio kept. \
+Verified by re-read means every sector read the same at least twice: the copy is exact. NOT verified lists times to listen to.\
+"""
+
+[[beat]]
+show = ["guide-quality"]
+say = """
+Peak level shows a transfer that peaks far lower than the others, or a silent channel. \
+Track quality says how hard the track was to read. A hundred percent means nothing was re-read. \
+Lower, but still verified, means the disc is wearing there. Good time to archive it.\
+"""
+
+[[beat]]
+chapter = "Gaps and hidden tracks"
+show = ["guide-gaps"]
+say = """
+Gaps are kept faithfully. Most traded CD-Rs were burned disc-at-once with no gaps, \
+and the tracks join back without a sample added or lost. Track-at-once discs have 2-second gaps, \
+and the cue sheet records them, so burning it gives back the same disc. Hidden audio before track 1 is ripped as track 00.\
+"""
+
+[[beat]]
+chapter = "Disc image"
+show = ["image"]
+say = """
+Tick Whole disc as one file for a single image with a cue sheet: a faithful archive of the disc as a whole, \
+which Burn a CD can write back.\
+"""
+
+[[beat]]
+show = ["guide-emphasis"]
+say = """
+If a disc had pre-emphasis, the tracks are kept exactly as on the disc and the cue sheet flags them. \
+Tick Remove it to de-emphasize while ripping instead.\
+"""
+
+[[beat]]
+show = ["speed"]
+say = "CD-RWs are harder to read, so they're read at 4x with more re-reads. A lower Speed often helps a scratched or fading CD-R too."
+
+[[beat]]
+chapter = "Repairing problem spots"
+show = ["repair", "guide-repair"]
+say = """
+If some sectors never settle, first try to get a clean read: clean the disc, slow down, or try another drive. \
+If nothing works, Repair problem spots fills each one in from the audio around it, into a Repaired folder, \
+leaving the rip as the disc gave it. Listen to every repair, and say so in the info file.\
+"""
+
+[[beat]]
+chapter = "Log checksum"
+show = ["check-log"]
+say = """
+Every log ends with a checksum of its own text. Check a rip log says whether a log has been edited since TaperBench wrote it.\
+"""
+
+[[beat]]
+show = ["end"]
+say = """
+CD-Rs holding SHN or FLAC files, not audio tracks, aren't ripped. Copy those with Import from disc, in video T12. \
+Next: burning a CD.\
+"""

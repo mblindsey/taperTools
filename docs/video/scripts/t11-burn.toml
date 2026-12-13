@@ -1,0 +1,165 @@
+# T11. Burn a CD: a show burned gaplessly, disc-at-once, as its cue sheet
+# lays it out, then read back and checked. Filmed on the demo burner.
+# (How a script works: see g1-overview.toml.)
+
+title = "Burn a CD"
+subtitle = "Gapless, disc-at-once, and checked bit for bit"
+next = "Next: Import from disc"
+guide = "mblindsey.github.io/taperbench"
+
+capture = [
+  { app = {} },
+  { fixture = "sbe" },
+  { click = "Sort by name" },
+  { click = "Tools" },
+  { section = "tools.burn" },
+  { preset = "demo-burner" },
+  { shot = "burn", at = "Burn a CD" },
+  { shot = "burner", at = "Burner" },
+  { shot = "cue", at_button = "Cue sheet or files…" },
+  { click = "The Files tab's files" },
+  { shot = "files", at = "The Files tab's files" },
+  { shot = "write-offset", at = "Write offset (samples)" },
+  { shot = "speed", at = "Speed" },
+  { shot = "test-write", at = "Test write (laser off)" },
+  { shot = "cd-rw", at = "Used CD-RW" },
+  { shot = "cd-text", at = "Write CD-Text" },
+  { scroll = "Test write (laser off)" },
+  { shot = "go", at_button = "Burn" },
+  { press = "Burn" },
+  { wait = true },
+  { shot = "verified", at = "Clear log" },
+]
+
+[[page]]
+name = "guide-burn"
+source = "burn.html"
+
+[[page]]
+name = "guide-what"
+source = "burn.html"
+at = "#what-to-burn"
+
+[[page]]
+name = "guide-sbe"
+source = "burn.html"
+at = "#sector-boundaries"
+
+[[page]]
+name = "guide-check"
+source = "burn.html"
+at = "#checking-the-disc"
+
+[[page]]
+name = "guide-windows"
+source = "burn.html"
+at = "#windows"
+
+[[beat]]
+chapter = "Why disc-at-once"
+show = ["title", "burn"]
+say = """
+Most burning programs put two seconds of silence between tracks, which breaks a show's flow, \
+or leave a click where a track doesn't end on a CD sector. Burn a CD writes the whole disc in one pass, disc-at-once, \
+so the music runs on from track to track with nothing added. Then it reads the disc back and checks every track.\
+"""
+
+[[beat]]
+chapter = "The burner"
+show = ["burner"]
+say = """
+Pick the burner and put in a blank CD-R. TaperBench uses each system's own disc writing, so there's nothing else to install.\
+"""
+
+[[beat]]
+chapter = "Cue sheet or files"
+show = ["cue", "guide-what"]
+say = """
+Click Cue sheet or files. A cue sheet lays the disc out exactly: gaps, hidden audio before track 1, index points, flags and CD-Text. \
+If the files it names aren't there, it finds the same names in other formats, so a cue for WAVs works with their FLACs.\
+"""
+
+[[beat]]
+show = ["files!"]
+say = "Or burn audio files in order, or The Files tab's files. Their tags become the CD-Text."
+
+[[beat]]
+chapter = "CD quality"
+show = ["files"]
+say = """
+The audio must be CD quality: 16-bit, 44.1 kilohertz stereo. Convert a 24-bit or 48 kilohertz show first, in Render or Convert.\
+"""
+
+[[beat]]
+chapter = "The layout"
+show = ["files"]
+say = """
+Before burning, the layout shows each track's start, length, gap and flags. TaperBench says what's wrong before it starts: \
+over 99 tracks, a track under four seconds, or a show longer than the disc.\
+"""
+
+[[beat]]
+chapter = "SBEs"
+show = ["guide-sbe"]
+say = """
+Files with sector boundary errors still burn without a gap or click. The audio goes on as one stream, \
+and each track mark lands at the start of its sector, a fraction of a second early. The log says which tracks moved.\
+"""
+
+[[beat]]
+chapter = "Write offset"
+show = ["write-offset"]
+say = """
+Every burner writes a fixed number of samples early or late: its write offset. You don't need to look it up. \
+Set your drive's read offset in Rip a CD, burn with checking on, and if the audio is shifted, the check tells you by how much. \
+Click Use it, and future burns come out exact.\
+"""
+
+[[beat]]
+chapter = "Speed and test write"
+show = ["speed", "test-write"]
+say = """
+Choose the speed. Auto lets the drive pick. Older drives and cheap discs often burn better slower. \
+Test write goes through the whole burn with the laser off, to check the drive and disc without using up a CD-R.\
+"""
+
+[[beat]]
+chapter = "CD-RW"
+show = ["cd-rw"]
+say = "A used CD-RW must be blanked first: Blank quickly takes a minute or two, Blank fully as long as a burn."
+
+[[beat]]
+show = ["cd-text"]
+say = "Write CD-Text puts the album, performer and titles on the disc, for players that show them."
+
+[[beat]]
+chapter = "Burning"
+show = ["go!"]
+say = """
+Press Burn. The progress window shows the step, how much is written, the speed and the time left. \
+While the laser is writing, Stop asks first, because a CD-R stopped mid-burn can't be used again.\
+"""
+
+[[beat]]
+chapter = "Checking the disc"
+show = ["guide-check"]
+say = """
+With Check the disc after burning on, TaperBench reads the new disc back securely, just like a rip, \
+and compares the table of contents with the plan, and every track's CRC with the show's.\
+"""
+
+[[beat]]
+show = ["verified"]
+say = "The log ends with: Verified, the disc holds the show bit for bit. Or it says exactly what differs."
+
+[[beat]]
+chapter = "Windows"
+show = ["guide-windows"]
+say = """
+On Windows, the system's disc writing can't mark gaps as index 00, write CD-Text or do a test write. \
+A gap's audio goes at the end of the track before instead, and the check still passes.\
+"""
+
+[[beat]]
+show = ["end"]
+say = "The burn log ends with a checksum of its text, like a rip log. Next: copying shows off old data discs."

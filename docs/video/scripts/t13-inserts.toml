@@ -1,0 +1,105 @@
+# T13. Print case inserts: CD, DVD, cassette and DAT inserts for a show,
+# at the right size, ready to cut and fold.
+# (How a script works: see g1-overview.toml.)
+
+title = "Print case inserts"
+subtitle = "CD, DVD, cassette and DAT J-cards for a show"
+next = "Next: Right-click menus"
+guide = "mblindsey.github.io/taperbench"
+
+capture = [
+  { app = {} },
+  { preset = "editor-show" },
+  { preset = "cedar-hollow" },
+  { preset = "photos" },
+  { click = "Tools" },
+  { section = "tools.inserts" },
+  { scroll = "Save PDF…" },
+  { shot = "inserts", at = "Print:" },
+  { click = "Cassette J-card" },
+  { scroll = "Save PDF…" },
+  { shot = "kinds", at = "Cassette J-card" },
+  { shot = "from", at = "Details and setlist from:" },
+  { shot = "pictures", at = "Front picture:" },
+  { shot = "paper", at = "Paper:" },
+  { shot = "save", at_button = "Save PDF…" },
+]
+
+[[page]]
+name = "guide-inserts"
+source = "inserts.html"
+
+[[page]]
+name = "guide-details"
+source = "inserts.html"
+at = "#details"
+
+[[page]]
+name = "guide-printing"
+source = "inserts.html"
+at = "#printing"
+
+[[beat]]
+chapter = "What it makes"
+show = ["title", "inserts"]
+say = """
+A show on the shelf deserves a proper case. Print case inserts makes a CD front and tray card, a DVD case wrap, \
+and J-cards for cassettes and DATs, with the band, date, venue, setlist and a picture or two.\
+"""
+
+[[beat]]
+chapter = "Picking inserts"
+show = ["kinds"]
+say = """
+Tick the inserts you want. The CD front and tray card share a page. The DVD wrap gets its own page. \
+The cassette and DAT J-cards share one. A two-disc DVD case is handy for a long show on CD-R.\
+"""
+
+[[beat]]
+chapter = "Details and setlist"
+show = ["from"]
+say = """
+Details and setlist from picks where everything comes from. Show info uses the current show: once it's split in the Editor, \
+the setlist is its tracks, with lengths, sets and disc breaks. Or choose an info file from a show you finished earlier.\
+"""
+
+[[beat]]
+show = ["guide-details"]
+say = "Segues keep their mark. A long setlist is set smaller and spread over up to three columns until it fits."
+
+[[beat]]
+chapter = "Pictures"
+show = ["pictures"]
+say = """
+The Front picture goes on the fronts. It's Show info's album art unless you choose another, like your photo from the show. \
+The Second picture goes on the backs, whole. A phone photo is turned upright.\
+"""
+
+[[beat]]
+chapter = "Paper"
+show = ["paper"]
+say = "Choose the Paper: Letter or A4. The inserts are the same size on either."
+
+[[beat]]
+chapter = "Printing at 100%"
+show = ["save"]
+say = """
+Press Save PDF, then Open PDF to print. And print at 100 percent, or Actual size. \
+Fit to page makes the inserts too small for their cases.\
+"""
+
+[[beat]]
+chapter = "Cutting and folding"
+show = ["guide-printing"]
+say = """
+Cut on the thin solid lines, using the crop marks outside the corners, and fold on the dashed lines. \
+Heavier paper, like matte photo paper or card stock, holds a fold better.\
+"""
+
+[[beat]]
+show = ["guide-printing"]
+say = "Cases vary by a millimetre or two. If an insert is a little tight, trim a hair off its edge."
+
+[[beat]]
+show = ["end"]
+say = "The command line can print inserts from an info file too, with taper insert. Next: adding TaperBench to your right-click menu."
