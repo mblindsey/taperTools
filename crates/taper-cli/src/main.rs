@@ -104,6 +104,19 @@ enum Cmd {
     Gaps(GapsArgs),
     /// Compare the audio data of two files (like `shntool cmp`)
     Cmp { a: PathBuf, b: PathBuf },
+    /// Write a project's splits as markers for another audio editor, to
+    /// fine-tune them there: Adobe Audition, REAPER, Audacity, Pro Tools,
+    /// MIDI markers (Logic Pro, Pro Tools, Cubase), a cue sheet or a CSV
+    Markers {
+        /// A TaperTools project (.ttproj)
+        project: PathBuf,
+        /// audition, reaper, audacity, protools, midi, cue or csv
+        #[arg(short, long, default_value = "csv")]
+        format: taper_core::markers::MarkerFormat,
+        /// Write to this file instead of printing (needed for midi)
+        #[arg(short = 'o', long)]
+        output: Option<PathBuf>,
+    },
     /// Write a cue sheet for a set of CD-quality files (like `shntool cue`)
     Cue {
         #[arg(required = true)]
@@ -1594,6 +1607,22 @@ fn run(cmd: Cmd) -> Result<bool> {
                     Ok(false)
                 }
             }
+        }
+        Cmd::Markers { project, format, output } => {
+            let p = taper_core::project::Project::open(&project)?;
+            let m = taper_core::markers::Markers::from_project(&p)?;
+            let bytes = m.write(format);
+            match output {
+                Some(o) => {
+                    taper_core::util::write_file_replacing(&o, &bytes)?;
+                    eprintln!("wrote {} markers to {}", m.tracks.len(), o.display());
+                }
+                None if format == taper_core::markers::MarkerFormat::Midi => {
+                    bail!("a MIDI file isn't text: give -o FILE.mid")
+                }
+                None => print!("{}", String::from_utf8_lossy(&bytes)),
+            }
+            Ok(true)
         }
         Cmd::Cue { files, per_file, name, output } => {
             let files = audio_inputs(&files)?;

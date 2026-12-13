@@ -108,6 +108,7 @@ pub mod layout;
 pub mod legacy;
 pub mod lossy;
 pub mod lossyread;
+pub mod markers;
 pub mod naming;
 pub mod online;
 pub mod ops;

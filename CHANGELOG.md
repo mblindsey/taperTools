@@ -1,5 +1,17 @@
 # Changes
 
+## Unreleased
+
+### Export split markers for other editors
+- The Editor's **Export cue…** is now **Export markers…**: the splits,
+  with their titles and sets, as markers for Adobe Audition, REAPER
+  (regions), Audacity (labels), Pro Tools (marker list text), Logic Pro,
+  Pro Tools and others (MIDI markers), a cue sheet, or a spreadsheet CSV,
+  to fine-tune them in another editor. The tracks follow the trims and
+  cut-out set breaks, and suggested splits not yet answered can go in
+  too, marked "(suggested)".
+- `taper markers PROJECT -f FORMAT` does the same from a saved project.
+
 ## 0.1.21
 
 Show info takes the show's photos, straight from a phone, with one as the

@@ -565,9 +565,14 @@ doc = "editor.md#snap-to-cd-frames"
 tip = "Load track splits and titles from a cue sheet (.cue), a small text file that lists where each track starts."
 doc = "editor.md#cue-sheets"
 
-[editor.export_cue]
-tip = "Save the splits and titles as a cue sheet (.cue), to use later or in other programs."
-doc = "editor.md#cue-sheets"
+[editor.export_markers]
+tip = """Save the splits, with their titles and sets, as markers for another audio editor, to fine-tune them
+there: Adobe Audition, REAPER, Audacity, Pro Tools, Logic Pro (MIDI markers), a cue sheet or a spreadsheet."""
+doc = "editor.md#export-markers"
+
+[editor.export_suggested]
+tip = "Put the suggested splits you haven't accepted or dismissed yet in the markers too, marked \"(suggested)\"."
+doc = "editor.md#export-markers"
 
 [editor.get_setlist]
 tip = "Look up the show's setlist (by the artist and date on the Show info tab, or from its setlist link) so the songs can name the splits."
