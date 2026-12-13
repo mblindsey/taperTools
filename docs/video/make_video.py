@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Builds a TaperTools demo video from its script, start to finish.
 
-    python3 docs/video/make_video.py docs/video/overview.toml
+    python3 docs/video/make_video.py                      # every video
+    python3 docs/video/make_video.py docs/video/scripts/g1-overview.toml
 
-1. Runs the script's capture test (`video_<name>_frames` in
-   crates/taper-gui/src/gui_tests.rs), which drives the real app headlessly
-   with a generated, made-up show and saves its frames.
+1. Runs the video_frames test (crates/taper-gui/src/gui_tests/video.rs),
+   which follows the script's capture steps: it drives the real app
+   headlessly on a generated, made-up show and saves the frames.
 2. Builds the user guide with mdBook and photographs the README and guide
    pages the script names, with Chromium through Playwright.
 3. Speaks each beat's narration with Kokoro (the Lewis voice), after
@@ -60,13 +61,14 @@ def run(cmd, **kw):
 # ---------------------------------------------------------------- pictures
 
 
-def capture_app(name: str, frames: Path):
-    """The app's frames, from the script's capture test."""
+def capture_app(script: Path, frames: Path):
+    """The app's frames: the video_frames test, following the script's
+    capture steps."""
     if frames.exists():
         shutil.rmtree(frames)
-    env = dict(os.environ, TAPERTOOLS_VIDEO_OUT=str(frames))
-    run(["cargo", "test", "-p", "taper-gui", f"video_{name}_frames", "--", "--ignored", "--exact",
-         f"gui_tests::video_{name}_frames"], cwd=ROOT, env=env)
+    env = dict(os.environ, TAPERTOOLS_VIDEO_OUT=str(frames), TAPERTOOLS_VIDEO_SCRIPT=str(script.resolve()))
+    run(["cargo", "test", "-p", "taper-gui", "--", "--ignored", "--exact", "gui_tests::video::video_frames"],
+        cwd=ROOT, env=env)
 
 
 def read_shots(frames: Path) -> dict:
@@ -327,18 +329,23 @@ def compose(slots, pictures: dict, duration: float, audio: Path, out: Path):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("script", type=Path, help="the video's script, such as docs/video/overview.toml")
+    ap.add_argument("scripts", type=Path, nargs="*",
+                    help="the videos' scripts (default: every script in docs/video/scripts)")
     ap.add_argument("--no-capture", action="store_true", help="reuse the app frames from the last run")
     args = ap.parse_args()
+    for path in args.scripts or sorted((HERE / "scripts").glob("*.toml")):
+        make(path, args.no_capture)
 
-    script = tomllib.loads(args.script.read_text())
-    name = args.script.stem
+
+def make(path: Path, no_capture: bool):
+    script = tomllib.loads(path.read_text())
+    name = path.stem
     work = ROOT / "target/video" / name
     frames, pages = work / "frames", work / "pages"
     pages.mkdir(parents=True, exist_ok=True)
 
-    if not args.no_capture:
-        capture_app(name, frames)
+    if not no_capture:
+        capture_app(path, frames)
     shots = read_shots(frames)
     photograph_pages(script.get("page", []), pages, work)
     card([(script["title"], 72, (240, 240, 240)), (script["subtitle"], 40, (170, 170, 170))], pages / "title.png")
