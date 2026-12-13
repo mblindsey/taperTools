@@ -16,6 +16,11 @@
   Sony PCM-D50 and PCM-D100 and M-Audio MicroTrack II. The Zoom H4n,
   Olympus LS-10 and Deity PR-2ii are marked as not confirmed by the maker.
 
+### The guide has its own address
+- The user guide is now at <https://taperbench.com>. The app's Help menu,
+  tooltips' "Learn more" links, the README and the macOS About window all
+  point there; the old mblindsey.github.io/taperbench address forwards to it.
+
 ### Check for updates
 - Settings has a new **Check for updates automatically** box, off unless
   you turn it on. When it's on, TaperBench asks GitHub for a newer

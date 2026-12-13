@@ -16,8 +16,9 @@
 # `cargo test -p taper-gui` checks that, and that every name the code uses has
 # an entry here.
 
-# Where the user guide is published (GitHub Pages, built from docs/).
-docs_url = "https://mblindsey.github.io/taperbench/"
+# Where the user guide is published (GitHub Pages, built from docs/, served
+# at the custom domain taperbench.com).
+docs_url = "https://taperbench.com/"
 
 # ------------------------------------------------------------------ app-wide
 
