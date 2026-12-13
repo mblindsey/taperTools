@@ -28,6 +28,9 @@ is left as it was.
   [pre-render check](render.md#pre-render-check)'s window when it found
   anything. Turn it off (or tick **Don't show this again** in that window)
   to render straight away; the findings still go to the log.
+- **Check for updates automatically** asks GitHub for a newer TaperBench
+  when it opens, at most once a day. It's off until you turn it on (see
+  [below](#updates)); **Check now** beside it asks straight away.
 
 ## Text size {#text-size}
 
@@ -43,6 +46,33 @@ The size stays between 100% and 200%, the range WCAG 2.2 asks an app to
 support, and TaperBench remembers it. At large sizes some tabs need more
 room than the window has: make the window bigger, scroll, or in the
 Editor hide the panes you aren't using with its **Show** buttons.
+
+## Checking for updates {#updates}
+
+TaperBench doesn't go online unless you ask it to, so it checks for a new
+version only when you turn on **Check for updates automatically** or press
+**Check now**. Turning the box on checks at once; after that, TaperBench
+checks when it opens, once a day at most. Beside **Check now**, the window
+says what the last check found, or **Checking…** while one runs.
+
+When there's a newer version (pre-releases count, as every TaperBench
+release so far is one), a line under the tabs says so, and the log gets a
+line with the release's link:
+
+![A newer version offered under the tabs](images/update-notice.png)
+
+- **Download** opens the release's page on GitHub, with what's new and the
+  downloads for each system. TaperBench never downloads or installs
+  anything itself.
+- **Skip this version** stops offering that version; the next one is
+  offered as usual. **Check now** offers it again.
+- **Not now** hides the line until TaperBench next finds it.
+
+An automatic check that can't reach GitHub says nothing; **Check now**
+puts the reason in the log. The check is a single request for GitHub's
+public list of TaperBench releases, carrying only TaperBench's name and
+version: nothing about you or your shows (see
+[Privacy](licenses.md#privacy)).
 
 ## New projects {#new-projects}
 

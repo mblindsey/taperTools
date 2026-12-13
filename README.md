@@ -161,8 +161,9 @@ Run `taper --help`, or `taper COMMAND --help`, for every option.
   Render, Upload); go back and forth as often as you like. Render first
   checks the show (dither, CD sector boundaries, etree names, missing
   details and show photos) and lists what it finds in the log.
-- **Settings** (Cmd/Ctrl+,): text size, theme, reduce motion, and what
-  every new project starts with (see [Settings](docs/src/settings.md)).
+- **Settings** (Cmd/Ctrl+,): text size, theme, reduce motion, checking
+  for updates (off unless you turn it on), and what every new project
+  starts with (see [Settings](docs/src/settings.md)).
 
 ## User guide
 
@@ -648,7 +649,7 @@ note and no-warranty note, which the guide also has
 ([About, license and privacy](https://mblindsey.github.io/taperTools/licenses.html)).
 In short: TaperBench collects nothing about you and goes online only when
 you ask it to (a setlist or band abbreviation lookup, an archive.org
-upload, a link). There's no
+upload, a link, or an update check if you turn that on in Settings). There's no
 separate user agreement; the GPL is its only license.
 
 It includes code from other open-source projects, all under licenses that

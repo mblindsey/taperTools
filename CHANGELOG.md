@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Check for updates
+- Settings has a new **Check for updates automatically** box, off unless
+  you turn it on. When it's on, TaperBench asks GitHub for a newer
+  release when it opens, once a day at most, and a line under the tabs
+  offers it: **Download** (the release's page), **Skip this version** or
+  **Not now**. **Check now** beside the box asks straight away. Nothing is
+  downloaded or installed by itself, and the request carries only
+  TaperBench's name and version.
+
 ### TaperTools is now TaperBench
 - The app has a new name, TaperBench, because another tool for tapers
   uses the old one. The desktop app is now `taperbench` (TaperBench.app
