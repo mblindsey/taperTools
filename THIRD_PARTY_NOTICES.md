@@ -3,7 +3,7 @@
 TaperBench is free software under the GNU General Public License, version 3
 or (at your option) any later version. See [LICENSE](LICENSE). Its complete
 source code, including everything listed here, is at
-<https://github.com/mblindsey/tapertools>, tagged for every release.
+<https://github.com/mblindsey/taperbench>, tagged for every release.
 
 The `taper` and `taperbench` programs contain code from the projects below.
 Their licenses all allow use in a GPL-3.0-or-later program. Every notice and

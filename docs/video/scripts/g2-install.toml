@@ -5,7 +5,7 @@
 title = "Install and first launch"
 subtitle = "Download, the first-launch warning, and a tour of the window"
 next = "Next: Make your taper profile"
-guide = "mblindsey.github.io/taperTools"
+guide = "mblindsey.github.io/taperbench"
 
 capture = [
   { app = {} },

@@ -5,7 +5,7 @@
 title = "Convert"
 subtitle = "From any format TaperBench reads, to any it writes"
 next = "Next: Checksums and checks"
-guide = "mblindsey.github.io/taperTools"
+guide = "mblindsey.github.io/taperbench"
 
 capture = [
   { app = {} },

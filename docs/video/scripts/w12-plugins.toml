@@ -6,7 +6,7 @@
 title = "Plugins and FX chains"
 subtitle = "Use the effects you already own"
 next = "Next: Render"
-guide = "mblindsey.github.io/taperTools"
+guide = "mblindsey.github.io/taperbench"
 
 capture = [
   { app = {} },

@@ -5,7 +5,7 @@
 title = "EQ and level"
 subtitle = "A little goes a long way"
 next = "Next: Plugins and FX chains"
-guide = "mblindsey.github.io/taperTools"
+guide = "mblindsey.github.io/taperbench"
 
 capture = [
   { app = {} },

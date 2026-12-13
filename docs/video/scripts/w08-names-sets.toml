@@ -5,7 +5,7 @@
 title = "Track names and sets"
 subtitle = "Name every split from the setlist"
 next = "Next: Trims, fades and set breaks"
-guide = "mblindsey.github.io/taperTools"
+guide = "mblindsey.github.io/taperbench"
 
 capture = [
   { app = {} },

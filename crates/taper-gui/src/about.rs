@@ -167,7 +167,9 @@ impl Default for AboutState {
 /// true when anything that goes online, or stores keys, changes.
 pub const PRIVACY: &str = "TaperBench collects nothing about you. It has no account, no \
 analytics, no ads and no tracking, and it doesn't check for updates on its own.\n\n\
-It goes online only when you ask it to: to look up a setlist (setlist.fm, phish.net and \
+It goes online only when you ask it to: to check for a newer TaperBench on GitHub, if you \
+turn on Check for updates automatically in Settings (once a day at most) or press Check now; \
+to look up a setlist (setlist.fm, phish.net and \
 other fan sites), to look up a band's abbreviation (the etree wiki and archive.org), to \
 find a band on archive.org or upload a show there, or to open a link like the ones above \
 in your web browser. Each request carries only what that lookup or \
@@ -312,8 +314,8 @@ mod tests {
         let b = release();
         assert_eq!(b.build_line(), "Build 1e09173 · macOS, Apple Silicon");
         assert_eq!(b.summary(), "TaperBench 0.1.9 (Build 1e09173 · macOS, Apple Silicon)");
-        assert_eq!(b.source_url("LICENSE"), "https://github.com/mblindsey/tapertools/blob/v0.1.9/LICENSE");
-        assert_eq!(b.release_notes_url(), "https://github.com/mblindsey/tapertools/releases/tag/v0.1.9");
+        assert_eq!(b.source_url("LICENSE"), "https://github.com/mblindsey/taperbench/blob/v0.1.9/LICENSE");
+        assert_eq!(b.release_notes_url(), "https://github.com/mblindsey/taperbench/releases/tag/v0.1.9");
     }
 
     #[test]
@@ -322,7 +324,7 @@ mod tests {
         assert_eq!(b.build_line(), "Build 1e09173 · Windows, x86-64");
         assert_eq!(
             b.release_notes_url(),
-            "https://github.com/mblindsey/tapertools/blob/1e091731234567890abcdef1234567890abcdef0/CHANGELOG.md"
+            "https://github.com/mblindsey/taperbench/blob/1e091731234567890abcdef1234567890abcdef0/CHANGELOG.md"
         );
     }
 
@@ -330,7 +332,7 @@ mod tests {
     fn local_build_links_main() {
         let b = BuildInfo { commit: None, git_ref: None, os: "linux", arch: "aarch64", debug: true, ..release() };
         assert_eq!(b.build_line(), "Built from source · Linux, ARM64 · debug build");
-        assert_eq!(b.source_url("LICENSE"), "https://github.com/mblindsey/tapertools/blob/main/LICENSE");
+        assert_eq!(b.source_url("LICENSE"), "https://github.com/mblindsey/taperbench/blob/main/LICENSE");
     }
 
     #[test]
@@ -360,6 +362,22 @@ mod tests {
         for f in ["ci/macos/Credits.html", "docs/src/licenses.md", "README.md"] {
             let text = std::fs::read_to_string(root.join(f)).unwrap();
             assert!(text.contains(SLOGAN), "{f} doesn't say {SLOGAN:?}");
+        }
+    }
+
+    /// macOS reads an HTML file with no charset as Windows-1252, which turns
+    /// "·" into "Â·" and "›" into "â€º" in the About panel. Every HTML file
+    /// the app bundle carries must say it's UTF-8.
+    #[test]
+    fn bundled_html_declares_utf8() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        for f in ["ci/macos/Credits.html", "THIRD_PARTY_LICENSES.html", "ci/about.hbs"] {
+            let text = std::fs::read_to_string(root.join(f)).unwrap().to_ascii_lowercase();
+            let head = &text[..text.find("<body").unwrap_or(text.len())];
+            assert!(
+                head.contains("charset=utf-8") || head.contains("charset=\"utf-8\""),
+                "{f} doesn't declare charset=utf-8 before <body>"
+            );
         }
     }
 

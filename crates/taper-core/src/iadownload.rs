@@ -198,7 +198,7 @@ fn download_from(
         // A limit on each read, not on the whole body (`timeout_recv_body`
         // would cut off every file that takes longer than it to arrive).
         .timeout_per_read(Some(stall))
-        .user_agent(concat!("TaperBench/", env!("CARGO_PKG_VERSION"), " (+https://github.com/mblindsey/taperTools)"))
+        .user_agent(concat!("TaperBench/", env!("CARGO_PKG_VERSION"), " (+https://github.com/mblindsey/taperbench)"))
         .http_status_as_error(false)
         .build()
         .into();

@@ -6,7 +6,7 @@
 title = "Render"
 subtitle = "Write the finished tracks"
 next = "Next: Upload"
-guide = "mblindsey.github.io/taperTools"
+guide = "mblindsey.github.io/taperbench"
 
 capture = [
   { app = {} },

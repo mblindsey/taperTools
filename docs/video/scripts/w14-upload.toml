@@ -7,7 +7,7 @@
 title = "Upload to archive.org"
 subtitle = "Share it with the Live Music Archive, properly"
 next = "Next: Share by copy or torrent"
-guide = "mblindsey.github.io/taperTools"
+guide = "mblindsey.github.io/taperbench"
 
 capture = [
   { app = {} },

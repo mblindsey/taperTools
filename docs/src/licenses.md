@@ -30,14 +30,14 @@ TaperBench thanks these people for being part of the project:
 {{#include ../../ACKNOWLEDGEMENTS.md:list}}
 
 The list lives in
-[ACKNOWLEDGEMENTS.md](https://github.com/mblindsey/tapertools/blob/main/ACKNOWLEDGEMENTS.md),
+[ACKNOWLEDGEMENTS.md](https://github.com/mblindsey/taperbench/blob/main/ACKNOWLEDGEMENTS.md),
 which also says how to add someone.
 
 ## License {#license}
 
 TaperBench is free software: you can use, share and change it under the
-[GNU General Public License, version 3 or later](https://github.com/mblindsey/tapertools/blob/main/LICENSE).
-Its source code is at <https://github.com/mblindsey/tapertools>.
+[GNU General Public License, version 3 or later](https://github.com/mblindsey/taperbench/blob/main/LICENSE).
+Its source code is at <https://github.com/mblindsey/taperbench>.
 Copyright © 2026 Michael B Lindsey.
 
 **TEAM KANSASOURI - ARCHIVING SINCE 1997**
@@ -65,7 +65,7 @@ this:
 - **The app's look:** egui, with the Hack, Ubuntu Light and Noto Emoji fonts.
 
 The full list, with every license text, is in
-[THIRD_PARTY_NOTICES.md](https://github.com/mblindsey/tapertools/blob/main/THIRD_PARTY_NOTICES.md)
+[THIRD_PARTY_NOTICES.md](https://github.com/mblindsey/taperbench/blob/main/THIRD_PARTY_NOTICES.md)
 and comes with each release. On the command line, `taper licenses` prints it.
 
 ### Acknowledgments {#acknowledgments}
@@ -88,6 +88,11 @@ TaperBench collects nothing about you. It has no account, no analytics, no
 ads and no tracking, and it doesn't check for updates on its own.
 
 It goes online only when you ask it to:
+
+- to check for a newer TaperBench, once a day at most, if you turn on
+  **Check for updates automatically** in [Settings](settings.md#updates),
+  or when you press **Check now** there: it asks GitHub for its list of
+  TaperBench releases;
 
 - to look up a setlist ([Show info](show-info.md)), from setlist.fm,
   phish.net, another fan site, a Songfish site you added, or archive.org's

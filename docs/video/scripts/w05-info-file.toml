@@ -5,7 +5,7 @@
 title = "The info file"
 subtitle = "Lay it out once, and watch the preview"
 next = "Next: Editor tour"
-guide = "mblindsey.github.io/taperTools"
+guide = "mblindsey.github.io/taperbench"
 
 capture = [
   { app = {} },

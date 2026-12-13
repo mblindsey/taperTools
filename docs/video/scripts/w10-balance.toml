@@ -5,7 +5,7 @@
 title = "Balance the mics"
 subtitle = "The track mixer, polarity, and Recenter stereo"
 next = "Next: EQ and level"
-guide = "mblindsey.github.io/taperTools"
+guide = "mblindsey.github.io/taperbench"
 
 capture = [
   { app = {} },

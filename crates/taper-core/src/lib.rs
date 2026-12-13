@@ -132,6 +132,7 @@ pub mod spectrum;
 pub mod tags;
 pub mod timefmt;
 pub mod torrent;
+pub mod updates;
 pub mod upload;
 pub mod util;
 pub mod w64;

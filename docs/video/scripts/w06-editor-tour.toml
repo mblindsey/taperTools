@@ -6,7 +6,7 @@
 title = "Editor tour"
 subtitle = "Listen, and move around the show"
 next = "Next: Split the show into tracks"
-guide = "mblindsey.github.io/taperTools"
+guide = "mblindsey.github.io/taperbench"
 
 capture = [
   { app = {} },

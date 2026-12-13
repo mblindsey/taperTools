@@ -17,7 +17,7 @@
 # an entry here.
 
 # Where the user guide is published (GitHub Pages, built from docs/).
-docs_url = "https://mblindsey.github.io/taperTools/"
+docs_url = "https://mblindsey.github.io/taperbench/"
 
 # ------------------------------------------------------------------ app-wide
 
@@ -46,16 +46,24 @@ tip = "Go to the next step. The tabs are numbered in the order a show usually go
 doc = "getting-started.md#steps"
 
 [app.settings]
-tip = "Open Settings: text size, theme, reduce motion, and what new projects start with. Also Cmd+, (Ctrl+, off a Mac)."
+tip = "Open Settings: text size, theme, reduce motion, checking for updates, and what new projects start with. Also Cmd+, (Ctrl+, off a Mac)."
 doc = "settings.md#settings"
 
 [settings.app]
-tip = "Your own preferences, for every project: text size, theme and motion."
+tip = "Your own preferences, for every project: text size, theme, motion, the pre-render check and checking for updates."
 doc = "settings.md#app"
 
 [settings.text_size]
 tip = "Make all of TaperBench's text and controls bigger, from 100% to 200%. Cmd + and Cmd − do the same anywhere, and Cmd 0 sets it back (Ctrl off a Mac)."
 doc = "settings.md#text-size"
+
+[settings.check_updates]
+tip = "When TaperBench opens, at most once a day, ask GitHub whether there's a newer TaperBench. If there is, a line under the tabs offers it to download, with Skip this version and Not now. Off unless you turn it on; the check sends nothing about you or your shows."
+doc = "settings.md#updates"
+
+[settings.check_now]
+tip = "Ask GitHub now whether there's a newer TaperBench, whether or not automatic checks are on."
+doc = "settings.md#updates"
 
 [settings.reduce_motion]
 tip = "Menus and sections open and close at once, without sliding or fading."

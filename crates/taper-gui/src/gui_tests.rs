@@ -3367,6 +3367,38 @@ fn docs_settings_picture() {
     .unwrap();
 }
 
+/// Turning on Check for updates automatically is saved; a newer release
+/// found shows the line under the tabs, and Skip this version is kept.
+#[test]
+fn update_check_setting_and_notice() {
+    let mut h = app();
+    assert!(!h.state().settings.saved.check_updates, "off until turned on");
+    h.state_mut().updates.notice =
+        Some(taper_core::updates::Release { version: "9.9.9".into(), url: "https://example.com".into() });
+    h.run();
+    h.get_by_label("Not now");
+    click(&mut h, "Skip this version");
+    assert_eq!(h.state().settings.saved.skip_version, "9.9.9");
+    assert!(h.state().updates.notice.is_none());
+}
+
+/// The line under the tabs when a newer TaperBench is out, for the guide's
+/// Settings page: `cargo test -p taper-gui docs_update_notice_picture -- --ignored`.
+#[test]
+#[ignore]
+fn docs_update_notice_picture() {
+    let mut h = app();
+    h.state_mut().updates.notice = Some(taper_core::updates::Release {
+        version: "0.2.0".into(),
+        url: "https://github.com/mblindsey/taperbench/releases".into(),
+    });
+    h.run();
+    h.hover_at(egui::pos2(1340.0, 820.0));
+    h.run();
+    let bottom = h.get_by_label("Not now").rect().bottom() + 8.0;
+    picture_rows(&mut h, "update-notice.png", 0.0, bottom);
+}
+
 /// Saves the whole window, or the part from `top` to `bottom` (the full
 /// width), as a guide picture.
 fn picture_rows(h: &mut Harness<'static, App>, name: &str, top: f32, bottom: f32) {

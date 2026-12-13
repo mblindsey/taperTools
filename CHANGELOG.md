@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Check for updates
+- Settings has a new **Check for updates automatically** box, off unless
+  you turn it on. When it's on, TaperBench asks GitHub for a newer
+  release when it opens, once a day at most, and a line under the tabs
+  offers it: **Download** (the release's page), **Skip this version** or
+  **Not now**. **Check now** beside the box asks straight away. Nothing is
+  downloaded or installed by itself, and the request carries only
+  TaperBench's name and version.
+
 ### TaperTools is now TaperBench
 - The app has a new name, TaperBench, because another tool for tapers
   uses the old one. The desktop app is now `taperbench` (TaperBench.app
@@ -17,6 +26,12 @@
 - Tools › Right-click menus (and `taper integrate`) replace menus added
   under the old name instead of adding a second set; removing them
   removes both.
+
+### Fixed
+- On a Mac, the About panel (TaperBench menu › About TaperBench) showed
+  garbled characters such as "Â·" and "â€º" where its text has "·" and
+  "›". Its credits file now says it's UTF-8, and a test checks that every
+  HTML file the app bundle carries does.
 
 ### Export split markers for other editors
 - The Editor's **Export cue…** is now **Export markers…**: the splits,

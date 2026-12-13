@@ -247,7 +247,7 @@ unsafe impl Sync for Exts {}
 
 const HOST_NAME: &CStr = c"TaperBench";
 const HOST_VENDOR: &CStr = c"TaperBench";
-const HOST_URL: &CStr = c"https://github.com/mblindsey/tapertools";
+const HOST_URL: &CStr = c"https://github.com/mblindsey/taperbench";
 const HOST_VERSION: &CStr = match CStr::from_bytes_with_nul(concat!(env!("CARGO_PKG_VERSION"), "\0").as_bytes()) {
     Ok(s) => s,
     Err(_) => c"0",

@@ -5,7 +5,7 @@
 title = "Files: add the recording"
 subtitle = "Add what came off the recorder, and check it"
 next = "Next: Polywav files and recorder details"
-guide = "mblindsey.github.io/taperTools"
+guide = "mblindsey.github.io/taperbench"
 
 capture = [
   { app = {} },

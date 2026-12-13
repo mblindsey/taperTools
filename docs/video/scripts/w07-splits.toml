@@ -6,7 +6,7 @@
 title = "Splits"
 subtitle = "Cut the show into tracks"
 next = "Next: Track names and sets"
-guide = "mblindsey.github.io/taperTools"
+guide = "mblindsey.github.io/taperbench"
 
 capture = [
   { app = {} },

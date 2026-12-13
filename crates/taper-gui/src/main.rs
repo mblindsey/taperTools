@@ -54,6 +54,7 @@ mod show_photos;
 mod theme;
 mod tracks;
 mod typography;
+mod updates;
 mod upload_tab;
 mod verify;
 use help::HelpExt;
@@ -534,6 +535,8 @@ struct App {
     settings: settings::Settings,
     /// The pre-render check's pop-up (see [`precheck`]).
     precheck: precheck::Popup,
+    /// Checking for a newer TaperBench (see [`updates`]).
+    updates: updates::Updates,
     /// The editor's own settings, such as Return on stop (see [`editor::Prefs`]).
     editor_prefs: editor::Prefs,
     /// Hides the mouse from egui while another app is in front, so no
@@ -641,6 +644,7 @@ impl App {
             appearance: theme::Appearance::load(),
             settings: settings::Settings::load(),
             precheck: Default::default(),
+            updates: Default::default(),
             editor_prefs: editor::Prefs::load(),
             background_pointer: Default::default(),
             about: Default::default(),
@@ -997,6 +1001,9 @@ impl eframe::App for App {
         help::begin_frame(&ctx);
         self.appearance.apply(&ctx);
         self.settings.apply(&ctx);
+        if let Some(line) = self.updates.poll(&ctx, &mut self.settings) {
+            self.log.push(line);
+        }
         typography::install(&ctx);
         let dropped: Vec<PathBuf> = ctx.input(|i| {
             i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| !p.as_os_str().is_empty()).collect()
@@ -1123,6 +1130,7 @@ impl eframe::App for App {
             });
         });
 
+        self.updates.notice_bar(ui, &mut self.settings);
         self.status_bar(ui, &ctx);
         let mut layout = std::mem::take(&mut self.layout);
         layout.show(ui, &panes::LOG, |ui| {
@@ -1167,7 +1175,7 @@ impl eframe::App for App {
             render: taper_core::project::RenderSettings::from(&self.render),
             arrange: self.arrange,
         };
-        self.settings.window(&ctx, &mut self.appearance, current);
+        self.settings.window(&ctx, &mut self.appearance, &mut self.updates, current);
         self.layout.track_window(&ctx);
         self.layout.save_if_changed();
         help::end_frame(&ctx, self.tab.help_key());

@@ -9,7 +9,7 @@ exclude = ["crates/test-plugin"]
 version = "0.1.21"
 edition = "2021"
 license = "GPL-3.0-or-later"
-repository = "https://github.com/mblindsey/tapertools"
+repository = "https://github.com/mblindsey/taperbench"
 rust-version = "1.80"
 
 [profile.release]

@@ -5,7 +5,7 @@
 title = "Show info: the details"
 subtitle = "What the show was, and who recorded it"
 next = "Next: Look up the setlist"
-guide = "mblindsey.github.io/taperTools"
+guide = "mblindsey.github.io/taperbench"
 
 capture = [
   { app = {} },
