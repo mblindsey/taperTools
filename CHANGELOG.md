@@ -18,6 +18,12 @@
   under the old name instead of adding a second set; removing them
   removes both.
 
+### Fixed
+- On a Mac, the About panel (TaperBench menu › About TaperBench) showed
+  garbled characters such as "Â·" and "â€º" where its text has "·" and
+  "›". Its credits file now says it's UTF-8, and a test checks that every
+  HTML file the app bundle carries does.
+
 ### Export split markers for other editors
 - The Editor's **Export cue…** is now **Export markers…**: the splits,
   with their titles and sets, as markers for Adobe Audition, REAPER
