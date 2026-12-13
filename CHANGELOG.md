@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### The guide has its own address
+- The user guide is now at <https://taperbench.com>. The app's Help menu,
+  tooltips' "Learn more" links, the README and the macOS About window all
+  point there; the old mblindsey.github.io/taperbench address forwards to it.
+
 ### Link previews
 - Links to the repository and to the user guide now show a picture of
   TaperBench (its icon, name, tagline and the Editor) in chat apps and on
