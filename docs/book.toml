@@ -8,7 +8,7 @@ src = "src"
 [output.html]
 git-repository-url = "https://github.com/mblindsey/taperbench"
 edit-url-template = "https://github.com/mblindsey/taperbench/edit/main/docs/{path}"
-site-url = "/taperbench/"
+site-url = "/"
 
 [output.html.search]
 enable = true

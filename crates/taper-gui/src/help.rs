@@ -81,13 +81,15 @@ pub fn docs_url() -> &'static str {
 }
 
 /// Web address of a guide page: `convert.md#flac-level` becomes
-/// `https://…/convert.html#flac-level`.
+/// `https://taperbench.com/convert.html#flac-level`.
 pub fn page_url(doc: &str) -> String {
     let (page, anchor) = doc.split_once('#').map_or((doc, None), |(p, a)| (p, Some(a)));
     let page = page.strip_suffix(".md").map_or(page.to_string(), |p| format!("{p}.html"));
+    // docs_url ends in "/"; trim it so the address has no "//".
+    let base = docs_url().trim_end_matches('/');
     match anchor {
-        Some(a) => format!("{}/{page}#{a}", docs_url()),
-        None => format!("{}/{page}", docs_url()),
+        Some(a) => format!("{base}/{page}#{a}"),
+        None => format!("{base}/{page}"),
     }
 }
 
