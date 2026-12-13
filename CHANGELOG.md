@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### More recorder splits joined automatically
+- The Files tab and the Editor's **Open…** now recognise parts a recorder
+  split at 1.5 GB, 1 GB, 640 MB, 512 MB, 256 MB, 128 MB and 64 MB, not only
+  near 2 GB and 4 GB, reading each size as decimal or binary. That covers
+  the Tascam HD-P2 (1.5 GB by default), the
+  smaller sizes Tascam's handhelds, the Zoom F8 and Sound Devices recorders
+  let you pick, and Korg MR recorders (1 GB).
+- [Recorders and split files](docs/src/recorders.md) now lists what the
+  makers' manuals say for 20 more recorders, including the Tascam DR-40,
+  DR-05, DR-07, DR-100, DR-60D, DR-70D, DR-2d, HD-P2, FR-AV2 and
+  Portacapture X6/X8, Zoom H5, H6, F3 and F8, Roland R-4, R-05 and R-26,
+  Sony PCM-D50 and PCM-D100 and M-Audio MicroTrack II. The Zoom H4n,
+  Olympus LS-10 and Deity PR-2ii are marked as not confirmed by the maker.
+
 ### Check for updates
 - Settings has a new **Check for updates automatically** box, off unless
   you turn it on. When it's on, TaperBench asks GitHub for a newer

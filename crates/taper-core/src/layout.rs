@@ -129,21 +129,37 @@ pub fn part_starts(track: &[PathBuf]) -> Result<Vec<u64>> {
     Ok(out)
 }
 
-/// Many recorders start a new file when one nears 2 GiB or 4 GiB (a plain
-/// WAV, and a file on a FAT32 card, can't pass 4 GiB; 2 GiB suits older
-/// software). Not all: some split at 1 GB or a size the user picks, some
-/// stop recording at the limit, and some lose a little audio at the split,
-/// so this is only a guess. A file at least this close under either size
-/// most likely stopped there.
-const NEAR_LIMIT: u64 = 64 << 20;
+/// The file sizes recorders split at, as their manuals give them (see the
+/// guide's Recorders appendix): 4 GB (FAT32 and plain WAV can't pass 4 GiB;
+/// Sony PCM-A10/D10, Marantz PMD661, MixPre II, Portacapture, FR-AV2), 2 GB
+/// (most handhelds), 1.5 GB (Tascam HD-P2's default), 1 GB (Korg MR), 640 MB
+/// and 512 MB (Zoom F8, Sound Devices 7-series), and the smaller sizes Tascam's
+/// handhelds let you pick (64 MB to 256 MB). Manuals
+/// say "2 GB" without saying 2,000,000,000 or 2 GiB, so both are covered.
+const SPLIT_SIZES_MB: [u64; 9] = [64, 128, 256, 512, 640, 1024, 1536, 2048, 4096];
+
+/// How far under a split size (decimal, of the smaller reading) a file may
+/// stop and still count as stopped there, in percent: recorders stop a little
+/// short, by up to a write block or so.
+const NEAR_LIMIT_PERCENT: u64 = 3;
 
 /// Whether a file this big (bytes on disk) stopped at a file size limit.
+///
+/// Only a guess: a file that happens to end just under one of these sizes
+/// looks the same, some recorders split at a size of their own, and some stop
+/// recording at the limit, so the Files tab shows what it found and lets the
+/// user choose otherwise.
 pub fn stopped_at_limit(size: u64) -> bool {
-    [2u64 << 30, 4u64 << 30].iter().any(|&limit| size <= limit && size + NEAR_LIMIT >= limit)
+    SPLIT_SIZES_MB.iter().any(|&mb| {
+        let binary = mb << 20;
+        let decimal = mb * 1_000_000;
+        let low = decimal - decimal * NEAR_LIMIT_PERCENT / 100;
+        (low..=binary).contains(&size)
+    })
 }
 
 /// Group files (in the order given) into recordings: a file that stopped
-/// just under 2 GiB or 4 GiB is joined with the file after it when that one
+/// just under a recorder split size ([`stopped_at_limit`]) is joined with the file after it when that one
 /// is in the same folder and has the same format. Everything else stands
 /// alone. Files that can't be read stand alone too.
 pub fn group_parts(files: &[PathBuf]) -> Layout {
@@ -249,9 +265,20 @@ mod tests {
 
     #[test]
     fn file_size_limits() {
+        // 2 GiB and 4 GiB, as before.
         assert!(stopped_at_limit((2u64 << 30) - 1000));
         assert!(stopped_at_limit((4u64 << 30) - (40 << 20)));
-        assert!(!stopped_at_limit(1 << 30));
+        // "2 GB" read as 2,000,000,000.
+        assert!(stopped_at_limit(1_999_900_000));
+        // Tascam HD-P2's default 1.5 GB, Korg MR's 1 GB, a Tascam handheld set to 128 MB.
+        assert!(stopped_at_limit((1536u64 << 20) - 4096));
+        assert!(stopped_at_limit(1_000_000_000 - 65536));
+        assert!(stopped_at_limit((128u64 << 20) - 512));
+        // Past a size, or well short of one: not a split.
         assert!(!stopped_at_limit((2u64 << 30) + 1));
+        assert!(!stopped_at_limit((1u64 << 30) + 1));
+        assert!(!stopped_at_limit(1_800_000_000));
+        assert!(!stopped_at_limit(100_000_000));
+        assert!(!stopped_at_limit(10_000));
     }
 }
