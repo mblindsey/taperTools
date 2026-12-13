@@ -2629,7 +2629,12 @@ fn photos_dropped_with_the_recording_join_show_info() {
         }
     }
     let dir = tempfile::tempdir().unwrap();
-    let (jpg, heic) = phone_photos(dir.path());
+    // A small JPEG, and the phone's HEIC (previewed on a thread of its own).
+    let jpg = dir.path().join("IMG_2041.JPG");
+    image::RgbImage::from_fn(160, 120, |x, y| image::Rgb([x as u8, 90, y as u8])).save(&jpg).unwrap();
+    let heic = dir.path().join("IMG_2042.HEIC");
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../taper-core/tests/data/photos/rotated-gps.heic");
+    std::fs::copy(fixture, &heic).unwrap();
     let mut h = app();
     // The app installs these when it starts (main.rs); the harness doesn't.
     egui_extras::install_image_loaders(&h.ctx);

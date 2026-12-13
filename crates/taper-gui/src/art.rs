@@ -23,6 +23,17 @@ const LARGE_BYTES: u64 = 1024 * 1024;
 /// Side of the square, in points.
 const SIZE: f32 = 128.0;
 
+/// The `file://` URI egui's loaders read `p` from. On Windows it must be
+/// `file:///C:/...`: egui takes `file://C:\...` for a network (UNC) path,
+/// and the picture never loads.
+pub fn file_uri(p: &Path) -> String {
+    if cfg!(windows) {
+        format!("file:///{}", p.display().to_string().replace('\\', "/"))
+    } else {
+        format!("file://{}", p.display())
+    }
+}
+
 /// Whether `p` looks like a picture to use as album art.
 pub fn is_image(p: &Path) -> bool {
     taper_core::util::has_ext(p, IMAGE_EXTENSIONS)
@@ -61,7 +72,7 @@ pub fn spot(ui: &mut egui::Ui, cover: &mut Option<PathBuf>, help_key: &str) -> O
         painter.rect_filled(rect, 6.0, fill);
         match cover {
             Some(p) if !dragging => {
-                let uri = format!("file://{}", p.display());
+                let uri = file_uri(p);
                 egui::Image::new(uri)
                     .maintain_aspect_ratio(true)
                     .fit_to_exact_size(rect.size() - egui::vec2(8.0, 8.0))
@@ -141,7 +152,7 @@ pub fn spot(ui: &mut egui::Ui, cover: &mut Option<PathBuf>, help_key: &str) -> O
 /// with the same name shows its new content.
 pub fn set(ctx: &egui::Context, cover: &mut Option<PathBuf>, new: Option<PathBuf>) {
     if let Some(old) = cover.take() {
-        ctx.forget_image(&format!("file://{}", old.display()));
+        ctx.forget_image(&file_uri(&old));
     }
     *cover = new;
 }
@@ -156,6 +167,15 @@ mod tests {
         assert!(is_image(Path::new("/x/ticket.png")));
         assert!(!is_image(Path::new("t01.flac")));
         assert!(!is_image(Path::new("cover.webp")));
+    }
+
+    #[test]
+    fn file_uris_egui_can_load() {
+        if cfg!(windows) {
+            assert_eq!(file_uri(Path::new(r"D:\a\IMG_2041.JPG")), "file:///D:/a/IMG_2041.JPG");
+        } else {
+            assert_eq!(file_uri(Path::new("/tmp/IMG_2041.JPG")), "file:///tmp/IMG_2041.JPG");
+        }
     }
 
     #[test]

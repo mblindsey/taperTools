@@ -29,6 +29,8 @@
 - The pre-render check warns about a photo that's gone missing.
 
 ### Fixes
+- On Windows, the picture previews on Show info and in Edit tags now
+  load (they were given a path egui took for a network share).
 - Files already in the Files list aren't added again, even when reached
   another way (a link, another spelling of the path), so re-adding files
   still ticked in the file dialog no longer doubles them in the recording.

@@ -37,7 +37,7 @@ impl Thumbs {
     /// The image to show for `p`, or `None` while there's nothing to show.
     fn image(&self, ctx: &egui::Context, p: &Path) -> Option<egui::Image<'static>> {
         if !matches!(Kind::of_file(p), Ok(Kind::Heif)) {
-            return Some(egui::Image::new(format!("file://{}", p.display())));
+            return Some(egui::Image::new(crate::art::file_uri(p)));
         }
         let mut map = self.0.lock().unwrap_or_else(|e| e.into_inner());
         match map.get(p).cloned() {
@@ -45,16 +45,23 @@ impl Thumbs {
             Some(Thumb::Loading | Thumb::Failed) => None,
             None => {
                 map.insert(p.to_path_buf(), Thumb::Loading);
+                let p_key = p.to_path_buf();
                 let (all, p, ctx) = (self.0.clone(), p.to_path_buf(), ctx.clone());
-                std::thread::spawn(move || {
-                    let opts = photos::Options { remove_location: true, shrink: true };
-                    let t = match photos::prepare(&p, opts) {
-                        Ok(r) => Thumb::Ready(r.data.into()),
-                        Err(_) => Thumb::Failed,
-                    };
-                    all.lock().unwrap_or_else(|e| e.into_inner()).insert(p, t);
-                    ctx.request_repaint();
-                });
+                // HEVC decoding takes more stack than a thread's default
+                // (Windows' especially), above all in debug builds.
+                let spawned =
+                    std::thread::Builder::new().name("heic-preview".into()).stack_size(16 << 20).spawn(move || {
+                        let opts = photos::Options { remove_location: true, shrink: true };
+                        let t = match photos::prepare(&p, opts) {
+                            Ok(r) => Thumb::Ready(r.data.into()),
+                            Err(_) => Thumb::Failed,
+                        };
+                        all.lock().unwrap_or_else(|e| e.into_inner()).insert(p, t);
+                        ctx.request_repaint();
+                    });
+                if spawned.is_err() {
+                    map.insert(p_key, Thumb::Failed);
+                }
                 None
             }
         }
