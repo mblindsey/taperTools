@@ -4,7 +4,7 @@
 //!
 //! Old shows often live on only as archive.org items, many in SHN or other
 //! older formats: this brings one down as a show folder, file for file, so
-//! the rest of TaperTools can verify, convert or re-share it. By default
+//! the rest of TaperBench can verify, convert or re-share it. By default
 //! only the uploader's files are fetched (the *originals*), not the MP3s,
 //! Ogg files, spectrograms and other copies archive.org makes from them.
 //!
@@ -198,7 +198,7 @@ fn download_from(
         // A limit on each read, not on the whole body (`timeout_recv_body`
         // would cut off every file that takes longer than it to arrive).
         .timeout_per_read(Some(stall))
-        .user_agent(concat!("TaperTools/", env!("CARGO_PKG_VERSION"), " (+https://github.com/mblindsey/taperTools)"))
+        .user_agent(concat!("TaperBench/", env!("CARGO_PKG_VERSION"), " (+https://github.com/mblindsey/taperTools)"))
         .http_status_as_error(false)
         .build()
         .into();

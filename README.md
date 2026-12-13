@@ -1,11 +1,12 @@
 <div align="center">
 
-<img src="crates/taper-gui/assets/icon/tapertools-128.png" width="112" alt="The TaperTools icon">
+<img src="crates/taper-gui/assets/icon/taperbench-128.png" width="112" alt="The TaperBench icon">
 
-# TaperTools
+# TaperBench
 
 **Get your live concert recordings ready to share.**<br>
-Split, fix, tag, render and upload a show in one free program for Windows, macOS and Linux.
+Split, fix, tag, render and upload a show in one free program for Windows, macOS and Linux.<br>
+<sub>Formerly TaperTools. Settings from the old name carry over by themselves.</sub>
 
 [![Latest release](https://img.shields.io/github/v/release/mblindsey/taperTools?include_prereleases&label=release)](https://github.com/mblindsey/taperTools/releases)
 [![CI](https://github.com/mblindsey/taperTools/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mblindsey/taperTools/actions/workflows/ci.yml)
@@ -15,7 +16,7 @@ Split, fix, tag, render and upload a show in one free program for Windows, macOS
 
 **[Download](#download)** · **[Quick start](#quick-start)** · **[Features](#features)** · **[User guide](https://mblindsey.github.io/taperTools/)** · **[Command line](#command-line)** · **[Build from source](#building-from-source)**
 
-![The TaperTools editor: a four-channel show with track lanes, the mixer along the bottom and the split list on the right](docs/src/images/tapertools-editor.png)
+![The TaperBench editor: a four-channel show with track lanes, the mixer along the bottom and the split list on the right](docs/src/images/taperbench-editor.png)
 
 </div>
 
@@ -35,7 +36,7 @@ Split, fix, tag, render and upload a show in one free program for Windows, macOS
   pure-Rust Monkey's Audio, Shorten, TTA and Apple Lossless; AAC is
   encoded by the Mac's or Windows' own encoder). Old SHN, APE and TTA tapes and CD sector boundary
   checks are first-class, not afterthoughts.
-- **Two programs, same engine:** `tapertools`, the desktop app, and
+- **Two programs, same engine:** `taperbench`, the desktop app, and
   `taper`, the command-line tool for scripts and batches.
 - **Free and private:** GPL-3.0-or-later, collects nothing about you, and
   goes online only when you ask it to.
@@ -67,9 +68,9 @@ Every `v0.x` version is a pre-release.
 
 | System | Desktop app | Command line |
 | --- | --- | --- |
-| Windows 10/11 (x64) | `tapertools-windows-x86_64.exe` | `taper-windows-x86_64.exe` |
-| macOS 11+ (Apple Silicon and Intel) | `TaperTools-macos-universal.zip` (the app) | `taper-macos-universal` |
-| Linux x64 | `tapertools-linux-x86_64` (glibc, Ubuntu 22.04 or newer), with `tapertools.desktop` and `tapertools.png` for its launcher | `taper-linux-x86_64` (static, any distribution) |
+| Windows 10/11 (x64) | `taperbench-windows-x86_64.exe` | `taper-windows-x86_64.exe` |
+| macOS 11+ (Apple Silicon and Intel) | `TaperBench-macos-universal.zip` (the app) | `taper-macos-universal` |
+| Linux x64 | `taperbench-linux-x86_64` (glibc, Ubuntu 22.04 or newer), with `taperbench.desktop` and `taperbench.png` for its launcher | `taper-linux-x86_64` (static, any distribution) |
 | Linux arm64 | | `taper-linux-arm64` (static, any distribution) |
 
 Every push to `main` builds the same files; builds of other commits are
@@ -82,13 +83,13 @@ system warns you once:
 
 - **Windows**: SmartScreen says "Windows protected your PC". Click
   **More info**, then **Run anyway**.
-- **macOS**: unzip `TaperTools-macos-universal.zip`, then right-click
-  (or Control-click) TaperTools and choose **Open**, then **Open** again.
+- **macOS**: unzip `TaperBench-macos-universal.zip`, then right-click
+  (or Control-click) TaperBench and choose **Open**, then **Open** again.
   Double-clicking the first time only offers to move it to the Trash.
-- **Linux**: make the file executable (`chmod +x tapertools-linux-x86_64`).
-  To give it a launcher with its icon, rename it `tapertools` and put it on
-  your `PATH` (`~/.local/bin`, say), then copy `tapertools.desktop` to
-  `~/.local/share/applications/` and `tapertools.png` to
+- **Linux**: make the file executable (`chmod +x taperbench-linux-x86_64`).
+  To give it a launcher with its icon, rename it `taperbench` and put it on
+  your `PATH` (`~/.local/bin`, say), then copy `taperbench.desktop` to
+  `~/.local/share/applications/` and `taperbench.png` to
   `~/.local/share/icons/hicolor/256x256/apps/`.
 
 ## Quick start
@@ -169,7 +170,7 @@ A beginner-friendly guide to every tab is at
 **<https://mblindsey.github.io/taperTools/>** (sources in [`docs/`](docs/)).
 In the app, hover any control for a tooltip with a **Learn more** link, or
 press **F1** (**Cmd+?** on macOS) to open the guide at that control.
-Tooltips appear only while TaperTools is the app in front.
+Tooltips appear only while TaperBench is the app in front.
 
 ## Command line
 
@@ -188,7 +189,7 @@ in scripts and batches.
 | Test files | `taper test FILES` | Full decode with MD5 check (FLAC, WavPack, APE); a SHN's seek table is checked against its audio |
 | Checksum files | `taper checksum create -t md5\|ffp\|st5\|sfv FILES` | `.st5` matches `shntool hash -m` |
 | Verify checksum files | `taper checksum verify FILES` | In the app, Tools › Checksums and checks lists each file as OK or FAILED with a summary; pick checksum files or a show folder, or drop checksum files on the window |
-| Fix sector boundary errors | `taper fix FILES -d OUTDIR` | Output is byte-identical to `shntool fix`, from TaperTools' own code, not shntool's (`--forward` = `-f`, `--nearest` = `-u`, `--no-pad` = `-n`) |
+| Fix sector boundary errors | `taper fix FILES -d OUTDIR` | Output is byte-identical to `shntool fix`, from TaperBench's own code, not shntool's (`--forward` = `-f`, `--nearest` = `-u`, `--no-pad` = `-n`) |
 | Check for SBEs | `taper fix --check FILES` | |
 | Join | `taper join FILES -o show.flac` | Pads CD audio to a sector boundary like `shntool join` |
 | Split | `taper split FILE --cue show.cue` | Also `--points FILE`, `--at 3:12.37 ...`, `--every 10` (minutes); names with `-n "%n %t"` |
@@ -199,7 +200,7 @@ in scripts and batches.
 | Trim silence | `taper trim FILES [--sector-aligned]` | |
 | Pad | `taper pad FILES [--begin]` | |
 | Strip headers | `taper strip FILES` | Canonical 44-byte WAV header, extra chunks (recorder metadata too) removed |
-| Shorten seek tables | `taper skt add\|check\|remove FILES` | The tables players use to jump around a `.shn`, byte-identical to `shorten` 3.6.1's, from TaperTools' own code, not `shorten`'s: appended to the file (`add`, like `shorten -k`) or in a `.skt` beside it (`add --skt`, like `shorten -s`); `remove` is `shorten -e`. `taper info` shows which a file has |
+| Shorten seek tables | `taper skt add\|check\|remove FILES` | The tables players use to jump around a `.shn`, byte-identical to `shorten` 3.6.1's, from TaperBench's own code, not `shorten`'s: appended to the file (`add`, like `shorten -k`) or in a `.skt` beside it (`add --skt`, like `shorten -s`); `remove` is `shorten -e`. `taper info` shows which a file has |
 | Torrents | `taper torrent create FOLDER -t URL [--private]`, `taper torrent info`, `taper torrent verify` | |
 | Tags | `taper tags show\|set\|copy\|remove FILES` | FLAC, WavPack, APE, MP3, M4A, Ogg, Opus, WAV, AIFF. Album art (`--cover`, `--no-cover`), taper fields (`--venue`, `--source`, `--lineage`, `--taper`, `--field KEY=VALUE`), `--number`, `--titles FILE`, `--from-cue` |
 | ReplayGain | `taper replaygain FILES [-n]` | ReplayGain 2.0 (EBU R128 loudness); album gain per folder |
@@ -217,9 +218,9 @@ in scripts and batches.
 | MP3-source check | `taper lossy-check FILES` | Finds the brick-wall lowpass that lossy encoders leave behind |
 | Taper profiles | `taper profile set NAME --taper ... --email ... --source ... --lineage ...` | Saved gear and credits fill in info files; also holds your setlist.fm and phish.net API keys (`list`, `show`, `remove`, `path`); archive.org upload keys live only in the system keychain |
 | Band abbreviation | `taper abbr "Grateful Dead" [--online] [--set gd]` | Your list, a built-in list, then the etree wiki's Band Abbreviations page and the Live Music Archive's own item names |
-| Setlist | `taper setlist "Goose" 2023-12-31`, `taper setlist --url LINK`, `taper setlist --sources` | From the band's fan site when TaperTools knows one (phish.net, jerrybase.com, allthings.umphreys.com, davematthewsband.com, livefootsteps.org, cure-concerts.de ...), then setlist.fm, then the track titles of the show's recording in the Live Music Archive; or from any show page you link. In the app one search asks them all and offers each site's setlist. Sites whose robots.txt asks programs to stay away (the etree tracker bt.etree.org, and now El Goose and other Songfish sites' APIs) or that answer with a bot check are never read: **Search in your browser** opens them at the show (the tracker's search by date and band), and **Read pasted setlist** reads a torrent description or info file you paste. `--nearby 3` falls back to the band's nearest show, as a guide to what they were playing. Sites of your own go in `setlist-sources.txt` (Show info › My setlist sources), a plain text file in a folder you choose that starts with 31 fan, archive, trading and Usenet sites. Saved on your computer once found (setlist.fm answers for 7 days, as its terms ask) |
+| Setlist | `taper setlist "Goose" 2023-12-31`, `taper setlist --url LINK`, `taper setlist --sources` | From the band's fan site when TaperBench knows one (phish.net, jerrybase.com, allthings.umphreys.com, davematthewsband.com, livefootsteps.org, cure-concerts.de ...), then setlist.fm, then the track titles of the show's recording in the Live Music Archive; or from any show page you link. In the app one search asks them all and offers each site's setlist. Sites whose robots.txt asks programs to stay away (the etree tracker bt.etree.org, and now El Goose and other Songfish sites' APIs) or that answer with a bot check are never read: **Search in your browser** opens them at the show (the tracker's search by date and band), and **Read pasted setlist** reads a torrent description or info file you paste. `--nearby 3` falls back to the band's nearest show, as a guide to what they were playing. Sites of your own go in `setlist-sources.txt` (Show info › My setlist sources), a plain text file in a folder you choose that starts with 31 fan, archive, trading and Usenet sites. Saved on your computer once found (setlist.fm answers for 7 days, as its terms ask) |
 | Taper naming | `taper name FOLDER --artist ... --date ... [--rename-folder]` | `gd1977-05-08d1t01.flac` tracks and `gd1977-05-08.sbd.miller.flac16` folders (`sts9-2026-11-04` when the abbreviation has a digit, as Render writes); `--two-digit-year`, `-n` previews |
-| Right-click menus | `taper integrate install\|uninstall\|status [--app PATH]` | Adds TaperTools to Finder (Quick Actions), Explorer and Linux file managers: open, lengths, test, verify checksums, encode to FLAC, make .ffp/.md5. Also in the app under Tools. See [the guide](https://mblindsey.github.io/taperTools/right-click.html) |
+| Right-click menus | `taper integrate install\|uninstall\|status [--app PATH]` | Adds TaperBench to Finder (Quick Actions), Explorer and Linux file managers: open, lengths, test, verify checksums, encode to FLAC, make .ffp/.md5. Also in the app under Tools. See [the guide](https://mblindsey.github.io/taperTools/right-click.html) |
 | Rip a CD | `taper rip [--offset N] [--find-offset FILE] [--test-drive] [--recovery LEVEL] [--speed X] [--no-slow-down] [--image] [--deemphasize] [--burst] [--check-log LOG] [-f FORMAT] [-d DIR]` | Secure, bit-exact ripping of live music from CD-R and CD-RW, to EAC's standard: every sector read twice and re-read where the reads differ (error recovery levels up to 8 identical reads of 82), cache defeat, C2 error pointers, slowing down where reads keep disagreeing, read offset correction (found from a reference rip), overread into the lead-out, a drive test (C2, accurate stream, cache, overread), slower reads for CD-RW; names and tags from the disc's CD-Text; gaps and hidden audio before track 1 kept (and in the cue sheet); pre-emphasis flagged or removed; a file per track or the whole disc as one image with a cue sheet; a log with test and copy CRCs, peak level and track quality and a checksum, a cue sheet and `.ffp`; problem spots repaired into a copy (`taper repair --log`). Linux, macOS and Windows. For archiving live recordings, not for copying commercial CDs |
 | Burn a CD | `taper burn CUE\|FILES [--drive D] [--speed X] [--write-offset N] [--blank\|--blank-full] [--simulate] [--no-verify] [--no-cd-text] [--dry-run] [--log FILE]` | Burns a show to an audio CD disc-at-once, exactly as its cue sheet lays it out: gaps (index 00) with their audio, hidden audio before track 1, `PREGAP`/`POSTGAP`, index points, pre-emphasis and copy flags, CD-Text; or files in order, gapless, with tracks off a sector boundary kept seamless. Write offset correction (found by the check), test write, CD-RW blanking. Then reads the disc back securely and compares the table of contents and every track's CRC with the show, in a log with a checksum. libburn on Linux, Disc Recording on macOS, IMAPI2 on Windows (no index 00 marks, CD-Text or test write there). See [the guide](https://mblindsey.github.io/taperTools/burn.html) |
 | Import from disc | `taper import [DISC] --to DIR [--list] [--show NAME] [--retries N]`, `taper import IMAGE.cue --to DIR [-f FORMAT]` | Copies the shows on a data disc (CD-R/RW, DVD±R/RW, BD-R of `.shn`, `.flac`, ... files) to DIR, re-reading spots that don't read and saving unreadable files only as `NAME.damaged`, then checks every copy against the show's `.md5`/`.ffp`/`.st5`/`.sfv` (case-insensitive names, shortened ISO 9660/Joliet names found by checksum and renamed back). Discs of a multi-disc set merge into one folder. Also writes out the tracks of an audio CD image (BIN/CUE) gaplessly. See [the guide](https://mblindsey.github.io/taperTools/import.html) |
@@ -264,7 +265,7 @@ RF64. See [the guide](https://mblindsey.github.io/taperTools/recorder-metadata.h
 
 ### Mastering a set
 
-TaperTools isn't a full audio workstation, but `taper process` (and the
+TaperBench isn't a full audio workstation, but `taper process` (and the
 desktop app's Editor tab) does the common finishing steps. The files given are
 one set, in order:
 
@@ -296,7 +297,7 @@ one set, in order:
   numbered one after another for `-t`. `-o show.flac` names the output.
 - **Plugins** (`--plugin`, repeatable, in order): VST3, CLAP and VST2 effect
   plugins from the standard folders, your own plugin folders (`taper plugins
-  add-folder FOLDER`, or **Plugin folders** in the app), `TAPERTOOLS_PLUGIN_PATH`,
+  add-folder FOLDER`, or **Plugin folders** in the app), `TAPERBENCH_PLUGIN_PATH`,
   `VST3_PATH`, `CLAP_PATH`, `VST_PATH` or `LXVST_PATH`, and on macOS the installed Audio Units, as
   `"NAME|PARAM=VALUE|..."` with values from 0 to 1. `taper plugins params
   NAME` lists a plugin's parameters. NAME is the plugin's name or ID, or the
@@ -305,7 +306,7 @@ one set, in order:
   window with its real interface (macOS, Windows and Linux; an Audio Unit
   without one of its own gets Apple's generic view), with sliders as a
   fallback. Only VST3, CLAP and VST2 plugins in the standard folders, your own
-  plugin folders, `TAPERTOOLS_PLUGIN_PATH`, or a bundle or folder you name
+  plugin folders, `TAPERBENCH_PLUGIN_PATH`, or a bundle or folder you name
   (`-p`) are loaded,
   never one a project file points at elsewhere; Audio Units are only ever
   taken from macOS's own list of installed ones. Each file goes through the
@@ -545,7 +546,7 @@ taper torrent create flac16 -t https://tracker.example/announce --private
    a disc image with a cue sheet, repair of problem spots, CD-Text names, gaps and hidden track 1 audio kept in
    the cue sheet, pre-emphasis flagged or removed. Right-click menus in
    Finder (Quick Actions), Explorer and Linux file managers (GNOME Files,
-   Caja, Nemo, Dolphin). Ripping is for archiving live music: TaperTools
+   Caja, Nemo, Dolphin). Ripping is for archiving live music: TaperBench
    doesn't look discs up in databases of commercial CDs.
    Burning shows to audio CD disc-at-once (`taper burn`, Tools › Burn a
    CD), exactly as the cue sheet says (gaps, hidden audio, flags,
@@ -561,7 +562,7 @@ Install Rust (https://rustup.rs), CMake and a C compiler (on Linux, also
 the ALSA headers: `libasound2-dev` on Debian and Ubuntu), then:
 
 ```sh
-cargo build --release      # target/release/taper and target/release/tapertools
+cargo build --release      # target/release/taper and target/release/taperbench
 cargo test
 ```
 
@@ -595,7 +596,7 @@ after a real failure, and at most 6 attempts in all), for pull requests,
 `main` and releases alike; see [TESTING.md](TESTING.md).
 
 Contributors (and Claude) should follow the project rules in
-[CLAUDE.md](CLAUDE.md). [SPEC.md](SPEC.md) says what TaperTools does, what's
+[CLAUDE.md](CLAUDE.md). [SPEC.md](SPEC.md) says what TaperBench does, what's
 out of scope and what 1.0 means; [STATUS.md](STATUS.md) says where things
 stand and what's next.
 
@@ -623,11 +624,11 @@ to main releases nothing. Pushing a `v*` tag by hand still works too.
 
 ## Acknowledgements
 
-TaperTools thanks these people for being part of the project:
+TaperBench thanks these people for being part of the project:
 
 - Brian Price brian@liverecording.org (aka phanophish)
 
-The desktop app shows the same list in **Help › About TaperTools**, and the
+The desktop app shows the same list in **Help › About TaperBench**, and the
 guide has it under
 [Acknowledgements](https://mblindsey.github.io/taperTools/licenses.html#acknowledgements).
 [ACKNOWLEDGEMENTS.md](ACKNOWLEDGEMENTS.md) is the one list they all come
@@ -635,17 +636,17 @@ from, and says how to add someone.
 
 ## License
 
-TaperTools is free software under the GNU General Public License, version 3
+TaperBench is free software under the GNU General Public License, version 3
 or later (GPL-3.0-or-later). See [LICENSE](LICENSE). Copyright © 2026
 Michael B Lindsey.
 
 **TEAM KANSASOURI - ARCHIVING SINCE 1997**
 
-In the desktop app, **Help › About TaperTools** shows the version and build,
+In the desktop app, **Help › About TaperBench** shows the version and build,
 links to this repository, and the license, third-party notices, acknowledgements, privacy
 note and no-warranty note, which the guide also has
 ([About, license and privacy](https://mblindsey.github.io/taperTools/licenses.html)).
-In short: TaperTools collects nothing about you and goes online only when
+In short: TaperBench collects nothing about you and goes online only when
 you ask it to (a setlist or band abbreviation lookup, an archive.org
 upload, a link). There's no
 separate user agreement; the GPL is its only license.
@@ -658,7 +659,7 @@ BSD-licensed SDK; the ALAC encoder is a lightly changed copy of the
 `alac-encoder` crate, a port of Apple's Apache-licensed encoder, © 2011
 Apple Inc.), VST 3
 bindings made from Steinberg's MIT-licensed VST 3 SDK, CLAP bindings made
-from the MIT-licensed CLAP headers (VST2 hosting is TaperTools' own, with
+from the MIT-licensed CLAP headers (VST2 hosting is TaperBench's own, with
 no SDK or other project's code), the repair method of Audacity's Repair
 effect (ported from its GPL-2.0-or-later `InterpolateAudio.cpp`, used under
 GPL-3.0-or-later), libebur128's K-weighting filter constants for loudness
@@ -674,7 +675,7 @@ under a license that doesn't fit GPL-3.0 can't slip in, checks that
 THIRD_PARTY_LICENSES.html matches `Cargo.lock`, and checks that the
 vendored WavPack and libburn sources are still the unaltered releases.
 
-**Acknowledgments.** TaperTools thanks the developers of xACT, Trader's
+**Acknowledgments.** TaperBench thanks the developers of xACT, Trader's
 Little Helper, CD Wave, Exact Audio Copy (EAC) and X Lossless Decoder (XLD),
 whose features and workflows inspired many of its own, and Cockos, whose
 REAPER inspired how the Editor works.
@@ -682,10 +683,10 @@ It is also deliberately compatible with shntool's `len`, `hash` and `fix`
 and with the checksum, cue and info files traders share: it matches them by
 implementing the same behavior, not by using these programs' code.
 
-TaperTools is developed independently and is not affiliated with, sponsored
+TaperBench is developed independently and is not affiliated with, sponsored
 by or endorsed by any of these programs or their developers, including
 Cockos Incorporated. It contains none of their code, icons, images or text. VST® is a registered trademark
 of Steinberg Media Technologies GmbH. REAPER, setlist.fm, phish.net, the Internet
 Archive and the cloud storage services named here are trademarks of their
-owners and are named only to say what TaperTools works with or was
+owners and are named only to say what TaperBench works with or was
 inspired by.

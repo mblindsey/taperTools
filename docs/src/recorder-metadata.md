@@ -2,7 +2,7 @@
 
 Field recorders write more into a WAV file than the audio: which recorder
 made it, when the take started, the timecode, the names of the inputs, and
-the marks you dropped with the mark button. TaperTools reads all of it,
+the marks you dropped with the mark button. TaperBench reads all of it,
 shows it on [Show info](show-info.md#recorder), and keeps it in the files
 you make, adjusted for each track.
 
@@ -47,10 +47,10 @@ the same show, it's what lines the two up, so it has to stay right:
   samples, so at 44.1 kHz it's counted in 44.1 kHz samples: the time stays
   the same.
 
-Without an iXML frame rate, TaperTools shows the time reference as a time of
+Without an iXML frame rate, TaperBench shows the time reference as a time of
 day (`20:14:03.000`) instead of timecode.
 
-## What TaperTools keeps {#what-is-kept}
+## What TaperBench keeps {#what-is-kept}
 
 | Output | Recorder metadata |
 |---|---|
@@ -61,7 +61,7 @@ day (`20:14:03.000`) instead of timecode.
 
 **FLAC** keeps the WAV's chunks the way the reference `flac` program does
 with `--keep-foreign-metadata`, so they survive any tag editor, and
-`flac -d --keep-foreign-metadata` (or TaperTools, decoding to WAV with
+`flac -d --keep-foreign-metadata` (or TaperBench, decoding to WAV with
 `--keep-meta all`) gives you a Broadcast WAV back. Players ignore them.
 
 **WAV** output is a plain 44-byte-header WAV unless you ask, because that is
@@ -73,8 +73,8 @@ What changes on the way:
 
 - **Time reference and marks** move with each track, as above. A track keeps
   only the marks inside it.
-- **Coding history** gets a line saying what TaperTools wrote, such as
-  `A=PCM,F=44100,W=16,M=stereo,T=TaperTools 0.1.7`, when the audio was
+- **Coding history** gets a line saying what TaperBench wrote, such as
+  `A=PCM,F=44100,W=16,M=stereo,T=TaperBench 0.1.7`, when the audio was
   changed (processing, a new sample rate or bit depth). Cutting tracks
   doesn't change the audio, so it adds no line.
 - **The UMID** names the original take, so it stays only on a whole,

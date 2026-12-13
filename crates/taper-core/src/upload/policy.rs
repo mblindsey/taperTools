@@ -5,7 +5,7 @@
 //! Taper's Section: its volunteer curators take items down after the fact,
 //! when someone reports them (<https://help.archive.org/help/live-music-archive-etree-org/>).
 //! A show that breaks a band's wishes can cost the LMA that band's
-//! permission, or bring takedown notices, so TaperTools makes the uploader
+//! permission, or bring takedown notices, so TaperBench makes the uploader
 //! read the rules and checks what it can before anything is sent:
 //!
 //! * [`RULES`] are the general rules, shown before the first upload (and
@@ -489,7 +489,7 @@ mod tests {
         assert_eq!(b("XM radio", "").len(), 1);
         assert_eq!(b("AUD", "mp3 > Audacity > flac").len(), 1);
         assert!(b("AUD", "flac").is_empty());
-        assert!(b("Schoeps MK4 > Sound Devices MixPre-6", "WAV > TaperTools > FLAC").is_empty());
+        assert!(b("Schoeps MK4 > Sound Devices MixPre-6", "WAV > TaperBench > FLAC").is_empty());
         // Words, not pieces of words.
         assert!(b("Schoeps CMC6xm", "Saxman").is_empty());
         assert!(b("Pre-FM SBD > DAT", "Audiophile transfer").is_empty());
@@ -542,13 +542,13 @@ mod tests {
         assert_eq!(asked.len(), 1, "{asked:?}");
         assert!(asked[0].contains("\"itunes\"") && asked[0].contains("without loss"));
         // A lossy format the chain says it doesn't have.
-        let none = ("AUD > MixPre-6", "WAV > TaperTools > FLAC (no mp3 anywhere)");
+        let none = ("AUD > MixPre-6", "WAV > TaperBench > FLAC (no mp3 anywhere)");
         assert!(banned_sources(none.0, none.1).is_empty());
         assert!(q(none.0, none.1)[0].contains("was ever MP3"), "{:?}", q(none.0, none.1));
         // One that is a step of the chain stops the upload, and isn't asked.
         let lossy = ("AUD", "no mp3 in the source chain > mp3 > Audacity > flac");
         assert_eq!(banned_sources(lossy.0, lossy.1).len(), 1);
         assert!(q(lossy.0, lossy.1).is_empty());
-        assert!(q("Schoeps MK4 > Sound Devices MixPre-6", "WAV > TaperTools > FLAC").is_empty());
+        assert!(q("Schoeps MK4 > Sound Devices MixPre-6", "WAV > TaperBench > FLAC").is_empty());
     }
 }

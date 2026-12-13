@@ -24,7 +24,7 @@ pub fn taper(args: &[&str], cwd: &Path) -> (bool, String) {
 /// [`taper`] with extra environment variables.
 pub fn taper_with(args: &[&str], cwd: &Path, env: &[(&str, &Path)]) -> (bool, String) {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_taper"));
-    cmd.args(args).current_dir(cwd).env("TAPERTOOLS_CONFIG_DIR", cwd.join(".taper-config"));
+    cmd.args(args).current_dir(cwd).env("TAPERBENCH_CONFIG_DIR", cwd.join(".taper-config"));
     for (k, v) in env {
         cmd.env(k, v);
     }
@@ -150,7 +150,7 @@ pub fn write_wav(path: &Path, shape: Shape, data: &[u8], bwf: bool) {
             v.extend(b);
         };
         field(&mut bext, "sTAPE01 Test Band, made-up venue", 256);
-        field(&mut bext, "TAPERTOOLS-TEST", 32);
+        field(&mut bext, "TAPERBENCH-TEST", 32);
         field(&mut bext, "FIXTURE", 32);
         field(&mut bext, "2024-05-04", 10);
         field(&mut bext, "20:15:00", 8);
@@ -232,10 +232,10 @@ pub fn have(prog: &str, arg: &str) -> bool {
 }
 
 /// Whether the reference-tool tests must not skip a missing tool. CI sets
-/// `TAPERTOOLS_REQUIRE_REFERENCE_TOOLS=1` where it installs them, so a
+/// `TAPERBENCH_REQUIRE_REFERENCE_TOOLS=1` where it installs them, so a
 /// broken install fails loudly instead of silently testing nothing.
 pub fn require_reference_tools() -> bool {
-    std::env::var_os("TAPERTOOLS_REQUIRE_REFERENCE_TOOLS").is_some_and(|v| v == "1")
+    std::env::var_os("TAPERBENCH_REQUIRE_REFERENCE_TOOLS").is_some_and(|v| v == "1")
 }
 
 /// Runs an external program in `cwd`, failing the test if it fails.

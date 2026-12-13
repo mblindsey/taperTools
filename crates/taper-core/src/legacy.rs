@@ -1,6 +1,6 @@
 //! Shorten (.shn), Monkey's Audio (.ape) and True Audio (.tta).
 //!
-//! Decoding uses pure-Rust codecs: TaperTools' own Shorten decoder (in
+//! Decoding uses pure-Rust codecs: TaperBench's own Shorten decoder (in
 //! [`crate::shorten`], which also makes seek tables), `ape-decoder` and
 //! `oxideav-tta`; encoding uses `oxideav-shorten`, `oxideav-ape` and
 //! `oxideav-tta`.
@@ -8,7 +8,7 @@
 //! These are older lossless formats still found in live-music archives:
 //! Shorten was the original etree trading format (many 1990s and early 2000s
 //! circulations are still `.shn`), and Monkey's Audio and TTA turn up in
-//! older trades. TaperTools reads all three so they can be checked and
+//! older trades. TaperBench reads all three so they can be checked and
 //! converted to FLAC, and writes them for people who need to match an
 //! existing circulation.
 //!

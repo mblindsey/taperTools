@@ -284,7 +284,7 @@ impl Item {
             // (see `confirmations`); the policy link is optional.
             Destination::TapersSection => match &self.lma_check {
                 LmaCheck::NotChecked => p.push(
-                    "Wait for TaperTools to check that the band has no Live Music Archive collection (or click Find \
+                    "Wait for TaperBench to check that the band has no Live Music Archive collection (or click Find \
                      the band): a band with one goes there instead."
                         .into(),
                 ),
@@ -324,7 +324,7 @@ impl Item {
     }
 
     /// What the uploader must confirm before this upload, every time: the
-    /// rules that TaperTools can't check, then what the band's policy notes
+    /// rules that TaperBench can't check, then what the band's policy notes
     /// ask (see [`super::policy::assess`]).
     pub fn confirmations(&self) -> Vec<String> {
         let mut c = vec![
@@ -450,7 +450,7 @@ pub fn meta_headers(metadata: &[(String, String)]) -> Vec<(String, String)> {
 /// An item's metadata: (field, value) pairs, in order, fields repeating.
 pub type Metadata = Vec<(String, String)>;
 
-/// The longest value TaperTools sends in an `x-archive-meta…` header. A
+/// The longest value TaperBench sends in an `x-archive-meta…` header. A
 /// Taper's Section item's description is the whole info file, which in
 /// archive.org's `uri(...)` form easily runs past the 8 kB a header line
 /// may hold, and archive.org then refuses the file outright ("400 Bad
@@ -491,7 +491,7 @@ pub struct Files {
 const TAPERS_SECTION_AUDIO: &[&str] = &["flac", "wav", "wave", "aif", "aiff", "aifc"];
 
 /// Which of `folder`'s files go to `destination`. Lossless audio, text,
-/// checksums, cue sheets and pictures go; torrents and TaperTools projects
+/// checksums, cue sheets and pictures go; torrents and TaperBench projects
 /// stay. Lossy audio stops the upload (the archive makes its own MP3s, and
 /// refuses MP3s next to lossless files). The Taper's Section also takes
 /// only FLAC, WAV and AIFF, expects an info file (.txt), and asks for FLAC
@@ -531,7 +531,7 @@ pub fn files(folder: &Path, destination: Destination) -> Result<Files> {
             ));
             continue;
         }
-        // Formats TaperTools reads that neither place takes.
+        // Formats TaperBench reads that neither place takes.
         let what = match ext.as_str() {
             "dsf" | "dff" | "wsd" => Some("DSD (1-bit) audio"),
             "w64" => Some("Wave64"),
@@ -765,7 +765,7 @@ fn agent(timeout: Option<Duration>) -> ureq::Agent {
         // Long uploads: give up only when the connection stalls.
         .timeout_per_write(Some(Duration::from_secs(120)))
         .timeout_recv_response(Some(Duration::from_secs(600)))
-        .user_agent(concat!("TaperTools/", env!("CARGO_PKG_VERSION"), " (+https://github.com/mblindsey/taperTools)"))
+        .user_agent(concat!("TaperBench/", env!("CARGO_PKG_VERSION"), " (+https://github.com/mblindsey/taperTools)"))
         // Redirects are followed by hand, only to archive.org (the keys
         // must never go anywhere else).
         .max_redirects(0)
@@ -1065,7 +1065,7 @@ pub fn check_item(
     }))
 }
 
-/// The details TaperTools may change on an uploaded item: the show's
+/// The details TaperBench may change on an uploaded item: the show's
 /// description, never where it lives (`mediatype`, `collection`) or its
 /// identifier, and not `runtime`, which archive.org measures itself.
 pub const EDITABLE: &[&str] = &[

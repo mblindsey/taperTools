@@ -2,7 +2,7 @@
 //! politely (`robots.txt` first), and the Wayback Machine for sites that
 //! are gone.
 //!
-//! Some sites are for people only, and TaperTools never reads them:
+//! Some sites are for people only, and TaperBench never reads them:
 //! - a site whose `robots.txt` asks programs to stay away from a page or an
 //!   API is refused ([`check_robots`], for API calls too);
 //! - a site that answers with a bot check (a Cloudflare or AWS challenge
@@ -33,7 +33,7 @@ fn path_of(url: &str) -> String {
     }
 }
 
-/// Sites TaperTools never reads, even when a user's source says to ignore
+/// Sites TaperBench never reads, even when a user's source says to ignore
 /// `robots.txt`: the etree BitTorrent tracker (its `robots.txt` disallows
 /// every program from the whole site, and it sits behind a Cloudflare bot
 /// check) and the etree database (behind the same kind of check). They are
@@ -59,7 +59,7 @@ const BOT_CHECK_MARK: &str = "answered with a bot check";
 /// Why a browser-only site isn't read.
 fn browser_only_err(host: &str) -> Error {
     Error::msg(format!(
-        "{host} is for your browser only: it asks programs not to read it, so TaperTools never does. Open it in \
+        "{host} is for your browser only: it asks programs not to read it, so TaperBench never does. Open it in \
          your browser (Search in your browser), copy the show's description and paste it into the songs box"
     ))
 }
@@ -179,7 +179,7 @@ pub fn api_robots(url: &str, headers: &[(&str, &str)], site: &str, robots: bool)
     }
 }
 
-/// Whether `robots.txt` lets TaperTools read `path`. Rules for our own name
+/// Whether `robots.txt` lets TaperBench read `path`. Rules for our own name
 /// win over the `*` rules; the longest matching rule decides, as in RFC 9309.
 pub fn robots_allows(robots: &str, path: &str) -> bool {
     let ours = USER_AGENT_PRODUCT.to_ascii_lowercase();

@@ -1,10 +1,10 @@
-//! Apple Lossless (ALAC) encoder: TaperTools' copy of `alac-encoder` 0.3.0,
+//! Apple Lossless (ALAC) encoder: TaperBench's copy of `alac-encoder` 0.3.0,
 //! a Rust port of Apple's open-source encoder. See `VENDORED.md` for what
 //! changed from the published crate.
 // Derived from Apple's ALAC encoder, Copyright (c) 2011 Apple Inc., licensed
 // under the Apache License, Version 2.0 (see LICENSE-APACHE). Rust port
 // (alac-encoder 0.3.0) Copyright (c) 2019 Linus Unnebäck. Changed for
-// TaperTools: see VENDORED.md.
+// TaperBench: see VENDORED.md.
 #![no_std]
 // Kept close to upstream (itself close to Apple's C++) so the two can be
 // compared; clippy's style suggestions are not applied here.
@@ -35,7 +35,7 @@ const MAX_CHANNELS: usize = 8;
 
 /// The `i`th 16-bit little-endian sample of `input`.
 ///
-/// TaperTools change: the upstream port cast the byte slice to `&[i16]`
+/// TaperBench change: the upstream port cast the byte slice to `&[i16]`
 /// (unaligned, and longer than the slice it came from); this reads safely.
 #[inline(always)]
 fn rd16(input: &[u8], i: usize) -> i16 {
@@ -113,7 +113,7 @@ const CHANNEL_MAPS: [[Option<ElementType>; MAX_CHANNELS]; MAX_CHANNELS] = [
 /// Bytes an encoded packet may take: the caller's output buffer must be at
 /// least this big.
 ///
-/// TaperTools change: upstream counted only an escape (uncompressed)
+/// TaperBench change: upstream counted only an escape (uncompressed)
 /// packet's element headers and samples. That left out the 32-bit sample
 /// count each element of a partial (last) packet carries, so an escape
 /// packet of 4095 mono frames ran 10 bits past the buffer; and a compressed
@@ -217,7 +217,7 @@ impl FormatDescription {
     /// 32) per sample, packed: 24-bit samples take 3 bytes, as in a WAV
     /// file; 20-bit ones are left-aligned in 3 bytes.
     ///
-    /// TaperTools addition: upstream only offers 16-bit input.
+    /// TaperBench addition: upstream only offers 16-bit input.
     #[must_use]
     pub fn pcm_with_bit_depth(sample_rate: f64, channels: u32, bits: u32) -> FormatDescription {
         assert!(channels > 0 && channels <= MAX_CHANNELS as u32);
@@ -234,7 +234,7 @@ impl FormatDescription {
 
     /// ALAC output at `bits` (16, 20, 24 or 32) per sample.
     ///
-    /// TaperTools addition: upstream's [`FormatDescription::alac`] is fixed
+    /// TaperBench addition: upstream's [`FormatDescription::alac`] is fixed
     /// at 16 bits.
     #[must_use]
     pub fn alac_with_bit_depth(

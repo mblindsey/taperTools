@@ -1,13 +1,13 @@
-# How TaperTools' VST2 support was written {#vst2-provenance}
+# How TaperBench's VST2 support was written {#vst2-provenance}
 
-TaperTools loads VST2 plugins (see [Plugins](process.md#plugins)). This
+TaperBench loads VST2 plugins (see [Plugins](process.md#plugins)). This
 page says where that code comes from, because VST2 is a format whose
 official kit (Steinberg's VST 2 SDK) can no longer be licensed, and
 because the code was written by an AI model.
 
 ## No other project's code is in it {#no-other-code}
 
-**TaperTools' VST2 support contains no source code from any other
+**TaperBench's VST2 support contains no source code from any other
 project.** In particular:
 
 - **Nothing from Steinberg's VST 2 SDK.** No SDK header or source file was
@@ -15,8 +15,8 @@ project.** In particular:
 - **Nothing from any other VST2 host, plugin framework or binding**: not
   from the `vst2-sys` or `vst` Rust crates, JUCE, DPF, LSP, Dragonfly,
   REAPER, Carla or any other.
-- **No new dependency.** VST2 support uses only what TaperTools already
-  used for VST3 and CLAP (`libloading` to open a library, and TaperTools'
+- **No new dependency.** VST2 support uses only what TaperBench already
+  used for VST3 and CLAP (`libloading` to open a library, and TaperBench's
   own plugin windows).
 
 The code is two files, plus a VST2 side of the test plugin that only the
@@ -30,7 +30,7 @@ tests use:
 
 ## Who wrote it, and what "clean room" can and can't mean here {#clean-room}
 
-The code was written for TaperTools in December 2026 by Claude, an AI
+The code was written for TaperBench in December 2026 by Claude, an AI
 model made by Anthropic, at Michael B Lindsey's request, from public
 descriptions of how VST2 behaves, and was then tested against real
 plugins.
@@ -53,9 +53,9 @@ must have the same fields at the same byte offsets. So those **values**
 are the same in every VST2 host and plugin; that's what makes them work
 together, not copying. Everything else (the names, the comments, how the
 code is organised, how it finds plugins, keeps them safe, saves their
-settings and handles their windows) is TaperTools' own.
+settings and handles their windows) is TaperBench's own.
 
-The names were chosen for TaperTools and are mostly plain words
+The names were chosen for TaperBench and are mostly plain words
 (`ID_TAG`, `Transport`, `Edges`, `op::OPEN`, `op::SAMPLE_RATE`). Where
 there's an obvious plain word for a thing, other implementations often
 chose it too, so some names inevitably coincide (`SAMPLE_RATE`,
@@ -70,15 +70,15 @@ implementations of VST2: `vst2-sys` 0.2.0 (MIT OR Apache-2.0) and
 
 - **Copied or translated code**: none. No function, block or line of
   either crate, or of the SDK as those crates reproduce its names, is in
-  TaperTools' code. The host is structured differently from the `vst`
-  crate's host (TaperTools' plugin trait, its table of instances, its
+  TaperBench's code. The host is structured differently from the `vst`
+  crate's host (TaperBench's plugin trait, its table of instances, its
   helper-process scan and its saved-settings format are its own).
 - **Copied comments or wording**: none copied. The first draft's comments
   on the request numbers followed a common "index: …, ptr: …" annotation
   style; they were rewritten as plain sentences.
 - **Names**: the first draft used about 30 names that match the SDK's or
   the crates' (the SDK's structure, flag and request names, and words such
-  as "chunk" and "canDo"). They were renamed to TaperTools' own words; the
+  as "chunk" and "canDo"). They were renamed to TaperBench's own words; the
   ones left are the plain-word coincidences above.
 - **Values**: every number and offset matches both crates, as it must (see
   below).
@@ -88,13 +88,13 @@ the files are listed above.
 
 ## The interface values {#values}
 
-These are the values TaperTools uses, each checked against both crates
+These are the values TaperBench uses, each checked against both crates
 and against real plugins.
 
 | What | Value |
 |---|---|
 | Identifier at the start of every plugin instance | the characters `VstP` as a big-endian number (`0x56737450`) |
-| Interface version TaperTools reports | 2400 (2.4) |
+| Interface version TaperBench reports | 2400 (2.4) |
 | Entry points looked for | `VSTPluginMain`, then `main_macho` |
 | Size of a plugin instance's structure (64-bit) | 192 bytes; its dispatcher at byte 8, counts at 40, feature bits at 56, delay at 80, plugin pointer at 96, ID at 112, replacing process at 120 |
 | Feature bits used | 1 window, 16 replacing process, 32 settings as one block, 256 instrument |
@@ -118,12 +118,12 @@ four different frameworks, installed from Debian's packages: DPF plugins
   IEM ToolBox's gain at 0.5 gave about −13 dB, as its own display says. A
   chain of LSP Limiter and ToolBox came out exactly lined up with the
   input: the limiter reports its delay only after it has processed some
-  audio, so TaperTools runs a short silent block first to learn it.
+  audio, so TaperBench runs a short silent block first to learn it.
 - **Windows**: the plugins' own windows opened at the right size (ToolBox,
   3 Band EQ, Dragonfly Room, LSP Limiter, which also resized itself), and
   moving a slider in one was picked up as an edit.
 - **Settings**: saved and loaded again for all four.
-- **What the plugins asked TaperTools**: the version, the transport, a
+- **What the plugins asked TaperBench**: the version, the transport, a
   change in inputs or delay, a window resize, the sample rate, the block
   size and the process level. None asked a capability question.
 
@@ -132,4 +132,4 @@ The automated tests use the test plugin's VST2 side (a gain with a
 parameters, settings, processing and delay on every platform.
 
 VST® is a registered trademark of Steinberg Media Technologies GmbH.
-TaperTools uses the word only to say which plugin format it loads.
+TaperBench uses the word only to say which plugin format it loads.

@@ -74,7 +74,7 @@ pub(crate) fn is_photo(p: &Path) -> bool {
 }
 
 /// Add `paths` to the show's photos: the first becomes the cover when
-/// there is none. Returns the files that aren't photos TaperTools can use.
+/// there is none. Returns the files that aren't photos TaperBench can use.
 pub(crate) fn add(cover: &mut Option<PathBuf>, list: &mut Vec<PathBuf>, paths: Vec<PathBuf>) -> Vec<String> {
     let mut problems = Vec::new();
     for p in paths {

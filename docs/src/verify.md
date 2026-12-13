@@ -10,7 +10,7 @@ or making them for files you already have.
 **Test files (decode + MD5)** reads every file from start to finish to make
 sure it plays all the way through. FLAC, WavPack and APE files also store a
 fingerprint (an [MD5](glossary.md#checksum)) of their audio when they're
-made; TaperTools checks the audio still matches it. A file that fails was
+made; TaperBench checks the audio still matches it. A file that fails was
 damaged in copying or downloading: get it again from the source. A SHN
 file's [seek table](convert.md#shn-seek-tables) is checked against its audio
 too: a table that doesn't match makes players jump to the wrong place, and

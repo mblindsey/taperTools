@@ -27,7 +27,7 @@ pub(crate) struct SourcesState {
     /// in another program.
     seen: Option<(PathBuf, Option<SystemTime>)>,
     /// When the file was last looked at: at most once a second, not on
-    /// every frame (finding it reads TaperTools' settings from disk).
+    /// every frame (finding it reads TaperBench's settings from disk).
     checked: Option<Instant>,
     /// What the last action did.
     pub status: String,
@@ -77,7 +77,7 @@ impl SourcesState {
         if same || self.dirty {
             return;
         }
-        // Until there's a file, the starter list TaperTools comes with.
+        // Until there's a file, the starter list TaperBench comes with.
         self.text = user::load_text();
         self.file = user::parse(&self.text);
         if self.seen.is_some() {
@@ -143,7 +143,7 @@ impl SourcesState {
                 self.status = match user::set_folder(None) {
                     Ok(()) => {
                         self.reload();
-                        "Using the sources file in TaperTools' settings folder".into()
+                        "Using the sources file in TaperBench's settings folder".into()
                     }
                     Err(e) => format!("Could not change the folder: {e}"),
                 };

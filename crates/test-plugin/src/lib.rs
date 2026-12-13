@@ -121,7 +121,7 @@ impl GainProcessor {
 impl IPluginBaseTrait for GainProcessor {
     unsafe fn initialize(&self, context: *mut FUnknown) -> tresult {
         // For the tests of crash-safe loading: crash like a broken plugin.
-        if std::env::var_os("TAPERTOOLS_TEST_PLUGIN_CRASH").is_some() {
+        if std::env::var_os("TAPERBENCH_TEST_PLUGIN_CRASH").is_some() {
             ptr::read_volatile(ptr::null::<u8>());
         }
         self.host.set(context);

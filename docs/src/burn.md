@@ -8,7 +8,7 @@ burned here and ripped again gives back the same audio, to the sample.
 Most burning programs write each track on its own and put two seconds of
 silence between tracks, which breaks a show's flow, or write the tracks
 in a way that leaves a click where a track doesn't end on a CD sector.
-TaperTools writes the whole disc in one pass (*disc-at-once*, as EAC
+TaperBench writes the whole disc in one pass (*disc-at-once*, as EAC
 does), so the audio runs on from track to track with nothing added.
 
 ![Tools › Burn a CD with the Files tab's five files chosen: their tracks, the write offset, speed and blanking, Check the disc after burning, Write CD-Text and Test write, and the end of the burn log with the check's result](images/tools-burn-cd.png)
@@ -20,8 +20,8 @@ On Linux you need the same access as for ripping: membership of the
 `cdrom` (Debian, Ubuntu) or `optical` (Arch, Fedora) group. On a Mac and
 on Windows any user can burn.
 
-TaperTools burns with each system's own disc writing: on Linux through
-libburn (the library behind cdrskin and xorriso, built into TaperTools),
+TaperBench burns with each system's own disc writing: on Linux through
+libburn (the library behind cdrskin and xorriso, built into TaperBench),
 on macOS through Disc Recording (what the Finder and Music use) and on
 Windows through IMAPI2 (what Explorer uses). See
 [Windows](#windows) for what IMAPI2 can't do.
@@ -31,7 +31,7 @@ Windows through IMAPI2 (what Explorer uses). See
 Click **Cue sheet or files…** and choose either:
 
 - **A cue sheet** (`.cue`): the disc is laid out as it says. If the files
-  it names aren't there, TaperTools looks for files of the same name in
+  it names aren't there, TaperBench looks for files of the same name in
   other formats, so a cue sheet made for WAVs works with the FLACs made
   from them. Everything a cue sheet can say is burned:
   - **gaps** (`INDEX 00`): the audio in them is kept, and a player counts
@@ -53,7 +53,7 @@ or 48 kHz show first (in [Render](render.md) or [Convert](convert.md)).
 The disc's layout is shown before you burn: each track's start, length,
 gap and flags. A CD holds at most 99 tracks of at least 4 seconds each,
 and 79:57 on an 80-minute CD-R (as much as the disc itself says it
-takes); TaperTools says what's wrong before it starts.
+takes); TaperBench says what's wrong before it starts.
 
 ### Tracks that don't end on a sector boundary {#sector-boundaries}
 
@@ -102,7 +102,7 @@ can only be written once: use a blank one.
 
 ## Checking the disc {#checking-the-disc}
 
-With **Check the disc after burning** on (the default), TaperTools reads
+With **Check the disc after burning** on (the default), TaperBench reads
 the new disc back securely, as [Rip a CD](rip.md#secure-reading) does
 (every sector twice, re-read where the reads differ), and compares:
 

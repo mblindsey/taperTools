@@ -1,4 +1,4 @@
-//! Errors returned by the TaperTools library.
+//! Errors returned by the TaperBench library.
 //!
 //! Every fallible function returns [`Result<T>`], an alias for
 //! `std::result::Result<T, Error>`. Most errors name the file they concern,
@@ -23,11 +23,11 @@ pub enum Error {
     /// An I/O error with no file attached (rare: prefer [`IoContext::at`]).
     #[error(transparent)]
     RawIo(#[from] std::io::Error),
-    /// The file isn't an audio format TaperTools reads (checked from its
+    /// The file isn't an audio format TaperBench reads (checked from its
     /// contents, not its extension).
     #[error("{0}: not a supported audio file")]
     Unsupported(PathBuf),
-    /// The file is in a known format but is damaged or uses a variant TaperTools
+    /// The file is in a known format but is damaged or uses a variant TaperBench
     /// can't handle; `msg` says what is wrong.
     #[error("{path}: {msg}")]
     Format {

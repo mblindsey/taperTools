@@ -51,7 +51,7 @@ fn choose() -> Option<PathBuf> {
 }
 
 /// The album art spot for `cover`. Returns a problem to show when a chosen
-/// file isn't a picture TaperTools can embed.
+/// file isn't a picture TaperBench can embed.
 pub fn spot(ui: &mut egui::Ui, cover: &mut Option<PathBuf>, help_key: &str) -> Option<String> {
     let mut problem = None;
     ui.horizontal(|ui| {

@@ -1,4 +1,4 @@
-# For make_video.py (see README.md). Not part of TaperTools itself.
+# For make_video.py (see README.md). Not part of TaperBench itself.
 kokoro-onnx>=0.4
 soundfile
 numpy

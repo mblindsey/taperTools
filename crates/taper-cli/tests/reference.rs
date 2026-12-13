@@ -7,7 +7,7 @@
 //! `trim`, `hash`) must give byte-identical results to shntool's.
 //!
 //! A test whose program isn't installed is skipped, with a note, unless
-//! `TAPERTOOLS_REQUIRE_REFERENCE_TOOLS=1` is set: then it fails. CI installs
+//! `TAPERBENCH_REQUIRE_REFERENCE_TOOLS=1` is set: then it fails. CI installs
 //! the programs on Linux and macOS and sets it there.
 
 mod support;
@@ -22,7 +22,7 @@ fn tool(prog: &str, arg: &str) -> bool {
     if have(prog, arg) {
         return true;
     }
-    assert!(!require_reference_tools(), "{prog} is not installed, and TAPERTOOLS_REQUIRE_REFERENCE_TOOLS=1");
+    assert!(!require_reference_tools(), "{prog} is not installed, and TAPERBENCH_REQUIRE_REFERENCE_TOOLS=1");
     eprintln!("skipped: {prog} is not installed");
     false
 }

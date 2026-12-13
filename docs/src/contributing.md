@@ -1,6 +1,6 @@
 # Editing this guide and the tooltips {#contributing}
 
-This page is for anyone improving TaperTools' help.
+This page is for anyone improving TaperBench's help.
 
 ## Where things live {#where-things-live}
 
@@ -55,7 +55,7 @@ etree or band page says it well: link to it instead of copying it. The same
 goes for code, pictures and test files: anything taken or translated from
 another project needs its source, version and license named in a comment
 and in `THIRD_PARTY_NOTICES.md`, with its copyright notice kept, and its
-license must fit TaperTools' GPL-3.0-or-later. This applies whether a person
+license must fit TaperBench's GPL-3.0-or-later. This applies whether a person
 or an AI assistant wrote the change.
 
 ## Making screenshots {#screenshots}
@@ -65,9 +65,9 @@ variables set it up without the real world's moving parts:
 
 | Variable | What it does |
 | --- | --- |
-| `TAPERTOOLS_TAB` | Opens on a tab: `editor`, `render`, `upload`, `show` or `tools` |
-| `TAPERTOOLS_CONFIG_DIR` | Keeps settings and profiles in this folder instead of your own |
-| `TAPERTOOLS_DEMO_DRIVE` | Adds a "demo" CD drive that plays a folder of CD-quality WAV files (one per track) as a disc. A file named `00…` is hidden audio before track 1; an optional `disc.cue` gives CD-Text (`TITLE`, `PERFORMER`), `MEDIUM CD-R` or `CD-RW`, and per track `FLAGS PRE` and `PREGAP mm:ss:ff` |
+| `TAPERBENCH_TAB` | Opens on a tab: `editor`, `render`, `upload`, `show` or `tools` |
+| `TAPERBENCH_CONFIG_DIR` | Keeps settings and profiles in this folder instead of your own (`TAPERTOOLS_CONFIG_DIR`, the old name, works too) |
+| `TAPERBENCH_DEMO_DRIVE` | Adds a "demo" CD drive that plays a folder of CD-quality WAV files (one per track) as a disc. A file named `00…` is hidden audio before track 1; an optional `disc.cue` gives CD-Text (`TITLE`, `PERFORMER`), `MEDIUM CD-R` or `CD-RW`, and per track `FLAGS PRE` and `PREGAP mm:ss:ff` |
 
 Use made-up bands and shows in screenshots, never real people's details.
 

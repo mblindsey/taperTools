@@ -1,4 +1,4 @@
-# TaperTools guide (sources)
+# TaperBench guide (sources)
 
 This folder is the user guide, written with [mdBook](https://rust-lang.github.io/mdBook/).
 Pages are in `src/`, and the table of contents is `src/SUMMARY.md`.

@@ -17,7 +17,7 @@ files, or all of them). Open a section by clicking its name:
 - **Torrent** (below)
 - **shntool functions** (below): len, info, join, split, cmp, cue, trim,
   pad and strip
-- [Right-click menus](right-click.md): add TaperTools to Finder's,
+- [Right-click menus](right-click.md): add TaperBench to Finder's,
   Explorer's or your Linux file manager's right-click menu
 - [Rip a CD](rip.md): secure, bit-exact ripping of live music from CD-R
   and CD-RW, with CD-Text, gaps and hidden tracks kept
@@ -45,7 +45,7 @@ adjust the volume so everything plays at a similar loudness. **The audio
 itself isn't changed**, only the tags.
 
 Use album gain in your player for live shows, so the quiet songs stay quieter
-than the loud ones, as they were on the night. TaperTools uses ReplayGain 2.0
+than the loud ones, as they were on the night. TaperBench uses ReplayGain 2.0
 (based on the EBU R128 [loudness](glossary.md#lufs) standard).
 
 `taper replaygain --no-album` writes track gain only, and removes any album
@@ -160,7 +160,7 @@ Make a `.torrent` file for a show folder to share it on a tracker.
 `foldername.torrent` next to it. Make the torrent last, after every other
 change: changing any file afterwards breaks it.
 
-A TaperTools project (`.ttproj`) in the folder is left out of the torrent:
+A TaperBench project (`.ttproj`) in the folder is left out of the torrent:
 it holds this computer's folder paths, which are no use to anyone else. So
 is a link to a file outside the folder.
 
@@ -195,7 +195,7 @@ so is the total of a set that isn't all CD audio. Three reports:
 
 ### info {#shntool-info}
 
-Everything TaperTools knows about each file: format, length, header
+Everything TaperBench knows about each file: format, length, header
 details, extra chunks and problems.
 
 ### join {#shntool-join}

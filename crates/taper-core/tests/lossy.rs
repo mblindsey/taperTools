@@ -61,7 +61,7 @@ fn lossy_formats_reject_what_they_cannot_hold() {
     ops::convert(&src, &out, &OutputSpec { format: OutputFormat::Ogg, ..Default::default() }).unwrap();
 }
 
-/// Every CBR bitrate TaperTools accepts is the one in the MP3's frame
+/// Every CBR bitrate TaperBench accepts is the one in the MP3's frame
 /// file (56 kbps used to be accepted and silently written at 320).
 #[test]
 fn mp3_cbr_bitrates_are_what_was_asked() {

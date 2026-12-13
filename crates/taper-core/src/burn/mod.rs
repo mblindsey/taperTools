@@ -16,7 +16,7 @@
 //! 2. The drive's disc is checked (blank CD-R or CD-RW, room for the
 //!    show) and, if asked, a CD-RW is blanked first.
 //! 3. The audio is written by the system's own CD writer behind the
-//!    [`Burner`] trait: libburn on Linux (built into TaperTools), Disc
+//!    [`Burner`] trait: libburn on Linux (built into TaperBench), Disc
 //!    Recording on macOS, IMAPI2 on Windows (which can't mark gaps as
 //!    index 00 or write CD-Text: [`Burner::marks_gaps`],
 //!    [`Burner::writes_cd_text`]). The write offset correction
@@ -726,9 +726,9 @@ pub struct BurnerInfo {
 /// Set to a folder, this adds a "demo" burner that writes the disc as the
 /// demo drive's folder of WAVs ([`rip::DEMO_ENV`]): for trying burning,
 /// its screenshots and tests, without a CD writer.
-pub const DEMO_ENV: &str = "TAPERTOOLS_DEMO_BURNER";
+pub const DEMO_ENV: &str = "TAPERBENCH_DEMO_BURNER";
 const DEMO_PATH: &str = "demo-burner:";
-const DEMO_NAME: &str = "TaperTools demo burner";
+const DEMO_NAME: &str = "TaperBench demo burner";
 
 /// The CD writers found.
 pub fn burners() -> Vec<BurnerInfo> {
@@ -976,7 +976,7 @@ fn burn_log(
     ok: bool,
 ) -> String {
     let l = &plan.layout;
-    let mut s = format!("TaperTools {} burn log\n\n", env!("CARGO_PKG_VERSION"));
+    let mut s = format!("TaperBench {} burn log\n\n", env!("CARGO_PKG_VERSION"));
     s.push_str(&format!("Burner:             {name}\n"));
     s.push_str(&format!("Disc:               {}\n", media.describe()));
     s.push_str(&format!(
@@ -1143,7 +1143,7 @@ pub fn verify(
     let dir = tempfile_dir()?;
     // Made exclusively under a name no one can guess: the temporary folder
     // is shared with other users on macOS and Linux.
-    let (tmp_path, mut f) = crate::util::create_exclusive(&dir, ".tapertools-verify-", ".raw")?;
+    let (tmp_path, mut f) = crate::util::create_exclusive(&dir, ".taperbench-verify-", ".raw")?;
     struct Remove(PathBuf);
     impl Drop for Remove {
         fn drop(&mut self) {

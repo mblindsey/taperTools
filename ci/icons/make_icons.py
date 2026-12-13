@@ -1,4 +1,4 @@
-"""Makes TaperTools' app icons from crates/taper-gui/assets/icon/source.png.
+"""Makes TaperBench's app icons from crates/taper-gui/assets/icon/source.png.
 
 Run from the repository root after changing the source picture, then look
 at the results and commit them:
@@ -7,12 +7,12 @@ at the results and commit them:
 
 Needs Pillow (pip install pillow). Writes, into crates/taper-gui/assets/icon/:
 
-- tapertools-<N>.png: the cassette on a transparent square, for Windows and
+- taperbench-<N>.png: the cassette on a transparent square, for Windows and
   Linux (window, taskbar, launcher). 16, 24 and 32 are a simplified version
   (lighter body, brighter reels, a grey outline) so the cassette still reads
   at small sizes and on dark taskbars;
-- tapertools.ico: those sizes, for the Windows .exe (see build.rs);
-- tapertools-macos.png and TaperTools.icns: the cassette on a light
+- taperbench.ico: those sizes, for the Windows .exe (see build.rs);
+- taperbench-macos.png and TaperBench.icns: the cassette on a light
   rounded-square tile, as macOS icons are drawn (1024 canvas, 824 tile),
   for the app bundle and the Dock.
 """
@@ -84,15 +84,15 @@ def main() -> None:
     pngs = {}
     for n in SIZES:
         pngs[n] = small(im, n) if n <= SMALL else fit(im, n, 0.94)
-        pngs[n].save(DIR / f"tapertools-{n}.png", optimize=True)
+        pngs[n].save(DIR / f"taperbench-{n}.png", optimize=True)
     ico = [16, 24, 32, 48, 64, 128, 256]
     # Pillow writes each size from the image given, so pass the largest and
     # let it scale, then replace the small ones: write them as separate
     # images with append_images.
-    pngs[256].save(DIR / "tapertools.ico", sizes=[(n, n) for n in ico], append_images=[pngs[n] for n in ico])
+    pngs[256].save(DIR / "taperbench.ico", sizes=[(n, n) for n in ico], append_images=[pngs[n] for n in ico])
     mac = mac_tile(im)
-    mac.save(DIR / "tapertools-macos.png", optimize=True)
-    mac.save(DIR / "TaperTools.icns")
+    mac.save(DIR / "taperbench-macos.png", optimize=True)
+    mac.save(DIR / "TaperBench.icns")
 
 
 if __name__ == "__main__":

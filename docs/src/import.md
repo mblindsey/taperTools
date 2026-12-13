@@ -14,7 +14,7 @@ instead: see [Rip a CD](rip.md).
 1. Put the disc in. Choose it in **Disc** (CD, DVD and Blu-ray data
    discs in the computer are listed; click **Look again** after inserting
    one), or click **Choose folder…** to pick it (or any folder) yourself.
-2. TaperTools reads the disc and lists the shows on it, with their size.
+2. TaperBench reads the disc and lists the shows on it, with their size.
    Untick any you don't want. "no checksum files" means the show came
    without any, so the copies can only be checked by decoding them.
 3. Choose **Into folder**: each show gets its own folder there. The choice
@@ -40,7 +40,7 @@ this section with it chosen ([right-click menus](right-click.md)).
 
 ## Unreadable spots {#unreadable-spots}
 
-Old discs fade, and scratches make spots a drive can't read. TaperTools
+Old discs fade, and scratches make spots a drive can't read. TaperBench
 reads each file in large blocks; when a block fails, it reads it again
 (**Retries** times), then sector by sector (2048 bytes), so everything
 that can be read is saved. The log says:
@@ -127,7 +127,7 @@ Now and then people trade a CD-R as an image instead of as files:
   pregap. Data tracks are
   skipped, and audio hidden before track 1 is kept as track 00. Some
   burning programs saved the audio with its bytes the wrong way round,
-  which plays as loud static: TaperTools notices and corrects it, and says
+  which plays as loud static: TaperBench notices and corrects it, and says
   so in the log. A cue sheet that doesn't match its image (a track that
   starts past the end of the `.bin`, or before the track ahead of it) is
   refused, with the track named in the log, rather than written out as
@@ -161,7 +161,7 @@ given its name. A file that arrives damaged, or whose connection goes two
 minutes without a byte, is fetched again, up to three tries in all; a
 large file on a slow connection takes as long as it needs. A file
 archive.org no longer has, or won't give out, isn't asked for again, and
-**Stop** works at once, even while archive.org has asked TaperTools to wait.
+**Stop** works at once, even while archive.org has asked TaperBench to wait.
 Files already in the folder with the right MD5 are kept, so a
 download that stopped or failed can simply be run again. archive.org's own
 bookkeeping files (`_meta.xml`, `_files.xml`, its torrent) are left

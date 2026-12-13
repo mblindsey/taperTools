@@ -1,6 +1,6 @@
-//! TaperTools core library.
+//! TaperBench core library.
 //!
-//! Everything the `taper` command line and the TaperTools desktop app do is
+//! Everything the `taper` command line and the TaperBench desktop app do is
 //! implemented here; both are thin front ends over this crate.
 //!
 //! Everything here works on decoded PCM in the same layout as a WAV file's

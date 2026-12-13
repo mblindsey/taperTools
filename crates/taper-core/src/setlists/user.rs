@@ -1,6 +1,6 @@
-//! Setlist sources the user adds: fan sites TaperTools doesn't know, kept in
+//! Setlist sources the user adds: fan sites TaperBench doesn't know, kept in
 //! a plain text file (`setlist-sources.txt`) in a folder the user picks, so
-//! it can be edited in TaperTools or in any text editor, and backed up or
+//! it can be edited in TaperBench or in any text editor, and backed up or
 //! shared like any other file.
 //!
 //! The file is INI-style: each source is a `[Name]` line followed by
@@ -18,7 +18,7 @@
 //! ```
 //!
 //! Kinds:
-//! - `link` (the usual): TaperTools doesn't read the site. **Search in
+//! - `link` (the usual): TaperBench doesn't read the site. **Search in
 //!   your browser** opens the **show page** (or **search page**) for the
 //!   show ([`super::browser_links`]), and the user copies the setlist in
 //!   ([`super::pasted`]), or pastes the show's link for the
@@ -35,7 +35,7 @@
 //! A `[Built-in sources turned off]` section lists the ids of built-in
 //! sources (`taper setlist --sources`) not to ask, one per line.
 //!
-//! Until the user has a file, TaperTools uses its [starter file](STARTER):
+//! Until the user has a file, TaperBench uses its [starter file](STARTER):
 //! the sites found when this feature was made, with the ones whose
 //! `robots.txt` asks programs to stay away left as links and their
 //! automatic settings commented out, saying why.
@@ -48,7 +48,7 @@
 //! terms is then up to them. Sites behind a bot check and the etree tracker
 //! and database ([`super::fetch::BROWSER_ONLY`]) are never read either way.
 //!
-//! Comments are kept when TaperTools writes the file: the comment lines
+//! Comments are kept when TaperBench writes the file: the comment lines
 //! before a source stay with it.
 
 use std::path::{Path, PathBuf};
@@ -62,7 +62,7 @@ use crate::naming::ShowDate;
 /// The sources file's name, in the folder the user picks.
 pub const FILE_NAME: &str = "setlist-sources.txt";
 
-/// The file TaperTools starts with, until the user saves their own.
+/// The file TaperBench starts with, until the user saves their own.
 pub const STARTER: &str = include_str!("setlist-sources.txt");
 
 /// The heading of the section listing built-in sources turned off.
@@ -125,7 +125,7 @@ pub struct UserSource {
     /// The comment (and blank) lines just before its `[Name]` line, kept
     /// as they are.
     pub comments: Vec<String>,
-    /// Lines in its section TaperTools doesn't read (unknown keys, comments
+    /// Lines in its section TaperBench doesn't read (unknown keys, comments
     /// among its lines), kept as they are.
     pub extra: Vec<String>,
 }
@@ -351,7 +351,7 @@ fn yes(v: &str) -> Option<bool> {
 /// Read a sources file. Anything that can't be read is noted in
 /// [`SourcesFile::problems`] (with its line number) and kept in the
 /// source's [`extra`](UserSource::extra) lines, so nothing typed is lost
-/// when TaperTools saves.
+/// when TaperBench saves.
 pub fn parse(text: &str) -> SourcesFile {
     let mut out = SourcesFile::default();
     // Which section we're in (the header is everything before the first).
@@ -587,7 +587,7 @@ fn one_line(s: &str) -> String {
     s.split(['\n', '\r']).map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" ")
 }
 
-/// Where the choice of folder is kept, in TaperTools' settings folder.
+/// Where the choice of folder is kept, in TaperBench's settings folder.
 fn setting_path() -> Result<PathBuf> {
     Ok(crate::profile::config_dir()?.join("setlist-sources.toml"))
 }
@@ -598,7 +598,7 @@ struct Setting {
 }
 
 /// The folder the sources file is in: the one the user picked, otherwise
-/// TaperTools' settings folder.
+/// TaperBench's settings folder.
 pub fn folder() -> Result<PathBuf> {
     let picked = std::fs::read_to_string(setting_path()?)
         .ok()
@@ -641,7 +641,7 @@ pub fn load_text() -> String {
 /// The sources file's text from its bytes, whatever editor saved it: UTF-8
 /// (with or without a byte-order mark), UTF-16 with a byte-order mark
 /// (Notepad's "Unicode"), or else Windows-1252, which older Windows editors
-/// save as "ANSI". Nothing typed is lost, and TaperTools saves it back as
+/// save as "ANSI". Nothing typed is lost, and TaperBench saves it back as
 /// UTF-8.
 pub fn decode(bytes: &[u8]) -> String {
     if let Some(rest) = bytes.strip_prefix(b"\xEF\xBB\xBF") {
@@ -799,7 +799,7 @@ setlistsnet
         // Writing it back changes nothing a user would notice.
         assert_eq!(parse(&to_text(&f)), f);
         // A new file written from nothing starts with the starter's notes.
-        assert!(to_text(&SourcesFile::default()).starts_with("# TaperTools: my setlist sources"));
+        assert!(to_text(&SourcesFile::default()).starts_with("# TaperBench: my setlist sources"));
     }
 
     #[test]

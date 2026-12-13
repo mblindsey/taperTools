@@ -26,7 +26,7 @@ use crate::error::{Error, IoContext, Result};
 use crate::format::PcmFormat;
 use crate::wav::id3v2_len;
 
-/// The parts of a FLAC STREAMINFO block TaperTools uses.
+/// The parts of a FLAC STREAMINFO block TaperBench uses.
 #[derive(Clone, Debug)]
 pub struct StreamInfo {
     /// Decoded sample format (bits rounded up to whole bytes).

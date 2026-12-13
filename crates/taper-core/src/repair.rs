@@ -1,7 +1,7 @@
 // The fill-in method (`interpolate`) is ported from Audacity's
 // InterpolateAudio.cpp, Copyright (c) Dominic Mazzoni and the Audacity
 // authors, GPL-2.0-or-later, used here under GPL-3.0-or-later. Changed for
-// TaperTools (seeded noise, banded solver): see below and
+// TaperBench (seeded noise, banded solver): see below and
 // THIRD_PARTY_NOTICES.md.
 
 //! Repairs, as EAC's WAV editor and Audacity offer them: filling in short
@@ -415,7 +415,7 @@ pub struct LogTrack {
     pub sectors: Vec<u32>,
 }
 
-/// The read offset and the tracks with problem sectors in a TaperTools rip
+/// The read offset and the tracks with problem sectors in a TaperBench rip
 /// log.
 pub fn parse_rip_log(text: &str) -> (i32, Vec<LogTrack>) {
     let mut offset = 0;
@@ -462,7 +462,7 @@ pub struct RepairedFile {
 /// The folder [`repair_rip`] writes into, beside the rip's files.
 pub const REPAIRED_FOLDER: &str = "Repaired";
 
-/// Repairs the problem sectors (suspicious or unreadable) a TaperTools rip
+/// Repairs the problem sectors (suspicious or unreadable) a TaperBench rip
 /// log lists: each track with any is copied, filled in there, to a
 /// `Repaired` folder beside the log. The rip itself is left as it is.
 pub fn repair_rip(log: &Path) -> Result<Vec<RepairedFile>> {

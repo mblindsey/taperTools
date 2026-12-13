@@ -35,7 +35,7 @@ use crate::OutputFormat;
 pub const EXT: &str = "ttproj";
 
 /// What every project file says it is.
-const APP: &str = "TaperTools project";
+const APP: &str = "TaperBench project";
 
 /// How a list of files becomes one recording.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -341,7 +341,7 @@ fn opt(v: &str) -> Option<String> {
     (!t.is_empty()).then(|| t.to_string())
 }
 
-/// The info file lines TaperTools makes from the recording and the
+/// The info file lines TaperBench makes from the recording and the
 /// settings (see [`crate::infolines`]), for [`Show::info`].
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Generated {
@@ -409,7 +409,7 @@ pub struct Show {
     pub style: InfoStyle,
     /// The info file as edited by hand: Render writes it as it is.
     pub info_text: Option<String>,
-    /// The info file TaperTools made when the hand edits started (or last
+    /// The info file TaperBench made when the hand edits started (or last
     /// caught up), to tell when the splits or details change under them.
     pub info_base: String,
     /// Render even when a disc is over-full (for larger media).
@@ -644,7 +644,7 @@ impl Show {
     }
 
     /// Bring a hand-edited info file's generated lines up to date with
-    /// `generated` (the info file as TaperTools makes it now): those the
+    /// `generated` (the info file as TaperBench makes it now): those the
     /// taper left as they were follow it, the ones they changed stay (see
     /// [`infofile::refresh_lines`]).
     pub fn catch_up_generated(&mut self, generated: &str) {
@@ -932,7 +932,7 @@ impl Default for Project {
 /// A path saved under `old` base, looked for under `new` when it isn't
 /// where it was (the folder was moved or copied to another computer).
 ///
-/// TaperTools saves absolute paths. A relative one (only a hand-made or
+/// TaperBench saves absolute paths. A relative one (only a hand-made or
 /// someone else's project has them) is taken inside `new`, the project
 /// file's folder, never the current folder, and a path is never followed
 /// out of that folder with `..`: a project from someone else mustn't be
@@ -1119,9 +1119,9 @@ pub fn tracks_cue(title: Option<&str>, performer: Option<&str>, files: &[(String
 impl Project {
     /// Parse a project file's text.
     pub fn parse(text: &str) -> std::result::Result<Project, String> {
-        let p: Project = serde_json::from_str(text).map_err(|e| format!("not a TaperTools project: {e}"))?;
+        let p: Project = serde_json::from_str(text).map_err(|e| format!("not a TaperBench project: {e}"))?;
         if p.app != APP {
-            return Err("not a TaperTools project".into());
+            return Err("not a TaperBench project".into());
         }
         Ok(p)
     }
@@ -1218,7 +1218,7 @@ impl Project {
             .collect()
     }
 
-    /// What the info file's seed notes say about how TaperTools made the
+    /// What the info file's seed notes say about how TaperBench made the
     /// files, briefly: fades, the mix, EQ, recentering, width, external
     /// plugins (named only by their kind, "External VST3 plugin
     /// processing"), normalizing and gain, bit depth and dither,
@@ -1943,7 +1943,7 @@ mod tests {
 
     #[test]
     fn a_short_project_file_fills_in_the_rest() {
-        let p = Project::parse(r#"{"app": "TaperTools project", "render": {"md5": true}}"#).unwrap();
+        let p = Project::parse(r#"{"app": "TaperBench project", "render": {"md5": true}}"#).unwrap();
         assert!(p.render.md5 && p.render.ffp && p.render.info);
         assert_eq!(p.render.output_format(), OutputFormat::Flac);
         assert!(p.processing.ceiling_on);

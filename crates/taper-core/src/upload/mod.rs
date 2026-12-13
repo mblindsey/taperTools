@@ -353,7 +353,7 @@ fn refuse_links(root: &Path, rel: &Path) -> Result<()> {
         match std::fs::symlink_metadata(&p) {
             Ok(m) if m.file_type().is_symlink() => {
                 return Err(Error::msg(format!(
-                    "{} in the destination is a link; TaperTools doesn't copy through links. Pick another destination.",
+                    "{} in the destination is a link; TaperBench doesn't copy through links. Pick another destination.",
                     p.display()
                 )))
             }
@@ -477,7 +477,7 @@ mod tests {
         assert_eq!(of("Box-Box"), pair("Box", ""));
         assert_eq!(of("OneDrive-Personal"), pair("OneDrive", "Personal"));
         assert_eq!(of("ProtonDrive-me@proton.me-folder"), pair("Proton Drive", "me@proton.me"));
-        // A service TaperTools has never heard of still shows, by its app's name.
+        // A service TaperBench has never heard of still shows, by its app's name.
         assert_eq!(of("MEGA-me@example.com"), pair("MEGA", "me@example.com"));
     }
 

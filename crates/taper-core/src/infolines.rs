@@ -1,5 +1,5 @@
 //! The info file's generated lines: what the show was recorded in
-//! ("Recorded @") and what these files are ("Seeded @"). (What TaperTools
+//! ("Recorded @") and what these files are ("Seeded @"). (What TaperBench
 //! did to the audio goes in the Seed notes, see
 //! [`crate::project::Project::seed_notes`].) They are written in the
 //! words etree and the Live Music Archive use, and they are only defaults:

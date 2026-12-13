@@ -1,4 +1,4 @@
-# TaperTools tooltips
+# TaperBench tooltips
 #
 # Every tooltip in the app comes from this file, so the wording can be changed
 # here without touching the code. Rebuild the app to see changes.
@@ -22,11 +22,11 @@ docs_url = "https://mblindsey.github.io/taperTools/"
 # ------------------------------------------------------------------ app-wide
 
 [app.help_menu]
-tip = "The TaperTools guide, keyboard shortcuts, a link for reporting problems, and About TaperTools (version, license and privacy)."
+tip = "The TaperBench guide, keyboard shortcuts, a link for reporting problems, and About TaperBench (version, license and privacy)."
 doc = "getting-started.md#getting-help"
 
 [app.help]
-tip = "Open the TaperTools guide at the page for this tab. Hover any control and press F1 (Cmd+? on a Mac) to jump straight to its explanation."
+tip = "Open the TaperBench guide at the page for this tab. Hover any control and press F1 (Cmd+? on a Mac) to jump straight to its explanation."
 doc = "getting-started.md#getting-help"
 
 [app.theme]
@@ -34,7 +34,7 @@ tip = "Light or dark, High contrast (white and yellow on black, heavy edges), or
 doc = "getting-started.md#theme"
 
 [render.check]
-tip = "The pre-render check: before rendering, TaperTools looks the show over and writes what it finds to the log as ERROR: (red), WARNING: (amber) and TIP: (blue) lines, such as no dither going from 24 to 16 bits, no show photos (album art) or a folder name that doesn't follow etree's naming. Some come with a one-click fix. It never stops a render."
+tip = "The pre-render check: before rendering, TaperBench looks the show over and writes what it finds to the log as ERROR: (red), WARNING: (amber) and TIP: (blue) lines, such as no dither going from 24 to 16 bits, no show photos (album art) or a folder name that doesn't follow etree's naming. Some come with a one-click fix. It never stops a render."
 doc = "render.md#pre-render-check"
 
 [settings.render_popup]
@@ -54,7 +54,7 @@ tip = "Your own preferences, for every project: text size, theme and motion."
 doc = "settings.md#app"
 
 [settings.text_size]
-tip = "Make all of TaperTools' text and controls bigger, from 100% to 200%. Cmd + and Cmd − do the same anywhere, and Cmd 0 sets it back (Ctrl off a Mac)."
+tip = "Make all of TaperBench's text and controls bigger, from 100% to 200%. Cmd + and Cmd − do the same anywhere, and Cmd 0 sets it back (Ctrl off a Mac)."
 doc = "settings.md#text-size"
 
 [settings.reduce_motion]
@@ -62,7 +62,7 @@ tip = "Menus and sections open and close at once, without sliding or fading."
 doc = "settings.md#app"
 
 [settings.new_projects]
-tip = "What the Render tab and the Files tab's Recording choice start with when TaperTools opens. A project you open keeps its own settings. TaperTools' own puts back the values it comes with."
+tip = "What the Render tab and the Files tab's Recording choice start with when TaperBench opens. A project you open keeps its own settings. TaperBench's own puts back the values it comes with."
 doc = "settings.md#new-projects"
 
 [settings.use_current]
@@ -74,7 +74,7 @@ tip = "Open the list of keyboard shortcuts in the guide."
 doc = "keyboard.md#keyboard-shortcuts"
 
 [app.about]
-tip = "Which version of TaperTools this is, where its source code lives, its license and the third-party notices, the people it thanks, and how it handles your privacy."
+tip = "Which version of TaperBench this is, where its source code lives, its license and the third-party notices, the people it thanks, and how it handles your privacy."
 doc = "licenses.md#about"
 
 [about.copy]
@@ -82,7 +82,7 @@ tip = "Copy the version, build and platform to the clipboard, to paste into a bu
 doc = "licenses.md#about"
 
 [about.source]
-tip = "Open TaperTools' source code on GitHub in your web browser."
+tip = "Open TaperBench's source code on GitHub in your web browser."
 doc = "licenses.md#about"
 
 [about.release_notes]
@@ -90,23 +90,23 @@ tip = "Open what changed in this version: its release page, or the change log fo
 doc = "licenses.md#about"
 
 [about.issues]
-tip = "Open TaperTools' issue list on GitHub, to report a problem or ask for a feature. Copy version info first and paste it in."
+tip = "Open TaperBench's issue list on GitHub, to report a problem or ask for a feature. Copy version info first and paste it in."
 doc = "licenses.md#about"
 
 [about.guide]
-tip = "Open the TaperTools guide in your web browser."
+tip = "Open the TaperBench guide in your web browser."
 doc = "getting-started.md#getting-help"
 
 [about.license]
-tip = "Show the GNU General Public License, version 3, which TaperTools is under. Click again to hide it."
+tip = "Show the GNU General Public License, version 3, which TaperBench is under. Click again to hide it."
 doc = "licenses.md#license"
 
 [about.notices]
-tip = "Show the notices of the libraries, fonts and services TaperTools uses. Every license text is in THIRD_PARTY_LICENSES.html and the licenses folder, online and in each release."
+tip = "Show the notices of the libraries, fonts and services TaperBench uses. Every license text is in THIRD_PARTY_LICENSES.html and the licenses folder, online and in each release."
 doc = "licenses.md#license"
 
 [about.acknowledgements]
-tip = "The people TaperTools thanks for being part of the project."
+tip = "The people TaperBench thanks for being part of the project."
 doc = "licenses.md#acknowledgements"
 
 [app.stop]
@@ -933,11 +933,11 @@ tip = "Use effect plugins (VST3, CLAP, VST2, and Audio Units on a Mac) as part o
 doc = "process.md#plugins"
 
 [process.find_plugins]
-tip = "Look for VST3, CLAP and VST2 plugins in the standard plugin folders and the ones you added (and Audio Units on a Mac). Each one is tested on its own, so a broken plugin can't crash TaperTools."
+tip = "Look for VST3, CLAP and VST2 plugins in the standard plugin folders and the ones you added (and Audio Units on a Mac). Each one is tested on its own, so a broken plugin can't crash TaperBench."
 doc = "process.md#finding-plugins"
 
 [process.plugin_folders]
-tip = "Folders of your own to look in for VST3, CLAP and VST2 plugins, besides the standard ones. Adding or removing one looks for plugins again. Add only folders you install plugins into: TaperTools trusts what's there."
+tip = "Folders of your own to look in for VST3, CLAP and VST2 plugins, besides the standard ones. Adding or removing one looks for plugins again. Add only folders you install plugins into: TaperBench trusts what's there."
 doc = "process.md#plugin-folders"
 
 [process.plugin_pick]
@@ -1168,7 +1168,7 @@ into the Taper's Section."""
 doc = "upload.md#tapers-section"
 
 [upload.keys]
-tip = """Your archive.org S3 keys: an access key and a secret key that let TaperTools upload as you without
+tip = """Your archive.org S3 keys: an access key and a secret key that let TaperBench upload as you without
 your password. Get them, signed in, at archive.org/account/s3.php. They are sent only to archive.org."""
 doc = "upload.md#archive-keys"
 
@@ -1181,7 +1181,7 @@ tip = "Remove the saved archive.org keys from the system keychain and clear them
 doc = "upload.md#archive-keys"
 
 [upload.band]
-tip = "Look the band up on the Live Music Archive again (TaperTools does it by itself once the band is filled in). A band with an LMA collection goes there, under its policy notes; one without goes to the Taper's Section. Also finds the band's usual abbreviation."
+tip = "Look the band up on the Live Music Archive again (TaperBench does it by itself once the band is filled in). A band with an LMA collection goes there, under its policy notes; one without goes to the Taper's Section. Also finds the band's usual abbreviation."
 doc = "upload.md#band-collection"
 
 [upload.collection]
@@ -1221,13 +1221,13 @@ viewed or downloaded."""
 doc = "upload.md#check-item"
 
 [upload.resume]
-tip = """For an upload that stopped or failed: TaperTools reads the item's files and MD5s from archive.org and sends
+tip = """For an upload that stopped or failed: TaperBench reads the item's files and MD5s from archive.org and sends
 only those that are missing or different. archive.org refuses items that aren't yours. The rules and confirmations
 still apply."""
 doc = "upload.md#finish-upload"
 
 [upload.allowed]
-tip = "What TaperTools can't check for you: tick each one, for every upload. The band's policy notes can add more (approval first, limited dates or sources). Uploading publishes the show for everyone."
+tip = "What TaperBench can't check for you: tick each one, for every upload. The band's policy notes can add more (approval first, limited dates or sources). Uploading publishes the show for everyone."
 doc = "upload.md#before-uploading"
 
 [upload.rules]
@@ -1244,7 +1244,7 @@ doc = "upload.md#tapers-section"
 
 [upload.subjects]
 tip = """More subjects (tags) for the item, separated by semicolons as on archive.org's form: Team Kansasouri; bluegrass.
-They go after the subject TaperTools always sends: taperssection (Taper's Section) or Live concert (LMA). Kept for
+They go after the subject TaperBench always sends: taperssection (Taper's Section) or Live concert (LMA). Kept for
 the next show."""
 doc = "upload.md#identifier"
 
@@ -1288,7 +1288,7 @@ tip = "Make a .torrent of the show folder for a BitTorrent tracker such as etree
 doc = "upload.md#torrent"
 
 [upload.other]
-tip = "Services TaperTools can't send to directly, and what to do instead."
+tip = "Services TaperBench can't send to directly, and what to do instead."
 doc = "upload.md#other-services"
 
 # ------------------------------------------------------------------ Files tab: polywav
@@ -1508,7 +1508,7 @@ tip = "Your usual recording chain, for example \"Schoeps MK4 > CMC6 > Sound Devi
 doc = "profiles.md#the-fields"
 
 [profiles.lineage]
-tip = "Your usual transfer steps, for example \"MixPre-6 > SD > TaperTools > FLAC\"."
+tip = "Your usual transfer steps, for example \"MixPre-6 > SD > TaperBench > FLAC\"."
 doc = "profiles.md#the-fields"
 
 [profiles.transfer]
@@ -1544,7 +1544,7 @@ tip = "Use this profile unless another is chosen."
 doc = "profiles.md#profiles-tab"
 
 [profiles.delete]
-tip = "Delete this profile. TaperTools asks before it deletes."
+tip = "Delete this profile. TaperBench asks before it deletes."
 doc = "profiles.md#profiles-tab"
 
 
@@ -1672,11 +1672,11 @@ tip = "Nothing for this date? Look up the same band's shows up to 3 days before 
 doc = "show-info.md#nearby"
 
 [show.open_at]
-tip = "Sites TaperTools doesn't read itself, opened in your browser at this show's page or search: the etree tracker (bt.etree.org), your own link sources, and any site the lookup couldn't read. Copy the setlist or the torrent's description into the songs box, then press Read pasted setlist."
+tip = "Sites TaperBench doesn't read itself, opened in your browser at this show's page or search: the etree tracker (bt.etree.org), your own link sources, and any site the lookup couldn't read. Copy the setlist or the torrent's description into the songs box, then press Read pasted setlist."
 doc = "show-info.md#browser"
 
 [show.sources]
-tip = "Setlist sites of your own: add a fan site TaperTools doesn't know, and open the show there with one click. Kept in a plain text file you can also edit in any text editor; it starts with 32 fan, archive, trading and Usenet sites."
+tip = "Setlist sites of your own: add a fan site TaperBench doesn't know, and open the show there with one click. Kept in a plain text file you can also edit in any text editor; it starts with 32 fan, archive, trading and Usenet sites."
 doc = "show-info.md#my-sources"
 
 [show.sources_folder]
@@ -1704,7 +1704,7 @@ tip = "The bands this site covers, separated by commas (a band with a comma in i
 doc = "show-info.md#my-sources"
 
 [show.sources_kind]
-tip = "Link: TaperTools opens the show's page and you copy the setlist in (nothing to break when the site changes). Songfish site: a site with the Songfish API (like El Goose), looked up for you."
+tip = "Link: TaperBench opens the show's page and you copy the setlist in (nothing to break when the site changes). Songfish site: a site with the Songfish API (like El Goose), looked up for you."
 doc = "show-info.md#my-sources"
 
 [show.sources_site]
@@ -1712,7 +1712,7 @@ tip = "The site's address. Links you paste from it are credited to this source; 
 doc = "show-info.md#my-sources"
 
 [show.sources_show_page]
-tip = "The show's page, with blanks TaperTools fills in: {yyyy} {yy} {mm} {dd} {m} {d} {date} {artist} {artist-slug}."
+tip = "The show's page, with blanks TaperBench fills in: {yyyy} {yy} {mm} {dd} {m} {d} {date} {artist} {artist-slug}."
 doc = "show-info.md#show-page-blanks"
 
 [show.sources_search_page]
@@ -1806,7 +1806,7 @@ tip = "Venue and city on their own lines (the Live Music Archive's order), or Ve
 doc = "show-info.md#style"
 
 [show.seed_notes]
-tip = "Add short notes on what TaperTools did: fades, mixer, EQ, recentering, width, external plugins (by kind only), normalizing and gain, dither, resampling, the format change and CD sector boundaries."
+tip = "Add short notes on what TaperBench did: fades, mixer, EQ, recentering, width, external plugins (by kind only), normalizing and gain, dither, resampling, the format change and CD sector boundaries."
 doc = "show-info.md#style"
 
 [show.include_checksums]
@@ -1839,21 +1839,21 @@ doc = "projects.md#saving-and-opening"
 tip = "Save the project to a new file."
 doc = "projects.md#saving-and-opening"
 [tools.menus]
-tip = """Add a TaperTools menu to your file manager's right-click menu (Finder, Explorer, or GNOME Files,
+tip = """Add a TaperBench menu to your file manager's right-click menu (Finder, Explorer, or GNOME Files,
 Nemo, Caja and Dolphin on Linux) for checking, testing and encoding files without opening the app first."""
 doc = "right-click.md#right-click-menus"
 
 [tools.menus_status]
-tip = "Whether the right-click menus are installed for your user, and which copy of TaperTools they start."
+tip = "Whether the right-click menus are installed for your user, and which copy of TaperBench they start."
 doc = "right-click.md#adding-the-menus"
 
 [tools.menus_install]
-tip = """Add (or refresh) the right-click menus, pointing at this copy of TaperTools. Only your own user
-account is changed. Click it again if you move TaperTools to another folder."""
+tip = """Add (or refresh) the right-click menus, pointing at this copy of TaperBench. Only your own user
+account is changed. Click it again if you move TaperBench to another folder."""
 doc = "right-click.md#adding-the-menus"
 
 [tools.menus_remove]
-tip = "Take the TaperTools items out of the right-click menus again."
+tip = "Take the TaperBench items out of the right-click menus again."
 doc = "right-click.md#removing-the-menus"
 [tools.rip]
 tip = """Rip a CD of live music (a traded or home-burned CD-R or CD-RW) as exactly as the disc allows: read twice,
@@ -1935,11 +1935,11 @@ doc = "rip.md#drive-test"
 
 [rip.find_offset]
 tip = """Find this drive's read offset from a track of the disc in it that was already ripped bit for bit with
-the right offset (by TaperTools on another drive, or by EAC or XLD). The offset is saved for the drive."""
+the right offset (by TaperBench on another drive, or by EAC or XLD). The offset is saved for the drive."""
 doc = "rip.md#find-offset"
 
 [rip.check_log]
-tip = """Check that rip logs are unchanged since TaperTools wrote them: each log ends with a checksum of its text,
+tip = """Check that rip logs are unchanged since TaperBench wrote them: each log ends with a checksum of its text,
 so an edited or damaged log shows."""
 doc = "rip.md#log-checksum"
 

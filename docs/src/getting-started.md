@@ -1,6 +1,6 @@
 # Getting started {#getting-started}
 
-TaperTools follows the path a show takes from your recorder to a finished
+TaperBench follows the path a show takes from your recorder to a finished
 set of tracks. The tabs are numbered steps, 1 to 5, left to right in that
 order:
 
@@ -49,7 +49,7 @@ or what's in the way, in red).
 The numbers are the usual order, not a rule: go to any tab whenever you
 like, as often as you like. Tapers often render, listen on headphones, in
 the car or on the home stereo, then come back to the Editor and render
-again. TaperTools never marks a step as done; you decide when the show is
+again. TaperBench never marks a step as done; you decide when the show is
 finished.
 
 ![The status bar along the bottom of the Files tab, with Next: Show info at the right](images/next-step.png)
@@ -159,11 +159,11 @@ a line to put it back.
 This is the "splitter" that macOS, Windows and Linux desktops all use (a
 split view, splitter or paned window): a thin line between two parts, a
 two-headed arrow pointer over it, drag to move it, each part with a
-smallest and largest size, and the sizes remembered. TaperTools draws its
+smallest and largest size, and the sizes remembered. TaperBench draws its
 own window, so it looks and works the same on all three. Any pane or
 divider added later works this way too.
 
-TaperTools remembers each pane's and divider's size, which panes you
+TaperBench remembers each pane's and divider's size, which panes you
 closed and the window's size between sessions, in `layout.toml` in its
 settings folder.
 
@@ -176,7 +176,7 @@ Reduce motion, and what every new project starts with. See
 
 ## Light and dark {#theme}
 
-Click **Theme**, next to **Help** at the top right (or use the same choice in [Settings](settings.md)), to pick how TaperTools
+Click **Theme**, next to **Help** at the top right (or use the same choice in [Settings](settings.md)), to pick how TaperBench
 looks:
 
 - **Match system** (the default): light when your computer is set to
@@ -185,7 +185,7 @@ looks:
   Appearance, on Windows Settings › Personalization › Colors, and on Linux
   your desktop's own light/dark setting (GNOME, KDE Plasma and most others
   share it through the desktop portal). Where the desktop doesn't say,
-  TaperTools is dark.
+  TaperBench is dark.
 - **Light** or **Dark**: always that, whatever the computer is set to.
 - **High contrast**: white and yellow on black, with heavy edges and a
   thick focus ring, for low vision or bright rooms (see
@@ -226,7 +226,7 @@ always. A retro theme doesn't follow the computer's light or dark
 setting; pick Match system to go back to that. The retro themes are for fun: unlike Light
 and Dark, they aren't checked against the WCAG contrast minimums.
 
-TaperTools remembers your choice in `appearance.toml` in its settings
+TaperBench remembers your choice in `appearance.toml` in its settings
 folder.
 
 ## Delete and remove buttons {#delete-and-remove}
@@ -234,7 +234,7 @@ folder.
 Two small icons do the same job everywhere, as on macOS, Windows and
 Linux desktops:
 
-- **🗑 (trash can)** deletes something you made in TaperTools: a split, an
+- **🗑 (trash can)** deletes something you made in TaperBench: a split, an
   EQ band, a plugin with its settings, a profile. Undo brings back a split
   or a band; a profile asks first.
 - **✕** takes something off a list and leaves it where it is: the album
@@ -251,14 +251,14 @@ keep their words.
   Linux) or **Cmd+?** (macOS) while hovering, to open this guide at the
   matching section.
 - Press **F1** with the pointer over nothing in particular, or choose
-  **Help › TaperTools guide** at the top right, to open the page for the
+  **Help › TaperBench guide** at the top right, to open the page for the
   tab you're on.
 - The **?** buttons next to headings open their section too.
 
 The **Help** menu also has **Keyboard shortcuts**, **Report a problem** and
-**About TaperTools**, which shows your version, the license and the
+**About TaperBench**, which shows your version, the license and the
 [privacy note](licenses.md#privacy).
 
 Found something confusing or wrong? Please
 [open an issue](https://github.com/mblindsey/tapertools/issues), and paste
-in the version info from **Help › About TaperTools › Copy version info**.
+in the version info from **Help › About TaperBench › Copy version info**.

@@ -1,7 +1,7 @@
-# TaperTools: rules for Claude
+# TaperBench: rules for Claude
 
 ## Scope
-TaperTools processes concert tapes that were already recorded, in the field,
+TaperBench processes concert tapes that were already recorded, in the field,
 with microphones and a recorder, and gets them ready to share. It does no
 live recording or input capture: no Record tab, no audio-interface input, no
 microphone access. Don't add any.
@@ -62,7 +62,7 @@ and text copied from websites.
 See `TESTING.md`. Generate test audio (`crates/taper-cli/tests/support`);
 never commit recordings. A change that alters an encoder's or audio
 process's output must update `crates/taper-cli/tests/golden/outputs.md5`
-(`TAPERTOOLS_BLESS=1 cargo test -p taper-cli --test golden`) and say why;
+(`TAPERBENCH_BLESS=1 cargo test -p taper-cli --test golden`) and say why;
 a golden failure on only one platform is a bug, not a checksum to update.
 
 ## Before opening a PR
@@ -120,7 +120,7 @@ Each coordinator runs for one release. When preparing a release PR:
 2. After the release PR merges and the release is published, start
    no new work. Reply to Michael with exactly this message to paste
    into a new thread:
-   "You're the coordinator for TaperTools. Read STATUS.md, SPEC.md
+   "You're the coordinator for TaperBench. Read STATUS.md, SPEC.md
    and CLAUDE.md, check open PRs and issues on GitHub, delete merged
    branches, then continue from 'Next'."
 3. Let in-flight worker threads finish; don't hand them new tasks.

@@ -144,7 +144,7 @@ def main():
     taper = os.path.abspath(sys.argv[1])
     work = tempfile.mkdtemp(prefix="disc-image-")
     env_cfg = os.path.join(work, "config")
-    os.environ["TAPERTOOLS_CONFIG_DIR"] = env_cfg
+    os.environ["TAPERBENCH_CONFIG_DIR"] = env_cfg
     show = make_show(taper, work)
     good_iso = os.path.join(work, "good.iso")
     bad_iso = os.path.join(work, "bad.iso")

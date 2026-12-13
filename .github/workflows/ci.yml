@@ -186,7 +186,7 @@ jobs:
           # mesa-vulkan-drivers: a software Vulkan driver, for the desktop
           # app's headless GUI tests (crates/taper-gui/src/gui_tests.rs).
           sudo apt-get install -y flac shntool wavpack ffmpeg mesa-vulkan-drivers
-          echo "TAPERTOOLS_REQUIRE_REFERENCE_TOOLS=1" >> "$GITHUB_ENV"
+          echo "TAPERBENCH_REQUIRE_REFERENCE_TOOLS=1" >> "$GITHUB_ENV"
       - name: Install reference tools (macOS)
         if: runner.os == 'macOS'
         continue-on-error: true
@@ -372,43 +372,43 @@ jobs:
           cargo build --release --locked --target x86_64-apple-darwin -p taper-gui
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: tapertools-aarch64-apple-darwin
-          path: target/aarch64-apple-darwin/release/tapertools
+          name: taperbench-aarch64-apple-darwin
+          path: target/aarch64-apple-darwin/release/taperbench
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: tapertools-x86_64-apple-darwin
-          path: target/x86_64-apple-darwin/release/tapertools
+          name: taperbench-x86_64-apple-darwin
+          path: target/x86_64-apple-darwin/release/taperbench
       - name: Universal app
         run: |
           mkdir -p universal && cd universal
-          lipo -create -output tapertools ../target/aarch64-apple-darwin/release/tapertools ../target/x86_64-apple-darwin/release/tapertools
-          chmod +x tapertools
-          lipo -info tapertools
-          lipo tapertools -verify_arch arm64 x86_64
+          lipo -create -output taperbench ../target/aarch64-apple-darwin/release/taperbench ../target/x86_64-apple-darwin/release/taperbench
+          chmod +x taperbench
+          lipo -info taperbench
+          lipo taperbench -verify_arch arm64 x86_64
           # A double-clickable app bundle, ad-hoc signed (not notarized).
 
-          mkdir -p TaperTools.app/Contents/MacOS TaperTools.app/Contents/Resources
-          cp tapertools TaperTools.app/Contents/MacOS/tapertools
+          mkdir -p TaperBench.app/Contents/MacOS TaperBench.app/Contents/Resources
+          cp taperbench TaperBench.app/Contents/MacOS/taperbench
           # The license and the notices the bundled libraries ask binaries to carry.
-          cp -R ../LICENSE ../THIRD_PARTY_NOTICES.md ../THIRD_PARTY_LICENSES.html ../licenses TaperTools.app/Contents/Resources/
-          # The About panel (TaperTools menu › About TaperTools) shows the
+          cp -R ../LICENSE ../THIRD_PARTY_NOTICES.md ../THIRD_PARTY_LICENSES.html ../licenses TaperBench.app/Contents/Resources/
+          # The About panel (TaperBench menu › About TaperBench) shows the
           # Cargo version, the commit as the build, the copyright and Credits.html.
-          cp ../ci/macos/Credits.html TaperTools.app/Contents/Resources/
+          cp ../ci/macos/Credits.html TaperBench.app/Contents/Resources/
           # The app icon (made by ci/icons/make_icons.py).
-          cp ../crates/taper-gui/assets/icon/TaperTools.icns TaperTools.app/Contents/Resources/
+          cp ../crates/taper-gui/assets/icon/TaperBench.icns TaperBench.app/Contents/Resources/
           VERSION=$(cargo metadata --no-deps --format-version 1 --manifest-path ../Cargo.toml | jq -r '.packages[] | select(.name == "taper-gui") | .version')
           test -n "$VERSION"
           BUILD=${GITHUB_SHA::7}
-          cat > TaperTools.app/Contents/Info.plist <<PLIST
+          cat > TaperBench.app/Contents/Info.plist <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0"><dict>
-            <key>CFBundleName</key><string>TaperTools</string>
-            <key>CFBundleDisplayName</key><string>TaperTools</string>
-            <key>CFBundleIdentifier</key><string>io.github.tapertools</string>
-            <key>CFBundleExecutable</key><string>tapertools</string>
+            <key>CFBundleName</key><string>TaperBench</string>
+            <key>CFBundleDisplayName</key><string>TaperBench</string>
+            <key>CFBundleIdentifier</key><string>io.github.taperbench</string>
+            <key>CFBundleExecutable</key><string>taperbench</string>
             <key>CFBundlePackageType</key><string>APPL</string>
-            <key>CFBundleIconFile</key><string>TaperTools</string>
+            <key>CFBundleIconFile</key><string>TaperBench</string>
             <key>CFBundleShortVersionString</key><string>${VERSION}</string>
             <key>CFBundleVersion</key><string>${BUILD}</string>
             <key>NSHumanReadableCopyright</key><string>Copyright © 2026 Michael B Lindsey</string>
@@ -416,15 +416,15 @@ jobs:
             <key>NSHighResolutionCapable</key><true/>
           </dict></plist>
           PLIST
-          sed -i '' 's/^          //' TaperTools.app/Contents/Info.plist
-          codesign --force --deep --sign - TaperTools.app
-          ditto -c -k --keepParent TaperTools.app TaperTools-macos-universal.zip
+          sed -i '' 's/^          //' TaperBench.app/Contents/Info.plist
+          codesign --force --deep --sign - TaperBench.app
+          ditto -c -k --keepParent TaperBench.app TaperBench-macos-universal.zip
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: tapertools-macos-universal
+          name: taperbench-macos-universal
           path: |
-            universal/tapertools
-            universal/TaperTools-macos-universal.zip
+            universal/taperbench
+            universal/TaperBench-macos-universal.zip
 
   # The desktop app for Linux and Windows. The Mac app is built by
   # macos-universal. Full runs only.
@@ -463,8 +463,8 @@ jobs:
         run: cargo build --release --locked --target ${{ matrix.target }} -p taper-gui
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: tapertools-${{ matrix.target }}
-          path: target/${{ matrix.target }}/release/tapertools${{ matrix.ext }}
+          name: taperbench-${{ matrix.target }}
+          path: target/${{ matrix.target }}/release/taperbench${{ matrix.ext }}
 
   release:
     name: Publish release
@@ -491,14 +491,14 @@ jobs:
           cp taper-aarch64-unknown-linux-musl/taper dist/taper-linux-arm64
           cp taper-macos-universal/taper dist/taper-macos-universal
           cp taper-x86_64-pc-windows-msvc/taper.exe dist/taper-windows-x86_64.exe
-          cp tapertools-x86_64-unknown-linux-gnu/tapertools dist/tapertools-linux-x86_64
+          cp taperbench-x86_64-unknown-linux-gnu/taperbench dist/taperbench-linux-x86_64
           # The Linux desktop app's launcher entry and icon (see the README).
-          cp src/crates/taper-gui/assets/tapertools.desktop dist/
-          cp src/crates/taper-gui/assets/icon/tapertools-256.png dist/tapertools.png
-          cp tapertools-macos-universal/tapertools dist/tapertools-macos-universal
-          cp tapertools-macos-universal/TaperTools-macos-universal.zip dist/
-          cp tapertools-x86_64-pc-windows-msvc/tapertools.exe dist/tapertools-windows-x86_64.exe
-          chmod +x dist/taper-linux-* dist/taper-macos-* dist/tapertools-linux-* dist/tapertools-macos-*
+          cp src/crates/taper-gui/assets/taperbench.desktop dist/
+          cp src/crates/taper-gui/assets/icon/taperbench-256.png dist/taperbench.png
+          cp taperbench-macos-universal/taperbench dist/taperbench-macos-universal
+          cp taperbench-macos-universal/TaperBench-macos-universal.zip dist/
+          cp taperbench-x86_64-pc-windows-msvc/taperbench.exe dist/taperbench-windows-x86_64.exe
+          chmod +x dist/taper-linux-* dist/taper-macos-* dist/taperbench-linux-* dist/taperbench-macos-*
       - uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           tag_name: ${{ inputs.tag || github.ref_name }}

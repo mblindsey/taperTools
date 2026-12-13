@@ -28,7 +28,7 @@ fn exif(le: bool, orientation: u16) -> Vec<u8> {
         out.extend(u32b(count));
         out.extend(value);
     };
-    let make = b"TaperTools test\0";
+    let make = b"TaperBench test\0";
     let mut d: Vec<u8> = if le { b"II".to_vec() } else { b"MM".to_vec() };
     d.extend(u16b(42));
     d.extend(u32b(8));
@@ -121,6 +121,7 @@ fn heic_becomes_an_upright_jpeg_without_its_location() {
     assert!(!red(img.get_pixel(3, 3)));
     // The EXIF stays (the camera), upright, without the position.
     let e = exif_of(&p.data).unwrap();
+    // (The test photo was made when the app was called TaperTools.)
     assert!(e.windows(15).any(|w| w == b"TaperTools test"));
     assert!(!photos::exif_has_location(&e));
     assert!(!holds_position(&p.data));
@@ -150,7 +151,7 @@ fn a_jpegs_location_comes_out_and_nothing_else_changes() {
         assert_eq!((p.width, p.height), (30, 40));
         assert_eq!(orientation_of(&p.data), image::metadata::Orientation::Rotate90);
         let e = exif_of(&p.data).unwrap();
-        assert!(e.windows(15).any(|w| w == b"TaperTools test"));
+        assert!(e.windows(15).any(|w| w == b"TaperBench test"));
         assert!(!photos::exif_has_location(&e));
 
         // Kept: byte for byte.
@@ -274,7 +275,7 @@ fn photos_are_named_after_the_show_and_the_cover_comes_first() {
     let old = decode(&std::fs::read(show.join(format!("{base}_photo02.jpg"))).unwrap());
     assert_eq!((old.width(), old.height()), (48, 64));
 
-    // A photo TaperTools can't read leaves the folder as it was.
+    // A photo TaperBench can't read leaves the folder as it was.
     let bad = src.join("bad.jpg");
     std::fs::write(&bad, b"nope").unwrap();
     assert!(photos::add(&show, base, &[a, bad], Some(0), Options::default(), |_, _| {}, || true).is_err());

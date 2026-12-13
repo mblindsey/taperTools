@@ -1,17 +1,17 @@
 //! Saved taper profiles: who recorded or transferred a show and with what
 //! gear, so info files fill themselves in. Stored as TOML in the user's
-//! config folder (`TaperTools/profiles.toml`; override the folder with the
-//! `TAPERTOOLS_CONFIG_DIR` environment variable).
+//! config folder (`TaperBench/profiles.toml`; override the folder with the
+//! `TAPERBENCH_CONFIG_DIR` environment variable).
 //!
 //! Profiles save what stays the same from show to show (who the taper is,
 //! the recording and transfer chain, API keys) so the info file and names fill
 //! themselves in. They live in `profiles.toml` in the user's config folder
-//! (`~/.config/TaperTools` on Linux, `~/Library/Application Support/TaperTools`
-//! on macOS, `%APPDATA%\TaperTools` on Windows), or in the folder named by
-//! `TAPERTOOLS_CONFIG_DIR`. Because the file can hold API keys it is created
+//! (`~/.config/TaperBench` on Linux, `~/Library/Application Support/TaperBench`
+//! on macOS, `%APPDATA%\TaperBench` on Windows), or in the folder named by
+//! `TAPERBENCH_CONFIG_DIR`. Because the file can hold API keys it is created
 //! readable by the user only.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -29,7 +29,7 @@ pub struct Profile {
     pub email: Option<String>,
     /// Recording chain: "Schoeps CMC6/MK4 (ORTF, FOB) > Sound Devices MixPre-6".
     pub source: Option<String>,
-    /// Transfer chain: "SD card > Audacity > TaperTools (FLAC 8)".
+    /// Transfer chain: "SD card > Audacity > TaperBench (FLAC 8)".
     pub lineage: Option<String>,
     /// Shown as "Transfer:" when different from the taper.
     pub transfer: Option<String>,
@@ -137,12 +137,52 @@ pub struct Store {
     pub upload_subjects: String,
 }
 
-/// The folder TaperTools keeps its settings in.
+/// The folder TaperBench keeps its settings in.
+///
+/// Up to 0.1.21 the app was called TaperTools and kept them in a folder of
+/// that name: the first time the new folder is wanted and doesn't exist
+/// yet, the old one is copied to it (and left in place, for an older
+/// version still installed).
 pub fn config_dir() -> Result<PathBuf> {
-    if let Some(d) = std::env::var_os("TAPERTOOLS_CONFIG_DIR") {
+    if let Some(d) = crate::util::env_var_os("CONFIG_DIR") {
         return Ok(PathBuf::from(d));
     }
-    dirs::config_dir().map(|d| d.join("TaperTools")).ok_or_else(|| Error::msg("could not find a config folder"))
+    let base = dirs::config_dir().ok_or_else(|| Error::msg("could not find a config folder"))?;
+    let dir = base.join("TaperBench");
+    static MIGRATED: std::sync::Once = std::sync::Once::new();
+    MIGRATED.call_once(|| migrate_config_dir(&base.join("TaperTools"), &dir));
+    Ok(dir)
+}
+
+/// Copies the settings folder `old` to `new` when only `old` exists. The
+/// copy is made beside `new` and renamed into place, so a copy stopped
+/// halfway is never taken for the settings. Best effort: on failure the
+/// app starts with default settings, as on a first run.
+fn migrate_config_dir(old: &Path, new: &Path) {
+    if new.exists() || !old.is_dir() {
+        return;
+    }
+    let Some(parent) = new.parent() else { return };
+    let tmp = parent.join(format!(".TaperBench-migrating-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    if copy_dir(old, &tmp).is_err() || std::fs::rename(&tmp, new).is_err() {
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+}
+
+fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let target = to.join(entry.file_name());
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            copy_dir(&entry.path(), &target)?;
+        } else if kind.is_file() {
+            std::fs::copy(entry.path(), &target)?;
+        }
+    }
+    Ok(())
 }
 
 /// Where `profiles.toml` lives.
@@ -251,6 +291,24 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn old_tapertools_settings_are_copied_once() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (old, new) = (tmp.path().join("TaperTools"), tmp.path().join("TaperBench"));
+        std::fs::create_dir_all(old.join("setlists")).unwrap();
+        std::fs::write(old.join("profiles.toml"), "x = 1\n").unwrap();
+        std::fs::write(old.join("setlists/a.json"), "{}").unwrap();
+        migrate_config_dir(&old, &new);
+        assert_eq!(std::fs::read_to_string(new.join("profiles.toml")).unwrap(), "x = 1\n");
+        assert!(new.join("setlists/a.json").is_file());
+        assert!(old.join("profiles.toml").is_file(), "the old folder stays");
+        // Once the new folder exists it's never overwritten.
+        std::fs::write(new.join("profiles.toml"), "x = 2\n").unwrap();
+        migrate_config_dir(&old, &new);
+        assert_eq!(std::fs::read_to_string(new.join("profiles.toml")).unwrap(), "x = 2\n");
+        assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 2, "no leftover temporary folder");
+    }
 
     #[test]
     fn toml_roundtrip_and_picking() {

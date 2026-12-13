@@ -1,5 +1,5 @@
 //! Burning on Linux through libburn (the libburnia project's CD writing
-//! library, as used by cdrskin and xorriso), built into TaperTools by the
+//! library, as used by cdrskin and xorriso), built into TaperBench by the
 //! `libburn-sys` crate. libburn talks to the drive over SCSI generic
 //! (`/dev/sr0`), so the user needs the same access as for ripping
 //! (the `cdrom` or `optical` group).

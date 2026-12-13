@@ -1,8 +1,8 @@
 //! The test plugin as a VST2 plugin: "Gain (VST2)", with one parameter
 //! (0 to 1 is a gain of 0 to 2, so 0.5 leaves the sound as it is) and a
 //! delay of [`LATENCY`] samples that, as many real VST2 plugins do, it only
-//! reports once it has processed some audio. Written for TaperTools' tests
-//! from TaperTools' own description of the VST2 interface
+//! reports once it has processed some audio. Written for TaperBench's tests
+//! from TaperBench's own description of the VST2 interface
 //! (`taper-core/src/plugins/vst2_abi.rs`, compiled in here as well).
 
 use std::collections::VecDeque;
@@ -74,11 +74,11 @@ unsafe extern "C" fn dispatch(e: *mut Effect, opcode: i32, index: i32, value: is
             1
         }
         op::VENDOR => {
-            put(ptr, "TaperTools tests");
+            put(ptr, "TaperBench tests");
             1
         }
         op::PRODUCT => {
-            put(ptr, "TaperTools test plugin");
+            put(ptr, "TaperBench test plugin");
             1
         }
         _ => 0,

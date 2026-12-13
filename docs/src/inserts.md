@@ -42,7 +42,7 @@ too: a two-disc DVD case holds a long show.
   sets and disc breaks (numbered from 1 on each disc, as a CD player
   shows them). Before that, it's the songs in Show info's setlist.
 - **An info file**: the info file of a show you finished earlier. Its
-  first lines are the band, date, venue and city (as TaperTools and most
+  first lines are the band, date, venue and city (as TaperBench and most
   tapers write them); its numbered track lines, with the disc and set
   headings among them, are the setlist; its `Source:`, `Lineage:` and
   `Taper:` lines go on the backs.

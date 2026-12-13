@@ -154,7 +154,7 @@ pub fn group_parts(files: &[PathBuf]) -> Layout {
 }
 
 /// [`group_parts`] with each file's sample format and size on disk from
-/// `details` (`None` when it isn't audio TaperTools reads), for callers that
+/// `details` (`None` when it isn't audio TaperBench reads), for callers that
 /// already know them and should not open the files again.
 pub fn group_parts_by(files: &[PathBuf], details: impl Fn(&Path) -> Option<(PcmFormat, u64)>) -> Layout {
     let mut out: Layout = Vec::new();

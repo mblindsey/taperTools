@@ -4,7 +4,7 @@
 //! component (from `/Library/Audio/Plug-Ins/Components`,
 //! `~/Library/Audio/Plug-Ins/Components`, the system's own, and the AUv3
 //! extensions apps carry), and a host finds them there by type, subtype and
-//! manufacturer, four letters each. TaperTools lists the effects
+//! manufacturer, four letters each. TaperBench lists the effects
 //! (`aufx`), saves that triple as the plugin's ID, and creates the plugin
 //! through the same list later, so a project file can only name a plugin
 //! macOS already has installed, never a file to run (see
@@ -323,7 +323,7 @@ struct Unit {
     /// Parameter ranges (id, min, max), read when loaded and when settings
     /// are restored.
     ranges: Mutex<Vec<(u32, f32, f32, bool)>>,
-    /// Last value of each writable parameter TaperTools knows of, so changes
+    /// Last value of each writable parameter TaperBench knows of, so changes
     /// made in the plugin's window can be told apart (and passed on).
     known: Mutex<Vec<(u32, f32)>>,
     /// Changes found in the window, waiting for `take_edits` (0..1).

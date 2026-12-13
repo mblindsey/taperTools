@@ -8,7 +8,7 @@
 //! encoder version, a fix to a filter), write the new checksums with
 //!
 //! ```sh
-//! TAPERTOOLS_BLESS=1 cargo test -p taper-cli --test golden
+//! TAPERBENCH_BLESS=1 cargo test -p taper-cli --test golden
 //! ```
 //!
 //! and say why in the PR. If only one platform fails, the outputs depend on
@@ -108,7 +108,7 @@ fn steps() -> Vec<(&'static str, Vec<&'static str>)> {
         ),
         ("split/split-02.wav", vec![]),
         // A full render: tracks, tags, checksums. The FLACs keep the BWF
-        // coding history, which names the TaperTools version, so a release's
+        // coding history, which names the TaperBench version, so a release's
         // version bump changes their checksums and re-blesses them.
         (
             "release/tb2024-05-04t01.flac",
@@ -160,7 +160,7 @@ fn fixtures(d: &Path) {
 /// A file's MD5, after two things that differ on purpose are evened out:
 ///
 /// - taper's version, which files name where the recorder's history is
-///   kept (a FLAC's BWF coding history says `T=TaperTools 0.1.8`), is
+///   kept (a FLAC's BWF coding history says `T=TaperBench 0.1.8`), is
 ///   replaced by `#`s of the same length, so a release doesn't change the
 ///   checksums. (A version of a different length, 0.1.9 to 0.1.10, still
 ///   does: bless the file then.)
@@ -168,7 +168,7 @@ fn fixtures(d: &Path) {
 ///   on Windows, as traders there expect), so they are compared with LF.
 fn digest(p: &Path) -> String {
     let mut b = fs::read(p).unwrap();
-    let version = format!("TaperTools {}", env!("CARGO_PKG_VERSION")).into_bytes();
+    let version = format!("TaperBench {}", env!("CARGO_PKG_VERSION")).into_bytes();
     let blank: Vec<u8> = version.iter().enumerate().map(|(i, &c)| if i < 11 { c } else { b'#' }).collect();
     let mut i = 0;
     while i + version.len() <= b.len() {
@@ -215,13 +215,13 @@ fn outputs_are_the_same_on_every_platform() {
     let text: String = got.iter().map(|(n, s)| format!("{s}  {n}\n")).collect();
 
     let golden = Path::new(env!("CARGO_MANIFEST_DIR")).join(GOLDEN);
-    if std::env::var_os("TAPERTOOLS_BLESS").is_some() {
+    if std::env::var_os("TAPERBENCH_BLESS").is_some() {
         fs::create_dir_all(golden.parent().unwrap()).unwrap();
         fs::write(&golden, &text).unwrap();
         return;
     }
     let want: BTreeMap<String, String> = fs::read_to_string(&golden)
-        .unwrap_or_else(|e| panic!("{GOLDEN}: {e} (make it with TAPERTOOLS_BLESS=1)"))
+        .unwrap_or_else(|e| panic!("{GOLDEN}: {e} (make it with TAPERBENCH_BLESS=1)"))
         .lines()
         .filter_map(|l| l.split_once("  "))
         .map(|(s, n)| (n.to_string(), s.to_string()))
@@ -240,7 +240,7 @@ fn outputs_are_the_same_on_every_platform() {
     assert!(
         problems.is_empty(),
         "{} output(s) differ from {GOLDEN} on {} {}:\n{}\n\nIf the change is intended, run \
-         TAPERTOOLS_BLESS=1 cargo test -p taper-cli --test golden and commit the file.",
+         TAPERBENCH_BLESS=1 cargo test -p taper-cli --test golden and commit the file.",
         problems.len(),
         std::env::consts::OS,
         std::env::consts::ARCH,

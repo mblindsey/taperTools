@@ -31,12 +31,12 @@ use super::{App, Tab};
 fn isolate_settings() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
-        let dir = std::env::temp_dir().join(format!("tapertools-gui-tests-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("taperbench-gui-tests-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         // SAFETY: set once, before any test thread reads the environment.
-        unsafe { std::env::set_var("TAPERTOOLS_CONFIG_DIR", &dir) };
-        unsafe { std::env::remove_var("TAPERTOOLS_TAB") };
-        unsafe { std::env::remove_var("TAPERTOOLS_DEMO_DRIVE") };
+        unsafe { std::env::set_var("TAPERBENCH_CONFIG_DIR", &dir) };
+        unsafe { std::env::remove_var("TAPERBENCH_TAB") };
+        unsafe { std::env::remove_var("TAPERBENCH_DEMO_DRIVE") };
     });
 }
 
@@ -492,14 +492,14 @@ fn fixed_build() -> crate::about::BuildInfo {
     }
 }
 
-/// Help › About TaperTools opens the About window, its notices open and
+/// Help › About TaperBench opens the About window, its notices open and
 /// close, and Escape closes it.
 #[test]
 fn about_window_opens_from_the_help_menu() {
     let mut h = app();
     h.state_mut().about.build = fixed_build();
     click(&mut h, "Help");
-    click(&mut h, "About TaperTools");
+    click(&mut h, "About TaperBench");
     assert!(h.state().about.open, "About didn't open");
     h.get_by_label("Version 0.1.9");
     h.get_by_label("Build 1e09173 · macOS, Apple Silicon");
@@ -535,7 +535,7 @@ fn docs_about_picture() {
     h.run();
     // The window's edges, from what's inside it.
     let left = h.get_by_label("Source code on GitHub").rect().left() - 14.0;
-    let top = h.get_by_label("About TaperTools").rect().top() - 14.0;
+    let top = h.get_by_label("About TaperBench").rect().top() - 14.0;
     let bottom = h.get_by_label("No warranty, and sharing responsibly").rect().bottom() + 192.0;
     let img = h.render().unwrap();
     let ppp = img.width() as f32 / 1360.0;
@@ -813,7 +813,7 @@ fn burn_a_cd_from_the_tools_tab() {
     // The demo burner, writing into the test's own folder.
     h.state_mut().burn.burners = Some(vec![taper_core::burn::BurnerInfo {
         path: format!("demo-burner:{}", disc.display()),
-        name: "TaperTools demo burner".into(),
+        name: "TaperBench demo burner".into(),
     }]);
     click(&mut h, "Tools");
     click(&mut h, "Burn a CD");
@@ -1134,7 +1134,7 @@ fn made_up_show(h: &mut Harness<'static, App>, dir: &Path) {
     show.venue = "Riverside Grange Hall".into();
     show.city = "Millbrook, VT".into();
     show.source = "Schoeps MK4 > Sound Devices MixPre-6 II".into();
-    show.lineage = "SD card > Audacity > TaperTools > FLAC".into();
+    show.lineage = "SD card > Audacity > TaperBench > FLAC".into();
     show.taper = "Sam Okafor".into();
     show.transfer = "Sam Okafor".into();
     show.mic_location = "FOB, DFC, 7 ft high".into();
@@ -1389,8 +1389,8 @@ fn docs_my_sources_picture() {
     let dir = tempfile::tempdir().unwrap();
     let mut h = app();
     // A folder like a taper's own, where the machine allows it.
-    let home = Path::new("/home/sam/Documents/TaperTools");
-    let folder = if std::fs::create_dir_all(home).is_ok() { home.to_path_buf() } else { dir.path().join("TaperTools") };
+    let home = Path::new("/home/sam/Documents/TaperBench");
+    let folder = if std::fs::create_dir_all(home).is_ok() { home.to_path_buf() } else { dir.path().join("TaperBench") };
     taper_core::setlists::user::set_folder(Some(&folder)).unwrap();
     made_up_sources();
     made_up_show(&mut h, dir.path());
@@ -1978,7 +1978,7 @@ fn docs_editor_pictures() {
     s.process.fade_out_on = true;
     h.run();
     park(&mut h);
-    picture(&mut h, "tapertools-editor.png", None);
+    picture(&mut h, "taperbench-editor.png", None);
     let s = h.state_mut();
     s.process.mixer_on = true;
     s.process.tracks[1].mute = true;
@@ -2349,11 +2349,11 @@ fn test_plugins() -> Vec<taper_core::plugins::PluginInfo> {
         .unwrap();
     assert!(st.success(), "test plugin build failed");
     let lib = if cfg!(windows) {
-        "tapertools_test_plugin.dll"
+        "taperbench_test_plugin.dll"
     } else if cfg!(target_os = "macos") {
-        "libtapertools_test_plugin.dylib"
+        "libtaperbench_test_plugin.dylib"
     } else {
-        "libtapertools_test_plugin.so"
+        "libtaperbench_test_plugin.so"
     };
     let bundle = target.join("debug/docs-bundle");
     std::fs::create_dir_all(&bundle).unwrap();
@@ -2419,7 +2419,7 @@ fn docs_rip_picture() {
     }
     click(&mut h, "Tools");
     click(&mut h, "Rip a CD");
-    let name = "TaperTools demo drive".to_string();
+    let name = "TaperBench demo drive".to_string();
     h.state_mut().cd.drives = Some(vec![taper_core::rip::DriveInfo { path: "demo:".into(), name: name.clone() }]);
     h.state_mut().cd.offset_for = name.clone();
     h.state_mut().cd.offset = 6;
@@ -2471,7 +2471,7 @@ fn upload_show(h: &mut Harness<'static, App>, dir: &Path, folder: &str) -> PathB
     show.venue = "Granary Hall".into();
     show.city = "Brattleboro, VT".into();
     show.source = "Schoeps MK4 > Sound Devices MixPre-6".into();
-    show.lineage = "MixPre-6 > WAV > TaperTools > FLAC".into();
+    show.lineage = "MixPre-6 > WAV > TaperBench > FLAC".into();
     show.taper = "Jo Rivers".into();
     show.setlist_text = "Set 1:\nCold Creek\nGranary Stomp".into();
     h.run();
@@ -2532,7 +2532,7 @@ fn uploads_follow_the_archives_and_the_bands_rules() {
     h.state_mut().show.lineage = "nugs.net stream > Audacity > FLAC".into();
     h.run();
     h.get_by_label_contains("mentions \"nugs\"");
-    h.state_mut().show.lineage = "MixPre-6 > WAV > TaperTools > FLAC".into();
+    h.state_mut().show.lineage = "MixPre-6 > WAV > TaperBench > FLAC".into();
     h.run();
 
     // Each statement must be ticked.
@@ -3118,7 +3118,7 @@ fn inserts_show(dir: &Path) -> (PathBuf, PathBuf) {
         &info,
         "The Hollow Pines\n2024-08-17\nThe Bottleneck\nLawrence, KS\n\n\
          Source: Schoeps CMC6/MK4 > Sound Devices MixPre-6 II\n\
-         Lineage: MixPre-6 II (24/48 WAV) > TaperTools > FLAC\nTaper: Sam Rivers\n\n\
+         Lineage: MixPre-6 II (24/48 WAV) > TaperBench > FLAC\nTaper: Sam Rivers\n\n\
          Disc 1 [52:44]\nSet 1:\n01. Intro [1:12]\n02. Ridgeline > [7:45]\n03. Carry the Lantern [6:02]\n\
          04. Night Ferry [9:31]\n05. Copper Sky > [11:20]\n06. Ridgeline (reprise) [4:44]\n07. Old Mill Road [8:12]\n\n\
          Disc 2 [57:41]\nSet 2:\n01. Northbound [10:11]\n02. The Long Way Around > [14:20]\n03. Drums > [6:30]\n\
@@ -3314,7 +3314,7 @@ fn settings_window_and_text_size_keys() {
 }
 
 /// "Use this project's settings" keeps the Render tab's choices for new
-/// projects, and a new App starts from them; TaperTools' own puts the
+/// projects, and a new App starts from them; TaperBench's own puts the
 /// defaults back.
 #[test]
 fn new_projects_start_from_the_saved_settings() {
@@ -3333,7 +3333,7 @@ fn new_projects_start_from_the_saved_settings() {
     assert_eq!(fresh.state().render.flac_level, 3);
     assert_eq!(fresh.state().arrange, taper_core::project::Arrange::Separate);
 
-    click(&mut h, "TaperTools' own");
+    click(&mut h, "TaperBench's own");
     assert!(h.state().settings.saved.new_project == crate::settings::NewProject::default());
 }
 
@@ -3502,7 +3502,7 @@ fn docs_tools_and_show_pictures() {
     unsafe { std::env::set_var(taper_core::burn::DEMO_ENV, &disc) };
     add_files(&mut h, &files);
     h.state_mut().burn.burners =
-        Some(vec![taper_core::burn::BurnerInfo { path: "demo-burner:".into(), name: "TaperTools demo burner".into() }]);
+        Some(vec![taper_core::burn::BurnerInfo { path: "demo-burner:".into(), name: "TaperBench demo burner".into() }]);
     click(&mut h, "Tools");
     click(&mut h, "Burn a CD");
     click(&mut h, "The Files tab's files");
@@ -3514,7 +3514,7 @@ fn docs_tools_and_show_pictures() {
 
     // Tools › Import from disc: a disc of two shows, each with its
     // checksum file, read. At a made-up mount point, as a disc would be.
-    let src = std::env::temp_dir().join("tapertools-docs").join("SHOWS_2001");
+    let src = std::env::temp_dir().join("taperbench-docs").join("SHOWS_2001");
     let _ = std::fs::remove_dir_all(&src);
     for show in ["gd1977-05-08.shnf", "gd1977-05-09.shnf"] {
         let d = src.join(show);
@@ -3797,7 +3797,7 @@ fn cedar_hollow(s: &mut App) {
     show.venue = "Grange Hall".into();
     show.city = "Millbrook, VT".into();
     show.source = "Schoeps MK4 > Sound Devices MixPre-6 II".into();
-    show.lineage = "SD card > TaperTools > FLAC".into();
+    show.lineage = "SD card > TaperBench > FLAC".into();
     show.taper = "Sam Okafor".into();
     show.setlist_text = "Set 1:\nLantern Road\nCopper Kettle\nNight Ferry\nEncore:\nLast Bus Home".into();
     show.notes = "Rain on the roof during Night Ferry.".into();
@@ -3805,14 +3805,14 @@ fn cedar_hollow(s: &mut App) {
 
 /// Saves the frames of the overview demo video (`docs/video/overview.toml`)
 /// from the real app and a generated, made-up show, into
-/// `$TAPERTOOLS_VIDEO_OUT`, with `shots.txt` saying where the pointer is in
+/// `$TAPERBENCH_VIDEO_OUT`, with `shots.txt` saying where the pointer is in
 /// each. `docs/video/make_video.py` runs this, then adds the narration.
-/// By hand: `TAPERTOOLS_VIDEO_OUT=/tmp/frames cargo test -p taper-gui
+/// By hand: `TAPERBENCH_VIDEO_OUT=/tmp/frames cargo test -p taper-gui
 /// video_overview_frames -- --ignored`.
 #[test]
 #[ignore]
 fn video_overview_frames() {
-    let out = PathBuf::from(std::env::var("TAPERTOOLS_VIDEO_OUT").expect("set TAPERTOOLS_VIDEO_OUT"));
+    let out = PathBuf::from(std::env::var("TAPERBENCH_VIDEO_OUT").expect("set TAPERBENCH_VIDEO_OUT"));
     std::fs::create_dir_all(&out).unwrap();
     let mut v = VideoShots { dir: out.clone(), list: String::new() };
     let dir = tempfile::tempdir().unwrap();

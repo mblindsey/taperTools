@@ -14,7 +14,7 @@
 //!   the waveform and the other panes stay usable in a small window.
 //! - Sizes, which panes are open and the window's size are kept in
 //!   `layout.toml` in the settings folder, and "Reset layout" puts them all
-//!   back as they were when TaperTools was installed.
+//!   back as they were when TaperBench was installed.
 //!
 //! Inside a view, a [`Divider`] (one line between two parts, such as the
 //! Editor's track headers and waveform, or its overview strip and lanes)
@@ -27,7 +27,7 @@
 //! and GNOME all describe the same way, and that the W3C ARIA "window
 //! splitter" pattern writes down: a thin line between two parts, a
 //! two-headed arrow cursor over it, drag to move it, a smallest and largest
-//! size, and the size remembered. TaperTools draws its own window with egui,
+//! size, and the size remembered. TaperBench draws its own window with egui,
 //! so it looks and works the same on all three. Anything new that splits
 //! a view in two uses a [`Pane`], [`Divider`] or [`Stack`] from here.
 //!

@@ -1,6 +1,6 @@
 //! Secure CD ripping, for archiving live recordings from CD-R and CD-RW.
 //!
-//! TaperTools rips CDs to archive live music that was stored or traded on
+//! TaperBench rips CDs to archive live music that was stored or traded on
 //! CD-R, as faithfully as the disc allows. It isn't for copying commercial
 //! discs, so it asks no online databases: the disc's own CD-Text names the
 //! tracks, and the checking is done by reading everything more than once.
@@ -221,9 +221,9 @@ fn system_drives() -> Vec<DriveInfo> {
 /// Set to a folder of CD-quality WAV files (one per track), this adds a
 /// "demo" drive that plays them as a disc: for trying the ripper, its
 /// documentation's screenshots, and tests, without a CD drive.
-pub const DEMO_ENV: &str = "TAPERTOOLS_DEMO_DRIVE";
+pub const DEMO_ENV: &str = "TAPERBENCH_DEMO_DRIVE";
 const DEMO_PATH: &str = "demo:";
-const DEMO_NAME: &str = "TaperTools demo drive";
+const DEMO_NAME: &str = "TaperBench demo drive";
 
 /// A made-up disc's CD-Text, codes, flags and pregaps: what the demo drive
 /// and the tests' simulated drive answer with.
@@ -1242,7 +1242,7 @@ pub fn rip(
     let folder = opts.dir.join(folder_name(info.as_ref(), toc));
     std::fs::create_dir_all(&folder).map_err(|e| Error::msg(format!("{}: {e}", folder.display())))?;
     // A new file of our own, never one (or a link) already in the folder.
-    let (tmp_path, mut tmp) = crate::util::create_exclusive(&folder, ".tapertools-rip-", ".raw")?;
+    let (tmp_path, mut tmp) = crate::util::create_exclusive(&folder, ".taperbench-rip-", ".raw")?;
     struct Remove<'a>(&'a Path);
     impl Drop for Remove<'_> {
         fn drop(&mut self) {
@@ -1506,11 +1506,11 @@ fn cue_time(sectors: u32) -> String {
     format!("{:02}:{:02}:{:02}", sectors / 4500, sectors / 75 % 60, sectors % 75)
 }
 
-/// A cue sheet's first lines: the disc's ID, TaperTools, and its names.
+/// A cue sheet's first lines: the disc's ID, TaperBench, and its names.
 fn cue_disc_head(toc: &Toc, info: Option<&DiscInfo>) -> String {
     let q = crate::cue::quote;
     let mut s =
-        format!("REM DISCID {:08X}\nREM COMMENT \"TaperTools {}\"\n", toc.freedb_id(), env!("CARGO_PKG_VERSION"));
+        format!("REM DISCID {:08X}\nREM COMMENT \"TaperBench {}\"\n", toc.freedb_id(), env!("CARGO_PKG_VERSION"));
     if let Some(d) = info {
         if !d.artist.is_empty() {
             s.push_str(&format!("PERFORMER {}\n", q(&d.artist)));
@@ -1645,7 +1645,7 @@ fn log_text(
     drive_lines: &DriveLines,
 ) -> String {
     let toc = &dtoc.toc;
-    let mut s = format!("TaperTools {} rip log\n\n", env!("CARGO_PKG_VERSION"));
+    let mut s = format!("TaperBench {} rip log\n\n", env!("CARGO_PKG_VERSION"));
     if let Ok(t) = started.duration_since(std::time::UNIX_EPOCH) {
         s.push_str(&format!("Started:            {} (seconds since 1970, UTC)\n", t.as_secs()));
     }
@@ -1862,7 +1862,7 @@ fn log_digest(body: &str) -> String {
 }
 
 /// Adds the checksum line to a log, so a changed log can be told from the
-/// one TaperTools wrote ([`check_log`]).
+/// one TaperBench wrote ([`check_log`]).
 pub fn sign_log(text: &str) -> String {
     format!("{text}\n{LOG_CHECKSUM}{}\n", log_digest(&format!("{text}\n")))
 }
@@ -1870,11 +1870,11 @@ pub fn sign_log(text: &str) -> String {
 /// What [`check_log`] found.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LogCheck {
-    /// The log is as TaperTools wrote it.
+    /// The log is as TaperBench wrote it.
     Unchanged,
     /// The log was changed after it was written.
     Changed,
-    /// The log has no checksum (made by an older TaperTools, or not ours).
+    /// The log has no checksum (made by an older TaperBench, or not ours).
     NoChecksum,
 }
 
@@ -2657,10 +2657,10 @@ mod tests {
 
     #[test]
     fn log_checksum_shows_edits() {
-        let log = sign_log("TaperTools rip log\n\nTrack  1\n  Copy CRC: 1234ABCD\n");
+        let log = sign_log("TaperBench rip log\n\nTrack  1\n  Copy CRC: 1234ABCD\n");
         assert_eq!(check_log(&log), LogCheck::Unchanged);
         assert_eq!(check_log(&log.replace('\n', "\r\n")), LogCheck::Unchanged);
         assert_eq!(check_log(&log.replace("1234ABCD", "1234ABCE")), LogCheck::Changed);
-        assert_eq!(check_log("TaperTools rip log\n"), LogCheck::NoChecksum);
+        assert_eq!(check_log("TaperBench rip log\n"), LogCheck::NoChecksum);
     }
 }

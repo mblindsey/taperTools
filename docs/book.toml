@@ -1,7 +1,7 @@
 [book]
-title = "TaperTools Guide"
-description = "How to use TaperTools, for people who record and trade live concerts."
-authors = ["TaperTools contributors"]
+title = "TaperBench Guide"
+description = "How to use TaperBench, for people who record and trade live concerts."
+authors = ["TaperBench contributors"]
 language = "en"
 src = "src"
 
