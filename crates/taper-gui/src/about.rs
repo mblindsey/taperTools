@@ -363,6 +363,22 @@ mod tests {
         }
     }
 
+    /// macOS reads an HTML file with no charset as Windows-1252, which turns
+    /// "·" into "Â·" and "›" into "â€º" in the About panel. Every HTML file
+    /// the app bundle carries must say it's UTF-8.
+    #[test]
+    fn bundled_html_declares_utf8() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        for f in ["ci/macos/Credits.html", "THIRD_PARTY_LICENSES.html", "ci/about.hbs"] {
+            let text = std::fs::read_to_string(root.join(f)).unwrap().to_ascii_lowercase();
+            let head = &text[..text.find("<body").unwrap_or(text.len())];
+            assert!(
+                head.contains("charset=utf-8") || head.contains("charset=\"utf-8\""),
+                "{f} doesn't declare charset=utf-8 before <body>"
+            );
+        }
+    }
+
     /// `ACKNOWLEDGEMENTS.md` is the one list. The README and the macOS About
     /// panel can't read it, so they carry copies: each must name everyone.
     #[test]
