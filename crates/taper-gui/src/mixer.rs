@@ -451,25 +451,48 @@ impl StripAction {
     }
 }
 
-/// The FX button with its chain switch beside it: the track's own chain,
-/// or its group's ("G1", lit in the group's colour).
-fn fx_buttons(ui: &mut egui::Ui, t: &mut Track, look: &mut TrackLook, act: &mut StripAction, w: f32) {
+/// What an FX button's tooltip adds under its help: how many plugins the
+/// chain has, and whose chain it is for a track in a group.
+pub fn fx_count_text(plugins: usize, group: Option<&str>) -> String {
+    let count = match plugins {
+        0 => "No plugins yet".to_string(),
+        1 => "1 plugin".to_string(),
+        n => format!("{n} plugins"),
+    };
+    match group {
+        Some(name) => format!("{count} in {name}'s shared chain."),
+        None => format!("{count} in this chain."),
+    }
+}
+
+/// The FX button with its chain switch beside it, `h` tall: the track's
+/// own chain, or its group's (lit in the group's colour). It always says
+/// "FX"; its tooltip says how many plugins the chain has, and a screen
+/// reader hears the group's name.
+fn fx_buttons(ui: &mut egui::Ui, t: &mut Track, look: &mut TrackLook, act: &mut StripAction, w: f32, h: f32) {
     let fx_open = look.fx_open;
-    let (plugins, bypass, label, color, help) = match &mut look.group {
-        Some((g, group)) => {
-            (group.plugins.len(), &mut group.fx_bypass, format!("G{}", *g + 1), group_color(*g), "mixer.fx_group")
-        }
-        None => {
-            let n = t.plugins.len();
-            (n, &mut t.fx_bypass, if n > 0 { format!("FX {n}") } else { "FX".into() }, desk().accent, "mixer.fx")
-        }
+    let (plugins, bypass, name, color, help, group) = match &mut look.group {
+        Some((g, group)) => (
+            group.plugins.len(),
+            &mut group.fx_bypass,
+            format!("FX, {}", group.name),
+            group_color(*g),
+            "mixer.fx_group",
+            Some(group.name.clone()),
+        ),
+        None => (t.plugins.len(), &mut t.fx_bypass, "FX".to_string(), desk().accent, "mixer.fx", None),
     };
     let lit = fx_open || (plugins > 0 && !*bypass);
-    if lit_button(ui, lit, &label, color, Vec2::new(w, TARGET)).help(help).clicked() {
+    if lit_button(ui, lit, "FX", color, Vec2::new(w, h))
+        .accessible_name(name)
+        .help(help)
+        .on_hover_text(fx_count_text(plugins, group.as_deref()))
+        .clicked()
+    {
         act.open_fx = true;
     }
     let mut on = !*bypass;
-    let r = power_toggle(ui, &mut on, Vec2::splat(TARGET)).help("mixer.fx_power");
+    let r = power_toggle(ui, &mut on, Vec2::splat(h)).help("mixer.fx_power");
     if r.changed() {
         *bypass = !on;
     }
@@ -527,10 +550,20 @@ pub fn lane_header(ui: &mut egui::Ui, rect: Rect, t: &mut Track, mut look: Track
     painter.line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, desk().gray(18)));
     act.pick = Some(pick);
     let inner = Rect::from_min_max(rect.min + Vec2::new(10.0, 2.0), rect.max - Vec2::new(6.0, 2.0));
-    if inner.height() < TARGET {
-        // Too short for a row of controls (a window too small for every
-        // lane's smallest height): the colour stripe alone, rather than
-        // controls cut in half.
+    // The row of controls is as tall as the lane allows, up to the full
+    // size: many tracks in a short window squeeze every lane below it, and
+    // the controls get smaller rather than disappear.
+    let row_h = inner.height().min(TARGET).floor();
+    if row_h < LANE_ROW_MIN {
+        // Too short even for small buttons: the track's number and name,
+        // so the lane still says whose it is (and a click still picks it).
+        painter.text(
+            Pos2::new(inner.left(), rect.center().y),
+            Align2::LEFT_CENTER,
+            format!("{}  {name}", t.channel_text()),
+            FontId::proportional(inner.height().clamp(8.0, 12.0)),
+            track_color(look.index),
+        );
         return act;
     }
     let mut child =
@@ -554,13 +587,13 @@ pub fn lane_header(ui: &mut egui::Ui, rect: Rect, t: &mut Track, mut look: Track
                 .selectable(false),
         );
         ui.add_sized(
-            [name_w.max(20.0), 18.0],
+            [name_w.max(20.0), row_h.min(18.0)],
             egui::Label::new(egui::RichText::new(&name).strong()).truncate().selectable(false),
         )
         .help("mixer.track_name");
-        msp_buttons(ui, t, &mut act, Vec2::splat(TARGET));
+        msp_buttons(ui, t, &mut act, Vec2::splat(row_h));
         if !tall {
-            fx_buttons(ui, t, &mut look, &mut act, 34.0);
+            fx_buttons(ui, t, &mut look, &mut act, 34.0, row_h);
         }
     });
     if tall {
@@ -588,11 +621,15 @@ pub fn lane_header(ui: &mut egui::Ui, rect: Rect, t: &mut Track, mut look: Track
                 .accessible_name("Gain")
                 .help("process.gain");
             act.take(&r);
-            fx_buttons(ui, t, &mut look, &mut act, 34.0);
+            fx_buttons(ui, t, &mut look, &mut act, 34.0, TARGET);
         });
     }
     act
 }
+
+/// The shortest a lane header's row of controls gets (when many tracks
+/// share a short window) before it shows only the track's name.
+pub const LANE_ROW_MIN: f32 = 14.0;
 
 /// Gap between the parts of a strip.
 const GAP: f32 = 3.0;
@@ -732,7 +769,7 @@ pub fn track_strip(
     );
     ui_top.horizontal(|ui| {
         ui.add_space(1.0);
-        fx_buttons(ui, t, &mut look, &mut act, inner.width() - TARGET - 2.0 * GAP);
+        fx_buttons(ui, t, &mut look, &mut act, inner.width() - TARGET - 2.0 * GAP, TARGET);
     });
     let fh = ui_top.available_height().max(crate::editor::meter::TrackMeter::MIN_H);
     ui_top.horizontal(|ui| {
@@ -808,8 +845,11 @@ pub fn master_strip(
         let r = lit_toggle(ui, m.mono, "Mono", INVERT_ON, Vec2::new(44.0, ROW_H)).help("process.mono");
         act.take(&r);
         let lit = m.fx_open || (m.fx_count > 0 && *m.fx_on);
-        let label = if m.fx_count > 0 { format!("FX {}", m.fx_count) } else { "FX".into() };
-        if lit_button(ui, lit, &label, desk().accent, Vec2::new(32.0, ROW_H)).help("mixer.master_fx").clicked() {
+        if lit_button(ui, lit, "FX", desk().accent, Vec2::new(32.0, ROW_H))
+            .help("mixer.master_fx")
+            .on_hover_text(fx_count_text(m.fx_count, None))
+            .clicked()
+        {
             act.open_fx = true;
         }
     });

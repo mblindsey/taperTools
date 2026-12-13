@@ -1,5 +1,20 @@
 # Changes
 
+## Unreleased
+
+### Fixes
+- Files already in the Files list aren't added again, even when reached
+  another way (a link, another spelling of the path), so re-adding files
+  still ticked in the file dialog no longer doubles them in the recording.
+  A different file with the same name as one in the list is still added,
+  with a warning in the status bar and the log.
+- Editor: with many tracks in a short window, the lane headers' controls
+  shrink to fit instead of disappearing.
+- Mixer: every FX button says **FX**, the master's and grouped tracks'
+  included; it no longer shows a plugin count ("FX 1") or a group number
+  ("G1"), which read like track numbers. Pointing at it says how many
+  plugins the chain has; a grouped track's is in its group's colour.
+
 ## 0.1.20
 
 TaperTools now shows its workflow as numbered steps, 1 Files to 5 Upload,
