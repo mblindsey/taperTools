@@ -13,6 +13,12 @@ your recorder. From here you open the recording in the
 - **Add folder…** adds every audio file inside a folder, including
   sub-folders.
 
+A file that's already in the list isn't added again, so adding a folder
+twice, or picking files that are still ticked in the file dialog, doesn't
+double them. A different file with the same name as one in the list, such
+as a copy in another folder, is added, and the status bar and the log warn
+you: remove it if it's a copy you didn't mean to add.
+
 TaperTools reads WAV, AIFF, Wave64 (.w64), CAF (PCM or Apple Lossless),
 AU (.au, .snd), FLAC, WavPack (.wv), Monkey's Audio (.ape), Shorten (.shn),
 TTA and Apple Lossless (ALAC, in .m4a). It also reads DSD (.dsf, .dff,

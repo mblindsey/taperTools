@@ -380,8 +380,8 @@ tip = "The level of the whole mix (the Level section's extra gain). Double-click
 doc = "editor.md#mixer-dock"
 
 [mixer.fx]
-tip = """Open this track's effect chain: add VST3, CLAP, VST2 or Audio Unit plugins, put them in order and switch each one on or off. The
-number says how many plugins it has."""
+tip = """Open this track's effect chain: add VST3, CLAP, VST2 or Audio Unit plugins, put them in order and switch each one on or off. It's lit
+while the chain has plugins and is on."""
 doc = "editor.md#fx-chains"
 
 [mixer.master_fx]
@@ -394,7 +394,7 @@ on/off switch."""
 doc = "editor.md#fx-chains"
 
 [mixer.fx_group]
-tip = """Open the effect chain this track shares with the other tracks of its FX group (G1, G2...): one set of plugins and
+tip = """Open the effect chain this track shares with the other tracks of its FX group (the button is in the group's colour): one set of plugins and
 settings for all of them, each track run through its own copy. The power button turns the group's chain on or off."""
 doc = "editor.md#fx-groups"
 
@@ -406,7 +406,7 @@ doc = "editor.md#picking-tracks"
 
 [tracks.group]
 tip = """Put the picked tracks in one FX group: they share one effect chain, so one EQ or compressor, set once, works
-on all of them. Their FX buttons then say G1 (or G2...) and open the group's chain."""
+on all of them. Their FX buttons then take the group's colour and open the group's chain."""
 doc = "editor.md#fx-groups"
 
 [tracks.ungroup]

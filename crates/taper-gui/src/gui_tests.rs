@@ -284,6 +284,70 @@ fn docs_high_contrast_picture() {
     picture(&mut h, "high-contrast.png", None);
 }
 
+/// Adding files that are already in the list leaves them out, even when
+/// they're reached another way; a different file with the same name as one
+/// in the list is added, with a warning.
+#[test]
+fn files_already_listed_are_not_added_twice_and_same_names_are_warned_about() {
+    let dir = tempfile::tempdir().unwrap();
+    let other = dir.path().join("copies");
+    std::fs::create_dir(&other).unwrap();
+    let files: Vec<PathBuf> =
+        ["MixPre-002_3_Ch1", "MixPre-002_4_Ch2"].iter().map(|n| dir.path().join(format!("{n}.wav"))).collect();
+    for (i, f) in files.iter().enumerate() {
+        cd_wav(f, 44100, 3 + i as u32);
+    }
+    let mut h = app();
+    add_files(&mut h, &files);
+    assert_eq!(h.state().files.len(), 2);
+
+    // The same two again (still ticked in the file dialog), one of them
+    // spelled another way, with a new file: only the new one is added.
+    let stereo = dir.path().join("MixPre-002.wav");
+    cd_wav(&stereo, 44100, 9);
+    let roundabout = other.join("..").join(files[1].file_name().unwrap());
+    add_files(&mut h, &[files[0].clone(), roundabout, stereo]);
+    assert_eq!(h.state().files.len(), 3);
+    assert!(h.state().status.contains("2 were already in the list"), "{}", h.state().status);
+    assert!(!h.state().log.iter().any(|l| l.starts_with("Warning")));
+
+    // A copy in another folder has the same name but is another file: it's
+    // added, and the status line and the log say so.
+    let copy = other.join(files[0].file_name().unwrap());
+    std::fs::copy(&files[0], &copy).unwrap();
+    add_files(&mut h, &[copy]);
+    assert_eq!(h.state().files.len(), 4);
+    assert!(h.state().status.starts_with("Same name as a file already in the list"), "{}", h.state().status);
+    assert!(h.state().status.ends_with("MixPre-002_3_Ch1.wav"), "{}", h.state().status);
+    assert!(h.state().log.iter().any(|l| l.starts_with("Warning: Same name")));
+}
+
+/// Many tracks in a short window squeeze every lane below a full row of
+/// controls: each lane header keeps its controls, smaller, rather than
+/// going blank.
+#[test]
+fn squeezed_lanes_keep_their_controls() {
+    let dir = tempfile::tempdir().unwrap();
+    let files: Vec<PathBuf> = (1..=6).map(|n| dir.path().join(format!("Ch{n}.wav"))).collect();
+    for f in &files {
+        songs_wav(f, 1, &[20, 20]);
+    }
+    let mut h = app();
+    h.set_size(egui::vec2(1360.0, 760.0));
+    open_in_editor(&mut h, &files[0]);
+    h.state_mut().editor.set_recording(crate::editor::Recording {
+        layout: files.iter().map(|f| vec![f.clone()]).collect(),
+        channels: None,
+    });
+    run_until(&mut h, "the tracks", |a| a.process.tracks.len() == 6);
+    // Every lane is shorter than a full row of controls (28 px) here.
+    let lanes: Vec<f32> = h.get_all_by_label("Mute").map(|m| m.rect().height()).collect();
+    assert_eq!(lanes.len(), 12, "a Mute in each lane header and each mixer strip");
+    assert!(lanes.iter().any(|&hgt| hgt < crate::typography::TARGET), "{lanes:?}");
+    assert!(lanes.iter().all(|&hgt| hgt >= crate::mixer::LANE_ROW_MIN), "{lanes:?}");
+    assert_eq!(h.get_all_by_label("FX").count(), 13, "a track FX in each header and strip, and the master's");
+}
+
 /// A matrix show's tracks set up from their right-click menu, as a taper
 /// would: a stereo file split into L and R and joined again, tracks picked
 /// with Ctrl/Cmd-click and grouped to share one FX chain, and made mono.
@@ -328,8 +392,10 @@ fn tracks_are_split_joined_grouped_and_made_mono_from_their_menu() {
     let p = &h.state().process;
     assert_eq!(p.groups.len(), 1);
     assert_eq!((p.tracks[1].group, p.tracks[2].group, p.tracks[0].group), (Some(0), Some(0), None));
-    // Either one's G1 button opens the group's chain.
-    h.get_all_by_label("G1").next().unwrap().click();
+    // Either one's FX button opens the group's chain: it still says FX,
+    // in the group's colour, and a screen reader hears the group's name.
+    assert_eq!(h.get_all_by_label("FX, Group 1").count(), 4, "two lane headers and two mixer strips");
+    h.get_all_by_label("FX, Group 1").next().unwrap().click();
     h.run();
     assert_eq!(h.state().process.fx_open, Some(crate::processing::FxTarget::Group(0)));
     h.state_mut().process.fx_open = None;

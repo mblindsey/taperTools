@@ -175,10 +175,11 @@ Each track starts with its number, colour and name, then:
   **balance**: turned toward one side, it turns the other side down, and in
   the centre each side stays where it was recorded.
 - The **dB** box is the track's level. Drag it or type a value.
-- **FX** opens the track's [effect chain](#fx-chains); the number on it says
-  how many plugins it has. On a track in an [FX group](#fx-groups) it says
-  **G1** (**G2**...) instead, in the group's colour, and opens the group's
-  chain. The power button beside it turns the whole chain on or off.
+- **FX** opens the track's [effect chain](#fx-chains). It's lit while the
+  chain has plugins and is on, and pointing at it says how many plugins
+  there are. On a track in an [FX group](#fx-groups) it's in the group's
+  colour and opens the group's chain. The power button beside it turns the
+  whole chain on or off.
 
 ### Tracks for each source {#track-setup}
 
@@ -221,14 +222,14 @@ one EQ for both cardioids, say, one compressor for both omnis and one
 limiter for the soundboard pair, each set once instead of once per track.
 Pick the tracks, right-click and choose **Group: share one FX chain**.
 
-- Their **FX** buttons say **G1** (the next group **G2**, and so on) in the
-  group's colour, and a band in that colour runs down their headers and
-  across the tops of their strips.
-- **G1** on any of them opens the group's chain. Its window lists the
+- Their **FX** buttons turn the group's colour (each group has its own),
+  and a band in that colour runs down their headers and across the tops of
+  their strips.
+- **FX** on any of them opens the group's chain. Its window lists the
   tracks that share it, and **Group name** names it.
 - Each track runs its own copy of the plugins on its own sound, with the
   group's settings: change a setting once and every track in the group
-  follows. The power button beside **G1** turns the group's chain on or off
+  follows. The power button beside **FX** turns the group's chain on or off
   for all of them.
 - A new group starts with the plugins of the first picked track that has
   any. Other tracks' own plugins are set aside, not lost: they come back
@@ -293,8 +294,9 @@ the pointer turns into a two-headed arrow when you're over it:
   whole area taller by making the [mixer dock](#mixer-dock) shorter, or by
   closing it. A lane can't get shorter than one row of buttons while
   there's room for that; when it's too short for two rows, its controls
-  fold onto one, and in a window too small even for that, the lane shows
-  just its colour stripe rather than buttons cut in half.
+  fold onto one. With many tracks in a short window, the buttons on that
+  row get smaller to fit, and only in a lane too thin even for those does
+  the header show just the track's number and name.
 
 Double-click a line to put it back: the controls and the overview to their
 starting size, the lanes to equal heights. **Reset layout** (right-click

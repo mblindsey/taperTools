@@ -733,14 +733,22 @@ impl App {
         self.apply_profile_layout();
     }
 
+    /// Add files (and the audio files in folders) to the Files list. A
+    /// file already in it is left out, even when it's reached another way
+    /// (another spelling, a link); a different file with the same name as
+    /// one in the list, such as a copy in another folder, is added, with a
+    /// warning in the status line and the log.
     fn add_paths(&mut self, paths: Vec<PathBuf>) {
         let mut exts: Vec<&str> = AUDIO_EXTENSIONS.to_vec();
         exts.extend(["mp3", "m4a", "ogg", "opus"]);
         match expand_inputs(&paths, &exts, false) {
             Ok(found) => {
-                let mut new = Vec::new();
+                let mut new: Vec<PathBuf> = Vec::new();
+                let mut already = 0;
                 for p in found {
-                    if self.files.iter().any(|f| f.path == p) || new.contains(&p) {
+                    let listed = |q: &Path| q == p || taper_core::util::same_file(q, &p);
+                    if self.files.iter().any(|f| listed(&f.path)) || new.iter().any(|q| listed(q)) {
+                        already += 1;
                         continue;
                     }
                     if self.info.folder.is_none() {
@@ -748,10 +756,27 @@ impl App {
                     }
                     new.push(p);
                 }
+                let listed: Vec<PathBuf> = self.files.iter().map(|f| f.path.clone()).collect();
+                let twins = same_names(&listed, &new);
                 // Lengths and formats are read in the background.
                 self.files.extend(new.iter().cloned().map(FileRow::new));
                 self.meta.request(new);
                 self.status = format!("{} files", self.files.len());
+                if already > 0 {
+                    self.status += &format!(
+                        "; {already} {} already in the list, so not added again",
+                        if already == 1 { "was" } else { "were" }
+                    );
+                }
+                if !twins.is_empty() {
+                    let warning = format!(
+                        "Same name as a file already in the list, but a different file (added anyway; \
+                         remove it if it's a copy): {}",
+                        twins.join(", ")
+                    );
+                    self.log.push(format!("Warning: {warning}"));
+                    self.status = warning;
+                }
             }
             Err(e) => self.status = e.to_string(),
         }
@@ -2321,6 +2346,22 @@ fn empty_tags() -> TagState {
         cover: None,
         clear: false,
     }
+}
+
+/// The names of the `new` files that a file in `listed` already has
+/// (letter case aside, as macOS and Windows compare names), in order.
+fn same_names(listed: &[PathBuf], new: &[PathBuf]) -> Vec<String> {
+    let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().to_lowercase());
+    let mut out: Vec<String> = Vec::new();
+    for (k, p) in new.iter().enumerate() {
+        let n = name(p);
+        let twin = listed.iter().chain(&new[..k]).any(|q| n.is_some() && name(q) == n);
+        let shown = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        if twin && !out.contains(&shown) {
+            out.push(shown);
+        }
+    }
+    out
 }
 
 fn by_folder(files: &[PathBuf]) -> Vec<(PathBuf, Vec<PathBuf>)> {
