@@ -167,7 +167,9 @@ impl Default for AboutState {
 /// true when anything that goes online, or stores keys, changes.
 pub const PRIVACY: &str = "TaperBench collects nothing about you. It has no account, no \
 analytics, no ads and no tracking, and it doesn't check for updates on its own.\n\n\
-It goes online only when you ask it to: to look up a setlist (setlist.fm, phish.net and \
+It goes online only when you ask it to: to check for a newer TaperBench on GitHub, if you \
+turn on Check for updates automatically in Settings (once a day at most) or press Check now; \
+to look up a setlist (setlist.fm, phish.net and \
 other fan sites), to look up a band's abbreviation (the etree wiki and archive.org), to \
 find a band on archive.org or upload a show there, or to open a link like the ones above \
 in your web browser. Each request carries only what that lookup or \

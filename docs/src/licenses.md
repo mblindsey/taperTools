@@ -89,6 +89,11 @@ ads and no tracking, and it doesn't check for updates on its own.
 
 It goes online only when you ask it to:
 
+- to check for a newer TaperBench, once a day at most, if you turn on
+  **Check for updates automatically** in [Settings](settings.md#updates),
+  or when you press **Check now** there: it asks GitHub for its list of
+  TaperBench releases;
+
 - to look up a setlist ([Show info](show-info.md)), from setlist.fm,
   phish.net, another fan site, a Songfish site you added, or archive.org's
   Live Music Archive;

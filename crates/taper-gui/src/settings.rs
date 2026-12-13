@@ -33,13 +33,29 @@ pub struct Saved {
     /// Ask before rendering when the pre-render check found something
     /// (see `precheck.rs`); the findings go to the log either way.
     pub render_popup: bool,
+    /// Ask GitHub for a newer TaperBench when it opens, at most once a day
+    /// (see `updates.rs`). Off until you turn it on: TaperBench goes online
+    /// only when you ask it to.
+    pub check_updates: bool,
+    /// When the last automatic check was, in seconds since 1970.
+    pub last_update_check: u64,
+    /// A version whose notice you chose to skip ("0.1.22"); empty for none.
+    pub skip_version: String,
     /// What a new project starts with.
     pub new_project: NewProject,
 }
 
 impl Default for Saved {
     fn default() -> Self {
-        Saved { text_scale: 1.0, reduce_motion: false, render_popup: true, new_project: NewProject::default() }
+        Saved {
+            text_scale: 1.0,
+            reduce_motion: false,
+            render_popup: true,
+            check_updates: false,
+            last_update_check: 0,
+            skip_version: String::new(),
+            new_project: NewProject::default(),
+        }
     }
 }
 
@@ -146,11 +162,13 @@ impl Settings {
     }
 
     /// The Settings window. `current` is the open project's Render settings
-    /// and Recording choice, for "Use this project's settings".
+    /// and Recording choice, for "Use this project's settings"; `updates`
+    /// is for Check now and what the last check found.
     pub fn window(
         &mut self,
         ctx: &egui::Context,
         appearance: &mut crate::theme::Appearance,
+        updates: &mut crate::updates::Updates,
         current: impl FnOnce() -> NewProject,
     ) {
         if !self.open {
@@ -234,6 +252,25 @@ impl Settings {
                                 .help("settings.render_popup")
                                 .changed();
                             ui.end_row();
+                            ui.label("");
+                            let turned = ui
+                                .checkbox(&mut self.saved.check_updates, "Check for updates automatically")
+                                .help("settings.check_updates")
+                                .changed();
+                            ui.end_row();
+                            ui.label("");
+                            ui.horizontal_wrapped(|ui| {
+                                let r = ui
+                                    .add_enabled(!updates.checking(), egui::Button::new("Check now"))
+                                    .help("settings.check_now");
+                                // Turning it on checks at once, as Check now does.
+                                if r.clicked() || (turned && self.saved.check_updates) {
+                                    updates.start(ui.ctx(), true);
+                                }
+                                ui.weak(updates.status());
+                            });
+                            ui.end_row();
+                            changed |= turned;
                         });
                         ui.weak(
                             "Cmd + and Cmd − change the text size anywhere, and Cmd 0 sets it back (Ctrl off a Mac).",
