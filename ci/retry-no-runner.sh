@@ -30,7 +30,7 @@
 # requests and contents and write actions.
 #
 # To try it on a past run from your own computer (it only reads):
-#   GH_REPO=mblindsey/tapertools RUN_ID=<id> DRY_RUN=1 ci/retry-no-runner.sh
+#   GH_REPO=mblindsey/taperbench RUN_ID=<id> DRY_RUN=1 ci/retry-no-runner.sh
 
 set -euo pipefail
 

@@ -30,14 +30,14 @@ TaperBench thanks these people for being part of the project:
 {{#include ../../ACKNOWLEDGEMENTS.md:list}}
 
 The list lives in
-[ACKNOWLEDGEMENTS.md](https://github.com/mblindsey/tapertools/blob/main/ACKNOWLEDGEMENTS.md),
+[ACKNOWLEDGEMENTS.md](https://github.com/mblindsey/taperbench/blob/main/ACKNOWLEDGEMENTS.md),
 which also says how to add someone.
 
 ## License {#license}
 
 TaperBench is free software: you can use, share and change it under the
-[GNU General Public License, version 3 or later](https://github.com/mblindsey/tapertools/blob/main/LICENSE).
-Its source code is at <https://github.com/mblindsey/tapertools>.
+[GNU General Public License, version 3 or later](https://github.com/mblindsey/taperbench/blob/main/LICENSE).
+Its source code is at <https://github.com/mblindsey/taperbench>.
 Copyright © 2026 Michael B Lindsey.
 
 **TEAM KANSASOURI - ARCHIVING SINCE 1997**
@@ -65,7 +65,7 @@ this:
 - **The app's look:** egui, with the Hack, Ubuntu Light and Noto Emoji fonts.
 
 The full list, with every license text, is in
-[THIRD_PARTY_NOTICES.md](https://github.com/mblindsey/tapertools/blob/main/THIRD_PARTY_NOTICES.md)
+[THIRD_PARTY_NOTICES.md](https://github.com/mblindsey/taperbench/blob/main/THIRD_PARTY_NOTICES.md)
 and comes with each release. On the command line, `taper licenses` prints it.
 
 ### Acknowledgments {#acknowledgments}

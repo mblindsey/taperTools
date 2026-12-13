@@ -260,5 +260,5 @@ The **Help** menu also has **Keyboard shortcuts**, **Report a problem** and
 [privacy note](licenses.md#privacy).
 
 Found something confusing or wrong? Please
-[open an issue](https://github.com/mblindsey/tapertools/issues), and paste
+[open an issue](https://github.com/mblindsey/taperbench/issues), and paste
 in the version info from **Help › About TaperBench › Copy version info**.

@@ -1509,7 +1509,7 @@ fn run(cmd: Cmd) -> Result<bool> {
             print!("{}", include_str!("../../../THIRD_PARTY_NOTICES.md"));
             println!(
                 "\nThe full license texts are in LICENSE, THIRD_PARTY_LICENSES.html and the licenses folder\n\
-                 of the source code and of each release: https://github.com/mblindsey/tapertools"
+                 of the source code and of each release: https://github.com/mblindsey/taperbench"
             );
             Ok(true)
         }

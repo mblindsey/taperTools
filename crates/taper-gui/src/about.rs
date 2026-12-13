@@ -314,8 +314,8 @@ mod tests {
         let b = release();
         assert_eq!(b.build_line(), "Build 1e09173 · macOS, Apple Silicon");
         assert_eq!(b.summary(), "TaperBench 0.1.9 (Build 1e09173 · macOS, Apple Silicon)");
-        assert_eq!(b.source_url("LICENSE"), "https://github.com/mblindsey/tapertools/blob/v0.1.9/LICENSE");
-        assert_eq!(b.release_notes_url(), "https://github.com/mblindsey/tapertools/releases/tag/v0.1.9");
+        assert_eq!(b.source_url("LICENSE"), "https://github.com/mblindsey/taperbench/blob/v0.1.9/LICENSE");
+        assert_eq!(b.release_notes_url(), "https://github.com/mblindsey/taperbench/releases/tag/v0.1.9");
     }
 
     #[test]
@@ -324,7 +324,7 @@ mod tests {
         assert_eq!(b.build_line(), "Build 1e09173 · Windows, x86-64");
         assert_eq!(
             b.release_notes_url(),
-            "https://github.com/mblindsey/tapertools/blob/1e091731234567890abcdef1234567890abcdef0/CHANGELOG.md"
+            "https://github.com/mblindsey/taperbench/blob/1e091731234567890abcdef1234567890abcdef0/CHANGELOG.md"
         );
     }
 
@@ -332,7 +332,7 @@ mod tests {
     fn local_build_links_main() {
         let b = BuildInfo { commit: None, git_ref: None, os: "linux", arch: "aarch64", debug: true, ..release() };
         assert_eq!(b.build_line(), "Built from source · Linux, ARM64 · debug build");
-        assert_eq!(b.source_url("LICENSE"), "https://github.com/mblindsey/tapertools/blob/main/LICENSE");
+        assert_eq!(b.source_url("LICENSE"), "https://github.com/mblindsey/taperbench/blob/main/LICENSE");
     }
 
     #[test]
