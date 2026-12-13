@@ -72,7 +72,15 @@ pub(crate) struct ShowState {
     pub transfer: String,
     /// Info file notes (one per line); also the tags' comment.
     pub notes: String,
+    /// The cover: the show photo that is the tracks' album art (see
+    /// [`crate::show_photos`]).
     pub cover: Option<PathBuf>,
+    /// The show's other photos.
+    pub photos: Vec<PathBuf>,
+    /// Previews of the photos that egui can't load itself (HEIC).
+    pub thumbs: crate::show_photos::Thumbs,
+    /// Photos dropped or picked that couldn't be used, and why.
+    pub photo_problem: String,
     /// A setlist page to read instead of looking the show up.
     pub setlist_url: String,
     /// The songs, one per line (" >" at the end for a segue). Filled from
@@ -624,9 +632,9 @@ impl App {
                 let t = taper_core::naming::TrackParts { track: 1, ..Default::default() };
                 (n.folder(&parts), n.track(&parts, &t))
             };
+            let photo_base = self.photo_base();
             let naming = &mut self.render.naming;
             let s = &mut self.show;
-            let mut art_problem = None;
             let mut remember_site = None;
             let hint = |v: &Option<String>| v.clone().unwrap_or_default();
             egui::Grid::new("show-grid").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
@@ -809,14 +817,21 @@ impl App {
                     }
                 });
                 ui.end_row();
-                ui.label("Album art").help("show.cover");
-                if let Some(e) = art::spot(ui, &mut s.cover, "show.cover") {
-                    art_problem = Some(e);
-                }
-                ui.end_row();
             });
-            if let Some(e) = art_problem {
-                s.setlist_note = format!("Not used as album art: {e}");
+
+            ui.separator();
+            help::section(ui, "Photos", "show.photos");
+            let problems = crate::show_photos::strip(ui, &mut s.cover, &mut s.photos, &s.thumbs, &photo_base);
+            if !problems.is_empty() {
+                s.photo_problem = format!("Not added: {}", problems.join("; "));
+            }
+            if !s.photo_problem.is_empty() {
+                ui.horizontal(|ui| {
+                    ui.colored_label(ui.visuals().error_fg_color, &s.photo_problem);
+                    if crate::icons::remove(ui, "Dismiss").clicked() {
+                        s.photo_problem.clear();
+                    }
+                });
             }
 
             if let Some(m) = &s.recorder {

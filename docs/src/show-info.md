@@ -135,23 +135,43 @@ is added when the Name extra is empty. For example:
 The line beside the boxes shows the folder and first track name they
 make.
 
-## Album art {#album-art}
+## Photos {#photos}
 
-A picture (JPEG, PNG or GIF) for every track's tags, such as a ticket stub
-or poster. Players show it as the cover. **Drop it onto the Album art
-square** or click the square to choose a file (any `.jpg`, `.jpeg`,
-`.png` or `.gif`, in capitals or not); a preview shows what you
-picked, and the **✕** takes it off (the file stays on your disk). A picture dropped anywhere on the
-window, except on the Tools tab, lands here.
+Photos from the show (the stage, the band, the ticket, the rig, a poster),
+straight from your phone: JPEG and the HEIC photos iPhones (and many
+Android phones) take, PNG and GIF too. **Drop them onto the Photos square**
+or click it to choose them. You can also drop them anywhere on the window
+with the recording's files, on the Files tab say: on every tab except
+Upload and Tools, dropped photos join this list. Each shows as a
+thumbnail; the **✕** under one takes it off (the file stays on your disk).
 
-Nothing is written yet: [Render](render.md#tags) embeds the picture in each
-track when **Write tags from Show info** is ticked. FLAC, MP3, Ogg, Opus,
-WavPack, APE, WAV and AIFF tracks all get it; see
-[which files can hold album art](tags.md#album-art-formats) for where it's
-stored in each and which players show it. Keep it under about 500 KB,
-because every track carries its own copy.
+Nothing is written yet, and your original photos are never changed.
+[Render](render.md#photos) writes them into the show folder, named like the
+info file: `wgb2026-12-09_cover.jpg` for the cover, then
+`wgb2026-12-09_photo01.jpg`, `wgb2026-12-09_photo02.jpg` and on, in the
+order shown, made ready to share (HEIC becomes JPEG, large photos are
+shrunk, and where they were taken is removed).
 
-![Album art on Show info: a picture picked for the show, shown with its file name and size](images/show-info-album-art.png)
+![Photos on Show info: the cover, marked, and two more photos from the show](images/show-info-album-art.png)
+
+### The cover (album art) {#album-art}
+
+The first photo you add is the **Cover**; **Make cover** under another
+photo picks that one instead. The cover is used three ways:
+
+- **Album art:** [Render](render.md#tags) embeds it in each track when
+  **Write tags from Show info** is ticked. FLAC, MP3, Ogg, Opus, WavPack,
+  APE, WAV and AIFF tracks all get it; see
+  [which files can hold album art](tags.md#album-art-formats) for where it's
+  stored in each and which players show it. Every track carries its own
+  copy, so a cover larger than 1000 pixels is shrunk to that for the tags
+  (a phone photo comes out about 300 KB), and where it was taken is left
+  out.
+- **The picture next to archive.org's player:** written as
+  `…_cover.jpg`, which comes before the `…_photo01.jpg` ones, and archive.org
+  shows the first picture by file name (see
+  [The picture next to the player](upload.md#player-picture)).
+- **The case inserts' front picture** ([Print case inserts](inserts.md#pictures)).
 
 ## From the recorder {#recorder}
 

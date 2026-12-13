@@ -50,6 +50,7 @@ mod setlist_sources;
 mod settings;
 mod shntool;
 mod show;
+mod show_photos;
 mod theme;
 mod tracks;
 mod typography;
@@ -784,19 +785,34 @@ impl App {
     /// A picture dropped on the window becomes the album art of the spot on
     /// the tab showing: Edit tags on the Tools tab, Show info's (which
     /// Render uses) everywhere else.
+    /// A picture dropped on the Tools tab: Edit tags' album art.
     fn drop_cover(&mut self, p: &Path, ctx: &egui::Context) {
-        let (cover, place) = if self.tab == Tab::Tools {
-            (&mut self.tags.cover, "Edit tags")
-        } else {
-            (&mut self.show.cover, "Show info")
-        };
         match art::check(p) {
             Ok(p) => {
-                self.status = format!("Album art for {place}: {}", p.display());
-                art::set(ctx, cover, Some(p));
+                self.status = format!("Album art for Edit tags: {}", p.display());
+                art::set(ctx, &mut self.tags.cover, Some(p));
             }
             Err(e) => self.status = format!("Not used as album art: {e}"),
         }
+    }
+
+    /// Photos dropped on the window: added to Show info's photos.
+    pub(crate) fn add_show_photos(&mut self, paths: Vec<PathBuf>) {
+        let n = paths.len();
+        let s = &mut self.show;
+        let problems = show_photos::add(&mut s.cover, &mut s.photos, paths);
+        let added = n - problems.len();
+        if problems.is_empty() {
+            s.photo_problem.clear();
+        } else {
+            s.photo_problem = format!("Not added: {}", problems.join("; "));
+        }
+        self.status = match (added, problems.len()) {
+            (0, _) => s.photo_problem.clone(),
+            (1, 0) => "Added 1 photo to Show info › Photos".into(),
+            (a, 0) => format!("Added {a} photos to Show info › Photos"),
+            (a, _) => format!("Added {a} photo(s) to Show info › Photos. {}", s.photo_problem),
+        };
     }
 
     /// Selected files, or all of them when none are selected.
@@ -1005,9 +1021,21 @@ impl eframe::App for App {
             self.open_section = Some("tools.verify");
             self.start_verify(&ctx, "Verify checksums", sums);
         }
-        let (pictures, dropped): (Vec<PathBuf>, Vec<PathBuf>) = dropped.into_iter().partition(|p| art::is_image(p));
-        if let Some(p) = pictures.first() {
-            self.drop_cover(p, &ctx);
+        // On Tools, a dropped picture is Edit tags' album art; elsewhere,
+        // dropped photos join Show info's (the first is the cover).
+        let (pictures, dropped): (Vec<PathBuf>, Vec<PathBuf>) = dropped.into_iter().partition(|p| {
+            if self.tab == Tab::Tools {
+                art::is_image(p)
+            } else {
+                show_photos::is_photo(p)
+            }
+        });
+        if self.tab == Tab::Tools {
+            if let Some(p) = pictures.first() {
+                self.drop_cover(p, &ctx);
+            }
+        } else if !pictures.is_empty() {
+            self.add_show_photos(pictures);
         }
         if !dropped.is_empty() {
             self.add_paths(dropped);

@@ -2,7 +2,35 @@
 
 ## Unreleased
 
+### Show photos come in on Show info and go out with Render
+- Show info's **Album art** square is now **Photos**: the show's photos
+  (stage, band, ticket, rig), straight from a phone (JPEG and HEIC, PNG
+  and GIF too), with one marked **Cover**. Drop them there, or anywhere
+  on the window with the recording's files (every tab but Upload and
+  Tools); the first becomes the cover, and **Make cover** picks another.
+  They're saved in the project.
+- The cover is used everywhere a show needs one picture: every track's
+  album art, the case inserts' front picture, and the picture archive.org
+  shows next to its player.
+- Render's new **Show photos** writes them into the show folder, named
+  like the info file: `wgb2026-12-09_cover.jpg`, then
+  `wgb2026-12-09_photo01.jpg` and on. HEIC becomes JPEG, photos are turned
+  upright, shrunk to 1000 pixels (the Live Music Archive's advice) and
+  lose where they were taken, each unless you untick it. Photos stay out
+  of the checksum files.
+- The album art embedded in every track is the cover shrunk to 1000
+  pixels if larger, without its GPS position, instead of the original
+  photo copied into every track.
+- `taper render` takes `--cover`, `--photos`, `--no-photos`,
+  `--photos-full-size` and `--photos-keep-location`; `--dry-run` lists the
+  photos it would write.
+- Upload › Show photos stays, for adding photos to a show rendered before,
+  and names them as Render does.
+- The pre-render check warns about a photo that's gone missing.
+
 ### Fixes
+- On Windows, the picture previews on Show info and in Edit tags now
+  load (they were given a path egui took for a network share).
 - Files already in the Files list aren't added again, even when reached
   another way (a link, another spelling of the path), so re-adding files
   still ticked in the file dialog no longer doubles them in the recording.

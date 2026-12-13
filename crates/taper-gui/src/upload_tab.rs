@@ -1191,11 +1191,39 @@ impl App {
 
     /// Photos from the show: picked or dropped, then converted and put in
     /// the show folder with names archive.org shows well.
+    /// The name photos added to `folder` take: that of a cover already
+    /// there (`wgb2026-12-09_cover.jpg`), else the name Render gives the
+    /// info file when it's the render's folder, else the folder's name.
+    fn upload_photo_base(&self, folder: &Path) -> String {
+        let cover = std::fs::read_dir(folder).ok().and_then(|rd| {
+            let mut found: Vec<String> = rd
+                .filter_map(|e| e.ok().map(|e| e.file_name().to_string_lossy().into_owned()))
+                .filter_map(|n| {
+                    let (stem, ext) = n.rsplit_once('.')?;
+                    let base = stem.strip_suffix("_cover")?;
+                    (photos::SHOWN_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()) && !base.is_empty())
+                        .then(|| base.to_string())
+                })
+                .collect();
+            found.sort();
+            found.into_iter().next()
+        });
+        let base = cover.unwrap_or_else(|| {
+            if self.render_folder().as_deref() == Some(folder) {
+                self.photo_base()
+            } else {
+                folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+            }
+        });
+        photos::safe_base(&base)
+    }
+
     fn photos_section(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         ui.label(
-            "Photos from the show (the stage, the band, the ticket), straight from your phone: JPEG and HEIC are \
-             both fine. They go into the show folder as JPEGs, so the archive.org upload, a copy and a torrent all \
-             carry them, and archive.org shows one next to its player.",
+            "Photos you add on Show info › Photos go into the show folder when you render. Add more here, for a show \
+             rendered before or one TaperTools didn't render: JPEG and HEIC straight from your phone are both fine. \
+             They go into the show folder as JPEGs, so the archive.org upload, a copy and a torrent all carry them, \
+             and archive.org shows one next to its player.",
         );
         ui.horizontal(|ui| {
             if ui.button("Add photos…").help("upload.photos").clicked() {
@@ -1257,11 +1285,7 @@ impl App {
             self.upload.full_size = !shrink;
         }
         let folder = self.upload_folder();
-        let base = folder
-            .as_ref()
-            .and_then(|f| f.file_name())
-            .map(|n| photos::safe_base(&n.to_string_lossy()))
-            .unwrap_or_else(|| "show".into());
+        let base = folder.as_deref().map(|f| self.upload_photo_base(f)).unwrap_or_else(|| "show".into());
         ui.weak(format!(
             "They're named {base}_cover.jpg (the one next to the player) and {base}_photo01.jpg, {base}_photo02.jpg \
              and on."

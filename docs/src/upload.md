@@ -14,8 +14,11 @@ folder, this tab shares it. You can:
 Pick one under **[Send to](#send-to)** and press **Upload** at the bottom
 right of the window.
 
-Before any of these you can add **photos from the show** to the folder
-([Show photos](#show-photos)), so they go along with the recording.
+The show's photos usually arrive with the tracks: add them on
+[Show info › Photos](show-info.md#photos) and Render writes them into the
+folder. Before sharing, you can still add more **photos from the show** to
+the folder here ([Show photos](#show-photos)), so they go along with the
+recording.
 Apart from that, nothing on this tab changes the show folder: it's only
 read.
 
@@ -51,8 +54,13 @@ every box ticked); the bar beside it says what it will do.
 Tapers often take a few pictures at the show: the stage, the band, the
 ticket, the rig. Shared with the recording, they make it much nicer to
 come across; on archive.org one of them shows next to the player.
-**Show photos** puts them in the show folder, made ready to share, so the
-archive.org upload, a copy and a torrent all carry them.
+
+The usual place for them is [Show info › Photos](show-info.md#photos):
+Render writes them into the show folder with the tracks, and the cover is
+the tracks' album art too. **Show photos** here is for adding photos
+afterwards, to a show rendered before or one TaperTools didn't render. It
+puts them in the show folder, made ready to share, so the archive.org
+upload, a copy and a torrent all carry them.
 
 1. Click **Add photos…** and pick them, or drop them on the window while
    the Upload tab is open. Photos straight from a phone are fine: JPEG,
@@ -77,10 +85,12 @@ What TaperTools does to each photo, without changing your originals:
   already small enough is kept as it is. GIFs are never shrunk (they may
   be animated). Untick **Shrink large photos** to keep them full size.
 - **It's named after the show**, with only letters, digits, `.`, `-` and
-  `_`, as archive.org asks: the folder
-  `hp2024-09-20.aud.rivers.flac16` gets `hp2024-09-20.aud.rivers.flac16_cover.jpg`
-  and `…_photo01.jpg`, `…_photo02.jpg` and on. Photos you add later are
-  numbered after those already there.
+  `_`, as archive.org asks, the same way Render names them: like a cover
+  already in the folder (`hp2024-09-20_cover.jpg`), or like the info file
+  when it's the folder Render writes to, or else after the folder
+  (`hp2024-09-20.aud.rivers.flac16_cover.jpg`); then `…_photo01.jpg`,
+  `…_photo02.jpg` and on. Photos you add later are numbered after those
+  already there.
 
 ### The picture next to the player {#player-picture}
 

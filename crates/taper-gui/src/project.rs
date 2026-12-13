@@ -104,6 +104,7 @@ impl From<&ShowState> for SavedShow {
             transfer: s.transfer.clone(),
             notes: s.notes.clone(),
             cover: s.cover.clone(),
+            photos: s.photos.clone(),
             setlist_url: s.setlist_url.clone(),
             setlist: s.setlist_text.clone(),
             segues: s.segues,
@@ -141,6 +142,7 @@ impl From<SavedShow> for ShowState {
         s.transfer = v.transfer;
         s.notes = v.notes;
         s.cover = v.cover;
+        s.photos = v.photos;
         s.setlist_url = v.setlist_url;
         s.setlist_text = v.setlist;
         s.segues = v.segues;
@@ -182,6 +184,9 @@ impl From<&RenderState> for SavedRender {
             save_project: r.save_project,
             overwrite: r.overwrite,
             bwf_wav: r.bwf_wav,
+            photos: r.photos,
+            photos_full_size: r.photos_full_size,
+            photos_keep_location: r.photos_keep_location,
         }
     }
 }
@@ -209,6 +214,9 @@ impl From<SavedRender> for RenderState {
             save_project: v.save_project,
             overwrite: v.overwrite,
             bwf_wav: v.bwf_wav,
+            photos: v.photos,
+            photos_full_size: v.photos_full_size,
+            photos_keep_location: v.photos_keep_location,
             pick: false,
             picked: Default::default(),
             written: Default::default(),

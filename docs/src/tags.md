@@ -71,8 +71,9 @@ click the square to choose one. A preview appears, with **Change…** and
 an **✕** beside it that takes the picture off (the file stays on your
 disk). Pressing **Write tags to N files** copies the picture
 into every file. With the Tools tab showing, a picture dropped anywhere on
-the window lands here; on any other tab it goes to
-[Show info's album art](show-info.md#album-art).
+the window lands here; on any other tab it joins
+[Show info's photos](show-info.md#photos), whose cover is the show's
+album art.
 
 - **Pictures it takes:** JPEG, PNG or GIF. TaperTools checks the file's
   content, so a renamed WebP or HEIC photo is refused with a message;

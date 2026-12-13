@@ -1021,7 +1021,7 @@ fn render_only_the_tracks_picked() {
     click(&mut h, "04  Loser");
     assert!(h.query_by_label("2 of 4 picked").is_some());
     press(&mut h, "Render");
-    // The pre-render check found things (no venue, no album art).
+    // The pre-render check found things (no venue, no photos).
     press(&mut h, "Render anyway");
     let log = finish_job(&mut h);
     let mut made: Vec<String> = std::fs::read_dir(dir.path().join("out"))
@@ -1228,6 +1228,8 @@ fn hand_edits_keep_up_with_the_render_format() {
 fn docs_show_info_pictures() {
     let dir = tempfile::tempdir().unwrap();
     let mut h = app();
+    // The app installs these when it starts (main.rs); the harness doesn't.
+    egui_extras::install_image_loaders(&h.ctx);
     made_up_show(&mut h, dir.path());
     click(&mut h, "Suggest discs");
     // Park the pointer where it highlights nothing.
@@ -1237,7 +1239,7 @@ fn docs_show_info_pictures() {
     let top = |h: &Harness<'static, App>, label: &str| {
         h.query_all_by_label(label).map(|n| n.rect().top() as u32).min().unwrap()
     };
-    let details_end = top(&h, "Album art") - 12;
+    let details_end = top(&h, "Photos") - 12;
     let tracks = top(&h, "Tracks") - 8;
     let tracks_end = top(&h, "Info file style") - 6;
     let preview = top(&h, "Info file preview") - 8;
@@ -1261,12 +1263,23 @@ fn docs_show_info_pictures() {
         .unwrap();
     h.state_mut().show.city = "Millbrook, VT".into();
 
-    // The Render tab, with the show's etree names and set numbers.
+    // The Render tab, with the show's etree names and set numbers, and
+    // three photos from the show.
+    let photos: Vec<PathBuf> = ["poster.jpg", "IMG_2041.jpg", "ticket.png"]
+        .iter()
+        .map(|n| {
+            let p = dir.path().join(n);
+            image::RgbImage::from_pixel(64, 48, image::Rgb([90, 60, 120])).save(&p).unwrap();
+            p
+        })
+        .collect();
     let s = h.state_mut();
+    s.show.cover = Some(photos[0].clone());
+    s.show.photos = photos[1..].to_vec();
     s.render.save_in = Some(PathBuf::from("/home/sam/Music/Shows"));
     s.render.naming.set_numbers = true;
     click(&mut h, "4 Render");
-    h.set_size(egui::vec2(1280.0, 820.0));
+    h.set_size(egui::vec2(1280.0, 850.0));
     // Parked on an empty spot, so no tooltip covers the Render button.
     h.hover_at(egui::pos2(1100.0, 640.0));
     h.run();
@@ -2600,6 +2613,56 @@ fn show_photos_go_into_the_show_folder() {
     h.get_by_label_contains(&format!("archive.org will show {base}_cover.jpg next to its player"));
 }
 
+/// Photos dropped with the recording (on the Files tab) join Show info's
+/// photos, the first the cover; Make cover picks another, and the project
+/// keeps them.
+#[test]
+fn photos_dropped_with_the_recording_join_show_info() {
+    #[derive(Debug)]
+    struct Dropped(PathBuf);
+    impl egui::DroppedFile for Dropped {
+        fn path(&self) -> &Path {
+            &self.0
+        }
+        fn bytes(&self) -> Result<Vec<u8>, String> {
+            std::fs::read(&self.0).map_err(|e| e.to_string())
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    // A small JPEG, and the phone's HEIC (previewed on a thread of its own).
+    let jpg = dir.path().join("IMG_2041.JPG");
+    image::RgbImage::from_fn(160, 120, |x, y| image::Rgb([x as u8, 90, y as u8])).save(&jpg).unwrap();
+    let heic = dir.path().join("IMG_2042.HEIC");
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../taper-core/tests/data/photos/rotated-gps.heic");
+    std::fs::copy(fixture, &heic).unwrap();
+    let mut h = app();
+    // The app installs these when it starts (main.rs); the harness doesn't.
+    egui_extras::install_image_loaders(&h.ctx);
+    let tab = h.state().tab;
+    for p in [&jpg, &heic] {
+        h.input_mut().dropped_files.push(std::sync::Arc::new(Dropped(p.clone())));
+    }
+    h.step();
+    assert!(h.state().tab == tab, "the tab stays as it was");
+    assert_eq!(h.state().show.cover.as_ref(), Some(&jpg));
+    assert_eq!(h.state().show.photos, std::slice::from_ref(&heic));
+    assert!(h.state().files.is_empty(), "photos aren't recording files");
+    assert_eq!(h.state().status, "Added 2 photos to Show info › Photos");
+
+    // Tall enough that Photos is on screen.
+    h.set_size(egui::vec2(1360.0, 2400.0));
+    click(&mut h, "2 Show info");
+    h.run();
+    h.get_by_label("Cover");
+    h.get_by_label("Make cover").click();
+    h.run();
+    assert_eq!(h.state().show.cover.as_ref(), Some(&heic));
+    assert_eq!(h.state().show.photos, std::slice::from_ref(&jpg));
+    let saved = h.state().project(None);
+    assert_eq!((saved.show.cover.as_ref(), saved.show.photos.as_slice()), (Some(&heic), [jpg].as_slice()));
+    assert!(saved.render.photos, "Render writes them unless told not to");
+}
+
 /// Makes the guide's Show photos picture (`upload-photos.png`). Run by
 /// hand on Linux, then look at it:
 /// `cargo test -p taper-gui docs_upload_photos_picture -- --ignored`.
@@ -3020,7 +3083,7 @@ fn inserts_show(dir: &Path) -> (PathBuf, PathBuf) {
     (info, photo)
 }
 
-/// Print case inserts reads an info file, takes Show info's album art as
+/// Print case inserts reads an info file, takes Show info's cover as
 /// its front picture, and lays the inserts out for the preview.
 #[test]
 fn inserts_section_previews_a_show() {
@@ -3285,7 +3348,7 @@ fn docs_workflow_pictures() {
 }
 
 /// Pictures that were once made by hand, made here so they follow the
-/// app's look: Album art and From the recorder on Show info, and Tools ›
+/// app's look: Photos and From the recorder on Show info, and Tools ›
 /// Right-click menus, Burn a CD and Import from disc.
 /// `cargo test -p taper-gui docs_tools_and_show_pictures -- --ignored --test-threads=1`.
 #[test]
@@ -3295,13 +3358,24 @@ fn docs_tools_and_show_pictures() {
     let dir = tempfile::tempdir().unwrap();
     let mut h = app();
     made_up_show(&mut h, dir.path());
-    // A poster for the show, as album art.
-    let poster = dir.path().join("poster.jpg");
-    let img = image::RgbImage::from_fn(600, 600, |x, y| {
-        image::Rgb([(40 + x / 5) as u8, (20 + y / 6) as u8, (90 + (x + y) / 12) as u8])
-    });
-    img.save(&poster).unwrap();
+    // A poster for the show as the cover, and two more made-up photos.
+    let picture = |name: &str, w: u32, h: u32, tint: [u32; 3]| {
+        let path = dir.path().join(name);
+        let img = image::RgbImage::from_fn(w, h, |x, y| {
+            image::Rgb([
+                (tint[0] + x * 100 / w) as u8,
+                (tint[1] + y * 100 / h) as u8,
+                (tint[2] + (x + y) * 60 / (w + h)) as u8,
+            ])
+        });
+        img.save(&path).unwrap();
+        path
+    };
+    let poster = picture("poster.jpg", 600, 600, [40, 20, 90]);
+    let stage = picture("IMG_2041.jpg", 800, 600, [20, 70, 120]);
+    let ticket = picture("ticket.png", 600, 300, [150, 110, 40]);
     h.state_mut().show.cover = Some(poster);
+    h.state_mut().show.photos = vec![stage, ticket];
     // The app installs these when it starts (main.rs); the harness doesn't.
     egui_extras::install_image_loaders(&h.ctx);
     // What a Zoom F6 writes into its takes.
@@ -3343,7 +3417,7 @@ fn docs_tools_and_show_pictures() {
     let top = |h: &Harness<'static, App>, label: &str| {
         h.query_all_by_label(label).map(|n| n.rect().top()).fold(f32::MAX, f32::min)
     };
-    let art = top(&h, "Album art") - 8.0;
+    let art = top(&h, "Photos") - 8.0;
     let rec = top(&h, "From the recorder") - 8.0;
     picture_rows(&mut h, "show-info-album-art.png", art, rec - 2.0);
     let end = h.get_by_label("Add to notes").rect().bottom() + 10.0;
@@ -3480,7 +3554,7 @@ fn render_checks_the_show_first() {
     assert!(lines.iter().any(|l| l.starts_with("WARNING: The show has no venue")), "{lines:?}");
     assert!(lines.iter().any(|l| l.starts_with("WARNING: 1 split is not on a CD sector boundary")), "{lines:?}");
     assert!(lines.iter().any(|l| l.starts_with("WARNING: The folder name \"out\"")), "{lines:?}");
-    assert!(lines.iter().any(|l| l.starts_with("TIP: The show has no album art")), "{lines:?}");
+    assert!(lines.iter().any(|l| l.starts_with("TIP: The show has no photos")), "{lines:?}");
     assert!(found.windows(2).all(|w| w[0].severity <= w[1].severity), "not in order of severity");
 
     press(&mut h, "Render");
