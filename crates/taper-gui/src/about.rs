@@ -3,8 +3,8 @@
 //! program to show, the people the project thanks, and plain-language
 //! privacy and warranty notes.
 //!
-//! It opens from Help › About TaperTools on every platform. On macOS the
-//! app menu's own "About TaperTools" shows the system's About panel instead,
+//! It opens from Help › About TaperBench on every platform. On macOS the
+//! app menu's own "About TaperBench" shows the system's About panel instead,
 //! which reads the version, build, copyright and Credits.html from the app
 //! bundle that CI builds (see `macos-universal-gui` in `.github/workflows/ci.yml`).
 
@@ -14,7 +14,7 @@ use crate::help::HelpExt;
 
 /// The copyright line, shown here, in the macOS About panel and in the guide.
 pub const COPYRIGHT: &str = "Copyright © 2026 Michael B Lindsey";
-/// The taping crew TaperTools is made with, shown under the copyright here,
+/// The taping crew TaperBench is made with, shown under the copyright here,
 /// in the macOS About panel's credits, the README and the guide.
 pub const SLOGAN: &str = "TEAM KANSASOURI - ARCHIVING SINCE 1997";
 const LICENSE: &str = include_str!("../../../LICENSE");
@@ -26,13 +26,13 @@ const ACKNOWLEDGEMENTS_MD: &str = include_str!("../../../ACKNOWLEDGEMENTS.md");
 const REPO: &str = env!("CARGO_PKG_REPOSITORY");
 
 /// The app icon, a DAT cassette (made by `ci/icons/make_icons.py`).
-const ICON_128: &[u8] = include_bytes!("../assets/icon/tapertools-128.png");
+const ICON_128: &[u8] = include_bytes!("../assets/icon/taperbench-128.png");
 /// The window and taskbar icon. On macOS eframe also puts it in the Dock,
 /// so there it's the rounded-square tile that the app bundle uses.
 const WINDOW_ICON: &[u8] = if cfg!(target_os = "macos") {
-    include_bytes!("../assets/icon/tapertools-macos.png")
+    include_bytes!("../assets/icon/taperbench-macos.png")
 } else {
-    include_bytes!("../assets/icon/tapertools-256.png")
+    include_bytes!("../assets/icon/taperbench-256.png")
 };
 
 /// The icon for the app's windows.
@@ -54,7 +54,7 @@ fn icon_texture(ctx: &egui::Context) -> Option<egui::TextureHandle> {
     Some(t)
 }
 
-/// Which version and build of TaperTools this is.
+/// Which version and build of TaperBench this is.
 #[derive(Clone, Debug)]
 pub struct BuildInfo {
     pub version: &'static str,
@@ -115,7 +115,7 @@ impl BuildInfo {
 
     /// Everything above on one line, to paste into a bug report.
     pub fn summary(&self) -> String {
-        format!("TaperTools {} ({})", self.version, self.build_line())
+        format!("TaperBench {} ({})", self.version, self.build_line())
     }
 
     /// The tag or commit to link the source at: the release's tag, the
@@ -165,7 +165,7 @@ impl Default for AboutState {
 
 /// Plain-language privacy note. It describes what the code does: keep it
 /// true when anything that goes online, or stores keys, changes.
-pub const PRIVACY: &str = "TaperTools collects nothing about you. It has no account, no \
+pub const PRIVACY: &str = "TaperBench collects nothing about you. It has no account, no \
 analytics, no ads and no tracking, and it doesn't check for updates on its own.\n\n\
 It goes online only when you ask it to: to look up a setlist (setlist.fm, phish.net and \
 other fan sites), to look up a band's abbreviation (the etree wiki and archive.org), to \
@@ -177,11 +177,11 @@ in the system's keychain; setlist site API keys are kept with your taper profile
 you load are other people's programs, with their own rules.";
 
 /// Plain-language warranty and sharing note. Not an agreement: the GPL is
-/// TaperTools' only license.
+/// TaperBench's only license.
 pub const NO_WARRANTY: &str = "There's no separate user agreement to accept. The GNU GPL is \
-TaperTools' only license, and you don't need to accept it to run the program, only to share \
+TaperBench's only license, and you don't need to accept it to run the program, only to share \
 or change it.\n\n\
-TaperTools comes with no warranty, to the extent the law allows (see sections 15 and 16 of \
+TaperBench comes with no warranty, to the extent the law allows (see sections 15 and 16 of \
 the license). Keep your masters, and back them up before you process them.\n\n\
 What you share is up to you: follow the band's taping and trading policy, and the rules of \
 the sites you upload to, such as archive.org's terms of use and the Live Music Archive's \
@@ -206,7 +206,7 @@ pub fn window(ctx: &egui::Context, state: &mut AboutState) {
         return;
     }
     let mut open = true;
-    egui::Window::new("About TaperTools")
+    egui::Window::new("About TaperBench")
         .open(&mut open)
         .collapsible(false)
         .resizable(false)
@@ -226,7 +226,7 @@ fn contents(ui: &mut egui::Ui, state: &mut AboutState) {
         if let Some(t) = icon_texture(ui.ctx()) {
             ui.add(egui::Image::new(&t).fit_to_exact_size(egui::vec2(96.0, 96.0)));
         }
-        ui.heading(egui::RichText::new("TaperTools").strong().size(24.0));
+        ui.heading(egui::RichText::new("TaperBench").strong().size(24.0));
         ui.label("Gets concert tapes ready to share.");
         ui.add_space(6.0);
         ui.label(egui::RichText::new(format!("Version {}", b.version)).strong());
@@ -249,7 +249,7 @@ fn contents(ui: &mut egui::Ui, state: &mut AboutState) {
     ui.label(COPYRIGHT);
     ui.label(egui::RichText::new(SLOGAN).small().strong());
     ui.label(
-        "TaperTools is free software: you can share it and change it under the GNU General Public \
+        "TaperBench is free software: you can share it and change it under the GNU General Public \
          License, version 3 or (at your option) any later version. It comes with ABSOLUTELY NO \
          WARRANTY.",
     );
@@ -311,7 +311,7 @@ mod tests {
     fn release_build_links_its_tag() {
         let b = release();
         assert_eq!(b.build_line(), "Build 1e09173 · macOS, Apple Silicon");
-        assert_eq!(b.summary(), "TaperTools 0.1.9 (Build 1e09173 · macOS, Apple Silicon)");
+        assert_eq!(b.summary(), "TaperBench 0.1.9 (Build 1e09173 · macOS, Apple Silicon)");
         assert_eq!(b.source_url("LICENSE"), "https://github.com/mblindsey/tapertools/blob/v0.1.9/LICENSE");
         assert_eq!(b.release_notes_url(), "https://github.com/mblindsey/tapertools/releases/tag/v0.1.9");
     }

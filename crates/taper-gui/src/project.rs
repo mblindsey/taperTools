@@ -271,7 +271,7 @@ impl App {
     }
 
     pub(crate) fn save_project_as(&mut self) {
-        let mut d = rfd::FileDialog::new().filter("TaperTools project", &[EXT]).set_file_name(self.project_file_name());
+        let mut d = rfd::FileDialog::new().filter("TaperBench project", &[EXT]).set_file_name(self.project_file_name());
         if let Some(dir) = self.editor.recording().first().and_then(|p| p.parent()) {
             d = d.set_directory(dir);
         }
@@ -282,7 +282,7 @@ impl App {
     }
 
     pub(crate) fn open_project_dialog(&mut self, ctx: &egui::Context) {
-        if let Some(p) = rfd::FileDialog::new().filter("TaperTools project", &[EXT]).pick_file() {
+        if let Some(p) = rfd::FileDialog::new().filter("TaperBench project", &[EXT]).pick_file() {
             self.open_project(&p, ctx);
         }
     }

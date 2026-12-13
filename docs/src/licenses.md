@@ -1,9 +1,9 @@
 # About, license and privacy {#licenses}
 
-## About TaperTools {#about}
+## About TaperBench {#about}
 
-**Help › About TaperTools** shows the app's icon (a DAT cassette labelled
-TaperTools), which version you have and where it came from:
+**Help › About TaperBench** shows the app's icon (a DAT cassette labelled
+TaperBench), which version you have and where it came from:
 
 - the **version** (such as 0.1.9) and the **build**: the commit it was built
   from, for copies built by the project, and your platform. **Copy version
@@ -13,11 +13,11 @@ TaperTools), which version you have and where it came from:
 - the copyright and license notices, under the Team Kansasouri slogan, with buttons that show the **License**
   and the **Third-party notices** right in the window, with no internet
   needed;
-- the **Acknowledgements**: the people TaperTools thanks (see
+- the **Acknowledgements**: the people TaperBench thanks (see
   [below](#acknowledgements));
 - the **Privacy** and **No warranty** notes below.
 
-On a Mac, the TaperTools menu's own **About TaperTools** shows the system's
+On a Mac, the TaperBench menu's own **About TaperBench** shows the system's
 About panel instead, with the version, build, copyright, acknowledgements
 and the same links.
 
@@ -25,7 +25,7 @@ and the same links.
 
 ## Acknowledgements {#acknowledgements}
 
-TaperTools thanks these people for being part of the project:
+TaperBench thanks these people for being part of the project:
 
 {{#include ../../ACKNOWLEDGEMENTS.md:list}}
 
@@ -35,14 +35,14 @@ which also says how to add someone.
 
 ## License {#license}
 
-TaperTools is free software: you can use, share and change it under the
+TaperBench is free software: you can use, share and change it under the
 [GNU General Public License, version 3 or later](https://github.com/mblindsey/tapertools/blob/main/LICENSE).
 Its source code is at <https://github.com/mblindsey/tapertools>.
 Copyright © 2026 Michael B Lindsey.
 
 **TEAM KANSASOURI - ARCHIVING SINCE 1997**
 
-TaperTools is built on the work of other projects, whose licenses all allow
+TaperBench is built on the work of other projects, whose licenses all allow
 this:
 
 - **Codecs:** libFLAC, libogg, libvorbis (aoTuV), libopus and WavPack (BSD
@@ -55,8 +55,8 @@ this:
   VST 3 SDK (MIT), and CLAP hosting through the `clap-sys` crate, made from
   the CLAP headers (MIT). Audio Units are hosted through macOS's own
   AudioToolbox. VST2 hosting contains no code from Steinberg's VST2 SDK or
-  any other project: it was written for TaperTools, and
-  [How TaperTools' VST2 support was written](vst2-provenance.md) says how
+  any other project: it was written for TaperBench, and
+  [How TaperBench's VST2 support was written](vst2-provenance.md) says how
   that was checked. VST® is a registered trademark of Steinberg Media
   Technologies GmbH.
 - **CD burning:** libburn of the libburnia project on Linux (GPL-2.0 or
@@ -70,7 +70,7 @@ and comes with each release. On the command line, `taper licenses` prints it.
 
 ### Acknowledgments {#acknowledgments}
 
-TaperTools thanks the developers of xACT, Trader's Little Helper, CD Wave,
+TaperBench thanks the developers of xACT, Trader's Little Helper, CD Wave,
 Exact Audio Copy (EAC) and X Lossless Decoder (XLD), whose features and
 workflows inspired many of its own, and Cockos, whose REAPER inspired how
 the [Editor](editor.md) works. It is
@@ -78,13 +78,13 @@ also deliberately compatible with shntool's `len`, `hash` and `fix` and with
 the checksum, cue and info files traders share, by doing the same things
 rather than by using these programs' code.
 
-TaperTools is developed independently and contains none of their code. It
+TaperBench is developed independently and contains none of their code. It
 isn't affiliated with, sponsored by or endorsed by any of them or their
 developers.
 
 ## Privacy {#privacy}
 
-TaperTools collects nothing about you. It has no account, no analytics, no
+TaperBench collects nothing about you. It has no account, no analytics, no
 ads and no tracking, and it doesn't check for updates on its own.
 
 It goes online only when you ask it to:
@@ -109,11 +109,11 @@ their own rules.
 
 ## No warranty, and sharing responsibly {#no-warranty}
 
-There's no separate user agreement to accept. The GNU GPL is TaperTools'
+There's no separate user agreement to accept. The GNU GPL is TaperBench's
 only license, and you don't need to accept it to run the program, only to
 share or change it.
 
-TaperTools comes with no warranty, to the extent the law allows (see
+TaperBench comes with no warranty, to the extent the law allows (see
 sections 15 and 16 of the license). Keep your masters, and back them up
 before you process them.
 
@@ -124,7 +124,7 @@ Archive's rules.
 
 ## Credits {#credits}
 
-TaperTools is an independent project. It is not affiliated with xACT,
+TaperBench is an independent project. It is not affiliated with xACT,
 Trader's Little Helper, CD Wave, shntool, setlist.fm, phish.net, the Internet
 Archive, or any band, fan site or cloud storage service it works with.
 Setlists you look up come from those sites, under their terms, and your info

@@ -1,5 +1,5 @@
 //! Describing PCM audio: sample rate, channels and sample size
-//! ([`PcmFormat`]), and the file formats TaperTools writes ([`OutputFormat`]).
+//! ([`PcmFormat`]), and the file formats TaperBench writes ([`OutputFormat`]).
 //!
 //! Throughout the library, decoded audio is passed around as bytes in the same
 //! layout as a WAV file's `data` chunk: interleaved (L R L R ...),
@@ -62,7 +62,7 @@ impl PcmFormat {
     pub fn is_cd_quality(&self) -> bool {
         *self == Self::CD
     }
-    /// Check that TaperTools can handle this format. Every reader calls this on
+    /// Check that TaperBench can handle this format. Every reader calls this on
     /// what a file's header claims before trusting it, so a damaged header gives
     /// an error message instead of a crash later on.
     pub fn validate(&self) -> Result<(), String> {
@@ -93,7 +93,7 @@ impl fmt::Display for PcmFormat {
     }
 }
 
-/// Formats TaperTools can write.
+/// Formats TaperBench can write.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OutputFormat {
     /// RIFF WAVE, with the canonical 44-byte header.
@@ -233,7 +233,7 @@ impl OutputFormat {
         }
     }
 
-    /// Whether TaperTools writes tags in this format: all but SHN, TTA,
+    /// Whether TaperBench writes tags in this format: all but SHN, TTA,
     /// Wave64, AU and CAF, which have no tags it can write (see [`crate::tags`]).
     pub fn holds_tags(&self) -> bool {
         !matches!(

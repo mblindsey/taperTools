@@ -1,6 +1,6 @@
 //! Recorder metadata (BWF `bext`, iXML, markers, timecode) is read from
 //! synthetic field-recorder files and carried, adjusted, into what
-//! TaperTools writes.
+//! TaperBench writes.
 
 use std::path::{Path, PathBuf};
 
@@ -331,7 +331,7 @@ fn render_trims_splits_and_resamples_the_timecode() {
     let b = m.bext.as_ref().unwrap();
     assert_eq!(b.time_reference, (START + 2 * RATE as u64) * 44_100 / 48_000);
     assert_eq!(m.sample_rate, 44_100);
-    assert!(b.coding_history.ends_with(&format!("T=TaperTools {}", env!("CARGO_PKG_VERSION"))), "{}", b.coding_history);
+    assert!(b.coding_history.ends_with(&format!("T=TaperBench {}", env!("CARGO_PKG_VERSION"))), "{}", b.coding_history);
     assert!(b.coding_history.contains("A=PCM,F=44100,W=24,M=stereo"), "{}", b.coding_history);
     assert_eq!(b.loudness, Default::default(), "processed audio has another loudness");
     assert_eq!(m.ixml("FILE_SAMPLE_RATE").as_deref(), Some("44100"));

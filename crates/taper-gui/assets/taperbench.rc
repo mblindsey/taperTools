@@ -1,2 +1,2 @@
 // The .exe icon (see build.rs).
-1 ICON "icon/tapertools.ico"
+1 ICON "icon/taperbench.ico"

@@ -64,7 +64,7 @@ them here: see [Taper profiles](profiles.md).
   (Ch1) and 4 (Ch2) as L/R`. That works both when you picked the channels
   under [Polywav channels](polywav.md#processing-channels) and when you exported ISO
   files first and opened those, as long as the poly WAV is still beside
-  them (TaperTools matches the name, channel count, rate and length).
+  them (TaperBench matches the name, channel count, rate and length).
 - **Seeded @**: the format of the files Render writes, with the encoder
   settings, kept up to date from the Render tab: for example
   `FLAC (level 8), 16-bit / 44.1 kHz, stereo` or
@@ -93,12 +93,12 @@ file. The Live Music Archive requires a venue, source and setlist; the
 
 File and folder names start with the band's abbreviation, the etree way:
 `goose2026-11-04t01.flac` (see [File names](render.md#file-names)).
-TaperTools fills it in from the artist, looking in this order:
+TaperBench fills it in from the artist, looking in this order:
 
 1. your own list (one you type here is saved to it for that band; empty
    the box to type another, and leave it empty to have it filled in
    again);
-2. TaperTools' built-in list of well-known trading bands;
+2. TaperBench's built-in list of well-known trading bands;
 3. the etree wiki's
    [Band Abbreviations](https://wiki.etree.org/index.php?page=BandAbbreviations)
    page;
@@ -201,7 +201,7 @@ found fills the songs box; **Also found at** lists the other sites that
 have the show, with their song counts, so you can compare them and click
 one to use its setlist instead.
 
-TaperTools only reads a site that lets programs read it. It checks the
+TaperBench only reads a site that lets programs read it. It checks the
 site's robots.txt first (for its API too), and stops when a site answers
 with a bot check (a Cloudflare "Just a moment..." page). Those sites go to
 [Search in your browser](#browser) instead, with the reason in the
@@ -278,14 +278,14 @@ tour around your date. On the command line, `taper setlist "Band" DATE
 
 ### Search in your browser {#browser}
 
-Some sites ask programs to stay away, and TaperTools respects that: it
+Some sites ask programs to stay away, and TaperBench respects that: it
 never reads them, not even one page. **Search in your browser**, beside the
 lookup, is one menu of those sites, each opened in your own browser at the
 show's page or the site's search for it:
 
 - **bt.etree.org**, the etree BitTorrent tracker, whose torrents carry
   each show's info file. Its robots.txt asks every program to stay off the
-  whole site and it's behind a Cloudflare bot check, so TaperTools only
+  whole site and it's behind a Cloudflare bot check, so TaperBench only
   builds the search you would type: the show's date as torrent names write
   it (`94-05-04`, which finds `1994-05-04` and `ph1994-05-04` too, since the
   tracker matches words anywhere in a name), the band (the tracker's own
@@ -302,7 +302,7 @@ description), paste it into the songs box and press
 [Read pasted setlist](#paste).
 
 The etree database (etreedb.org) is behind the same kind of bot check:
-it's in the starter list as a link, and TaperTools never reads it, even
+it's in the starter list as a link, and TaperBench never reads it, even
 from a link you paste.
 
 ### Read a pasted setlist {#paste}
@@ -334,7 +334,7 @@ a Songfish site of yours is read through its API (before a built-in one
 for the same site), while a link source of yours never takes over a site
 listed above, so a setlist.fm link still goes through setlist.fm's own
 reader. A link to any other site (a band's own site, a fan
-site TaperTools doesn't know yet...) is read by a general reader that
+site TaperBench doesn't know yet...) is read by a general reader that
 looks for "Set 1" / "Encore" headings or a numbered list, the date and a
 "Notes" section. Every site lays its pages out differently, so check what it
 found. It honors the site's robots.txt, and if the page no longer loads it
@@ -352,7 +352,7 @@ for a site that covers everyone; a band with a comma in its name, such as
 Earth, Wind & Fire, is matched whole) and the **Site**'s address, then
 pick its **Kind**:
 
-- **Link** (the usual): TaperTools doesn't read the site. It's listed
+- **Link** (the usual): TaperBench doesn't read the site. It's listed
   under **Search in your browser** beside **Look up the setlist**, which
   opens the show's page in your browser. Copy the songs into the songs box, or paste the page's
   link beside the button and press **Look up the setlist** to have the
@@ -371,7 +371,7 @@ filled in, otherwise the **Search page**, otherwise the site.
 
 #### Blanks in links {#show-page-blanks}
 
-The **Show page** and **Search page** take blanks that TaperTools fills in
+The **Show page** and **Search page** take blanks that TaperBench fills in
 from Artist and Date:
 
 | Blank | For 1997-03-11, Widespread Panic |
@@ -395,7 +395,7 @@ few from the starter list (see [below](#sources-file)):
 | Relisten | bands on the Live Music Archive | Show page `https://relisten.net/{artist-slug}/{yyyy}/{mm}/{dd}` |
 
 **Robots.txt**: a site's robots.txt can ask programs not to read its
-pages or use its API, and TaperTools respects that when it reads a link
+pages or use its API, and TaperBench respects that when it reads a link
 you paste or asks a Songfish site. Untick **Respect the site's
 robots.txt** to read it anyway; following that site's terms of use is
 then up to you. Sites behind a bot check, and the etree tracker and
@@ -407,13 +407,13 @@ just you visiting the site.
 #### The sources file {#sources-file}
 
 Your sources are kept in `setlist-sources.txt`, a plain text file.
-**Kept in** shows where. It starts in TaperTools' settings folder;
+**Kept in** shows where. It starts in TaperBench's settings folder;
 **Choose folder…** keeps it somewhere else, such as a synced or backed-up
 folder, or one you share with a taping friend. A folder that already has
 a `setlist-sources.txt` is used as it is; otherwise yours is saved there.
 **Use the settings folder** goes back.
 
-Until you save your own, TaperTools uses the **starter list** it comes
+Until you save your own, TaperBench uses the **starter list** it comes
 with: 31 sites, all of them links listed under **Search in your browser**
 for the bands they cover. Several sites often have the same show, or another
 taper's source of it; that's fine, so they're all kept.
@@ -439,16 +439,16 @@ taper's source of it; that's fine, so they're all kept.
   and of every newsgroup (Google asks you to sign in). A free Usenet server
   for a newsreader is listed too, turned off, as it has no page per show.
 
-A few lines are commented out: the ones that would have TaperTools read a
+A few lines are commented out: the ones that would have TaperBench read a
 site whose robots.txt asks programs not to (U2gigs, Five Horizons, and Go
 Set's API). The note above each says what turning it on means.
 
 Edit it here as a **List** or as **Text**, then **Save** (or **Undo
 changes**). Or press **Open in text editor** and edit it there: when you
-save it, TaperTools reads it again (it looks for changes once a second).
+save it, TaperBench reads it again (it looks for changes once a second).
 Any text editor will do: UTF-8 is best, but a file saved as Windows
 "ANSI" or "Unicode", or with a byte-order mark, is read too, accents and
-all, and saved back as UTF-8. TaperTools saves the file to a temporary
+all, and saved back as UTF-8. TaperBench saves the file to a temporary
 file first and then moves it into place, so a crash can't leave it half
 written. Each site is its name in brackets
 followed by `key = value` lines, and a line starting with `#` is a
@@ -470,7 +470,7 @@ setlistsnet
 
 The other keys are `search page`, `robots.txt` (`respect` or `ignore`) and
 `enabled` (`yes` or `no`). Remove the `#` from a line to use it. Your
-comments stay where they are when TaperTools saves the file, and lines it
+comments stay where they are when TaperBench saves the file, and lines it
 doesn't know are kept too. A line it can't read is named under the list
 (with its line number) until you fix it. On the command line,
 `taper setlist --sources` lists your sources with the built-in ones, and
@@ -539,7 +539,7 @@ the same way; **Reset to the standard style** goes back to the defaults.
 - **Header**: venue and city on their own lines (the default, the Live
   Music Archive's fields in order), or `Venue - City, ST` on one line.
 - **Seed notes** (on unless you turn it off): short notes on what
-  TaperTools did to the audio, written from the Editor's and Render's
+  TaperBench did to the audio, written from the Editor's and Render's
   settings: fades, track levels and polarity in the mixer, EQ,
   recentering, stereo width, external plugins (named only by their kind,
   as `External VST3 plugin processing`), normalizing and gain, bit depth
@@ -571,7 +571,7 @@ Riverside Grange Hall
 Millbrook, VT
 
 Source: Schoeps MK4 > Sound Devices MixPre-6 II
-Lineage: SD card > TaperTools (edits, tracking, FLAC 8)
+Lineage: SD card > TaperBench (edits, tracking, FLAC 8)
 Location: FOB, DFC, 7 ft high
 Recorded by: Sam Okafor
 Transferred by: Sam Okafor

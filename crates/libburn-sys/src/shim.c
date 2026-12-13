@@ -1,8 +1,8 @@
-/* TaperTools' shim over libburn: audio CD writing disc-at-once, with the
- * few calls TaperTools needs, in plain C types so that the Rust side needs
+/* TaperBench's shim over libburn: audio CD writing disc-at-once, with the
+ * few calls TaperBench needs, in plain C types so that the Rust side needs
  * no copy of libburn's structures.
  *
- * Copyright (C) TaperTools contributors. GPL-3.0-or-later.
+ * Copyright (C) TaperBench contributors. GPL-3.0-or-later.
  */
 
 #include <stdio.h>

@@ -2,7 +2,7 @@
 //! and the Tools tab section that adds or removes the menus.
 //!
 //! The menus themselves are written by [`taper_core::integrate`]. Each item
-//! starts this app as `tapertools --action ID [--gather] -- FILES...`; the
+//! starts this app as `taperbench --action ID [--gather] -- FILES...`; the
 //! app adds the files to the Files tab, switches to the tab that shows the
 //! job's results and starts the job, so its log is in front of the user.
 
@@ -183,8 +183,8 @@ impl App {
             "GNOME Files and Caja (Scripts), Nemo and Dolphin"
         };
         ui.label(format!(
-            "Adds a TaperTools menu to {place} for audio files, checksum files and folders. \
-             Each item opens TaperTools and runs the job, with the results in the log. \
+            "Adds a TaperBench menu to {place} for audio files, checksum files and folders. \
+             Each item opens TaperBench and runs the job, with the results in the log. \
              Only your user account is changed."
         ));
         egui::Grid::new("menu_items").num_columns(2).spacing([16.0, 2.0]).show(ui, |ui| {
@@ -225,11 +225,11 @@ impl App {
         });
         if cfg!(target_os = "macos") {
             ui.weak(
-                "If TaperTools moves (say from Downloads to Applications), click Reinstall from the new place. \
+                "If TaperBench moves (say from Downloads to Applications), click Reinstall from the new place. \
                  Quick Actions can be switched off in System Settings › Privacy & Security › Extensions.",
             );
         } else {
-            ui.weak("If TaperTools moves to another folder, click Reinstall from the new place.");
+            ui.weak("If TaperBench moves to another folder, click Reinstall from the new place.");
         }
     }
 }

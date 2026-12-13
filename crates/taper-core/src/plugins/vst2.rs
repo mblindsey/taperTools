@@ -1,10 +1,10 @@
 //! VST2 plugins: finding, listing, loading and running them, and showing
 //! their windows.
 //!
-//! Steinberg no longer licenses the VST2 SDK, so TaperTools doesn't use it:
+//! Steinberg no longer licenses the VST2 SDK, so TaperBench doesn't use it:
 //! the interface (the numbers and memory layouts a host and a plugin must
 //! agree on) is written out in the [`abi`] module, and this host is written
-//! from that, for TaperTools, by Claude (an AI model). No code from the SDK
+//! from that, for TaperBench, by Claude (an AI model). No code from the SDK
 //! or from any other project was copied, translated or adapted into
 //! either; a line-by-line review against two other implementations checked
 //! that none had slipped in. See `docs/src/vst2-provenance.md`.
@@ -228,7 +228,7 @@ fn category_words(category: isize) -> &'static str {
     }
 }
 
-/// The ID TaperTools keeps for a VST2 plugin: its registered
+/// The ID TaperBench keeps for a VST2 plugin: its registered
 /// four-character code, in hex.
 fn id_text(registered_id: i32) -> String {
     format!("{:08X}", registered_id as u32)
@@ -245,7 +245,7 @@ pub fn list(path: &Path) -> Result<Vec<PluginInfo>> {
         let e = &*effect;
         let fail = |w: &str| Err(Error::msg(format!("{}: {w}", path.display())));
         let result = if category == abi::category::SHELL {
-            fail("holds several plugins in one file (a \"shell\"), which TaperTools can't load; install their VST3 versions")
+            fail("holds several plugins in one file (a \"shell\"), which TaperBench can't load; install their VST3 versions")
         } else if category == abi::category::INSTRUMENT
             || e.features & abi::feature::INSTRUMENT != 0
             || e.output_count < 1
@@ -358,7 +358,7 @@ unsafe fn put_text(ptr: *mut c_void, len: usize, s: &str) {
     *(ptr as *mut u8).add(n) = 0;
 }
 
-/// What TaperTools answers when a plugin asks the host something. Requests
+/// What TaperBench answers when a plugin asks the host something. Requests
 /// it doesn't handle get 0, which the interface reads as "not supported".
 unsafe extern "C" fn host_callback(
     effect: *mut Effect,
@@ -400,11 +400,11 @@ unsafe extern "C" fn host_callback(
             }
         }
         h::VENDOR => {
-            put_text(ptr, 64, "TaperTools");
+            put_text(ptr, 64, "TaperBench");
             1
         }
         h::PRODUCT => {
-            put_text(ptr, 64, "TaperTools");
+            put_text(ptr, 64, "TaperBench");
             1
         }
         h::HOST_VERSION => {
@@ -543,7 +543,7 @@ impl Vst2Plugin {
     }
 }
 
-/// How TaperTools' saved VST2 settings start, then [`STATE_BLOB`] and the
+/// How TaperBench's saved VST2 settings start, then [`STATE_BLOB`] and the
 /// plugin's own data, or [`STATE_PARAMS`], the program number and each
 /// parameter's value (little-endian).
 const STATE_MAGIC: &[u8; 4] = b"TTv2";
@@ -634,7 +634,7 @@ impl Plugin for Vst2Plugin {
         self.pos = 0.0;
         self.active = true;
         // Many plugins only work out their latency (and report it) while
-        // processing, but TaperTools needs it now to keep tracks in time.
+        // processing, but TaperBench needs it now to keep tracks in time.
         // A short block of silence settles it, and changes nothing else:
         // what follows comes out of the plugin delayed the same way.
         if self.e().delay == 0 {

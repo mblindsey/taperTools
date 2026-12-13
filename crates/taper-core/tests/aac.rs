@@ -1,5 +1,5 @@
 //! AAC output through the system's encoder (Mac and Windows), and its
-//! refusal elsewhere. The files are read back with TaperTools' own AAC
+//! refusal elsewhere. The files are read back with TaperBench's own AAC
 //! decoder (Symphonia), which trims the encoder delay from the `.m4a`'s
 //! edit list, and compared with the source.
 

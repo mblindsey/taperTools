@@ -359,14 +359,14 @@ replaced (useful when rendering again after a fix). When off, Render stops
 rather than write over anything. Right after a render, its own tracks are
 what's in the way: the note above the button then says the tracks were
 rendered, in plain text rather than red, and Render waits until you tick
-this box or choose another folder. A file TaperTools didn't write in this
+this box or choose another folder. A file TaperBench didn't write in this
 session is still shown in red as already in the output folder. A project opened from another folder than
 the one it was saved in comes with this off and no output folder chosen
 (see [Moved folders](projects.md#moved-folders)).
 
 ## The pre-render check {#pre-render-check}
 
-When you press **Render**, TaperTools first looks the show over for things
+When you press **Render**, TaperBench first looks the show over for things
 tapers usually want to fix before sharing it, and writes what it finds to
 the log, one line each, in plain text:
 

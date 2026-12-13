@@ -1,7 +1,7 @@
 // Derived from Apple's ALAC encoder, Copyright (c) 2011 Apple Inc., licensed
 // under the Apache License, Version 2.0 (see LICENSE-APACHE). Rust port
 // (alac-encoder 0.3.0) Copyright (c) 2019 Linus Unnebäck. Changed for
-// TaperTools: see VENDORED.md.
+// TaperBench: see VENDORED.md.
 
 //! Dynamic Predictor
 
@@ -27,7 +27,7 @@ trait Signed {
 
 impl Signed for i32 {
     fn sign(&self) -> Sign {
-        // TaperTools change: a match instead of upstream's transmute.
+        // TaperBench change: a match instead of upstream's transmute.
         match self.signum() {
             -1 => Sign::Negative,
             0 => Sign::Zero,

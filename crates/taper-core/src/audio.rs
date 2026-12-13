@@ -36,7 +36,7 @@ pub trait PcmWrite: Send {
     fn finish(self: Box<Self>) -> Result<()>;
 }
 
-/// Lossless audio formats TaperTools can read, as detected from a file's contents.
+/// Lossless audio formats TaperBench can read, as detected from a file's contents.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AudioKind {
     /// RIFF WAVE (including RF64/BW64).
@@ -109,15 +109,15 @@ impl AudioKind {
             AudioKind::Alac => OutputFormat::Alac,
             AudioKind::W64 => OutputFormat::W64,
             AudioKind::Au => OutputFormat::Au,
-            // TaperTools writes CAF as PCM.
+            // TaperBench writes CAF as PCM.
             AudioKind::Caf => OutputFormat::Caf,
-            // TaperTools doesn't write DSD: it becomes FLAC.
+            // TaperBench doesn't write DSD: it becomes FLAC.
             AudioKind::Dsf | AudioKind::Dff | AudioKind::Wsd => OutputFormat::Flac,
         }
     }
 }
 
-/// Extensions TaperTools treats as audio when expanding folders.
+/// Extensions TaperBench treats as audio when expanding folders.
 pub const AUDIO_EXTENSIONS: &[&str] = &[
     "wav", "wave", "aif", "aiff", "aifc", "flac", "wv", "ape", "shn", "tta", "m4a", "w64", "au", "snd", "caf", "dsf",
     "dff", "wsd",
@@ -213,7 +213,7 @@ pub enum Source {
     Dsd(AudioKind),
     /// MP3, AAC, Ogg Vorbis or Opus: another lossy format or a listening WAV.
     Lossy(crate::lossyread::LossyKind),
-    /// A WAV TaperTools decoded from a lossy file (named): treated as that
+    /// A WAV TaperBench decoded from a lossy file (named): treated as that
     /// lossy file.
     Listening(String),
 }

@@ -1,5 +1,5 @@
 //! Recorder metadata: what a field recorder writes into a WAV file besides
-//! the audio, and carrying it through to the files TaperTools writes.
+//! the audio, and carrying it through to the files TaperBench writes.
 //!
 //! - **`bext`** (Broadcast WAV, EBU Tech 3285): a description, the recorder
 //!   (originator), when the take started (origination date and time), the
@@ -1092,7 +1092,7 @@ impl RecorderMeta {
     }
 }
 
-/// An EBU R 98 coding history line for audio written by TaperTools in `f`.
+/// An EBU R 98 coding history line for audio written by TaperBench in `f`.
 pub fn coding_history_line(f: PcmFormat) -> String {
     let mode = match f.channels {
         1 => "mono",
@@ -1100,7 +1100,7 @@ pub fn coding_history_line(f: PcmFormat) -> String {
         _ => "multitrack",
     };
     let bits = if f.float { format!("{}F", f.bits_per_sample) } else { f.bits_per_sample.to_string() };
-    format!("A=PCM,F={},W={bits},M={mode},T=TaperTools {}", f.sample_rate, env!("CARGO_PKG_VERSION"))
+    format!("A=PCM,F={},W={bits},M={mode},T=TaperBench {}", f.sample_rate, env!("CARGO_PKG_VERSION"))
 }
 
 /// Read a file's recorder metadata, treating a read error as "none" (the

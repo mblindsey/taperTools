@@ -1,11 +1,11 @@
 //! Reading and writing metadata tags (via the `lofty` crate): Vorbis comments
 //! in FLAC/Ogg, ID3v2 in MP3/AIFF/WAV, MP4 atoms in M4A (ALAC, or AAC from
 //! elsewhere), APEv2 in APE and WavPack. Shorten and TTA files carry no tags
-//! TaperTools can edit.
+//! TaperBench can edit.
 //!
 //! Each format has its own tag system, and the same field has different names
 //! in each (the title is `TITLE` in Vorbis comments, `TIT2` in ID3v2, `©nam` in
-//! MP4). [`TagSet`] is the common set TaperTools edits; [`read`] and [`write`]
+//! MP4). [`TagSet`] is the common set TaperBench edits; [`read`] and [`write`]
 //! translate it to and from each format through lofty's generic `Tag`, plus a
 //! format's native tag for the free-form fields tapers use (`VENUE`, `SOURCE`,
 //! `TAPER`, ...) that the generic tag can't carry.
@@ -34,7 +34,7 @@ use lofty::wavpack::WavPackFile;
 
 use crate::error::{Error, Result};
 
-/// The tag fields TaperTools edits. `None` means "leave as is" when merging.
+/// The tag fields TaperBench edits. `None` means "leave as is" when merging.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TagSet {
     /// Track title.
@@ -137,7 +137,7 @@ fn lofty_err(path: &Path, e: impl std::fmt::Display) -> Error {
     Error::format(path, format!("tags: {e}"))
 }
 
-/// Whether TaperTools can read and write tags in this file.
+/// Whether TaperBench can read and write tags in this file.
 pub fn supported(path: &Path) -> bool {
     matches!(
         crate::audio::detect(path),
@@ -293,7 +293,7 @@ pub fn remove_cover(path: &Path) -> Result<()> {
 /// [`write`], also removing the front cover when `drop_cover` is set.
 fn write_tags(path: &Path, t: &TagSet, mode: WriteMode, drop_cover: bool) -> Result<()> {
     if !supported(path) {
-        return Err(Error::format(path, "this format has no tags TaperTools can write"));
+        return Err(Error::format(path, "this format has no tags TaperBench can write"));
     }
     // Saving the generic tag rewrites the native one and drops what it can't
     // hold, so note those fields first and put them back afterwards.
@@ -439,7 +439,7 @@ impl Native {
             FileType::Mp4 => {
                 Native::Mp4(Mp4File::read_from(&mut f, opts).map_err(e)?.ilst().cloned().unwrap_or_default())
             }
-            _ => return Err(Error::format(path, "this format has no tags TaperTools can write")),
+            _ => return Err(Error::format(path, "this format has no tags TaperBench can write")),
         })
     }
 
@@ -664,14 +664,14 @@ pub fn describe(t: &TagSet) -> String {
     s
 }
 
-/// Audio files whose tags TaperTools can edit (lossless plus common lossy).
+/// Audio files whose tags TaperBench can edit (lossless plus common lossy).
 pub const TAG_EXTENSIONS: &[&str] =
     &["flac", "wav", "aif", "aiff", "aifc", "ape", "wv", "mp3", "m4a", "mp4", "ogg", "oga", "opus"];
 
 /// Remove every tag (and FLAC picture block) from the file.
 pub fn remove(path: &Path) -> Result<()> {
     if !supported(path) {
-        return Err(Error::format(path, "this format has no tags TaperTools can write"));
+        return Err(Error::format(path, "this format has no tags TaperBench can write"));
     }
     let file = lofty::read_from_path(path).map_err(|e| lofty_err(path, e))?;
     let types: Vec<_> = file.tags().iter().map(|t| t.tag_type()).collect();

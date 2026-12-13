@@ -1,6 +1,6 @@
 //! Reading lossy files (MP3, AAC, Ogg Vorbis, Opus), only ever to convert
 //! them: to another lossy format (an MP3 to Opus for a phone), or to a
-//! WAV for listening that TaperTools marks as such and won't edit, render
+//! WAV for listening that TaperBench marks as such and won't edit, render
 //! or upload (see [`crate::ops::convert`]). A lossy file never becomes
 //! FLAC or any other lossless format: that is a transcode, which etree and
 //! the Live Music Archive reject.
@@ -32,7 +32,7 @@ use crate::audio::PcmRead;
 use crate::error::{Error, IoContext, Result};
 use crate::format::PcmFormat;
 
-/// A lossy format TaperTools decodes.
+/// A lossy format TaperBench decodes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum LossyKind {
     /// MPEG-1/2 Layer III.

@@ -2,7 +2,7 @@
 //!
 //! ALAC is the lossless format of Apple's players and of iTunes and Music
 //! libraries, so a show that is traded as FLAC is often converted to ALAC to
-//! be played on an iPhone. TaperTools reads and writes it like any other
+//! be played on an iPhone. TaperBench reads and writes it like any other
 //! lossless format.
 //!
 //! The codec work is done by two crates: `alac` (Ralph Giles and others,
@@ -47,7 +47,7 @@ use crate::error::{Error, IoContext, Result};
 use crate::format::PcmFormat;
 use crate::legacy::guard;
 
-/// Sample frames in each ALAC packet TaperTools writes (Apple's default).
+/// Sample frames in each ALAC packet TaperBench writes (Apple's default).
 pub const FRAMES_PER_PACKET: u32 = 4096;
 
 /// Biggest `moov` atom read into memory. An hour of 4096-frame packets

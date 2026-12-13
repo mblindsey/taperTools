@@ -8,10 +8,10 @@
 //!
 //! VST3 has been MIT licensed since version 3.8; CLAP is MIT licensed.
 //! Steinberg no longer licenses the VST2 SDK, so VST2 support is written
-//! from TaperTools' own description of the interface ([`vst2::abi`]), with
+//! from TaperBench's own description of the interface ([`vst2::abi`]), with
 //! no SDK code.
 //!
-//! # How plugins are kept from crashing TaperTools
+//! # How plugins are kept from crashing TaperBench
 //!
 //! A plugin is someone else's compiled code running inside our process, and
 //! any bug in it can crash us. Three things limit the damage:
@@ -248,7 +248,7 @@ fn register_live_ui(place: &(String, usize), p: &dyn Plugin) {
 }
 
 /// Where plugins of `format` are looked for, in order: the folders in
-/// `TAPERTOOLS_PLUGIN_PATH` (and the standard `VST3_PATH` / `CLAP_PATH`),
+/// `TAPERBENCH_PLUGIN_PATH` (or the older `TAPERTOOLS_PLUGIN_PATH`; and the standard `VST3_PATH` / `CLAP_PATH`),
 /// separated like `PATH`; the folders the person added ([`user_dirs`]);
 /// then the standard folders ([`standard_dirs`]).
 pub fn default_dirs(format: Format) -> Vec<PathBuf> {
@@ -256,7 +256,9 @@ pub fn default_dirs(format: Format) -> Vec<PathBuf> {
     let env_paths = |name: &str| -> Vec<PathBuf> {
         std::env::var_os(name).map(|p| std::env::split_paths(&p).collect()).unwrap_or_default()
     };
-    v.extend(env_paths("TAPERTOOLS_PLUGIN_PATH"));
+    if let Some(p) = crate::util::env_var_os("PLUGIN_PATH") {
+        v.extend(std::env::split_paths(&p));
+    }
     match format {
         Format::Vst3 => v.extend(env_paths("VST3_PATH")),
         Format::Clap => v.extend(env_paths("CLAP_PATH")),
@@ -281,7 +283,7 @@ pub fn default_dirs(format: Format) -> Vec<PathBuf> {
 /// - VST3: Steinberg's "Plug-in Locations" page in the VST 3 developer
 ///   portal (steinbergmedia.github.io/vst3_dev_portal, Technical
 ///   Documentation > Locations Format > Plugin Locations), less the
-///   32-bit `Program Files (x86)` folder (TaperTools is 64-bit and can't
+///   32-bit `Program Files (x86)` folder (TaperBench is 64-bit and can't
 ///   load 32-bit plugins) and the host's own application folder.
 /// - CLAP: the search paths listed in the comment at the top of
 ///   `include/clap/entry.h` in the CLAP repository (free-audio/clap), plus
@@ -293,7 +295,7 @@ pub fn default_dirs(format: Format) -> Vec<PathBuf> {
 ///   and `Steinberg\VST2` in `Common Files`; on macOS `Plug-Ins/VST` in
 ///   both Library folders; on Linux `vst` and `lxvst` in the home folder
 ///   (as `.vst` and `.lxvst`) and in each `lib` folder.
-/// - Audio Units: the two `Components` folders. TaperTools doesn't search
+/// - Audio Units: the two `Components` folders. TaperBench doesn't search
 ///   them itself: it asks macOS for every installed unit, which includes
 ///   the ones inside apps and macOS's own.
 ///
@@ -536,9 +538,9 @@ pub fn scan_in_process(extra: &[PathBuf]) -> (Vec<PluginInfo>, Vec<(PathBuf, Str
     (found, failed)
 }
 
-/// The argument that makes a TaperTools program list one plugin bundle as
+/// The argument that makes a TaperBench program list one plugin bundle as
 /// JSON and exit (see [`run_scan_child`]).
-pub const SCAN_ARG: &str = "--tapertools-scan-plugin";
+pub const SCAN_ARG: &str = "--taperbench-scan-plugin";
 
 /// Call first thing in `main`: when started by [`scan`] to look at one
 /// plugin, do that and end the process; otherwise return `None`.
@@ -575,7 +577,7 @@ pub fn run_scan_child() -> Option<i32> {
 
 /// Starts the line with the scan result, so the parent can tell it from
 /// anything a plugin prints.
-const SCAN_MARK: &str = "TAPERTOOLS-SCAN:";
+const SCAN_MARK: &str = "TAPERBENCH-SCAN:";
 
 /// True once a plugin's code has been loaded into this process.
 pub fn any_loaded() -> bool {
@@ -622,7 +624,7 @@ pub fn exit_now(code: i32) -> ! {
 /// List the effect plugins installed on this computer (and in `extra`
 /// folders or bundle paths). Each bundle is opened in a separate copy of
 /// this program, so a plugin that crashes or hangs is only reported (in the
-/// second list) instead of taking TaperTools down. The program must call
+/// second list) instead of taking TaperBench down. The program must call
 /// [`run_scan_child`] at the start of `main`.
 pub fn scan(extra: &[PathBuf]) -> (Vec<PluginInfo>, Vec<(PathBuf, String)>) {
     allow_paths(extra);
@@ -713,7 +715,7 @@ fn run_helper(exe: &Path, args: &[&std::ffi::OsStr], timeout: u64) -> std::resul
     let stderr = child.stderr.take().unwrap();
     // Each pipe is drained to the end (so the helper never blocks writing),
     // but only the first `KEEP` bytes are kept: a plugin that floods its
-    // output can't use up TaperTools' memory.
+    // output can't use up TaperBench's memory.
     const KEEP: usize = 4 << 20;
     type Kept = std::sync::Arc<std::sync::Mutex<(Vec<u8>, bool)>>;
     fn drain(mut r: impl Read + Send + 'static) -> Kept {
@@ -877,12 +879,12 @@ impl Drop for Family {
 
 // ---------------------------------------------------------------- trying a plugin first
 
-/// The argument that makes a TaperTools program try one plugin and exit
+/// The argument that makes a TaperBench program try one plugin and exit
 /// (see [`check`]).
-pub const CHECK_ARG: &str = "--tapertools-check-plugin";
+pub const CHECK_ARG: &str = "--taperbench-check-plugin";
 
 /// Printed by the check helper when the plugin got through.
-const CHECK_MARK: &str = "TAPERTOOLS-CHECK:ok";
+const CHECK_MARK: &str = "TAPERBENCH-CHECK:ok";
 
 /// Set once `main` has called [`run_scan_child`], so this program can run
 /// the helpers.
@@ -892,10 +894,10 @@ static HELPERS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::n
 type Checked = std::collections::HashMap<(PathBuf, String), std::result::Result<(), String>>;
 static CHECKED: std::sync::Mutex<Option<Checked>> = std::sync::Mutex::new(None);
 
-/// Before a plugin is first loaded into TaperTools, try it in a separate
+/// Before a plugin is first loaded into TaperBench, try it in a separate
 /// copy of the program: load it, switch it on, run some silence through
 /// it, and save and restore its settings. A plugin that crashes or hangs
-/// there is refused with an error, instead of taking TaperTools (and the
+/// there is refused with an error, instead of taking TaperBench (and the
 /// user's work) down with it. Each plugin is tried once per run.
 ///
 /// Programs that don't call [`run_scan_child`] at the start of `main`
@@ -932,13 +934,13 @@ fn check_now(info: &PluginInfo) -> std::result::Result<(), String> {
     let name = &info.name;
     Err(match run.status {
         None => {
-            format!("{name} stopped responding when TaperTools tried it in a separate test copy, so it wasn't loaded")
+            format!("{name} stopped responding when TaperBench tried it in a separate test copy, so it wasn't loaded")
         }
         Some(st) if st.code() == Some(2) => {
             format!("{name}: {}", run.last_error().trim_start_matches(&format!("{name}: ")))
         }
         Some(_) => format!(
-            "{name} crashed when TaperTools tried it in a separate test copy, so it wasn't loaded. \
+            "{name} crashed when TaperBench tried it in a separate test copy, so it wasn't loaded. \
              A newer version of the plugin may work."
         ),
     })
@@ -964,7 +966,7 @@ fn run_check_child(json: Option<std::ffi::OsString>) -> ! {
     }
 }
 
-/// Everything TaperTools does with a plugin, once, on silence.
+/// Everything TaperBench does with a plugin, once, on silence.
 fn try_plugin(info: &PluginInfo) -> Result<()> {
     let mut p = create(info)?;
     let params = p.params();
@@ -1058,8 +1060,8 @@ pub fn allow_paths(paths: &[PathBuf]) {
     }
 }
 
-/// Whether the plugin at `path` is one TaperTools may load: inside a
-/// standard plugin folder for its format (or `TAPERTOOLS_PLUGIN_PATH`,
+/// Whether the plugin at `path` is one TaperBench may load: inside a
+/// standard plugin folder for its format (or `TAPERBENCH_PLUGIN_PATH`,
 /// `VST3_PATH`, `CLAP_PATH`), in a plugin folder the person added
 /// ([`user_dirs`]), or a bundle or folder the person named this run
 /// ([`allow_paths`]).
@@ -1108,7 +1110,7 @@ pub fn load(info: &PluginInfo) -> Result<Box<dyn Plugin>> {
             info.path = path;
         } else {
             return Err(Error::msg(format!(
-                "{} wasn't loaded: it's at {}, outside the plugin folders. TaperTools only loads plugins installed \
+                "{} wasn't loaded: it's at {}, outside the plugin folders. TaperBench only loads plugins installed \
              in the usual plugin folders, so a project from someone else can't run a program on this computer. \
              Install the plugin there (or add its folder to your plugin folders) and open the project again.",
                 info.name,
@@ -1663,7 +1665,7 @@ mod tests {
         let r = run_helper(sh, &["-c".as_ref(), "head -c 30000000 /dev/zero | tr '\\0' x".as_ref()], 30).unwrap();
         assert!(r.out.len() <= 4 << 20, "{} bytes kept", r.out.len());
         // A process left behind holding the pipes is ended with the helper,
-        // so it holds neither TaperTools nor a reader thread.
+        // so it holds neither TaperBench nor a reader thread.
         let gone = |pid: &str| {
             std::thread::sleep(std::time::Duration::from_millis(100));
             // Ended: not listed, or a zombie waiting for whoever adopted it.

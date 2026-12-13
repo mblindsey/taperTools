@@ -19,11 +19,11 @@ double them. A different file with the same name as one in the list, such
 as a copy in another folder, is added, and the status bar and the log warn
 you: remove it if it's a copy you didn't mean to add.
 
-TaperTools reads WAV, AIFF, Wave64 (.w64), CAF (PCM or Apple Lossless),
+TaperBench reads WAV, AIFF, Wave64 (.w64), CAF (PCM or Apple Lossless),
 AU (.au, .snd), FLAC, WavPack (.wv), Monkey's Audio (.ape), Shorten (.shn),
 TTA and Apple Lossless (ALAC, in .m4a). It also reads DSD (.dsf, .dff,
 .wsd), which can only be [converted to PCM](convert.md#dsd), not edited. You can also open files by dropping them on the
-TaperTools app icon.
+TaperBench app icon.
 
 ## Choosing which files to work on {#choosing-files}
 
@@ -89,14 +89,14 @@ the list is ready. Most shows come off the recorder in one of three ways:
   straight on in the new file without losing audio, but not all: some warn
   that a little may be lost at the split, and some stop recording at the
   limit instead. (Some recorders write one long
-  [RF64](glossary.md#rf64) file instead, which TaperTools reads too.) The
+  [RF64](glossary.md#rf64) file instead, which TaperBench reads too.) The
   files are one recording, cut at an arbitrary point, often mid-song.
 - **A polywav**: one file holding every input of a multitrack recorder. See
   [Polywav files](polywav.md).
 
 ### Files split at the recorder's size limit {#two-gb-parts}
 
-TaperTools spots these: a file that stopped just under 2 GB or 4 GB
+TaperBench spots these: a file that stopped just under 2 GB or 4 GB
 (within 64 MB below 2 GiB or 4 GiB) is followed by
 the next file in the list with the same format, in the same folder. The
 tab says which files look like one recording. It's a guess from the file
@@ -111,7 +111,7 @@ When there are several files, choose how they go together:
   usual choice): those parts are joined end to end; any other file gets its
   own track.
 - **Put all the files on one track, end to end, in list order**: for parts
-  TaperTools didn't recognise, or sets recorded as separate files that you
+  TaperBench didn't recognise, or sets recorded as separate files that you
   want as one show.
 - **Give each file its own track**: the files play side by side, at the
   same time, like separate mics. Use it when a recorder wrote each input to
@@ -120,7 +120,7 @@ When there are several files, choose how they go together:
 
 Joined files play as one continuous recording: every sample of every part,
 in order, with nothing added or lost at the join, so when the recorder
-split cleanly there's no click or gap. TaperTools can't put back audio the
+split cleanly there's no click or gap. TaperBench can't put back audio the
 recorder itself lost at a split (Sony's PCM-A10 and PCM-D10 manuals warn
 about this, for one); if your recorder's manual says it can happen, listen
 across the [join](editor.md#opening-a-recording) in the Editor. A split can fall anywhere, including mid-song across a join. Files

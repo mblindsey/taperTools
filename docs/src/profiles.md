@@ -20,7 +20,7 @@ used when you don't choose one, and the trash can deletes it, after asking.
 - **Source**: your usual recording chain, for example
   `Schoeps CMC6/MK4 (ORTF, FOB) > Sound Devices MixPre-6`.
 - **Lineage**: your usual transfer steps, for example
-  `MixPre-6 > SD card > TaperTools (FLAC 8)`.
+  `MixPre-6 > SD card > TaperBench (FLAC 8)`.
 - **Transfer by**: who did the transfer, when it's not the taper.
 - **Notes**: lines added to every info file made with this profile.
 - **Extra lines**: lines under every info file's header,
@@ -43,7 +43,7 @@ separators. Set them on the Render tab and press **Save as the profile's
 names**; choosing the profile for a show brings them.
 
 The default profile's info file style and names are in use when
-TaperTools starts, as if you had chosen it. Choosing a profile in
+TaperBench starts, as if you had chosen it. Choosing a profile in
 [Info file for a finished folder](info-file.md#profile) on the Tools tab
 brings them too. A [project](projects.md) you open keeps its own.
 

@@ -1,8 +1,8 @@
-# Welcome to TaperTools {#welcome}
+# Welcome to TaperBench {#welcome}
 
-![The Editor: a four-channel show with track lanes, the mixer along the bottom and the split list on the right](images/tapertools-editor.png)
+![The Editor: a four-channel show with track lanes, the mixer along the bottom and the split list on the right](images/taperbench-editor.png)
 
-TaperTools is a free program for people who record live concerts and share
+TaperBench is a free program for people who record live concerts and share
 them. It does the everyday jobs of getting a show from your recorder to a
 torrent or the Live Music Archive:
 

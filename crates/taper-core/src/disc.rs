@@ -4,7 +4,7 @@
 //! ends, as a CD drive reports it (see [`crate::rip`]). [`DiscInfo`] holds
 //! a disc's names (from its CD-Text) for tags and file names.
 //!
-//! TaperTools rips CDs to archive live recordings, so it asks no online
+//! TaperBench rips CDs to archive live recordings, so it asks no online
 //! databases of commercial discs about them.
 
 use crate::error::{Error, Result};

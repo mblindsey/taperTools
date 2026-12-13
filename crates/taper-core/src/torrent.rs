@@ -268,7 +268,7 @@ impl Torrent {
 }
 
 /// True when `c` is safe to use as one component of a path on any of the
-/// systems TaperTools runs on.
+/// systems TaperBench runs on.
 ///
 /// A torrent comes from anyone, and its file names are later joined onto a
 /// folder on this computer (see [`verify`]). A name like `..`, one holding a
@@ -407,7 +407,7 @@ pub struct CreateOptions {
     pub creation_date: Option<i64>,
 }
 
-/// Files that are never included: OS clutter, and TaperTools projects,
+/// Files that are never included: OS clutter, and TaperBench projects,
 /// which hold this computer's folder paths (and so the account's name) and
 /// are of no use to anyone downloading the show.
 fn ignored(name: &str) -> bool {
@@ -563,7 +563,7 @@ pub fn create(root: &Path, opts: &CreateOptions, mut progress: impl FnMut(u64, u
     if let Some(c) = &opts.comment {
         root_d.insert(b"comment".to_vec(), Value::str(c));
     }
-    root_d.insert(b"created by".to_vec(), Value::str(concat!("TaperTools ", env!("CARGO_PKG_VERSION"))));
+    root_d.insert(b"created by".to_vec(), Value::str(concat!("TaperBench ", env!("CARGO_PKG_VERSION"))));
     if let Some(t) = opts.creation_date {
         root_d.insert(b"creation date".to_vec(), Value::Int(t));
     }

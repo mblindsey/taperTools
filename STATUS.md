@@ -1,4 +1,4 @@
-# TaperTools status
+# TaperBench status
 
 Updated for the 0.1.21 release (December 2026); the sections below 0.1.11
 were not rewritten in between. The next coordinator reads

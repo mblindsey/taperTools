@@ -94,7 +94,7 @@ mod native {
                 if !t.is_null() {
                     set_obj(win, sel(c"setTitle:"), t);
                 }
-                // Floats above TaperTools' window, as plugin windows do in
+                // Floats above TaperBench's window, as plugin windows do in
                 // recording programs.
                 let set_level = msg::<unsafe extern "C" fn(*mut c_void, *mut c_void, i64)>();
                 set_level(win, sel(c"setLevel:"), 3);
@@ -152,7 +152,7 @@ mod native {
 #[cfg(windows)]
 mod native {
     //! A plain Win32 window. Its messages arrive through the message loop
-    //! TaperTools' own window already runs on the main thread.
+    //! TaperBench's own window already runs on the main thread.
     use std::cell::Cell;
     use std::ffi::c_void;
 
@@ -263,7 +263,7 @@ mod native {
 
     fn class_name() -> &'static [u16] {
         static NAME: std::sync::OnceLock<Vec<u16>> = std::sync::OnceLock::new();
-        NAME.get_or_init(|| wide("TaperToolsPluginWindow"))
+        NAME.get_or_init(|| wide("TaperBenchPluginWindow"))
     }
 
     /// What the window procedure needs: where to pass the user's resizing
@@ -338,7 +338,7 @@ mod native {
                     };
                     RegisterClassExW(&class);
                 });
-                // Owned by TaperTools' window, so it stays above it and
+                // Owned by TaperBench's window, so it stays above it and
                 // minimizes with it, as plugin windows do in recording
                 // programs.
                 let active = GetActiveWindow();
@@ -370,7 +370,7 @@ mod native {
                 let state = Box::<State>::default();
                 SetWindowLongPtrW(hwnd, GWLP_USERDATA, &*state as *const State as isize);
                 // The DPI is known now the window exists: size it again for
-                // it, centred on TaperTools' window.
+                // it, centred on TaperBench's window.
                 let (ow, oh) = outer(hwnd, style, 0, w.round() as i32, h.round() as i32);
                 let mut r = Rect::default();
                 if !owner.is_null() && GetWindowRect(owner, &mut r) != 0 {
@@ -441,7 +441,7 @@ mod native {
 
 #[cfg(target_os = "linux")]
 mod native {
-    //! A plain X11 window, through Xlib loaded at run time (so TaperTools
+    //! A plain X11 window, through Xlib loaded at run time (so TaperBench
     //! still starts where it's missing). VST3 and CLAP plugins on Linux embed
     //! their interface in an X11 window, under Wayland too (through XWayland).
     //! Each window has its own connection, whose events [`Window::pump`]
@@ -697,7 +697,7 @@ mod native {
                     bytes.as_ptr(),
                     bytes.len() as c_int,
                 );
-                let class = b"tapertools\0TaperTools\0";
+                let class = b"taperbench\0TaperBench\0";
                 (x.change_property)(
                     dpy,
                     win,
@@ -711,7 +711,7 @@ mod native {
                 let mut wm_delete = atom(x, dpy, c"WM_DELETE_WINDOW");
                 (x.set_wm_protocols)(dpy, win, &mut wm_delete, 1);
                 set_hints(x, handle, w, h, Some((px, py)));
-                // Kept above TaperTools' window, as plugin windows are in
+                // Kept above TaperBench's window, as plugin windows are in
                 // recording programs, when that window is an X11 one (it's
                 // the active window just after the click that opens this).
                 if let Some(active) = prop(x, dpy, root, c"_NET_ACTIVE_WINDOW", XA_WINDOW) {

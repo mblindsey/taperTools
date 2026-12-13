@@ -48,7 +48,7 @@ These are the fields traders use to describe a recording:
   soundboard mixed together), **FOB** (front of board), **DFC** (dead
   front center).
 - **Lineage**: every step from the recorder to these files, for example
-  `722 > CF card > TaperTools (fades, FLAC 8)`. Traders use it to judge how
+  `722 > CF card > TaperBench (fades, FLAC 8)`. Traders use it to judge how
   close a copy is to the original.
 - **Taper**: who recorded the show.
 
@@ -75,7 +75,7 @@ the window lands here; on any other tab it joins
 [Show info's photos](show-info.md#photos), whose cover is the show's
 album art.
 
-- **Pictures it takes:** JPEG, PNG or GIF. TaperTools checks the file's
+- **Pictures it takes:** JPEG, PNG or GIF. TaperBench checks the file's
   content, so a renamed WebP or HEIC photo is refused with a message;
   save it as JPEG first.
 - **Size:** the picture is copied into *every* track, so a 5 MB photo on a
@@ -94,7 +94,7 @@ album art.
 | Ogg Vorbis, Opus | A `METADATA_BLOCK_PICTURE` comment | Most players |
 | WavPack, APE | The APEv2 item `Cover Art (Front)` | foobar2000, some others |
 | WAV, AIFF | An ID3v2 chunk at the end of the file | Some players; many ignore it |
-| SHN, TTA, Wave64, CAF, AU | TaperTools writes no tags or pictures into these | - |
+| SHN, TTA, Wave64, CAF, AU | TaperBench writes no tags or pictures into these | - |
 
 Writing art never changes the sound, so `.ffp` and `.st5` checksums stay
 valid; a plain `.md5` of the whole file changes. **Convert** copies art

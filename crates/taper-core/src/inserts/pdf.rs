@@ -22,7 +22,7 @@ pub fn write(pages: &[Page], pictures: [Option<&Picture>; 2]) -> Vec<u8> {
         );
     }
     objects
-        .push(format!("<< /Producer (TaperTools {}) /Title (Case inserts) >>", env!("CARGO_PKG_VERSION")).into_bytes());
+        .push(format!("<< /Producer (TaperBench {}) /Title (Case inserts) >>", env!("CARGO_PKG_VERSION")).into_bytes());
     let mut image_ids = [0usize; 2];
     for (slot, pic) in pictures.iter().enumerate() {
         if let Some(p) = pic {

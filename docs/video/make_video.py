@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds a TaperTools demo video from its script, start to finish.
+"""Builds a TaperBench demo video from its script, start to finish.
 
     python3 docs/video/make_video.py                      # every video
     python3 docs/video/make_video.py docs/video/scripts/g1-overview.toml
@@ -66,7 +66,7 @@ def capture_app(script: Path, frames: Path):
     capture steps."""
     if frames.exists():
         shutil.rmtree(frames)
-    env = dict(os.environ, TAPERTOOLS_VIDEO_OUT=str(frames), TAPERTOOLS_VIDEO_SCRIPT=str(script.resolve()))
+    env = dict(os.environ, TAPERBENCH_VIDEO_OUT=str(frames), TAPERBENCH_VIDEO_SCRIPT=str(script.resolve()))
     run(["cargo", "test", "-p", "taper-gui", "--", "--ignored", "--exact", "gui_tests::video::video_frames"],
         cwd=ROOT, env=env)
 
@@ -121,7 +121,7 @@ def photograph_pages(pages: list, out: Path, work: Path):
     if any(p["source"].endswith(".html") for p in pages):
         run(["mdbook", "build", "docs", "-d", str(book)], cwd=ROOT)
     readme = render_readme(work) if any(p["source"] == "README.md" for p in pages) else None
-    chromium = os.environ.get("TAPERTOOLS_CHROMIUM")
+    chromium = os.environ.get("TAPERBENCH_CHROMIUM")
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=chromium) if chromium else pw.chromium.launch()
         tab = browser.new_page(viewport={"width": W * 2 // 3, "height": H * 2 // 3}, device_scale_factor=1.5)
@@ -157,7 +157,7 @@ def font(size: int):
 def card(lines: list, out: Path):
     """A title or end card: the icon and a few lines, on the app's dark grey."""
     img = Image.new("RGB", (W, H), (27, 27, 27))
-    icon = Image.open(ROOT / "crates/taper-gui/assets/icon/tapertools-256.png").convert("RGBA")
+    icon = Image.open(ROOT / "crates/taper-gui/assets/icon/taperbench-256.png").convert("RGBA")
     img.paste(icon, ((W - 256) // 2, 230), icon)
     d = ImageDraw.Draw(img)
     y = 540
@@ -175,7 +175,7 @@ def card(lines: list, out: Path):
 def kokoro():
     from kokoro_onnx import Kokoro
 
-    cache = Path(os.environ.get("TAPERTOOLS_VIDEO_CACHE", Path.home() / ".cache/tapertools-video"))
+    cache = Path(os.environ.get("TAPERBENCH_VIDEO_CACHE", Path.home() / ".cache/taperbench-video"))
     cache.mkdir(parents=True, exist_ok=True)
     for f in MODEL_FILES:
         if not (cache / f).exists():

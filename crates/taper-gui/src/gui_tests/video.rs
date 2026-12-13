@@ -2,7 +2,7 @@
 //! script in `docs/video/scripts/`, on generated, made-up shows.
 //!
 //! `docs/video/make_video.py` runs [`video_frames`] once per script, with
-//! `TAPERTOOLS_VIDEO_SCRIPT` naming the script and `TAPERTOOLS_VIDEO_OUT`
+//! `TAPERBENCH_VIDEO_SCRIPT` naming the script and `TAPERBENCH_VIDEO_OUT`
 //! the folder for its frames. The script's `capture` list is a series of
 //! steps, each a table whose first key says what it does:
 //!
@@ -323,7 +323,7 @@ fn cedar_hollow(s: &mut App) {
     show.venue = "Grange Hall".into();
     show.city = "Millbrook, VT".into();
     show.source = "Schoeps MK4 > Sound Devices MixPre-6 II".into();
-    show.lineage = "SD card > TaperTools > FLAC".into();
+    show.lineage = "SD card > TaperBench > FLAC".into();
     show.taper = "Sam Okafor".into();
     show.setlist_text = "Set 1:\nLantern Road\nCopper Kettle\nNight Ferry\nEncore:\nLast Bus Home".into();
     show.notes = "Rain on the roof during Night Ferry.".into();
@@ -406,7 +406,7 @@ fn stereo_from_mono(r: &Run, path: &Path, left: f32, right: f32) {
 }
 
 /// A stereo DSD64 file (DSF), `seconds` long, of a soft 440 Hz tone: a
-/// first-order sigma-delta modulator, enough for a file TaperTools reads.
+/// first-order sigma-delta modulator, enough for a file TaperBench reads.
 fn dsf(path: &Path, seconds: u32) {
     let rate = 2_822_400u32;
     let samples = rate as u64 * seconds as u64;
@@ -819,7 +819,7 @@ fn preset(r: &mut Run, name: &str, step: &toml::Table) {
                 name: "Schoeps rig".into(),
                 taper: Some("Sam Okafor".into()),
                 source: Some("Schoeps CMC6/MK4 (ORTF, FOB) > Sound Devices MixPre-6 II".into()),
-                lineage: Some("MixPre-6 II > SD card > TaperTools > FLAC".into()),
+                lineage: Some("MixPre-6 II > SD card > TaperBench > FLAC".into()),
                 folder_tags: vec!["aud".into(), "schoeps".into()],
                 ..Default::default()
             });
@@ -937,13 +937,13 @@ fn preset(r: &mut Run, name: &str, step: &toml::Table) {
     }
 }
 
-/// Saves the frames of the demo video whose script `TAPERTOOLS_VIDEO_SCRIPT`
-/// names into `TAPERTOOLS_VIDEO_OUT`. `docs/video/make_video.py` runs it.
+/// Saves the frames of the demo video whose script `TAPERBENCH_VIDEO_SCRIPT`
+/// names into `TAPERBENCH_VIDEO_OUT`. `docs/video/make_video.py` runs it.
 #[test]
 #[ignore]
 fn video_frames() {
-    let script = PathBuf::from(std::env::var("TAPERTOOLS_VIDEO_SCRIPT").expect("set TAPERTOOLS_VIDEO_SCRIPT"));
-    let out = PathBuf::from(std::env::var("TAPERTOOLS_VIDEO_OUT").expect("set TAPERTOOLS_VIDEO_OUT"));
+    let script = PathBuf::from(std::env::var("TAPERBENCH_VIDEO_SCRIPT").expect("set TAPERBENCH_VIDEO_SCRIPT"));
+    let out = PathBuf::from(std::env::var("TAPERBENCH_VIDEO_OUT").expect("set TAPERBENCH_VIDEO_OUT"));
     std::fs::create_dir_all(&out).unwrap();
     let text = std::fs::read_to_string(&script).unwrap();
     let doc: toml::Table = toml::from_str(&text).unwrap_or_else(|e| panic!("{}: {e}", script.display()));

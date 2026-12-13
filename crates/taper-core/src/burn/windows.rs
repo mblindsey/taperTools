@@ -3,7 +3,7 @@
 //! disc-at-once through `IRawCDImageCreator` and `IDiscFormat2RawCD`, and
 //! needs no administrator rights.
 //!
-//! What IMAPI2 can't do, and so TaperTools can't on Windows:
+//! What IMAPI2 can't do, and so TaperBench can't on Windows:
 //! - mark gaps as index 00: a gap's audio is written at the end of the
 //!   track before it (gapless), so every track still starts where the cue
 //!   sheet says and the audio is the same, but a player's counter doesn't
@@ -40,7 +40,7 @@ use super::{Burner, BurnerInfo, DiscLayout, Media, MediaKind, PlanStream, WriteO
 use crate::error::{Error, Result};
 use crate::rip::{Drive, Progress, SECTOR};
 
-const CLIENT: &str = "TaperTools";
+const CLIENT: &str = "TaperBench";
 const FILE_ATTRIBUTE_NORMAL: u32 = 0x80;
 
 fn com() {
@@ -262,7 +262,7 @@ impl TempFiles {
     /// Writes `zeros` silent sectors, then `sectors` of `audio`, to a new
     /// file and opens it as a stream.
     fn add(&mut self, audio: &mut PlanStream, zeros: u64, sectors: u64) -> Result<IStream> {
-        let (path, mut f) = crate::util::create_exclusive(&std::env::temp_dir(), "tapertools-burn-", ".raw")?;
+        let (path, mut f) = crate::util::create_exclusive(&std::env::temp_dir(), "taperbench-burn-", ".raw")?;
         self.0.push(path.clone());
         let io = |e: std::io::Error| Error::msg(format!("{}: {e}", path.display()));
         let mut buf = vec![0u8; 64 * SECTOR];

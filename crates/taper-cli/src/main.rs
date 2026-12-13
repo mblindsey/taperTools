@@ -1,4 +1,4 @@
-//! `taper`: the TaperTools command-line interface.
+//! `taper`: the TaperBench command-line interface.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -30,8 +30,8 @@ use taper_core::{cue, torrent, OutputFormat, SECTOR_BYTES};
 #[command(
     name = "taper",
     version,
-    about = "TaperTools: lossless audio utilities for live-music trading",
-    long_about = "TaperTools combines the features of xACT, Trader's Little Helper and CD Wave in one \
+    about = "TaperBench: lossless audio utilities for live-music trading",
+    long_about = "TaperBench combines the features of xACT, Trader's Little Helper and CD Wave in one \
                   cross-platform program (it is not affiliated with them). Folders given as inputs are expanded \
                   to the audio files inside them. Free software under GPL-3.0-or-later: run `taper licenses` \
                   for the notices of the code it includes."
@@ -104,6 +104,19 @@ enum Cmd {
     Gaps(GapsArgs),
     /// Compare the audio data of two files (like `shntool cmp`)
     Cmp { a: PathBuf, b: PathBuf },
+    /// Write a project's splits as markers for another audio editor, to
+    /// fine-tune them there: Adobe Audition, REAPER, Audacity, Pro Tools,
+    /// MIDI markers (Logic Pro, Pro Tools, Cubase), a cue sheet or a CSV
+    Markers {
+        /// A TaperBench project (.ttproj)
+        project: PathBuf,
+        /// audition, reaper, audacity, protools, midi, cue or csv
+        #[arg(short, long, default_value = "csv")]
+        format: taper_core::markers::MarkerFormat,
+        /// Write to this file instead of printing (needed for midi)
+        #[arg(short = 'o', long)]
+        output: Option<PathBuf>,
+    },
     /// Write a cue sheet for a set of CD-quality files (like `shntool cue`)
     Cue {
         #[arg(required = true)]
@@ -206,7 +219,7 @@ enum Cmd {
         /// (default 2). Repeat or separate with commas
         #[arg(long, value_delimiter = ',', required_unless_present = "log")]
         at: Vec<String>,
-        /// Repair the suspicious and unreadable sectors a TaperTools rip log lists, into a Repaired folder beside it
+        /// Repair the suspicious and unreadable sectors a TaperBench rip log lists, into a Repaired folder beside it
         #[arg(long, conflicts_with_all = ["files", "at"])]
         log: Option<PathBuf>,
         #[arg(long, default_value = "-repaired", allow_hyphen_values = true)]
@@ -312,7 +325,7 @@ enum Cmd {
         /// Ask the site again even if a copy is saved on this computer
         #[arg(long)]
         refresh: bool,
-        /// List the setlist sites TaperTools knows, and your own
+        /// List the setlist sites TaperBench knows, and your own
         #[arg(long)]
         sources: bool,
         /// When the show isn't found, try the band's shows up to this many
@@ -337,7 +350,7 @@ enum Cmd {
     /// Add, check or remove Shorten seek tables (appended or .skt files)
     #[command(subcommand)]
     Skt(SktCmd),
-    /// Add or remove TaperTools' right-click menus in Finder, Explorer or Linux file managers
+    /// Add or remove TaperBench's right-click menus in Finder, Explorer or Linux file managers
     #[command(subcommand)]
     Integrate(IntegrateCmd),
     /// Rip a CD of live music (such as a traded CD-R) securely: every sector read twice, re-read where it differs
@@ -356,7 +369,7 @@ enum Cmd {
     /// wrap, cassette and DAT J-cards, with the band, date, venue and setlist from an info file and
     /// up to two pictures. Print at 100 % (actual size) and cut on the solid lines
     Insert(InsertArgs),
-    /// Show TaperTools' license and the notices of the code it includes
+    /// Show TaperBench's license and the notices of the code it includes
     Licenses,
 }
 
@@ -1012,13 +1025,13 @@ struct RipArgs {
     #[arg(long, allow_hyphen_values = true)]
     offset: Option<i32>,
     /// Find the drive's read offset from a reference rip: a track of the disc in the drive, already ripped bit for
-    /// bit with the right offset (by TaperTools or EAC). Saves the offset and exits
+    /// bit with the right offset (by TaperBench or EAC). Saves the offset and exits
     #[arg(long, value_name = "TRACK_FILE")]
     find_offset: Option<PathBuf>,
     /// Test the drive with the disc in it (C2 error pointers, accurate stream, cache, overread) and exit
     #[arg(long)]
     test_drive: bool,
-    /// Check that rip logs are unchanged since TaperTools wrote them, and exit
+    /// Check that rip logs are unchanged since TaperBench wrote them, and exit
     #[arg(long, value_name = "LOG", num_args = 1..)]
     check_log: Vec<PathBuf>,
     /// Read once instead of twice (faster, but nothing checks the result)
@@ -1118,7 +1131,7 @@ impl From<RecoveryArg> for taper_core::rip::Recovery {
 enum IntegrateCmd {
     /// Add the menus (for your user only). They start the desktop app on the chosen files
     Install {
-        /// The desktop app (default: next to this program, or TaperTools.app in Applications)
+        /// The desktop app (default: next to this program, or TaperBench.app in Applications)
         #[arg(long)]
         app: Option<PathBuf>,
     },
@@ -1228,10 +1241,10 @@ fn rip_cmd(a: RipArgs) -> Result<bool> {
         for p in &a.check_log {
             let text = std::fs::read(p).map_err(|e| anyhow!("{}: {e}", p.display()))?;
             let (ok, what) = match rip::check_log(&String::from_utf8_lossy(&text)) {
-                LogCheck::Unchanged => (true, "OK       unchanged since TaperTools wrote it"),
+                LogCheck::Unchanged => (true, "OK       unchanged since TaperBench wrote it"),
                 LogCheck::Changed => (false, "CHANGED  edited or damaged after the rip"),
                 LogCheck::NoChecksum => {
-                    (false, "NO CHECKSUM  not a TaperTools rip log, or made before logs had a checksum")
+                    (false, "NO CHECKSUM  not a TaperBench rip log, or made before logs had a checksum")
                 }
             };
             println!("{what}: {}", p.display());
@@ -1594,6 +1607,22 @@ fn run(cmd: Cmd) -> Result<bool> {
                     Ok(false)
                 }
             }
+        }
+        Cmd::Markers { project, format, output } => {
+            let p = taper_core::project::Project::open(&project)?;
+            let m = taper_core::markers::Markers::from_project(&p)?;
+            let bytes = m.write(format);
+            match output {
+                Some(o) => {
+                    taper_core::util::write_file_replacing(&o, &bytes)?;
+                    eprintln!("wrote {} markers to {}", m.tracks.len(), o.display());
+                }
+                None if format == taper_core::markers::MarkerFormat::Midi => {
+                    bail!("a MIDI file isn't text: give -o FILE.mid")
+                }
+                None => print!("{}", String::from_utf8_lossy(&bytes)),
+            }
+            Ok(true)
         }
         Cmd::Cue { files, per_file, name, output } => {
             let files = audio_inputs(&files)?;
@@ -1994,7 +2023,7 @@ fn integrate_cmd(c: IntegrateCmd) -> Result<bool> {
             let app = match app.or_else(integrate::find_app) {
                 Some(a) => a,
                 None => bail!(
-                    "couldn't find the TaperTools desktop app (tapertools); name it with --app, \
+                    "couldn't find the TaperBench desktop app (taperbench); name it with --app, \
                      or use Tools > Right-click menus in the app"
                 ),
             };
@@ -2151,7 +2180,7 @@ fn convert(a: ConvertArgs, forced: Option<OutputFormat>) -> Result<bool> {
             }
             ops::convert(f, &dest, &spec)?;
             // WAV and AIFF stay canonical (no tag chunks) for trading;
-            // Wave64, AU and CAF have no tags TaperTools writes.
+            // Wave64, AU and CAF have no tags TaperBench writes.
             if !a.no_tags && spec.format.holds_tags() && !matches!(spec.format, OutputFormat::Wav | OutputFormat::Aiff)
             {
                 // The audio is fine either way; a tag problem is only a warning.
@@ -2916,7 +2945,7 @@ fn process_cmd(a: ProcessArgs) -> Result<bool> {
         }
         // WAV and AIFF stay canonical (no tag chunks) for trading, whatever
         // the case of the name (-o show.WAV); Wave64, AU and CAF have no tags
-        // TaperTools writes.
+        // TaperBench writes.
         if !a.no_tags && !taper_core::util::has_ext(&r.output, &["wav", "aif", "aiff", "w64", "au", "snd", "caf"]) {
             if let Err(e) = tags::copy(&r.input, &r.output) {
                 eprintln!("  warning: tags not copied: {e}");
@@ -3603,7 +3632,7 @@ struct ProfileSetArgs {
     /// Recording chain, e.g. "Schoeps MK4 (ORTF) > Sound Devices MixPre-6"
     #[arg(long)]
     source: Option<String>,
-    /// Transfer chain, e.g. "SD card > TaperTools (FLAC 8)"
+    /// Transfer chain, e.g. "SD card > TaperBench (FLAC 8)"
     #[arg(long)]
     lineage: Option<String>,
     /// Shown as "Transfer:" when someone else transfers
@@ -3712,7 +3741,7 @@ fn setlist_options(
 
 fn print_setlist(s: &setlists::Setlist) {
     if s.guessed {
-        println!("(Read from a page TaperTools doesn't know: check it against the page.)\n");
+        println!("(Read from a page TaperBench doesn't know: check it against the page.)\n");
     }
     let artist = if s.artist.is_empty() { "Unknown artist" } else { &s.artist };
     println!("{artist} - {}", s.date);
@@ -3814,7 +3843,7 @@ fn setlist_cmd(
         }
         None => {
             println!("No setlist found for {artist} on {date}.");
-            // Sites TaperTools doesn't read itself: the user opens them.
+            // Sites TaperBench doesn't read itself: the user opens them.
             let links = setlists::browser_links(&setlists::user::load(), &artist, Some(date));
             if !links.is_empty() {
                 println!("\nLook in your browser (copy the setlist, or paste the description into the app):");
@@ -3972,7 +4001,7 @@ fn infofile_cmd(a: InfoArgs) -> Result<bool> {
                 if let Some(s) = s {
                     let (n, site, guessed) = (s.song_count(), s.source.clone(), s.guessed);
                     if guessed {
-                        eprintln!("setlist: read from a page TaperTools doesn't know; check it in the info file");
+                        eprintln!("setlist: read from a page TaperBench doesn't know; check it in the info file");
                     }
                     if info.apply_setlist(s, a.setlist_titles) {
                         eprintln!("{site}: {n} songs matched to the tracks");

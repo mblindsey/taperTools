@@ -58,7 +58,7 @@ come across; on archive.org one of them shows next to the player.
 The usual place for them is [Show info › Photos](show-info.md#photos):
 Render writes them into the show folder with the tracks, and the cover is
 the tracks' album art too. **Show photos** here is for adding photos
-afterwards, to a show rendered before or one TaperTools didn't render. It
+afterwards, to a show rendered before or one TaperBench didn't render. It
 puts them in the show folder, made ready to share, so the archive.org
 upload, a copy and a torrent all carry them.
 
@@ -73,10 +73,10 @@ upload, a copy and a torrent all carry them.
 4. Click **Put the photos in the show folder**. The log lists each photo
    written, with its size.
 
-What TaperTools does to each photo, without changing your originals:
+What TaperBench does to each photo, without changing your originals:
 
 - **HEIC becomes JPEG.** archive.org shows only JPEG, PNG and GIF
-  pictures, so HEIC photos are converted (TaperTools decodes them itself;
+  pictures, so HEIC photos are converted (TaperBench decodes them itself;
   nothing else needs to be installed).
 - **It's turned upright**, the way your phone shows it.
 - **Large photos are shrunk** to 1000 pixels on their long side. The Live
@@ -100,7 +100,7 @@ itself: don't make a thumbnail of your own. With several pictures, it
 uses **the first by file name**. The photo you pick as **Next to the
 player** is named `…_cover.jpg`, which comes before the `…_photo01.jpg`
 ones; picking a new one later moves the old cover along as the next
-numbered photo. Under the list, TaperTools names the picture archive.org
+numbered photo. Under the list, TaperBench names the picture archive.org
 will show, from what's in the folder now: if another picture comes first
 (an `artwork` folder, say), rename or remove it. archive.org asks for
 this picture to be at least 750 pixels wide; a landscape phone photo
@@ -114,7 +114,7 @@ on the item's **Edit** page, set that file's **Format** to **Item Image**.
 Phones record where each photo was taken (its GPS position, down to a
 few metres), and anyone who downloads the photo can read it. That can
 be your home, if you took the ticket's picture there. With **Remove
-where each photo was taken** ticked (the default), TaperTools takes the
+where each photo was taken** ticked (the default), TaperBench takes the
 position out of the photo and changes nothing else: the camera, the
 date and the picture stay as they were. Untick it to keep the position.
 
@@ -140,12 +140,12 @@ Ogg copies for streaming by itself.
 archive.org doesn't check uploads before they go up. It trusts uploaders
 to follow the rules, and its volunteer curators take down what breaks
 them once someone reports it. A band whose wishes are ignored can withdraw
-its permission for everyone, or send takedown notices, so TaperTools makes
+its permission for everyone, or send takedown notices, so TaperBench makes
 you read the rules before your first upload: the archive.org section opens
 with them, and nothing can be uploaded until you tick **I've read these
 rules and will follow them**. After that they fold away under
 **archive.org's rules (read)**, and they open again by themselves if a
-new version of TaperTools changes them. In short:
+new version of TaperBench changes them. In short:
 
 - **The band must allow it.** Only bands that have given the archive
   permission have an LMA collection. Permission to tape is not permission
@@ -162,7 +162,7 @@ new version of TaperTools changes them. In short:
 - **No stream or broadcast rips.** No webstream rips (YouTube, Facebook
   Live, nugs streams) and nothing from XM / Sirius satellite radio.
 - **Lossless only.** FLAC, WAV, AIFF or SHN, made from lossless masters.
-  Don't put MP3s in the folder: TaperTools refuses to upload a folder that
+  Don't put MP3s in the folder: TaperBench refuses to upload a folder that
   has them (or AAC, Ogg or Opus, or a
   [listening WAV](convert.md#what-converts-to-what) made from one), or
   Apple Lossless (`.m4a`), Wave64, CAF, AU or DSD files, which the LMA
@@ -175,7 +175,7 @@ The archive's own pages have the full rules:
 [the Taper's Section](https://archive.org/details/taperssection) and
 [the upload guides](https://archive.org/details/lmaupload).
 
-TaperTools also checks, for both:
+TaperBench also checks, for both:
 - **FLAC keeps your track titles.** archive.org's MP3 and Ogg copies take
   their track titles and other tags from your FLAC files, but not from WAV
   files, so a WAV upload's copies come out untagged. A folder with
@@ -197,7 +197,7 @@ TaperTools also checks, for both:
   [Before uploading](#before-uploading).
 
 **Upload to** shows where the show goes, and it isn't a choice:
-TaperTools looks the band up on the LMA by itself as soon as Show info has
+TaperBench looks the band up on the LMA by itself as soon as Show info has
 it (**Find the band** looks again). A band with an LMA collection goes to
 the **Live Music Archive**, under the band's policy notes there; a band
 without one goes to the **Taper's Section** (below), so a show never ends
@@ -218,7 +218,7 @@ collection of their own**. It has no per-band collections. Following the
 archive's own guide ("Uploading to Taper's Section",
 [tsupload.pdf](https://archive.org/download/lmaupload/tsupload.pdf) at
 [archive.org/details/lmaupload](https://archive.org/details/lmaupload)),
-TaperTools uploads the show to **Community Audio** with the subject
+TaperBench uploads the show to **Community Audio** with the subject
 `taperssection`, the band (not the taper) as creator, the show date (not
 the upload date) as date, the title "*Band* Live at *Venue* on *date*",
 an etree-style identifier, and the show's info file as the description.
@@ -229,15 +229,15 @@ Audio first.
 The info file used is the one named after the show folder, as
 [Render](render.md) writes it (otherwise the first `.txt` that isn't a
 checksum or fingerprint list). A whole info file is too long to send
-along with the files, so TaperTools uploads the files first and then
+along with the files, so TaperBench uploads the files first and then
 writes the description to the item; the log says so. If archive.org
 hasn't finished making the new item after about ten minutes, the upload
 still stands and the log asks you to click
 [Update details on archive.org](#update-details) once the item shows up.
 
-Its rules, and what TaperTools checks before uploading:
+Its rules, and what TaperBench checks before uploading:
 
-- **The band must not have an LMA collection.** TaperTools checks this
+- **The band must not have an LMA collection.** TaperBench checks this
   by itself (see **Upload to** above): a band with one goes to the LMA.
   Only whether there is a collection counts here, not the permission and
   policy notes in it, which are the LMA's own rules.
@@ -248,7 +248,7 @@ Its rules, and what TaperTools checks before uploading:
 - **An etree-style identifier.** Community Audio's own uploader names the
   page after a file; the guide asks for the LMA's style instead (band
   abbreviation, then the show date: `wgb2026-12-09`, or with more such as
-  `wgb2026-12-09.aud.smith.flac24`), and it can never change. TaperTools
+  `wgb2026-12-09.aud.smith.flac24`), and it can never change. TaperBench
   suggests one and won't upload with an identifier that doesn't start with
   an abbreviation and the show's date.
 - **No studio material, commercial downloads or stream rips.** Studio
@@ -303,7 +303,7 @@ the item's address, for a question about one item).
 
 ### Your archive.org keys {#archive-keys}
 
-TaperTools uploads as you with your archive.org **S3 keys**, a pair of
+TaperBench uploads as you with your archive.org **S3 keys**, a pair of
 codes that work like a password for uploads only:
 
 1. Sign in to [archive.org](https://archive.org) (make a free account if
@@ -311,7 +311,7 @@ codes that work like a password for uploads only:
 2. Open [archive.org/account/s3.php](https://archive.org/account/s3.php).
 3. Copy the **access key** and the **secret key** into the two boxes.
 
-Tick **Remember them in the system keychain** and TaperTools keeps them in
+Tick **Remember them in the system keychain** and TaperBench keeps them in
 your computer's own password store: the Keychain on a Mac, the Credential
 Manager on Windows, or GNOME Keyring / KWallet on Linux. They are never
 saved in a project or settings file, never written to the log, and only
@@ -340,18 +340,18 @@ Section (where the Collection box is hidden).
 
 Each band's LMA collection quotes the band's permission and its wishes in
 the **Rights** section of its page. Once **Find the band** has found the
-collection, TaperTools shows these notes under it, with a link to the
+collection, TaperBench shows these notes under it, with a link to the
 page. Read them before every upload: bands add limits over time.
-TaperTools reads the notes from the collection's live record on
+TaperBench reads the notes from the collection's live record on
 archive.org (its search, which finds the collection, can be hours or days
 behind), and reads them again just before uploading: if they changed in
 the meantime, the upload stops and asks you to click **Find the band**
 and read them again.
 
 Many notes start with a **Limited Flag** line in the LMA's shorthand.
-TaperTools spells each flag out above the notes, and acts on them:
+TaperBench spells each flag out above the notes, and acts on them:
 
-| Flag | Meaning | What TaperTools does |
+| Flag | Meaning | What TaperBench does |
 |---|---|---|
 | `NoSBD`, `NoMatrix`, `NoAUD`, `NoFM`, `NoFOB` | no soundboards, matrixes, audience tapes, FM broadcasts or front-of-board tapes | stops the upload when the source on Show info is that kind (a matrix counts as a soundboard); when the source doesn't say, asks you to confirm it isn't. Microphones placed by the board ("front of board", "FOB", "behind the board") make an audience tape, not a soundboard, and Radio Shack microphones aren't a radio broadcast. A pre-FM tape counts as FM, and for a `NoSBD` band you confirm it isn't a soundboard, as pre-FM feeds come off the broadcast's board |
 | `LimSBD`, `LimMatrix`, `LimFM` | that kind of source only in some cases | asks you to confirm the notes allow this one |
@@ -370,7 +370,7 @@ commercially released dates there.
 
 ### Recordings already on archive.org {#same-show}
 
-Once the band is looked up and the show has a date, TaperTools looks for
+Once the band is looked up and the show has a date, TaperBench looks for
 recordings of the same show already on archive.org: in the band's LMA
 collection, or for the Taper's Section, in the Taper's Section and
 anywhere in Community Audio (on its way there, or uploaded without the
@@ -382,7 +382,7 @@ confirm that yours isn't one of them before uploading.
 ### The identifier {#identifier}
 
 Every archive.org item has an **identifier**: its name, and the end of its
-web address. TaperTools suggests one in the usual LMA style:
+web address. TaperBench suggests one in the usual LMA style:
 
 ```
 gd1977-05-08.sbd.miller.flac16
@@ -396,15 +396,15 @@ gd1977-05-08.sbd.miller.flac16
 You can change it; **Suggest** puts the suggestion back. Use 5 to 100
 letters, digits, `.`, `-` and `_`, starting with a letter or digit
 (archive.org suggests keeping it under 80). **It can't be changed after
-uploading**, and it must not be taken already: TaperTools checks that
+uploading**, and it must not be taken already: TaperBench checks that
 before it starts, unless you are [finishing an earlier
 upload](#finish-upload).
 
 **More subjects** adds your own subjects (archive.org's topics) to the
 item, separated by semicolons as on archive.org's form: `Team Kansasouri;
-bluegrass`. They go after the subject TaperTools always sends:
+bluegrass`. They go after the subject TaperBench always sends:
 `taperssection` for the Taper's Section, `Live concert` for the LMA.
-TaperTools keeps them for the next show.
+TaperBench keeps them for the next show.
 
 **Details sent with the files** shows exactly what the item's page will say.
 To change something, change it on Show info.
@@ -413,7 +413,7 @@ To change something, change it on Show info.
 
 Red lines under the details say what's missing or not allowed, and yellow
 ones give advice that doesn't stop the upload. **Before uploading,
-confirm** lists what TaperTools can't check for you, to tick one by one:
+confirm** lists what TaperBench can't check for you, to tick one by one:
 
 - it's a live recording, not a commercial release or a copy of one;
 - it isn't a webstream or satellite radio rip, or made from lossy files;
@@ -436,11 +436,11 @@ With **Send to** on **archive.org**, click **Upload**. The log shows each file a
 the [progress window](getting-started.md#progress) shows the file it's
 on, how much of the show is sent and left, the speed and the time left; a
 show of a few gigabytes can take an hour or more on a home connection.
-TaperTools reads each file for its MD5 just before sending it, and
+TaperBench reads each file for its MD5 just before sending it, and
 archive.org compares the file it receives with that MD5: if a single byte
 differs (a file that changed during the upload, say), it refuses the file
 instead of keeping a damaged copy. If archive.org is busy it asks
-TaperTools to wait, and the upload carries on by itself after a pause.
+TaperBench to wait, and the upload carries on by itself after a pause.
 Uploads use archive.org's express queue, since you are waiting on them.
 
 When it's done, the log gives the item's address. The page appears once
@@ -450,7 +450,7 @@ the Taper's Section once the LMA's admins have moved it. **Stop** halts
 the upload; files already sent stay on archive.org, and you can
 [finish it later](#finish-upload).
 
-If archive.org's spam filter refuses an upload, TaperTools stops rather
+If archive.org's spam filter refuses an upload, TaperBench stops rather
 than trying again: write to `info@archive.org` (or `LMA@archive.org`) and
 ask them to look at your account.
 
@@ -458,7 +458,7 @@ ask them to look at your account.
 
 When an upload stopped or failed partway, open the same show folder, keep
 the same identifier, tick **Finish my earlier upload with this
-identifier** and click **Upload** again. TaperTools reads
+identifier** and click **Upload** again. TaperBench reads
 the item's files and their MD5s from archive.org and compares them with
 the folder, as archive.org's own `ia upload --checksum` does:
 
@@ -469,7 +469,7 @@ the folder, as archive.org's own `ia upload --checksum` does:
   the old copy in the item's history;
 - files on archive.org that aren't in the folder are listed and left alone.
 
-If archive.org is still taking in files from the first try, TaperTools
+If archive.org is still taking in files from the first try, TaperBench
 says so and links to the item's progress page: try again once that's
 done. The rules and the confirmations apply to every upload, finished or
 not, and archive.org only lets you add to items you uploaded yourself.
@@ -479,7 +479,7 @@ The box clears when you change the identifier.
 
 Found a typo in the setlist, or a missing link in the lineage, after the
 show went up? Fix it on Show info, open the Upload tab with the same
-identifier and click **Update details on archive.org**. TaperTools reads
+identifier and click **Update details on archive.org**. TaperBench reads
 the item's details from archive.org, lists each one that differs (old →
 new) in the log, and changes only those: the title, creator, date, venue,
 city, source, lineage, taper, transferer, description (the setlist, or the
@@ -529,14 +529,14 @@ already there**.
 
 The desktop apps of Dropbox, Google Drive, Box, OneDrive, iCloud Drive and
 Proton Drive keep a folder on your computer in sync with your account:
-anything copied in is uploaded by the app. TaperTools looks for those
+anything copied in is uploaded by the app. TaperBench looks for those
 folders where the apps put them and shows a button for each one it finds
 (hover over a button to see its folder). Click one, then **Copy the show
 folder**. Share the folder from the service's website once its app has
 finished uploading.
 
 On a Mac, every sync app of today keeps its folder in
-`~/Library/CloudStorage`, so TaperTools shows a button for every folder
+`~/Library/CloudStorage`, so TaperBench shows a button for every folder
 there, whatever the service (pCloud, MEGA, Sync.com and others too), plus
 iCloud Drive. On Windows it shows every sync folder that apps have
 registered with Windows (the folders File Explorer lists on its left),
@@ -557,7 +557,7 @@ files from when you did; copying there uploads nothing until you open
 that app again.
 
 No button for your service? Install its desktop app and sign in, or pick
-its folder with **Choose…**. TaperTools never asks for your password for
+its folder with **Choose…**. TaperBench never asks for your password for
 these services: their own apps do the uploading.
 
 ## Torrent {#torrent}
@@ -571,6 +571,6 @@ computer's folder paths) and any link to a file outside the folder.
 
 ## Other services {#other-services}
 
-**WeTransfer** closed its public interface for apps, so TaperTools can't
+**WeTransfer** closed its public interface for apps, so TaperBench can't
 send to it directly. Open [wetransfer.com](https://wetransfer.com/) and drop
 the show folder (or a .zip of it) on the page.

@@ -18,13 +18,13 @@ groups usually ask for shows to be SBE-free.
 
 ## How fixing works {#how-fixing-works}
 
-TaperTools joins the files in the order of the Files tab, as if they were
+TaperBench joins the files in the order of the Files tab, as if they were
 one continuous recording, then cuts them again with every break moved to the
 nearest sector boundary. A few milliseconds of sound move from the end of
 one track to the start of the next (or back), so nothing is lost and the
 show plays exactly as before. The last track is padded with silence to fill
 its final sector. This is the same as `shntool fix`, and the output is
-byte-for-byte identical to it, though TaperTools does it with its own code,
+byte-for-byte identical to it, though TaperBench does it with its own code,
 not shntool's.
 
 **Make sure the files are in the right order on the Files tab first.**

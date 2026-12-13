@@ -538,7 +538,7 @@ fn ask(opts: &Options, c: &Candidate, artist: &str, date: ShowDate, report: &mut
     }
 }
 
-/// A page to open in the user's browser, for a site TaperTools doesn't
+/// A page to open in the user's browser, for a site TaperBench doesn't
 /// (or can't) read itself.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BrowserLink {
@@ -613,7 +613,7 @@ pub fn browser_links(mine: &user::SourcesFile, artist: &str, date: Option<ShowDa
             url: btetree::search_url(artist, d),
             why: format!(
                 "Searches the etree tracker for torrents dated {}{}, seeded or not. Open the show's torrent and \
-                 copy its description into the songs box, then press Read pasted setlist. TaperTools never \
+                 copy its description into the songs box, then press Read pasted setlist. TaperBench never \
                  reads the tracker itself: its robots.txt asks programs to stay away.",
                 btetree::date_words(d),
                 if btetree::category(artist).is_some() { format!(" in {artist}") } else { String::new() }

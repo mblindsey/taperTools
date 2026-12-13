@@ -15,7 +15,7 @@
 //! Live Music Archive's rules (`taper_core::upload::policy`): the rules
 //! must be read once (again when they change), the band's policy notes are
 //! shown and checked against the show, and each upload confirms what
-//! TaperTools can't check.
+//! TaperBench can't check.
 
 use std::sync::mpsc::{channel, Receiver};
 
@@ -212,7 +212,7 @@ impl App {
             f(self, ui, ctx);
             ui.add_space(8.0);
             ui.horizontal_wrapped(|ui| {
-                ui.weak("WeTransfer closed its public API, so TaperTools can't send to it directly: copy the folder,")
+                ui.weak("WeTransfer closed its public API, so TaperBench can't send to it directly: copy the folder,")
                     .help("upload.other");
                 ui.hyperlink_to("open WeTransfer", "https://wetransfer.com/").help("upload.other");
                 ui.weak("and drop the folder (or a .zip of it) on the page.");
@@ -588,7 +588,7 @@ impl App {
                     ui.weak("(the band has no Live Music Archive collection)");
                 }
                 _ => {
-                    ui.weak("decided once TaperTools has looked the band up on the Live Music Archive")
+                    ui.weak("decided once TaperBench has looked the band up on the Live Music Archive")
                         .help("upload.destination");
                 }
             }
@@ -754,7 +754,7 @@ impl App {
                 let mut fields: Vec<&str> = long.iter().map(|(k, _)| k.as_str()).collect();
                 fields.dedup();
                 ui.weak(format!(
-                    "The {} {} too long to go with the files: TaperTools writes {} to the item once the files are \
+                    "The {} {} too long to go with the files: TaperBench writes {} to the item once the files are \
                      in.",
                     fields.join(" and "),
                     if fields.len() == 1 { "is" } else { "are" },
@@ -794,7 +794,7 @@ impl App {
             problems.push("Choose the show folder.".into());
         }
         if self.same_show_key().is_some() && self.same_show_now().is_none() {
-            problems.push("Wait a moment: TaperTools is looking for other recordings of this show.".into());
+            problems.push("Wait a moment: TaperBench is looking for other recordings of this show.".into());
         }
         let rules_read = self.store.upload_rules_read >= policy::RULES_VERSION;
         if !rules_read {
@@ -1221,7 +1221,7 @@ impl App {
     fn photos_section(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         ui.label(
             "Photos you add on Show info › Photos go into the show folder when you render. Add more here, for a show \
-             rendered before or one TaperTools didn't render: JPEG and HEIC straight from your phone are both fine. \
+             rendered before or one TaperBench didn't render: JPEG and HEIC straight from your phone are both fine. \
              They go into the show folder as JPEGs, so the archive.org upload, a copy and a torrent all carry them, \
              and archive.org shows one next to its player.",
         );

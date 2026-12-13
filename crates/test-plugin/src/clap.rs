@@ -1,11 +1,11 @@
 //! The same gain, as CLAP plugins, for the CLAP hosting tests. Written for
-//! TaperTools' tests (MIT OR Apache-2.0, like the rest of this crate).
+//! TaperBench's tests (MIT OR Apache-2.0, like the rest of this crate).
 //!
 //! The library exports `clap_entry` beside the VST3 factory, so one build
 //! serves as both `Gain.vst3` and `Gain.clap`. Its factory lists three
 //! plugins:
 //!
-//! - "Gain (CLAP)": a gain from 0 to 2 (so 0..1 in TaperTools is 0..2 here,
+//! - "Gain (CLAP)": a gain from 0 to 2 (so 0..1 in TaperBench is 0..2 here,
 //!   and the default of 1 is 0.5), no latency.
 //! - "Delayed Gain (CLAP)": the same, 100 frames late, reporting that
 //!   latency, to test that the host makes up for it.
@@ -45,7 +45,7 @@ const fn desc(id: &'static CStr, name: &'static CStr, features: &'static Feature
         clap_version: CLAP_VERSION,
         id: id.as_ptr(),
         name: name.as_ptr(),
-        vendor: c"TaperTools tests".as_ptr(),
+        vendor: c"TaperBench tests".as_ptr(),
         url: c"".as_ptr(),
         manual_url: c"".as_ptr(),
         support_url: c"".as_ptr(),
@@ -55,9 +55,9 @@ const fn desc(id: &'static CStr, name: &'static CStr, features: &'static Feature
     })
 }
 
-static GAIN: Desc = desc(c"io.github.tapertools.test.gain", c"Gain (CLAP)", &FX);
-static DELAYED: Desc = desc(c"io.github.tapertools.test.delayed-gain", c"Delayed Gain (CLAP)", &FX);
-static SYNTH_DESC: Desc = desc(c"io.github.tapertools.test.synth", c"Test Synth (CLAP)", &SYNTH);
+static GAIN: Desc = desc(c"io.github.taperbench.test.gain", c"Gain (CLAP)", &FX);
+static DELAYED: Desc = desc(c"io.github.taperbench.test.delayed-gain", c"Delayed Gain (CLAP)", &FX);
+static SYNTH_DESC: Desc = desc(c"io.github.taperbench.test.synth", c"Test Synth (CLAP)", &SYNTH);
 
 const LATENCY: usize = 100;
 

@@ -1,7 +1,7 @@
 //! AAC through Core Audio's Extended Audio File Services: an `.m4a` file
 //! whose data format is AAC-LC, fed 32-bit float PCM. Core Audio does the
 //! encoding and writes the encoder delay and padding into the file, as
-//! Music and `afconvert` do, so players (and TaperTools) trim them.
+//! Music and `afconvert` do, so players (and TaperBench) trim them.
 
 #![allow(non_snake_case)]
 

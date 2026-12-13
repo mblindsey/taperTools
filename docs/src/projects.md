@@ -1,7 +1,7 @@
 # Projects: saving your work {#projects}
 
 A **project** remembers everything you set up for a show, so you can close
-TaperTools, come back, fix something and render again without starting over:
+TaperBench, come back, fix something and render again without starting over:
 
 - the files on the Files tab, and how the recording is put together (which
   files are joined end to end, which play side by side, which polywav
@@ -37,8 +37,8 @@ The buttons at the top right of the window:
 folder with the tracks, so a show's folder always has what made it.
 
 A project only loads plugins installed in the usual plugin folders (the
-ones TaperTools lists in the Editor). Opening a project from someone else
-can't make TaperTools run a plugin from the show folder or anywhere else:
+ones TaperBench lists in the Editor). Opening a project from someone else
+can't make TaperBench run a plugin from the show folder or anywhere else:
 a plugin there is reported instead of loaded. Install it in a plugin
 folder, or remove it from the FX chain.
 
@@ -60,7 +60,7 @@ recording is never touched, so you can do this as often as you like.
 ## Moved folders {#moved-folders}
 
 If the show's folder has moved (to another disk, or another computer),
-TaperTools looks for the files in the same place relative to the project
+TaperBench looks for the files in the same place relative to the project
 file, then next to it. If a file still can't be found, the status line at
 the bottom says which; put it back, or add it again on the Files tab.
 It never looks outside the project's folder for a file that moved, so a

@@ -1,6 +1,6 @@
 # Accessibility {#accessibility}
 
-TaperTools aims to meet **WCAG 2.2 level AA**, the standard that
+TaperBench aims to meet **WCAG 2.2 level AA**, the standard that
 Section 508 (in the US) and EN 301 549 (in the EU) apply to desktop
 software. The **Light** and **Dark** themes are built to it; the
 [retro themes](getting-started.md#retro-themes) are for fun and don't
@@ -8,7 +8,7 @@ promise the same contrast.
 
 ## Screen readers {#screen-readers}
 
-TaperTools describes its window to screen readers through each system's
+TaperBench describes its window to screen readers through each system's
 own accessibility interface, for VoiceOver on macOS, Narrator and NVDA on
 Windows, and Orca on Linux. Every button, tick box, menu, slider and text box has
 a name a screen reader reads out: the label beside it ("Artist", "FLAC
@@ -65,16 +65,16 @@ aren't read, so it doesn't talk over you.
 
 ![The keyboard focus ring on the Show info tab](images/keyboard-focus.png)
 
-All of TaperTools' shortcuts are on the
+All of TaperBench's shortcuts are on the
 [Keyboard shortcuts](keyboard.md) page.
 
 ## Text size and motion {#text-size}
 
-**Cmd +** and **Cmd −** (**Ctrl** off a Mac) make all of TaperTools' text
+**Cmd +** and **Cmd −** (**Ctrl** off a Mac) make all of TaperBench's text
 and controls larger or smaller, from 100% to 200%, and **Cmd 0** puts it
 back; the slider is in [Settings](settings.md#text-size), which also has
 **Reduce motion** to turn off the slide and fade of opening menus and
-sections. TaperTools remembers both.
+sections. TaperBench remembers both.
 
 ## Reading the window {#reading}
 

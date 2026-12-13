@@ -135,7 +135,7 @@ pub struct InfoStyle {
     pub checksums: bool,
     /// Add an `shntool len` table of the files at the end.
     pub len_table: bool,
-    /// Add notes on what TaperTools did: fades, EQ, external plugins,
+    /// Add notes on what TaperBench did: fades, EQ, external plugins,
     /// normalizing, dither, resampling, the format change, sector
     /// boundaries. On unless the taper turns it off.
     pub seed_notes: bool,
@@ -645,7 +645,7 @@ impl ShowInfo {
             out.push(t.trim_end_matches('\n').to_string());
             out.push(String::new());
         }
-        out.push(format!("Info file made with TaperTools {}", env!("CARGO_PKG_VERSION")));
+        out.push(format!("Info file made with TaperBench {}", env!("CARGO_PKG_VERSION")));
         let mut text = out.join("\n");
         text.push('\n');
         text
@@ -916,7 +916,7 @@ pub fn replace_tracks(edited: &str, generated: &str) -> String {
 /// The Seed notes block's heading.
 const SEED_NOTES: &str = "Seed notes:";
 
-/// The labels of the lines TaperTools fills in by itself (Recorded @ and
+/// The labels of the lines TaperBench fills in by itself (Recorded @ and
 /// Seeded @): the ones [`refresh_lines`] keeps up to date.
 pub fn generated_labels(st: &InfoStyle) -> Vec<String> {
     [&st.recorded_label, &st.seeded_label].into_iter().filter_map(|l| labeled(l, "")).collect()
@@ -924,7 +924,7 @@ pub fn generated_labels(st: &InfoStyle) -> Vec<String> {
 
 /// Bring the generated lines (those starting with one of `prefixes`, see
 /// [`generated_labels`]) of a hand-edited info file up to date, and its
-/// `base` with it. `base` is the info file as TaperTools made it when the
+/// `base` with it. `base` is the info file as TaperBench made it when the
 /// hand edits started (or last caught up) and `generated` as it makes it
 /// now. A line still as it was in `base` takes its new value (or goes, or
 /// comes, after the line it follows in `generated`); a line the taper
@@ -1254,14 +1254,14 @@ mod tests {
         let (text, _) = refresh_lines(gone, gone, base, &prefixes);
         assert_eq!(text, base);
         // The Seed notes follow as a block, unless the taper changed them.
-        let base = "Band\n\nNotes:\nx\n\nSeed notes:\n- Converted from WAV to FLAC (level 8)\n\nInfo file made with TaperTools\n";
+        let base = "Band\n\nNotes:\nx\n\nSeed notes:\n- Converted from WAV to FLAC (level 8)\n\nInfo file made with TaperBench\n";
         let gen =
-            "Band\n\nNotes:\nx\n\nSeed notes:\n- EQ\n- Converted from WAV to MP3\n\nInfo file made with TaperTools\n";
+            "Band\n\nNotes:\nx\n\nSeed notes:\n- EQ\n- Converted from WAV to MP3\n\nInfo file made with TaperBench\n";
         let edited = base.replace("Notes:\nx", "Notes:\nx\ny");
         assert_eq!(refresh_lines(&edited, base, gen, &prefixes).0, gen.replace("Notes:\nx", "Notes:\nx\ny"));
         let mine = base.replace("level 8)", "level 8), by me");
         assert_eq!(refresh_lines(&mine, base, gen, &prefixes).0, mine);
-        let none = "Band\n\nNotes:\nx\n\nInfo file made with TaperTools\n";
+        let none = "Band\n\nNotes:\nx\n\nInfo file made with TaperBench\n";
         assert_eq!(refresh_lines(base, base, none, &prefixes).0, none);
         assert_eq!(refresh_lines(none, none, gen, &prefixes).0, gen);
     }

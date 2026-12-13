@@ -3,8 +3,8 @@
 //! from fetching so it can be tested offline.
 //!
 //! Both services are optional: nothing here runs unless the user asks for a
-//! lookup, and setlist.fm needs each user's own free API key (TaperTools has
-//! none built in). Requests time out after 20 seconds, carry a TaperTools user
+//! lookup, and setlist.fm needs each user's own free API key (TaperBench has
+//! none built in). Requests time out after 20 seconds, carry a TaperBench user
 //! agent and send nothing about the user beyond the search itself.
 
 use serde::{Deserialize, Serialize};
@@ -12,11 +12,11 @@ use serde::{Deserialize, Serialize};
 use crate::error::{Error, Result};
 use crate::naming::ShowDate;
 
-/// The product name in TaperTools' user agent (what `robots.txt` rules name).
-pub(crate) const USER_AGENT_PRODUCT: &str = "TaperTools";
+/// The product name in TaperBench's user agent (what `robots.txt` rules name).
+pub(crate) const USER_AGENT_PRODUCT: &str = "TaperBench";
 
 const USER_AGENT: &str =
-    concat!("TaperTools/", env!("CARGO_PKG_VERSION"), " (+https://github.com/mblindsey/taperTools)");
+    concat!("TaperBench/", env!("CARGO_PKG_VERSION"), " (+https://github.com/mblindsey/taperTools)");
 
 pub(crate) fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()

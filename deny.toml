@@ -1,6 +1,6 @@
 # `cargo deny check licenses` (run in CI) fails if a dependency arrives under
 # a license that isn't on this list. Everything here can be combined with
-# TaperTools' GPL-3.0-or-later. Before adding a license, check that it is
+# TaperBench's GPL-3.0-or-later. Before adding a license, check that it is
 # GPL-3.0-compatible (https://www.gnu.org/licenses/license-list.html) and add
 # its notice to THIRD_PARTY_NOTICES.md if it needs one.
 [graph]
@@ -30,7 +30,7 @@ allow = [
     "Unicode-3.0",
     "CDLA-Permissive-2.0",
     # Not "Unlicense": the crates that offer it all offer MIT too, which is
-    # the license TaperTools takes them under.
+    # the license TaperBench takes them under.
     "OFL-1.1",
     "Ubuntu-font-1.0",
 ]

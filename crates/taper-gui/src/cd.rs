@@ -381,9 +381,9 @@ impl App {
                         for f in files {
                             let text = std::fs::read(&f).map(|b| String::from_utf8_lossy(&b).into_owned());
                             let what = match text.as_deref().map(rip::check_log) {
-                                Ok(LogCheck::Unchanged) => "OK       unchanged since TaperTools wrote it",
+                                Ok(LogCheck::Unchanged) => "OK       unchanged since TaperBench wrote it",
                                 Ok(LogCheck::Changed) => "CHANGED  edited or damaged after the rip",
-                                Ok(LogCheck::NoChecksum) => "NO CHECKSUM  not a TaperTools rip log, or an older one",
+                                Ok(LogCheck::NoChecksum) => "NO CHECKSUM  not a TaperBench rip log, or an older one",
                                 Err(_) => "FAILED  can't be read",
                             };
                             all &= what.starts_with("OK");

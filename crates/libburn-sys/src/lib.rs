@@ -1,5 +1,5 @@
 //! libburn, built from its unaltered 1.5.6 source (`vendor/`), and the
-//! C shim TaperTools burns audio CDs through on Linux (`src/shim.c`). The
+//! C shim TaperBench burns audio CDs through on Linux (`src/shim.c`). The
 //! functions are the shim's; see it for what each argument means. On
 //! other systems this crate is empty.
 

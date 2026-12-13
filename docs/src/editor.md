@@ -43,7 +43,7 @@ start out; change it here:
 
 Your splits stay where they were when you rearrange the same files.
 A dashed **join** line on the waveform marks where one file ends and the next
-begins. TaperTools adds and drops nothing there, so the audio runs straight
+begins. TaperBench adds and drops nothing there, so the audio runs straight
 across it when the recorder split cleanly; listen across a join if your
 recorder can lose audio at its splits (see [Files](files.md#two-gb-parts)).
 A split can go anywhere, including on a join.
@@ -147,7 +147,7 @@ slide in and out). Drag the edge of any of them to resize it, double-click
 the edge to put it back to its starting size, or drag it past its smallest
 size to close it. Right-click any of the four buttons for **Reset
 layout**. The track lanes always keep room for the waveform, and the sizes
-are remembered the next time you open TaperTools. Inside the lanes you can
+are remembered the next time you open TaperBench. Inside the lanes you can
 also [resize the track controls, the overview strip and each
 lane](#resize-lanes). See [Panes](getting-started.md#panes).
 
@@ -301,7 +301,7 @@ the pointer turns into a two-headed arrow when you're over it:
 Double-click a line to put it back: the controls and the overview to their
 starting size, the lanes to equal heights. **Reset layout** (right-click
 **Processing**, **Mixer**, **Split list** or **Log**) puts them all back.
-TaperTools remembers the sizes the next time you open it.
+TaperBench remembers the sizes the next time you open it.
 
 ![Resizing the lanes: wider track controls, a taller overview strip and
 the first lane taller than the others, with the line between two lanes
@@ -609,7 +609,7 @@ festival stage, five to eight acts recorded without ever pressing stop.
    starts as Show info's, since the bands usually played the same day;
    change it for an act that went on after midnight, if you date shows
    that way).
-   TaperTools doesn't know who played yet, so this is up to you. Each
+   TaperBench doesn't know who played yet, so this is up to you. Each
    show's **folder** is named from them the way Render names show folders,
    with the [folder pattern](render.md#file-names) and the band's
    abbreviation (`goose2026-11-04`), without the format. Type over it to
@@ -617,7 +617,7 @@ festival stage, five to eight acts recorded without ever pressing stop.
 4. Check **Make the folders in** (Render's **Save in**, or the recording's
    folder), and press **Split into 2 shows** (or however many there are).
 
-For each show, TaperTools makes its folder and copies that part of the
+For each show, TaperBench makes its folder and copies that part of the
 recording into it, sample for sample, as one WAV (named after the folder;
 with more than one track side by side, one WAV per track). The recorder's
 metadata comes along, with the time each part starts. Beside it goes the
@@ -823,16 +823,50 @@ and what it's called. It's a common way to share track splits.
   next to a one-file recording, with the same name, is loaded when it opens.
   Tracks that start after the end of the recording are left out; if all of
   them do, your splits stay as they were.
-- **Export cue…** saves your splits and titles as a cue sheet for the
-  recording's own file, to use in other programs (such as CD burning
-  software). It's for the recording as it is, so it ignores the
-  [trims](#trims). It needs a one-file recording; [Render](render.md#cue-sheet) can
-  write a cue sheet for the finished tracks. To keep your work, save a
+- **Export markers… › Cue sheet (.cue)** saves your splits and titles as a
+  cue sheet for the recording's own file (see [Export markers](#export-markers)).
+  It's for the recording as it is, so it ignores the [trims](#trims). It
+  needs a one-file recording; [Render](render.md#cue-sheet) can write a cue
+  sheet for the finished tracks. To keep your work, save a
   [project](projects.md): it keeps much more than a cue sheet.
 
 A cue sheet's own PERFORMER fills in the Artist on Show info. A PERFORMER
 on a single track is left out: every track takes the
 show's artist, and a guest musician goes in the info file's notes.
+
+## Export markers {#export-markers}
+
+![Export markers: the formats, with the suggested splits included](images/editor-export-markers.png)
+
+**Export markers…** saves your splits as markers for another audio editor,
+so you can fine-tune them there (or keep working in a program you already
+know). Each track becomes a marker named after its title (an unnamed one is
+"Track 03"), with its set where the format has room for it. The tracks are
+the ones Render would cut: the first starts at the [trimmed](#trims) start,
+the last ends at the trimmed end, and a [set break cut out](#set-breaks)
+is left between two tracks. While there are [suggested
+splits](#finding-gaps) you haven't answered, **Include the suggested
+splits** puts them in too, named "(suggested)".
+
+| Choice | File | How to load it |
+|---|---|---|
+| Adobe Audition (.csv) | Audition's marker list (tab-separated). Each track is a range marker. | **Markers** panel › **Import markers**. **File › Export › Audio from range markers** then writes the tracks. |
+| REAPER regions (.csv) | A region per track. | **View › Region/Marker Manager** › **Import**. |
+| Audacity labels (.txt) | A region label per track. | **File › Import › Labels…**. **File › Export › Export Multiple** then writes the tracks. |
+| Pro Tools marker list (.txt) | The marker list as Pro Tools' **Export Session Info as Text** writes it. | Marker tools for Pro Tools read it. Pro Tools itself reads markers from a MIDI file: use the next choice. |
+| Logic Pro, Pro Tools and others: MIDI markers (.mid) | A MIDI file holding only markers (at 120 BPM). | Logic Pro: **File › Import › MIDI File**. Pro Tools: **File › Import › MIDI**, with **Import Markers** and **Import Tempo Map** ticked. Cubase, Nuendo and Studio One read it too. |
+| Cue sheet (.cue) | A cue sheet for the recording's own file, times on CD frames. | CD burning and splitting programs. One-file recordings only. |
+| Spreadsheet (.csv) | Track, title, set, start, end and length, in time, seconds and samples. | Any spreadsheet. |
+
+Times are in the recording as the Editor shows it. For a recording made of
+more than one file (two sets, or a recorder's split files), load the files
+joined, as one, in the other program, so the markers line up. Markers
+don't come back in from these files; to bring finished splits back, use
+**Import cue…**, or keep working in a [project](projects.md).
+
+The command line does the same from a saved project:
+`taper markers show.ttproj -f reaper -o show.reaper.csv` (formats:
+`audition`, `reaper`, `audacity`, `protools`, `midi`, `cue`, `csv`).
 
 ## Track names {#track-names}
 
@@ -918,7 +952,7 @@ put right with one press. A name pushed off the last split goes back under
 **Not on a split yet**. The button goes away as soon as you change the
 splits some other way, and Undo takes it back.
 
-TaperTools doesn't ask every time you delete a split: most deletes don't
+TaperBench doesn't ask every time you delete a split: most deletes don't
 need it, and a question each time gets in the way. If you'd rather fix the
 names by hand, click each split's name and then the song it should have
 (above), or use **Insert a name here** in the split's **…** menu.

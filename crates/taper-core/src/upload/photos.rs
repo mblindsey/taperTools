@@ -124,7 +124,7 @@ impl Kind {
             Kind::Png => "PNG",
             Kind::Gif => "GIF",
             Kind::Heif => "HEIC",
-            Kind::Other => "not a picture TaperTools knows",
+            Kind::Other => "not a picture TaperBench knows",
         }
     }
 
@@ -219,7 +219,7 @@ pub fn add(
     let base = safe_base(base);
     let (old_cover, mut number) = existing(folder, &base)?;
     let mut out = Vec::new();
-    // Read and convert everything first, so a photo TaperTools can't read
+    // Read and convert everything first, so a photo TaperBench can't read
     // leaves the folder as it was.
     let mut ready = Vec::new();
     for (i, p) in photos.iter().enumerate() {
@@ -627,7 +627,7 @@ pub fn exif_has_location(exif: &[u8]) -> bool {
 
 /// Remove the GPS part of EXIF data, in place (its length stays the same):
 /// the GPS IFD and the values it points to are zeroed, and IFD0's pointer
-/// to it is taken out. Returns `false` if the data isn't EXIF TaperTools
+/// to it is taken out. Returns `false` if the data isn't EXIF TaperBench
 /// can read, or has no GPS part.
 pub fn exif_remove_location(exif: &mut [u8]) -> bool {
     let start = if exif.starts_with(b"Exif\0\0") { 6 } else { 0 };

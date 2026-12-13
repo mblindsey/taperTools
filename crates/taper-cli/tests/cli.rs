@@ -116,7 +116,7 @@ fn taper_env(args: &[&str], cwd: &Path, cfg: &Path) -> (bool, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_taper"))
         .args(args)
         .current_dir(cwd)
-        .env("TAPERTOOLS_CONFIG_DIR", cfg)
+        .env("TAPERBENCH_CONFIG_DIR", cfg)
         .env_remove("SETLISTFM_API_KEY")
         .env_remove("PHISHNET_API_KEY")
         .output()
@@ -408,11 +408,11 @@ fn build_gain_plugin() -> std::path::PathBuf {
         .unwrap();
     assert!(st.success());
     let lib = if cfg!(windows) {
-        "tapertools_test_plugin.dll"
+        "taperbench_test_plugin.dll"
     } else if cfg!(target_os = "macos") {
-        "libtapertools_test_plugin.dylib"
+        "libtaperbench_test_plugin.dylib"
     } else {
-        "libtapertools_test_plugin.so"
+        "libtaperbench_test_plugin.so"
     };
     target.join("debug").join(lib)
 }
@@ -496,7 +496,7 @@ fn your_own_plugin_folders() {
 }
 
 /// A plugin that crashes when loaded is tried in a helper copy first, so
-/// TaperTools reports it instead of crashing.
+/// TaperBench reports it instead of crashing.
 #[test]
 fn plugin_that_crashes_on_load_is_refused() {
     let dir = tempfile::tempdir().unwrap();
@@ -508,7 +508,7 @@ fn plugin_that_crashes_on_load_is_refused() {
         let mut c = Command::new(env!("CARGO_BIN_EXE_taper"));
         c.args(args).current_dir(d);
         if crash {
-            c.env("TAPERTOOLS_TEST_PLUGIN_CRASH", "1");
+            c.env("TAPERBENCH_TEST_PLUGIN_CRASH", "1");
         }
         let out = c.output().unwrap();
         let text = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
@@ -522,7 +522,7 @@ fn plugin_that_crashes_on_load_is_refused() {
         let (st, out) = run(&args, true);
         // An ordinary failure with a message, not a crash of taper itself.
         assert!(matches!(st.code(), Some(c) if c != 0), "{out}");
-        assert!(out.contains("crashed when TaperTools tried it"), "{out}");
+        assert!(out.contains("crashed when TaperBench tried it"), "{out}");
     }
     assert!(!d.join("t-processed.wav").exists());
 }
@@ -761,6 +761,35 @@ fn render_cuts_out_a_set_break() {
     // A split inside the set break is refused.
     let (ok, out) = taper_env(&["render", "show.wav", "--at", "0:05", "--cut", "0:04-0:06", "-d", "y"], d, &cfg);
     assert!(!ok && out.contains("falls inside the set break"), "{out}");
+}
+
+/// `taper markers` writes a rendered project's splits for other editors:
+/// the trimmed start, the split and the end, in each program's layout.
+#[test]
+fn markers_from_a_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = dir.path().join("cfg");
+    let d = dir.path();
+    write_cd_wav(&d.join("show.wav"), 176400 * 6, 3);
+    let args = ["render", "show.wav", "--at", "0:03", "--start", "0:01", "--end", "0:05", "-f", "wav", "-d", "out"];
+    let (ok, out) = taper_env(&args, d, &cfg);
+    assert!(ok, "{out}");
+    let (ok, out) = taper_env(&["markers", "out/show.ttproj", "-f", "reaper"], d, &cfg);
+    assert!(ok, "{out}");
+    assert!(out.contains("#,Name,Start,End,Length"), "{out}");
+    assert!(out.contains("R1,Track 01,0:00:01.000,0:00:03.000,0:00:02.000"), "{out}");
+    assert!(out.contains("R2,Track 02,0:00:03.000,0:00:05.000,0:00:02.000"), "{out}");
+    let (ok, out) = taper_env(&["markers", "out/show.ttproj", "-f", "audacity"], d, &cfg);
+    assert!(ok && out.contains("1.000000\t3.000000\tTrack 01"), "{out}");
+    let (ok, out) = taper_env(&["markers", "out/show.ttproj", "-f", "midi"], d, &cfg);
+    assert!(!ok && out.contains("-o FILE.mid"), "{out}");
+    let (ok, out) = taper_env(&["markers", "out/show.ttproj", "-f", "midi", "-o", "m.mid"], d, &cfg);
+    assert!(ok, "{out}");
+    assert_eq!(&std::fs::read(d.join("m.mid")).unwrap()[..4], b"MThd");
+    let (ok, out) = taper_env(&["markers", "out/show.ttproj", "-f", "cue"], d, &cfg);
+    assert!(ok && out.contains("FILE \"show.wav\" WAVE") && out.contains("INDEX 01 00:03:00"), "{out}");
+    let (ok, out) = taper_env(&["markers", "out/show.ttproj", "-f", "word"], d, &cfg);
+    assert!(!ok && out.contains("unknown marker format"), "{out}");
 }
 
 #[test]

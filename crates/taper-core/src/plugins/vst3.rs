@@ -295,7 +295,7 @@ impl Class for HostApp {
 
 impl IHostApplicationTrait for HostApp {
     unsafe fn getName(&self, name: *mut String128) -> tresult {
-        let n: Vec<u16> = "TaperTools".encode_utf16().collect();
+        let n: Vec<u16> = "TaperBench".encode_utf16().collect();
         let dst = &mut *name;
         dst.fill(0);
         // Leave room for the terminating zero, however long the name gets.
@@ -1385,7 +1385,7 @@ impl Drop for Editor {
 mod run_loop {
     //! The run loop a Linux plugin's window needs (`IRunLoop`): plugins
     //! register their X connection's socket and their timers, and the host
-    //! calls them back on the main thread. TaperTools does that each frame
+    //! calls them back on the main thread. TaperBench does that each frame
     //! while a plugin window is open.
     use std::cell::RefCell;
     use std::ffi::{c_int, c_short};

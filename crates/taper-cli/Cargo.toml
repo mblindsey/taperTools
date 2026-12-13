@@ -1,6 +1,6 @@
 [package]
 name = "taper-cli"
-description = "TaperTools command-line interface"
+description = "TaperBench command-line interface"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

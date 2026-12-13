@@ -1,7 +1,7 @@
 //! Setlists saved on this computer, so a show looked up once is there again
 //! without asking the site, even after the site has gone away.
 //!
-//! They are kept as JSON in the `setlists` folder of TaperTools' settings
+//! They are kept as JSON in the `setlists` folder of TaperBench's settings
 //! folder (see [`crate::profile::config_dir`]): `lookups/<source>/<artist>/
 //! <date>.json` for lookups by artist and date, `links/<hash>.json` for
 //! links. Delete the folder to forget them all.

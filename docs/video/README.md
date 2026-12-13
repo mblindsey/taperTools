@@ -25,7 +25,7 @@ the same packages CI installs for the GUI tests: `libasound2-dev` and
 
 ```sh
 pip install -r docs/video/requirements.txt
-python3 -m playwright install chromium      # or set TAPERTOOLS_CHROMIUM to a Chromium you have
+python3 -m playwright install chromium      # or set TAPERBENCH_CHROMIUM to a Chromium you have
 python3 docs/video/make_video.py docs/video/overview.toml
 ```
 
@@ -36,7 +36,7 @@ It writes, under `target/video/overview/`:
 - `chapters.txt`: the chapter list to paste into the YouTube description.
 
 The first run downloads the voice model (about 340 MB, from the kokoro-onnx
-releases on GitHub) into `~/.cache/tapertools-video`, and spoken sentences
+releases on GitHub) into `~/.cache/taperbench-video`, and spoken sentences
 are kept there too: changing one line of a script speaks only that line
 again. `--no-capture` reuses the last run's app frames, for a change that
 touches only the narration.
@@ -47,7 +47,7 @@ Narration is [Kokoro](https://github.com/hexgrad/kokoro) (Apache-2.0),
 run through [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx)
 (MIT), in its "Lewis" voice (`bm_lewis`, British English) at 90% speed. It
 runs on your computer; nothing is sent anywhere. None of this ships with
-TaperTools: it's only used to make the videos.
+TaperBench: it's only used to make the videos.
 
 ## After a UI change
 

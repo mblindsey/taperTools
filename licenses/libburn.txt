@@ -1,5 +1,5 @@
 libburn 1.5.6, of the libburnia project (https://libburnia-project.org).
-Vendored unaltered in crates/libburn-sys/vendor/libburn; built into TaperTools on Linux.
+Vendored unaltered in crates/libburn-sys/vendor/libburn; built into TaperBench on Linux.
 
 Derek Foreman <derek@signalmarketing.com> and Ben Jansens <xor@orodu.net>
 Copyright (C) 2002-2006  Derek Foreman and Ben Jansens
@@ -20,7 +20,7 @@ Copyright (C) 2006-2017 Mario Danic, Thomas Schmitt
     along with this program; if not, write to the Free Software
     Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
 
-TaperTools, a GPL-3.0-or-later program, uses libburn under the "or later" option
+TaperBench, a GPL-3.0-or-later program, uses libburn under the "or later" option
 of the license above (GPL version 3 is in LICENSE). The GNU General Public
 License version 2 follows.
 

@@ -1,7 +1,7 @@
 # alac-encoder, vendored
 
 This is [alac-encoder](https://crates.io/crates/alac-encoder) 0.3.0 by Linus
-Unnebäck, a Rust port of Apple's open-source ALAC encoder. TaperTools uses
+Unnebäck, a Rust port of Apple's open-source ALAC encoder. TaperBench uses
 this copy under the Apache License 2.0 only (see below). The published crate
 offers Apache-2.0 OR MIT (`LICENSE-APACHE` and `LICENSE-MIT`), but Apple's
 original is Apache-2.0.
@@ -27,15 +27,15 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-Since the port is derived from Apple's Apache-2.0 code, TaperTools uses this
+Since the port is derived from Apple's Apache-2.0 code, TaperBench uses this
 copy under the Apache License 2.0 (which GPL-3.0 accepts), not under the MIT
 option of the published crate. Each source file names Apple's copyright and
 Linus Unnebäck's (for the port, as in `LICENSE-APACHE` and `LICENSE-MIT`,
-kept unchanged from the crate) and says that TaperTools changed it, as the
+kept unchanged from the crate) and says that TaperBench changed it, as the
 Apache License asks of changed files. Neither Apple's ALAC release nor the
 crate has a `NOTICE` file, so there is none to carry on.
 
-TaperTools keeps its own copy because the published crate only accepts
+TaperBench keeps its own copy because the published crate only accepts
 16-bit input. Changes from 0.3.0:
 
 - `FormatDescription::pcm_with_bit_depth` and
@@ -55,6 +55,6 @@ TaperTools keeps its own copy because the published crate only accepts
 - Formatted with the workspace's `rustfmt.toml`; clippy's style lints are
   allowed in `lib.rs` so the code stays close to upstream for comparison.
 - Upstream's tests are left out: they need fixture files that the published
-  crate does not ship. TaperTools tests the encoder in `taper-core` instead
+  crate does not ship. TaperBench tests the encoder in `taper-core` instead
   (round trips through the `alac` decoder at every supported depth, and
   `ffmpeg` cross-checks done by hand when this copy was made).
