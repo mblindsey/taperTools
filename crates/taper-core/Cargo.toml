@@ -51,7 +51,7 @@ libburn-sys = { path = "../libburn-sys" }
 [target.'cfg(windows)'.dependencies]
 # IMAPI2, Windows' own disc burning (see src/burn/windows.rs), and Media
 # Foundation's AAC encoder (src/aac/windows.rs).
-windows = { version = "0.62", features = [
+windows = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Media_MediaFoundation",
     "Win32_Storage_Imapi",
