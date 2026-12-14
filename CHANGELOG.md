@@ -1,5 +1,16 @@
 # Changes
 
+## Unreleased
+
+### Render
+- The Folder name help and its tooltip now spell out that `{extra}`
+  writes Show info's Name extra and is empty for most shows, and that
+  `{format}` is the format and bit depth you render to, with examples of
+  folder names with and without a Name extra.
+- A Name extra with `.` after it no longer gives two dots in a folder
+  named by the etree preset: `goose2026-11-04.dpa.flac24`, not
+  `goose2026-11-04.dpa..flac24`.
+
 ## 0.1.24
 
 Fewer false joins on the Files tab: songs already cut into tracks are no
