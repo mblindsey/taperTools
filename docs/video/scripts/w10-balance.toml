@@ -1,0 +1,215 @@
+# W10. Editor: balance the mics. Balancing a pair or a matrix of sources,
+# fixing a phase problem, and recentering a recording that leans.
+# (How a script works: see g1-overview.toml.)
+
+title = "Balance the mics"
+subtitle = "The track mixer, polarity, and Recenter stereo"
+next = "Next: EQ and level"
+guide = "taperbench.com"
+
+capture = [
+  { app = {} },
+  { preset = "editor-show", split = false },
+  { shot = "mixer", at = "Master gain" },
+  { click = "Solo" },
+  { shot = "solo", at = "Solo" },
+  { click = "Solo" },
+  { shot = "balance", at = "Gain" },
+
+  { app = {} },
+  { fixture = "matrix" },
+  { click = "Give each file its own track (played side by side, like separate mics)" },
+  { press = "Open these 2 files in the Editor" },
+  { settle = true },
+  { shot = "matrix", at = "new track" },
+  { click = "Invert polarity" },
+  { shot = "polarity", at = "Invert polarity" },
+  { click = "Invert polarity" },
+  { shot = "width", at = "Stereo width" },
+  { click = "Stereo width" },
+  { shot = "width-on", at = "Stereo width" },
+
+  { app = {} },
+  { fixture = "lean" },
+  { press = "Open in the Editor" },
+  { settle = true },
+  { shot = "lean", at = "Recenter stereo" },
+  { click = "Recenter stereo" },
+  { shot = "recenter", at = "Recenter stereo" },
+  { shot = "amount", at = "amount" },
+  { shot = "reacts", at = "reacts over" },
+  { click = "4 bands" },
+  { shot = "bands", at = "4 bands" },
+  { click = "Mono bass below" },
+  { shot = "mono-bass", at = "Mono bass below" },
+]
+
+[[page]]
+name = "guide-track-lanes"
+source = "editor.html"
+at = "#track-lanes"
+
+[[page]]
+name = "guide-picking"
+source = "editor.html"
+at = "#picking-tracks"
+
+[[page]]
+name = "guide-groups"
+source = "editor.html"
+at = "#fx-groups"
+
+[[page]]
+name = "guide-stereo"
+source = "editor.html"
+at = "#stereo-tracks"
+
+[[page]]
+name = "guide-mono"
+source = "editor.html"
+at = "#mono-tracks"
+
+[[page]]
+name = "guide-gauge"
+source = "editor.html"
+at = "#recenter-gauge"
+
+[[beat]]
+chapter = "Why mix"
+show = ["title"]
+say = """
+A recording can be technically fine and still sound lopsided, thin, or out of balance. \
+This video is about the mixer: balancing mics, building a matrix, and pulling a leaning recording back to the middle.\
+"""
+
+[[beat]]
+chapter = "Tracks and the mixer"
+show = ["mixer"]
+say = """
+Each source is a track, like a channel strip on a mixing desk. A stereo file's left and right are one stereo track. \
+Every other channel is a track of its own. Until you touch a control, the mixer stays off and the recording plays as it was made.\
+"""
+
+[[beat]]
+chapter = "Level, mute, solo, pan"
+show = ["solo!", "balance"]
+say = """
+Each track has mute, solo, a level in decibels and a pan. Plus six decibels is about twice the level, minus six about half. \
+Solo is handy for listening to one mic on its own.\
+"""
+
+[[beat]]
+show = ["balance", "guide-track-lanes"]
+say = """
+On a stereo track, the pan knob is a balance. Turn it toward one side, and the other side comes down. \
+Hold Shift for fine steps, and double-click for the centre. On a one-channel track, the knob is a true pan. \
+Left and right mic files go on separate tracks, panned hard left and right, or you join them into one stereo track.\
+"""
+
+[[beat]]
+chapter = "Matrix mixes"
+show = ["matrix"]
+say = """
+Many shows are recorded as a matrix: an audience pair and a soundboard feed, or cardioids and omnis, side by side. \
+Each file is its own track, ready to mix. They should start at the same moment.\
+"""
+
+[[beat]]
+chapter = "Polarity"
+show = ["polarity!"]
+say = """
+Here's a common problem. Mix a soundboard with audience mics, and they can partly cancel out, \
+leaving the sound thin and hollow with weak bass. The polarity button, the circle with a slash, flips one track's waveform. \
+Try it both ways and keep whichever sounds fuller.\
+"""
+
+[[beat]]
+chapter = "Picking tracks"
+show = ["guide-picking"]
+say = """
+Pick tracks to work on them together. Click a track's header, Command-click to add more, or Shift-click a range. \
+Then right-click for what you can do with them.\
+"""
+
+[[beat]]
+chapter = "FX groups"
+show = ["guide-groups"]
+say = """
+Group: share one FX chain gives the picked tracks one set of plugins. Set one EQ for both cardioids once, \
+instead of once per track. The group's colour runs down their headers, and their FX buttons say G1. \
+Levels, pan and EQ stay each track's own.\
+"""
+
+[[beat]]
+chapter = "Stereo and mono tracks"
+show = ["guide-stereo", "guide-mono"]
+say = """
+Join into one stereo track turns two mono mics, or separate left and right files, into one stereo track. \
+Split into L and R does the opposite, so you can treat the sides separately. \
+Make mono averages a track into the centre, for a source that's really mono, like a soundboard sent to both sides. \
+Its pan then places it anywhere. The master strip's Mono is different: it makes the whole mix one channel.\
+"""
+
+[[beat]]
+show = ["matrix"]
+say = """
+Every track also has an FX button for its own plugins, and an EQ of its own in the Processing panel. \
+More on both in the next two videos.\
+"""
+
+[[beat]]
+chapter = "Stereo width"
+show = ["width", "width-on!"]
+say = """
+Stereo width makes the image narrower or wider. Zero folds it to mono, one leaves it as recorded, \
+and up to about 1.3 opens up a narrow recording. More than that starts to sound unnatural.\
+"""
+
+[[beat]]
+chapter = "Recenter stereo"
+show = ["lean", "recenter!"]
+say = """
+Now the lean. Audience recordings can lean to one side: one mic was closer to the PA, one channel's level was set hotter, \
+or you were standing off to the side. Recenter stereo, in the row above the waveform, fixes it automatically.\
+"""
+
+[[beat]]
+show = ["recenter"]
+say = """
+It keeps listening and evens out the two sides, so it also fixes a lean that comes and goes, \
+like a soloist who moves across the stage. It only turns each side up or down. It never mixes one into the other, \
+so the width is kept, and it still sounds right in mono.\
+"""
+
+[[beat]]
+show = ["guide-gauge"]
+say = """
+Watch the gauge while it plays. The grey mark is the recording as it is, and the green mark is after recentering. \
+The text says how far it leans.\
+"""
+
+[[beat]]
+show = ["amount", "reacts"]
+say = """
+Amount at 100% centers it fully. Less keeps some of the lean, which can sound more natural if you really were off to the side. \
+Reacts over is how many seconds it listens before deciding where the middle is. Two seconds suits most recordings.\
+"""
+
+[[beat]]
+show = ["bands!", "mono-bass!"]
+say = """
+4 bands fixes four frequency ranges separately, for when the bass comes from one side of the stage and the vocals from the other. \
+Mono bass below makes the low end mono. Eighty to 120 hertz is a good start.\
+"""
+
+[[beat]]
+chapter = "One side sounds flipped"
+show = ["guide-gauge"]
+say = """
+If an orange note says one side sounds flipped, one channel is upside down, usually a mic or cable wired backwards. \
+Recentering can't fix that. Press the polarity button on the flipped track, and it's fixed exactly.\
+"""
+
+[[beat]]
+show = ["end"]
+say = "Recentering is heard as you play and applied when you render. Next: EQ and getting the level right."

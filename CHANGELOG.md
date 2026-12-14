@@ -9,6 +9,8 @@ can check GitHub for a newer version (off unless you turn it on), the
 Editor exports its splits as markers for Audition, REAPER, Audacity, Pro
 Tools, Logic and others, more recorders' split files are joined
 automatically, and the Mac About panel no longer shows garbled characters.
+34 short narrated videos, on the guide's new Videos page, show every part
+of the app.
 
 ### TaperTools is now TaperBench
 - The app has a new name, TaperBench, because another tool for tapers
@@ -30,6 +32,18 @@ automatically, and the Mac About panel no longer shows garbled characters.
 - The user guide is now at <https://taperbench.com>. The app's Help menu,
   tooltips' "Learn more" links, the README and the macOS About window all
   point there; the old mblindsey.github.io/taperbench address forwards to it.
+
+### Videos for every part of the app
+- 34 short narrated videos, with captions: getting started (3), working on
+  a show from Files to Upload (16) and every tool (15). They're on the
+  guide's new [Videos](https://taperbench.com/videos.html) page, which plays them from the
+  guide's own site, and each matching guide page links to its video.
+- They're made from the repo, not recorded: one script per video in
+  [`docs/video/scripts/`](https://github.com/mblindsey/taperbench/blob/main/docs/video/README.md) says what the app does on
+  screen and what the narrator says, and `python3 docs/video/make_video.py`
+  builds them all on a made-up show. Each release builds them again
+  (`videos.yml`), attaches them to the release and republishes the guide,
+  so they always match the version you can download.
 
 ### Check for updates
 - Settings has a new **Check for updates automatically** box, off unless
@@ -74,6 +88,10 @@ automatically, and the Mac About panel no longer shows garbled characters.
   garbled characters such as "Â·" and "â€º" where its text has "·" and
   "›". Its credits file now says it's UTF-8, and a test checks that every
   HTML file the app bundle carries does.
+- Typing over a split's name in the Editor kept only the first letter when
+  the name was a setlist song: the song moved under Not on a split yet and
+  the box lost the focus. It keeps it now.
+- Tools › Convert said "Convert 1 files" for a single file.
 
 ## 0.1.21
 

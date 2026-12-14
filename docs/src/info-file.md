@@ -1,5 +1,7 @@
 # Info file for a finished folder {#info-file-tab}
 
+*Video: [T5. Info file for a finished folder](videos.md#t05-info-file)*
+
 Every traded show comes with a text file describing it: the band, date,
 venue, the recording's source and lineage, who taped and transferred it, the
 set list with track times, and often the checksums.

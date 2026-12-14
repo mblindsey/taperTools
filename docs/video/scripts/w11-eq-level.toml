@@ -1,0 +1,161 @@
+# W11. Editor: EQ and level. Small, safe EQ changes, a sensible loudness
+# with a true-peak ceiling, and measuring before deciding.
+# (How a script works: see g1-overview.toml.)
+
+title = "EQ and level"
+subtitle = "A little goes a long way"
+next = "Next: Plugins and FX chains"
+guide = "taperbench.com"
+
+capture = [
+  { app = {} },
+  { preset = "editor-show", split = false },
+  { click = "Mixer" },
+  { shot = "eq", at = "EQ (all channels)" },
+  { press = "+ rumble filter (high-pass 40 Hz)" },
+  { shot = "rumble", at = "EQ (all channels)" },
+  { press = "+ band" },
+  { shot = "band", at_button = "+ band" },
+  { scroll = "Measure levels" },
+  { shot = "level", at = "Level" },
+  { press = "Measure levels" },
+  { wait = true },
+  { shot = "measured", at_button = "Measure levels" },
+  { click = "loudness" },
+  { shot = "loudness", at = "loudness" },
+  { shot = "per-track", at = "each track on its own" },
+  { click = "True-peak ceiling" },
+  { shot = "ceiling", at = "True-peak ceiling" },
+  { shot = "extra-gain", at = "Extra gain" },
+]
+
+[[page]]
+name = "guide-types"
+source = "process.html"
+at = "#eq-filter-types"
+
+[[page]]
+name = "guide-frequency"
+source = "process.html"
+at = "#eq-frequency"
+
+[[page]]
+name = "guide-q"
+source = "process.html"
+at = "#eq-q"
+
+[[page]]
+name = "guide-normalize"
+source = "process.html"
+at = "#normalize"
+
+[[beat]]
+chapter = "What EQ does"
+show = ["title", "eq"]
+say = """
+EQ turns ranges of frequencies up or down, like bass and treble knobs, but more precise. \
+On a live tape, a little goes a long way. And cutting what's wrong usually sounds more natural than boosting what's missing.\
+"""
+
+[[beat]]
+chapter = "Rumble filter"
+show = ["rumble!"]
+say = """
+Start with the easiest win: plus rumble filter. It adds a highpass at 40 hertz, removing rumble from the stage, \
+air handling, wind and mic handling. You barely hear it, but it makes a recording sound quieter and muddier. \
+It's safe on almost every audience recording.\
+"""
+
+[[beat]]
+chapter = "Adding bands"
+show = ["band!"]
+say = """
+Plus band adds a band. The graph shows the combined effect from 20 hertz to 20 kilohertz. \
+EQ, all channels applies to everything, and each mixer track can have its own.\
+"""
+
+[[beat]]
+show = ["guide-types"]
+say = """
+Pick a type. Peak boosts or cuts around one frequency. Low shelf and high shelf boost or cut everything below or above. \
+Highpass removes the lows, lowpass removes the highs, for hiss.\
+"""
+
+[[beat]]
+chapter = "Frequencies"
+show = ["guide-frequency"]
+say = """
+Then the frequency. Below 40 hertz is rumble you feel more than hear. 40 to 250 is bass and boominess. \
+Around 300 to 500 is mud. Two to six kilohertz is presence, and harshness. Above that, cymbals, air and hiss.\
+"""
+
+[[beat]]
+chapter = "Common fixes"
+show = ["band"]
+say = """
+Some common fixes. A boomy room: cut a few decibels around 100 to 200 hertz. \
+Harsh cymbals or a shrill PA: cut a little around three to six kilohertz. \
+Vocals buried: boost a little around one to three kilohertz. Try two or three decibels before anything bigger.\
+"""
+
+[[beat]]
+chapter = "Q"
+show = ["guide-q"]
+say = """
+Q is how wide the band is. Low, around one, sounds gentle. High, five and up, is a narrow notch for a ringing tone or feedback. \
+The trash can on a band's row deletes it, and Undo brings it back. With Hear the processing on, you hear every change as it plays.\
+"""
+
+[[beat]]
+chapter = "Level"
+show = ["level"]
+say = """
+Now level. Digital audio has a hard ceiling, zero dBFS. Anything pushed past it is chopped off, and that's crackly distortion.\
+"""
+
+[[beat]]
+chapter = "Measure levels"
+show = ["measured!"]
+say = """
+Before choosing, press Measure levels. It shows each file's loudness in LUFS, its sample peak and its true peak, \
+and the whole show's, in the log, without writing anything.\
+"""
+
+[[beat]]
+chapter = "Normalize"
+show = ["loudness!", "guide-normalize"]
+say = """
+Normalize raises or lowers the whole show by one amount to hit a target. Loudness sets how loud it sounds, in LUFS: \
+about minus sixteen for portable players, minus fourteen for streaming. Sample peak and true peak set the loudest point instead. \
+True peak also counts the peaks between samples that appear when it's played or turned into MP3, so it's safer.\
+"""
+
+[[beat]]
+show = ["per-track"]
+say = """
+One amount for the whole show keeps the quiet songs quiet and the loud ones loud, as they were on the night. \
+Each track on its own normalizes every track separately, for a set of unrelated tracks.\
+"""
+
+[[beat]]
+chapter = "True-peak ceiling"
+show = ["ceiling!"]
+say = """
+Loud live recordings often already peak near the maximum, so a loudness target can ask for more than there's room for. \
+Turn on the true-peak ceiling. Minus one dBTP is safe, especially if someone will make MP3s later.\
+"""
+
+[[beat]]
+chapter = "Extra gain"
+show = ["extra-gain"]
+say = """
+Extra gain turns everything up or down by a fixed amount, after normalizing. It's also the master fader in the mixer. \
+A set break you cut out isn't measured, so a loud PA between sets won't turn your show down. \
+Normalizing is worked out at render, not while you play.\
+"""
+
+[[beat]]
+show = ["end"]
+say = """
+Bit depth, sample rate and dither belong to the finished files, so they're on the Render tab. We'll set them there. Next, plugins.\
+"""

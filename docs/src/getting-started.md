@@ -1,5 +1,7 @@
 # Getting started {#getting-started}
 
+*Videos: [G1. TaperBench in 3 minutes](videos.md#g1-overview), [G2. Install and first launch](videos.md#g2-install)*
+
 TaperBench follows the path a show takes from your recorder to a finished
 set of tracks. The tabs are numbered steps, 1 to 5, left to right in that
 order:

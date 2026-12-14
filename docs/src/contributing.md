@@ -106,15 +106,17 @@ and upload it to GitHub again.
 
 ## Making the demo videos {#videos}
 
-The demo videos are made the same way, from scripts in
-[`docs/video/`](https://github.com/mblindsey/taperbench/tree/main/docs/video):
+The [videos](videos.md) are made the same way, from one script per video
+in [`docs/video/scripts/`](https://github.com/mblindsey/taperbench/tree/main/docs/video/scripts):
 a test drives the app on a generated, made-up show and saves its frames, a
 free voice that runs on your computer reads the script, and ffmpeg puts
-them together, with captions and YouTube chapters. After a change to the
-app, run it again:
+them together, with captions and YouTube chapters. Each release builds
+them all again in CI (`videos.yml`), and the guide plays that release's
+videos. To build them yourself after a change to the app:
 
 ```sh
-python3 docs/video/make_video.py docs/video/overview.toml
+python3 docs/video/make_video.py                                      # every video
+python3 docs/video/make_video.py docs/video/scripts/t01-convert.toml  # one
 ```
 
 [`docs/video/README.md`](https://github.com/mblindsey/taperbench/blob/main/docs/video/README.md)

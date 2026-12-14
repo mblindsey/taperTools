@@ -1,5 +1,7 @@
 # Tools {#tools-tab}
 
+*Videos: [T6. Repair and level](videos.md#t06-repair-level), [T7. Batch rename and torrents](videos.md#t07-rename-torrent), [T8. shntool, part 1](videos.md#t08-shntool-look), [T9. shntool, part 2](videos.md#t09-shntool-change), [T15. The taper command line](videos.md#t15-command-line)*
+
 The Tools tab is for quick one-off jobs that aren't part of a show's path
 from recorder to rendered tracks: for example making MP3s from FLACs you
 made earlier, checking a download's checksums or fixing SBEs on a set of

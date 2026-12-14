@@ -1,5 +1,7 @@
 # Edit tags {#tags-tab}
 
+*Video: [T4. Edit tags](videos.md#t04-tags)*
+
 Tags are details stored inside an audio file: artist, title, date and so on.
 Music players, phones and the Live Music Archive show them.
 [Render](render.md#tags) tags the tracks it writes from

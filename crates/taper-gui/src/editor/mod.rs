@@ -2528,7 +2528,13 @@ impl App {
                                 let r = ui
                                     .add_sized(
                                         [title_w, 18.0],
-                                        egui::TextEdit::singleline(&mut m.title).hint_text("name"),
+                                        // Its own id, so the box keeps the
+                                        // focus when typing over a song's name
+                                        // puts the song under Not on a split
+                                        // yet, above the list.
+                                        egui::TextEdit::singleline(&mut m.title)
+                                            .id_salt(("split-title", i))
+                                            .hint_text("name"),
                                     )
                                     .accessible_name(format!("Track {:02} name", i + 1))
                                     .help("editor.split_name");

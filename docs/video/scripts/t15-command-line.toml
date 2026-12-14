@@ -1,0 +1,136 @@
+# T15. The taper command line: the everyday checks and conversions from a
+# terminal, and re-rendering a saved project. Shown from the README's
+# command-line sections.
+# (How a script works: see g1-overview.toml.)
+
+title = "The taper command line"
+subtitle = "Everything in TaperBench, from a terminal"
+next = "That's the whole series"
+guide = "taperbench.com"
+
+capture = []
+
+[[page]]
+name = "readme-download"
+source = "README.md"
+at = "#download"
+
+[[page]]
+name = "readme-cli"
+source = "README.md"
+at = "#command-line"
+
+[[page]]
+name = "readme-mastering"
+source = "README.md"
+at = "#mastering-a-set"
+
+[[page]]
+name = "readme-render"
+source = "README.md"
+at = "#rendering-a-show"
+
+[[page]]
+name = "readme-example"
+source = "README.md"
+at = "#example-prepare-a-show-for-trading"
+
+[[beat]]
+chapter = "What taper is"
+show = ["title", "readme-cli"]
+say = """
+Everything in TaperBench has a twin in the terminal: a single program called taper. \
+It's for batch jobs, scripts, servers without a screen, and anyone who'd rather type than click.\
+"""
+
+[[beat]]
+chapter = "Getting it"
+show = ["readme-download"]
+say = """
+Download taper for Windows, Mac or Linux from the Releases page, next to the app. It's one file with every codec built in. \
+Put it somewhere on your path.\
+"""
+
+[[beat]]
+chapter = "len"
+show = ["readme-cli"]
+say = """
+Start with taper len, on a folder or some files. It's the same report as shntool len, column for column: \
+lengths, sector boundary errors, short tracks and bad headers. Add minus minus by-disc for a subtotal per disc.\
+"""
+
+[[beat]]
+chapter = "Test and verify"
+show = ["readme-example"]
+say = """
+Taper test decodes every file in full and checks its stored MD5. Taper checksum verify checks a show's ffp and md5 files. \
+Two commands, and a download is checked.\
+"""
+
+[[beat]]
+chapter = "Convert"
+show = ["readme-cli"]
+say = """
+Taper convert, minus f and a format, converts anything it reads. A folder of SHNs to FLAC in one line. \
+Or MP3 V0 listening copies, with minus minus mp3 V0.\
+"""
+
+[[beat]]
+chapter = "Fix SBEs"
+show = ["readme-cli"]
+say = "Taper fix fixes sector boundary errors, byte for byte the same as shntool fix. Add minus minus check to only look."
+
+[[beat]]
+chapter = "shntool jobs and gaps"
+show = ["readme-cli"]
+say = """
+Taper join, split, cue, trim, pad, strip and cmp do what their shntool namesakes do. \
+And taper gaps suggests split points between songs, applause and all, for you to check before taper split.\
+"""
+
+[[beat]]
+chapter = "Render a project"
+show = ["readme-render"]
+say = """
+Now the best part: taper render. It renders a saved project exactly as the Render tab does. \
+Want MP3 copies of a show you finished last month? Taper render, the project, minus f mp3, a folder, and minus minus no-project.\
+"""
+
+[[beat]]
+show = ["readme-render"]
+say = "Not sure what it will write? Minus minus dry-run lists it first. Many shows at once? Give it many projects."
+
+[[beat]]
+chapter = "Render from recorder files"
+show = ["readme-render"]
+say = """
+Render can even start from the recorder's files: the parts, the split times, a file of titles, the artist and date. \
+It joins the parts, cuts the tracks, and saves a project the app can open.\
+"""
+
+[[beat]]
+chapter = "Process"
+show = ["readme-mastering"]
+say = """
+Taper process applies fades, EQ and loudness to files, with the same options as the Editor's processing, plugins included.\
+"""
+
+[[beat]]
+chapter = "Everything else"
+show = ["readme-cli"]
+say = """
+There's much more: taper tags, taper replaygain, taper setlist, taper rip, taper burn, taper import, taper download, \
+taper insert and taper infofile.\
+"""
+
+[[beat]]
+chapter = "Help"
+show = ["readme-cli"]
+say = "Taper, then a command, then minus minus help, shows every option. And the README on GitHub has the full table."
+
+[[beat]]
+show = ["end"]
+say = """
+That's the whole series. The guide is at taperbench dot com, \
+and every page links to its video. Happy taping.\
+"""

@@ -1,5 +1,7 @@
 # Render {#render-tab}
 
+*Video: [W13. Render](videos.md#w13-render)*
+
 Render makes the finished files: when the recording sounds right in the
 [Editor](editor.md) and the details are filled in on
 [Show info](show-info.md), Render writes the finished tracks. In one pass

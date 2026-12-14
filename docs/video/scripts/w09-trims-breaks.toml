@@ -1,0 +1,162 @@
+# W9. Editor: trims, fades and set breaks. Trimming the head and tail,
+# fading the show and single tracks, cutting out a set break, and splitting
+# a two-band night into shows.
+# (How a script works: see g1-overview.toml.) The made-up show has no real
+# set break, so its third track stands in for one.
+
+title = "Trims, fades and set breaks"
+subtitle = "Leave out what isn't the show"
+next = "Next: Balance the mics"
+guide = "taperbench.com"
+
+capture = [
+  { app = {} },
+  { preset = "editor-show" },
+  { preset = "untitled" },
+  { click = "Mixer" },
+  { shot = "whole", at = "3 Editor" },
+  { shot = "brackets", at_point = [645, 420] },
+  { preset = "trims" },
+  { shot = "trimmed", at_point = [655, 420] },
+  { shot = "trim-buttons", at_button = "Trim start ([)" },
+  { shot = "clear-trims", at_button = "Clear trims" },
+  { shot = "fade-boxes", at = "Fade in over" },
+  { click_at = [880, 420] },
+  { shot = "playhead", at_point = [880, 420] },
+  { press = "Cut set break (B)" },
+  { shot = "cut", at_button = "Put back set break (B)" },
+  { shot = "put-back", at_button = "Put back" },
+  { press = "Split into shows…" },
+  { shot = "shows", at = "@" },
+  { press = "Cancel" },
+  { press = "Undo" },
+  { shot = "undo", at_button = "Undo" },
+]
+
+[[page]]
+name = "guide-trims"
+source = "editor.html"
+at = "#trims"
+
+[[page]]
+name = "guide-track-fades"
+source = "editor.html"
+at = "#track-fades"
+
+[[page]]
+name = "guide-set-breaks"
+source = "editor.html"
+at = "#set-breaks"
+
+[[page]]
+name = "guide-shows"
+source = "editor.html"
+at = "#split-into-shows"
+
+[[beat]]
+chapter = "Why trim"
+show = ["title", "whole"]
+say = """
+Most recordings start before the band and run on after it: the tape rolling while you set up, the walk-out music, \
+the house lights. Let's cut that off, and fade the ends. Your recording isn't changed. Render just leaves those parts out.\
+"""
+
+[[beat]]
+chapter = "Trimming head and tail"
+show = ["brackets", "trimmed"]
+say = """
+The white brackets at each end are where the show starts and ends. Drag the first one right to trim the head, \
+and the last one left to trim the tail. What's left out is darkened.\
+"""
+
+[[beat]]
+show = ["trim-buttons"]
+say = """
+Or put the playhead where the show should start and press Trim start, the left square bracket key. \
+Trim end is the right square bracket.\
+"""
+
+[[beat]]
+show = ["clear-trims"]
+say = """
+A trim can't pass a split, so move the split first. Double-click a bracket or press Clear trims to put things back. \
+Press Home twice to hear what's trimmed off.\
+"""
+
+[[beat]]
+chapter = "Show fades"
+show = ["trimmed", "fade-boxes"]
+say = """
+The squares just inside the brackets are the show's fades. Drag the one at the start to the right for a longer fade in, \
+and the one at the end left for a longer fade out. The curve shows how much it turns down. \
+These are the same fades as Fade in over and Fade out over in the Processing panel. Change one, and the other follows. \
+The panel's curve sets the shape.\
+"""
+
+[[beat]]
+chapter = "Track fades"
+show = ["guide-track-fades"]
+say = """
+Each split has two small squares too. The left one fades out the track before it, and the right one fades in the track after. \
+Use them when a track should stand alone: a soundcheck jam kept as a bonus, an encore from another night, \
+or a tape flip you'd rather fade. For a show that runs on, leave them off, so the tracks play gaplessly. \
+Fades are applied when you render, not while you play.\
+"""
+
+[[beat]]
+chapter = "Cutting out a set break"
+show = ["guide-set-breaks"]
+say = """
+Now the set break. Recorders are often left running between sets, or between the opener and the headliner. \
+That stretch is in the middle, so trims can't reach it. Cut it out instead.\
+"""
+
+[[beat]]
+show = ["playhead", "cut!"]
+say = """
+Put a split where the break starts, just after the applause for the set's last song, and one where it ends, \
+just before the next set. Then put the playhead between them and press Cut set break, the B key.\
+"""
+
+[[beat]]
+show = ["put-back"]
+say = """
+Render leaves it out completely. It gets no file and no track number, so the tracks still run 01, 02, 03 straight through. \
+It isn't measured for normalizing either, so a loud PA between sets doesn't turn your show down. \
+Drag its bracket to move where it starts. To put it back, double-click the bracket, press B again inside it, \
+or press Put back on its row in the split list.\
+"""
+
+[[beat]]
+chapter = "Split into shows"
+show = ["guide-shows"]
+say = """
+Sometimes one recording holds more than one band: an opener and the headliner, or a whole festival stage you never stopped recording. \
+Each band should be its own show, with its own folder, info file and tracks.\
+"""
+
+[[beat]]
+show = ["shows"]
+say = """
+Put a split where one band's set ends and the next begins, cutting out the changeover if you like. Press Split into shows. \
+Tick the split to divide at, or Every split for a festival stage. Give each show its band and date, check the folders, \
+and press Split into 2 shows.\
+"""
+
+[[beat]]
+show = ["guide-shows"]
+say = """
+Each show gets a folder with its part of the recording, copied sample for sample, the recorder's metadata, \
+and a project ready to open. Then each goes through the usual steps: names, processing, render.\
+"""
+
+[[beat]]
+chapter = "Undo"
+show = ["undo!"]
+say = """
+Anything you did to the splits, trims, fades or set breaks comes back with Undo, Command or Control Z, and Redo with Shift.\
+"""
+
+[[beat]]
+show = ["end"]
+say = "Next: balancing the mics with the track mixer, and recentering a lopsided recording."

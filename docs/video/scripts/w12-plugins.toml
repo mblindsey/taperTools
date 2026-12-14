@@ -1,0 +1,180 @@
+# W12. Editor: plugins and FX chains. Finding installed plugins, building
+# a chain on a track or the master, and comparing with and without.
+# (How a script works: see g1-overview.toml.) Plugin windows are the
+# plugins' own, so they're shown from the guide's pictures.
+
+title = "Plugins and FX chains"
+subtitle = "Use the effects you already own"
+next = "Next: Render"
+guide = "taperbench.com"
+
+capture = [
+  { app = {} },
+  { preset = "editor-show", split = false },
+  { click = "Mixer" },
+  { shot = "plugins", at = "Plugins (VST3, CLAP, VST2, AU)" },
+  { shot = "find", at_button = "Find plugins" },
+  { click = "Plugin folders", dx = 6 },
+  { shot = "folders", at = "Plugin folders" },
+  { click = "Plugin folders", dx = 6 },
+  { click = "Mixer" },
+  { shot = "fx", at = "FX" },
+  { shot = "chain-on", at = "Master chain on" },
+  { press = "Open in a window" },
+  { shot = "chain-window", at = "@" },
+  { shot = "hear", at = "Hear the processing" },
+]
+
+[[page]]
+name = "guide-plugins"
+source = "process.html"
+at = "#plugins"
+
+[[page]]
+name = "guide-finding"
+source = "process.html"
+at = "#finding-plugins"
+
+[[page]]
+name = "guide-folders"
+source = "process.html"
+at = "#plugin-folders"
+
+[[page]]
+name = "guide-picking"
+source = "process.html"
+at = "#picking-plugins"
+
+[[page]]
+name = "guide-chain"
+source = "process.html"
+at = "#plugin-chain"
+
+[[page]]
+name = "guide-settings"
+source = "process.html"
+at = "#plugin-settings"
+
+[[page]]
+name = "guide-fx-chains"
+source = "editor.html"
+at = "#fx-chains"
+
+[[page]]
+name = "guide-cant-use"
+source = "process.html"
+at = "#plugins-not-found"
+
+[[beat]]
+chapter = "What plugins are"
+show = ["title", "guide-plugins"]
+say = """
+Plugins are add-on effects made by other companies: compressors, de-noisers, EQs, reverbs. \
+If you already own some, TaperBench can use them. It loads VST3, CLAP, VST2, and on a Mac, Audio Units, \
+including the effects that come with macOS.\
+"""
+
+[[beat]]
+chapter = "FX chains"
+show = ["fx", "chain-window!"]
+say = """
+Every track, and the master, has a chain of plugins. Press FX on a track's lane or mixer strip to open it. \
+The number on the button says how many plugins it has.\
+"""
+
+[[beat]]
+chapter = "Find plugins"
+show = ["find", "guide-finding"]
+say = """
+Press Find plugins. TaperBench looks in the standard plugin folders for each format, and each plugin is tested \
+in a separate process first, so a broken one is skipped and listed in the log, instead of crashing the app.\
+"""
+
+[[beat]]
+chapter = "Plugin folders"
+show = ["folders!", "guide-folders"]
+say = """
+Installed plugins somewhere else? Plugin folders adds your own folder. TaperBench looks there every time. \
+Only add folders you install plugins into, never a show folder.\
+"""
+
+[[beat]]
+chapter = "Picking a plugin"
+show = ["guide-picking"]
+say = """
+Open the list. Type part of a name, a maker, or a kind of effect, and the list narrows. \
+Group by kind or maker sorts it. Press Add, or Enter for the first match.\
+"""
+
+[[beat]]
+chapter = "Plugin windows"
+show = ["guide-settings"]
+say = """
+A plugin opens in its own window, looking just as it does in any recording program. Set it there, \
+and you hear changes as it plays. Open plugin window brings it back after you close it. \
+A plugin with no window of its own has Settings instead, as sliders.\
+"""
+
+[[beat]]
+chapter = "The chain"
+show = ["guide-chain", "chain-on"]
+say = """
+Add as many as you like. They run from the top down. Up and Down reorder them, the trash can deletes one with its settings, \
+and the tick box beside each turns just that one off, to compare. The power button turns the whole chain off at once, \
+and back on exactly as it was. That's the quickest honest A/B.\
+"""
+
+[[beat]]
+show = ["guide-chain"]
+say = """
+Changing settings, switching plugins on and off, and reordering are heard within a fraction of a second. \
+Adding a plugin loads it, which may cause a short gap in the sound.\
+"""
+
+[[beat]]
+chapter = "Stereo and delay"
+show = ["guide-fx-chains"]
+say = """
+A track's plugins hear it as a stereo pair, so reverbs and stereo compressors work properly. \
+If a plugin delays the sound, as many look ahead a little, the other tracks are delayed to match. \
+Everything stays lined up, and the files keep their length.\
+"""
+
+[[beat]]
+chapter = "FX groups"
+show = ["guide-fx-chains"]
+say = """
+For a matrix, an FX group shares one chain across tracks. Set one EQ for both cardioids and one compressor for both omnis, \
+once each. Each track still runs its own copy on its own sound.\
+"""
+
+[[beat]]
+chapter = "Master FX"
+show = ["chain-on"]
+say = "The master's FX runs on the whole mix, after the master EQ. Use it for a limiter at the very end."
+
+[[beat]]
+show = ["hear"]
+say = """
+Everything you hear goes through Hear the processing: the mixer, EQ, plugins and gain. \
+Turn it off to hear the recording exactly as it was made. Trims, fades and normalizing are worked out at render.\
+"""
+
+[[beat]]
+chapter = "Plugins that won't load"
+show = ["guide-cant-use"]
+say = """
+A few plugins won't load. Effects built into a recording program, like REAPER's own or Logic's, only work inside that program. \
+REAPER's free ReaPlugs download is separate, and does work. 32-bit plugins and VST2 instruments can't be used.\
+"""
+
+[[beat]]
+show = ["guide-cant-use"]
+say = """
+Plugins are saved with your project, settings and all. A project from someone else can't make TaperBench load a plugin \
+from outside your plugin folders, so opening one can't run a program you didn't install.\
+"""
+
+[[beat]]
+show = ["end"]
+say = "In the info file, seed notes mention external plugin processing by its kind. Next: render the finished tracks."

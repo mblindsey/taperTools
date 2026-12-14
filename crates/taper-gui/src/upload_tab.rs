@@ -81,7 +81,7 @@ pub(crate) struct UploadState {
     /// The band last looked up on the LMA by itself (Taper's Section).
     auto_looked: String,
     /// Copy: where to, and whether to replace files already there.
-    dest: Option<PathBuf>,
+    pub(crate) dest: Option<PathBuf>,
     overwrite: bool,
     clouds: Option<Vec<CloudFolder>>,
     /// Show photos waiting to go into the show folder, and the one to show

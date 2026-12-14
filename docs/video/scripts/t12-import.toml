@@ -1,0 +1,158 @@
+# T12. Import from disc and download from archive.org: shows rescued from
+# old data discs, every copy checked, and shows brought down from
+# archive.org verified. The disc is a folder standing in for a DVD-R; the
+# download is shown from the guide (it needs the network).
+# (How a script works: see g1-overview.toml.)
+
+title = "Import from disc"
+subtitle = "Rescue shows from old data discs, and download from archive.org"
+next = "Next: Print case inserts"
+guide = "taperbench.com"
+
+capture = [
+  { app = {} },
+  { click = "Tools" },
+  { section = "tools.import" },
+  { shot = "import", at = "Import from disc (CD-R, DVD, BD-R of files)" },
+  { preset = "disc-folder" },
+  { shot = "shows", at_button = "Choose folder…" },
+  { shot = "into", at = "Into folder:" },
+  { shot = "verify", at = "Check against checksum files" },
+  { shot = "restore", at = "Restore shortened names" },
+  { press = "Import 2 shows" },
+  { wait = true },
+  { shot = "imported", at = "Clear log" },
+  { press = "Clear log" },
+  { press = "Import 2 shows" },
+  { wait = true },
+  { shot = "again", at = "Clear log" },
+  { shot = "image", at_button = "CD image (.cue)…" },
+  { section = "tools.iadownload_section" },
+  { shot = "ia", at = "Download from archive.org" },
+  { type = "chb1996-04-12.shnf", into = "Identifier or link" },
+  { shot = "ia-typed", at_button = "Download" },
+]
+
+[[page]]
+name = "guide-import"
+source = "import.html"
+
+[[page]]
+name = "guide-unreadable"
+source = "import.html"
+at = "#unreadable-spots"
+
+[[page]]
+name = "guide-names"
+source = "import.html"
+at = "#names"
+
+[[page]]
+name = "guide-images"
+source = "import.html"
+at = "#cd-images"
+
+[[page]]
+name = "guide-archive"
+source = "import.html"
+at = "#download-archive"
+
+[[beat]]
+chapter = "Rescuing data discs"
+show = ["title", "import"]
+say = """
+For years, traders burned shows as files onto data discs: folders of SHN or FLAC on CD-R, DVD-R and later BD-R. \
+Those discs are fading. Import from disc copies the shows off before they fail, \
+and checks every file against the checksums that came with it.\
+"""
+
+[[beat]]
+show = ["guide-import"]
+say = "This is for discs of files. A CD that plays in a CD player is ripped instead, with Rip a CD."
+
+[[beat]]
+chapter = "Choosing the disc"
+show = ["shows"]
+say = """
+Put the disc in and choose it under Disc, or click Choose folder for any folder. TaperBench lists the shows on it with their size. \
+Each folder at the top is a show, with its disc and artwork folders. Untick any you don't want.\
+"""
+
+[[beat]]
+show = ["into"]
+say = "Choose Into folder, where each show gets its own folder, and press Import."
+
+[[beat]]
+chapter = "Unreadable spots"
+show = ["guide-unreadable"]
+say = """
+Old discs have spots a drive can't read. TaperBench retries each failing block, then reads sector by sector, \
+saving everything it can. Recovered means some sectors read only on a retry, and the copy is complete. \
+Damaged means some never read, and what could be saved is kept as a dot damaged file with zeros in the gaps, \
+never with the real name.\
+"""
+
+[[beat]]
+show = ["guide-unreadable"]
+say = "Try a damaged disc in another drive. Drives differ a lot. Cleaning helps too: wipe from the centre outwards."
+
+[[beat]]
+chapter = "Checking the copies"
+show = ["verify", "imported"]
+say = """
+With Check against checksum files ticked, every md5, ffp, st5 and sfv in each show is checked. OK matches. \
+Mismatch means the file was already bad on the disc. Missing means it isn't there. Not listed files are decoded in full instead.\
+"""
+
+[[beat]]
+chapter = "Names"
+show = ["restore", "guide-names"]
+say = """
+Old discs often have names that don't quite match: different upper and lower case, \
+or names shortened to eight characters on old ISO discs. TaperBench matches case-insensitively, \
+and finds shortened files by their checksum. Tick Restore shortened names to rename them back.\
+"""
+
+[[beat]]
+chapter = "Multi-disc sets"
+show = ["again"]
+say = """
+For a show spanning several discs, import each into the same folder. The files come together, \
+and after the last disc, everything should be OK. Importing a disc twice is harmless: identical files are skipped, \
+and a different file of the same name is kept beside it.\
+"""
+
+[[beat]]
+chapter = "CD images"
+show = ["image", "guide-images"]
+say = """
+Traded a disc as an image? For an audio CD image, a bin with its cue sheet, click CD image, choose the cue, and Write the tracks. \
+They're cut exactly at the cue's marks, gaplessly. Images with byte-swapped audio, which plays as loud static, are noticed and fixed.\
+"""
+
+[[beat]]
+chapter = "Download from archive.org"
+show = ["ia"]
+say = """
+Plenty of older shows live on only on archive.org, many still in SHN. \
+Download from archive.org brings one down as a show folder, file for file.\
+"""
+
+[[beat]]
+show = ["ia-typed"]
+say = """
+Type the item's identifier, or paste its link, choose Into folder, and press Download. \
+Only the uploader's files come down: audio, info file, checksums and pictures. \
+Tick Also the MP3s if you want archive.org's copies too.\
+"""
+
+[[beat]]
+show = ["guide-archive"]
+say = """
+Every file is checked against the MD5 archive.org keeps for it before it gets its name. A damaged file is fetched again. \
+A stopped download can simply be run again, and files already right are kept.\
+"""
+
+[[beat]]
+show = ["end"]
+say = "From there, test it, convert it to FLAC, and share it on. Next: printing case inserts."

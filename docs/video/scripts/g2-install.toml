@@ -1,0 +1,154 @@
+# G2. Install and first launch: download, get past the one-time warning,
+# and the parts of the window every other video uses.
+# (How a script works: see g1-overview.toml.)
+
+title = "Install and first launch"
+subtitle = "Download, the first-launch warning, and a tour of the window"
+next = "Next: Make your taper profile"
+guide = "taperbench.com"
+
+capture = [
+  { app = {} },
+  { shot = "start" },
+  { shot = "tabs", at = "1 Files" },
+  { shot = "tab-tools", at = "Tools" },
+  { shot = "top-open", at = "Open project…" },
+  { shot = "top-save", at = "Save project" },
+  { shot = "top-settings", at = "Settings" },
+  { shot = "top-help", at = "Help" },
+  { click = "Theme" },
+  { shot = "theme-menu", at = "Theme" },
+  { key = "Escape" },
+  { app = {}, theme = "light" },
+  { preset = "editor-show" },
+  { shot = "theme-light" },
+  { app = {}, theme = "silver-deck" },
+  { preset = "editor-show" },
+  { shot = "theme-silver" },
+  { app = {}, theme = "studio-console" },
+  { preset = "editor-show" },
+  { shot = "theme-console" },
+  { app = {} },
+  { fixture = "show" },
+  { click = "Tools" },
+  { section = "tools.convert" },
+  { press = "Convert 1 file" },
+  { wait = true },
+  { shot = "log", at = "Clear log" },
+  { preset = "editor-show" },
+  { shot = "panes", at_start = "Mixer" },
+  { shot = "trash", at = "Delete this split", hover = true },
+  { click = "1 Files" },
+  { shot = "learn-more", at = "Add folder…", hover = true },
+  { click = "Help" },
+  { shot = "help-menu", at = "Help" },
+]
+
+[[page]]
+name = "readme-download"
+source = "README.md"
+at = "#download"
+
+[[page]]
+name = "readme-first-time"
+source = "README.md"
+at = "#opening-it-the-first-time"
+
+[[page]]
+name = "guide-progress"
+source = "getting-started.html"
+at = "#progress"
+
+[[beat]]
+chapter = "Download"
+show = ["title"]
+say = "Let's get TaperBench installed, and take a quick tour of the window, so the rest of the series makes sense."
+
+[[beat]]
+show = ["readme-download"]
+say = """
+Downloads are on the project's GitHub Releases page. There's one file for Windows, \
+one for Mac that runs on both Apple Silicon and Intel, and one for Linux. \
+There's also a command-line program called taper, which gets its own video at the end of the series.\
+"""
+
+[[beat]]
+chapter = "The first-launch warning"
+show = ["readme-first-time"]
+say = """
+The downloads aren't signed with a paid developer certificate yet, so each system warns you once. That's expected. \
+On a Mac, unzip the download, then right-click TaperBench and choose Open, and Open again. \
+On Windows, SmartScreen says Windows protected your PC: click More info, then Run anyway. \
+On Linux, make the file executable. The README shows how to add a launcher with its icon.\
+"""
+
+[[beat]]
+chapter = "The window"
+show = ["start", "tabs", "tab-tools"]
+say = """
+Every codec is built in, so there's nothing else to install. TaperBench opens on the Files tab. \
+Across the top are the tabs, numbered in the order a show travels: Files, Show info, Editor, Render and Upload. \
+Then Tools, which stands apart.\
+"""
+
+[[beat]]
+show = ["top-open", "top-save", "top-settings", "top-help"]
+say = """
+At the top right are Open project and Save project, Settings, where you set the text size, Theme and Help.\
+"""
+
+[[beat]]
+chapter = "Themes"
+show = ["theme-menu!", "theme-light", "theme-silver", "theme-console"]
+say = """
+Click Theme to pick how it looks. Match system follows your computer's light or dark setting, \
+and High contrast is white and yellow on black. There are also five retro themes, after eras of taping gear, \
+from a 70s cassette deck to a broadcast console. The clip lights stay the same red in every theme, \
+so a clip always looks like a clip.\
+"""
+
+[[beat]]
+chapter = "The log"
+show = ["log"]
+say = """
+Near the bottom is the log. Every job writes a line per file. OK means it worked, and FAILED, in red, says what went wrong. \
+Clear log, in the status bar, empties it, and never touches your files.\
+"""
+
+[[beat]]
+chapter = "Progress"
+show = ["guide-progress"]
+say = """
+When a job runs longer than a second or two, a progress window shows the step, how much is done, \
+the speed and the time left. Hide puts it away while the job carries on, and the status bar keeps a small \
+progress bar with a Stop button.\
+"""
+
+[[beat]]
+chapter = "Panes"
+show = ["panes"]
+say = """
+The log, the Editor's panels and the track lanes are panes. Drag a divider to resize one, double-click it to put it back, \
+or drag it past its smallest size to close it. TaperBench remembers your layout.\
+"""
+
+[[beat]]
+chapter = "Trash can and X"
+show = ["trash"]
+say = """
+Two small icons mean the same thing everywhere. The trash can deletes something you made in TaperBench, \
+like a split or an EQ band. The X takes something off a list, and leaves the file where it is.\
+"""
+
+[[beat]]
+chapter = "Getting help"
+show = ["learn-more", "help-menu!"]
+say = """
+And help is always one hover away. Hover anything for a short explanation, with a Learn more link. \
+Press F1, or Command-question-mark on a Mac, to open the guide at that very spot. \
+The Help menu also has the keyboard shortcuts, and Report a problem.\
+"""
+
+[[beat]]
+show = ["end"]
+say = "Next, we'll set up your taper profile, so your name, source and lineage fill themselves in on every show."

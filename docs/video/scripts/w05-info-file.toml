@@ -1,0 +1,148 @@
+# W5. Show info: the info file. Setting its layout once, reading the live
+# preview, and editing it by hand.
+# (How a script works: see g1-overview.toml.)
+
+title = "The info file"
+subtitle = "Lay it out once, and watch the preview"
+next = "Next: Editor tour"
+guide = "taperbench.com"
+
+capture = [
+  { app = {} },
+  { preset = "profile", chosen = false },
+  { preset = "long-show" },
+  { size = [1600, 900] },
+  { preset = "profile" },
+  { click = "2 Show info" },
+  { scroll = "Info file preview" },
+  { shot = "preview", at = "Info file preview" },
+  { type = "Riverside Grange", beside = "Venue" },
+  { click = "Genre" },
+  { scroll = "Info file preview" },
+  { shot = "preview-venue", at = "Info file preview" },
+  { click = "Info file style", dx = -12 },
+  { scroll = "Info file preview" },
+  { shot = "style", at = "Info file style" },
+  { type = "Taped by", beside = "Taper's label" },
+  { click = "Seed notes" },
+  { shot = "label", at = "Taper's label" },
+  { open = "Track numbers" },
+  { shot = "numbers-open", at = "d1t01 Title" },
+  { click = "d1t01 Title" },
+  { shot = "numbers", at = "Track numbers" },
+  { click = "Time precision" },
+  { click = "m:ss.ff (CD frames)" },
+  { shot = "frames", at = "Time precision" },
+  { shot = "seed-notes", at = "Seed notes" },
+  { click = "Include shntool len table" },
+  { shot = "len-table", at = "Include shntool len table" },
+  { shot = "ascii", at = "Plain ASCII tags" },
+  { press = "Save as the profile's style" },
+  { shot = "saved", at_button = "Save as the profile's style" },
+  { click = "Edit by hand" },
+  { shot = "by-hand", at = "Edit by hand" },
+  { click = "3 Editor" },
+  { key = "ArrowRight" },
+  { key = "ArrowRight" },
+  { key = "ArrowRight" },
+  { press = "Add split (S)" },
+  { click = "2 Show info" },
+  { scroll = "Update track lines only" },
+  { shot = "changed", at_button = "Update track lines only" },
+  { press = "Update track lines only" },
+  { shot = "updated", at = "@" },
+]
+
+[[page]]
+name = "guide-tags"
+source = "show-info.html"
+at = "#tag-titles"
+
+[[beat]]
+chapter = "What the info file is"
+show = ["title", "preview"]
+say = """
+The info file is the text file that travels with every show: band, date, venue, source, lineage, the setlist and notes. \
+TaperBench writes it for you, in the order etree and the Live Music Archive are used to.\
+"""
+
+[[beat]]
+chapter = "The preview"
+show = ["preview", "preview-venue"]
+say = """
+The preview always shows the file exactly as Render would write it now, from these details, \
+your profile and the Editor's splits, with times. Change anything, and it updates.\
+"""
+
+[[beat]]
+chapter = "Labels"
+show = ["style", "label"]
+say = """
+Info file style sets the layout. The labels before the taper, location and format lines are yours to change, \
+or clear one to leave its line out.\
+"""
+
+[[beat]]
+chapter = "Track numbers and times"
+show = ["numbers-open", "numbers!", "frames"]
+say = """
+Pick how tracks are numbered, from 01 dot title to d1t01, and how times are written: \
+in brackets, in parentheses, in a column, or none. Times can be to the second, or to the CD frame, \
+as shntool and CD Wave write them.\
+"""
+
+[[beat]]
+chapter = "Header and seed notes"
+show = ["seed-notes"]
+say = """
+The header can put venue and city on their own lines, or on one. Seed notes are short lines on what TaperBench did to the audio: \
+fades, EQ, dither, resampling, the format change, and whether every CD-quality track ends on a sector boundary.\
+"""
+
+[[beat]]
+chapter = "Checksums and len table"
+show = ["len-table!"]
+say = """
+Include checksums adds the ffp and md5 contents at the end. They're written as their own files either way. \
+Include shntool len table adds a table of the finished files, with sector boundary problems flagged.\
+"""
+
+[[beat]]
+show = ["ascii"]
+say = """
+Plain ASCII tags folds accents and curly quotes in the tags, for old car stereos and hardware players. \
+The info file keeps what you typed.\
+"""
+
+[[beat]]
+chapter = "Save the style"
+show = ["saved!"]
+say = "Like it? Press Save as the profile's style, and every show with this profile starts the same way."
+
+[[beat]]
+chapter = "Edit by hand"
+show = ["by-hand!"]
+say = """
+Need something the fields can't do, like footnotes? Tick Edit by hand and type freely. \
+Add a star after a title and its note under Notes. Recorded at, Seeded at and the seed notes keep following your settings \
+until you change them.\
+"""
+
+[[beat]]
+show = ["changed", "updated!"]
+say = """
+If the splits change while you're editing, a bar offers to keep your text, update only the track lines, \
+keeping your footnote marks, or start over. Use these titles copies your titles back to the Editor's splits.\
+"""
+
+[[beat]]
+chapter = "What goes into the tags"
+show = ["guide-tags"]
+say = """
+The tags get a light clean-up: footnote marks are left out of the title tag, and segue marks stay. \
+File names are stricter, with no segues or spaces.\
+"""
+
+[[beat]]
+show = ["end"]
+say = "Now, to the Editor."

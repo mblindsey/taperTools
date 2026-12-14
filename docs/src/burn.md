@@ -1,5 +1,7 @@
 # Burn a CD {#burn-a-cd}
 
+*Video: [T11. Burn a CD](videos.md#t11-burn)*
+
 **Tools › Burn a CD** writes a show to an audio CD exactly as its cue
 sheet lays it out, then reads the disc back and checks every track
 against the show. It is the other half of [Rip a CD](rip.md): a disc

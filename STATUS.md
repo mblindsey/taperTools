@@ -58,12 +58,14 @@ this with SPEC.md and CLAUDE.md. Details of each release are in CHANGELOG.md.
   (#158, #159); guide at taperbench.com (#162) with link previews (#163);
   opt-in update check against mblindsey/taperbench's releases (#161);
   Export markers for other editors (#157); more recorder split sizes
-  (#164); Mac About panel UTF-8 fix (#160). Release notes now start with
-  the version's CHANGELOG section (ci.yml release job).
+  (#164); Mac About panel UTF-8 fix (#160); 34 demo videos built and
+  attached by each release, on the guide's Videos page (#170). Release
+  notes now start with the version's CHANGELOG section (ci.yml release
+  job).
 
 ## In flight
-- Demo video PR (not in 0.1.22). Dependabot PRs #165-#169 open.
-  Merged branches remain on the remote; delete them.
+- Dependabot PRs #165-#169 open. Merged branches remain on the remote;
+  delete them.
 
 ## Follow-ups from 0.1.11
 - Hand-test on real hardware: macOS burn capacity units (BR-37, kept

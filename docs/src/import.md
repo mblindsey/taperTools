@@ -1,5 +1,7 @@
 # Import from disc {#import-from-disc}
 
+*Video: [T12. Import from disc](videos.md#t12-import)*
+
 **Tools › Import from disc** copies shows off the data discs traders
 burned for years (CD-R and CD-RW, DVD±R and ±RW, BD-R) before the discs
 fail, and checks every copy against the checksum files that came with the
