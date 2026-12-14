@@ -20,7 +20,7 @@ oxideav-ape = { version = "0.0.5", default-features = false }
 ape-decoder = "0.3.2"
 alac = { version = "0.5.0", default-features = false }
 alac-encoder = { path = "../alac-encoder" }
-lofty = "0.25.5"
+lofty = "0.26.0"
 mp3lame-encoder = "0.3.0"
 vorbis_rs = "0.5.6"
 opus = "0.4.0"
@@ -28,7 +28,7 @@ ogg = "0.9.2"
 # Decoding MP3, AAC (in .m4a or ADTS) and Ogg Vorbis, only to convert them
 # to other lossy formats or to a listening WAV (see src/lossyread.rs). Opus
 # is decoded by libopus (the opus crate above).
-symphonia = { version = "0.5.5", default-features = false, features = ["mp3", "aac", "isomp4", "ogg", "vorbis"] }
+symphonia = { version = "0.6.1", default-features = false, features = ["mp3", "aac", "isomp4", "ogg", "vorbis"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "1.2"
@@ -51,7 +51,7 @@ libburn-sys = { path = "../libburn-sys" }
 [target.'cfg(windows)'.dependencies]
 # IMAPI2, Windows' own disc burning (see src/burn/windows.rs), and Media
 # Foundation's AAC encoder (src/aac/windows.rs).
-windows = { version = "0.62", features = [
+windows = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Media_MediaFoundation",
     "Win32_Storage_Imapi",
@@ -61,7 +61,7 @@ windows = { version = "0.62", features = [
     "Win32_UI_Shell",
 ] }
 # For #[implement], which the write-progress event sink uses.
-windows-core = "0.62"
+windows-core = "0.101"
 
 [build-dependencies]
 cc = "1"

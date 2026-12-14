@@ -20,13 +20,12 @@ use std::fs::File;
 use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
-use symphonia::core::audio::SampleBuffer;
-use symphonia::core::codecs::{Decoder, DecoderOptions, CODEC_TYPE_NULL};
+use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions, CODEC_ID_NULL_AUDIO};
 use symphonia::core::errors::Error as SymError;
+use symphonia::core::formats::probe::Hint;
 use symphonia::core::formats::{FormatOptions, FormatReader};
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
-use symphonia::core::probe::Hint;
 
 use crate::audio::PcmRead;
 use crate::error::{Error, IoContext, Result};
@@ -125,7 +124,7 @@ pub fn open(path: &Path) -> Result<Box<dyn PcmRead>> {
 /// A Symphonia demuxer and decoder for one file's first audio track.
 struct Sym {
     format: Box<dyn FormatReader>,
-    decoder: Box<dyn Decoder>,
+    decoder: Box<dyn AudioDecoder>,
     track: u32,
 }
 
@@ -145,22 +144,25 @@ impl Sym {
             LossyKind::Vorbis => "ogg",
             LossyKind::Opus => "opus",
         });
-        let opts = FormatOptions { enable_gapless: true, ..Default::default() };
-        let probed = symphonia::default::get_probe()
-            .format(&hint, mss, &opts, &MetadataOptions::default())
+        let format = symphonia::default::get_probe()
+            .probe(&hint, mss, FormatOptions::default(), MetadataOptions::default())
             .map_err(|e| sym_err(path, kind, e))?;
-        let format = probed.format;
-        let track = format
+        let (id, params) = format
             .tracks()
             .iter()
-            .find(|t| t.codec_params.codec != CODEC_TYPE_NULL)
+            .find_map(|t| {
+                let p = t.codec_params.as_ref()?.audio()?;
+                (p.codec != CODEC_ID_NULL_AUDIO).then_some((t.id, p))
+            })
             .ok_or_else(|| Error::format(path, format!("{}: no audio track", kind.name())))?;
-        let rate = track.codec_params.sample_rate.unwrap_or(0);
-        let channels = track.codec_params.channels.map_or(0, |c| c.count()) as u16;
+        let rate = params.sample_rate.unwrap_or(0);
+        let channels = params.channels.as_ref().map_or(0, |c| c.count()) as u16;
+        // Gapless (on by default): the encoder's delay and padding, where
+        // the file records them (LAME/Xing header, Ogg granule positions),
+        // are trimmed, as players do.
         let decoder = symphonia::default::get_codecs()
-            .make(&track.codec_params, &DecoderOptions::default())
+            .make_audio_decoder(params, &AudioDecoderOptions::default().gapless(true))
             .map_err(|e| sym_err(path, kind, e))?;
-        let id = track.id;
         Ok((Sym { format, decoder, track: id }, rate, channels))
     }
 
@@ -169,22 +171,21 @@ impl Sym {
     fn next(&mut self, path: &Path, kind: LossyKind, out: &mut Vec<f32>) -> Result<Option<(u32, u16)>> {
         loop {
             let packet = match self.format.next_packet() {
-                Ok(p) => p,
+                Ok(Some(p)) => p,
+                Ok(None) => return Ok(None),
                 Err(SymError::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(None),
                 Err(SymError::ResetRequired) => return Ok(None),
                 Err(e) => return Err(sym_err(path, kind, e)),
             };
-            if packet.track_id() != self.track {
+            if packet.track_id != self.track {
                 continue;
             }
             match self.decoder.decode(&packet) {
                 Ok(buf) => {
-                    let spec = *buf.spec();
-                    let mut sb = SampleBuffer::<f32>::new(buf.capacity() as u64, spec);
-                    sb.copy_interleaved_ref(buf);
-                    out.clear();
-                    out.extend_from_slice(sb.samples());
-                    return Ok(Some((spec.rate, spec.channels.count() as u16)));
+                    // Resizes `out` to exactly this packet's samples.
+                    buf.copy_to_vec_interleaved(out);
+                    let spec = buf.spec();
+                    return Ok(Some((spec.rate(), spec.channels().count() as u16)));
                 }
                 Err(SymError::DecodeError(_)) => continue,
                 Err(e) => return Err(sym_err(path, kind, e)),
