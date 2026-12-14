@@ -105,10 +105,19 @@ use or let you pick: 1.5 GB (the Tascam HD-P2's default), 1 GB (Korg MR),
 640 MB and 512 MB, and the 256 MB, 128 MB and 64 MB that Tascam's handhelds
 offer.
 Manuals don't say whether "2 GB" means 2,000,000,000 bytes or 2 GiB, so
-either counts, and a file up to 3% short of the size still counts. The tab
-says which files look like one recording. It's a guess from the file size,
-so check what it found: a song that happens to end just under one of these
-sizes looks the same. Parts a recorder split at some other size aren't
+either counts, and a file up to 3% short of the size still counts.
+
+Songs already cut into tracks often end near the small sizes (a 24-bit /
+48 kHz song of about 3:36 to 3:53 is close to 64 MB), so below 1 GB the
+names must agree too: the next file must be named as the recorder's next
+part, with a part number added (`T01.WAV`, then `T01_1.WAV`) or its
+number one higher (`DR0000_0001.WAV`, then `DR0000_0002.WAV`). Track names
+such as `gd77-05-08d1t01` and `d1t02`, or `Track 01` and `Track 02`, don't
+count. At 1 GB and above the size is enough.
+
+The tab says which files look like one recording. It's a guess, so check
+what it found: a file that happens to end just under 1 GB or more looks
+the same as a recorder's part. Parts a recorder split at some other size aren't
 recognised: put them on one track with the second choice below. [Recorders and split files](recorders.md) lists what common
 recorders do at a split.
 

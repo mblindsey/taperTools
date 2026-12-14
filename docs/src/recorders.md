@@ -11,7 +11,8 @@ what TaperBench does with the files. Checked December 2026.
   recorders split at (4 GB, 2 GB, 1.5 GB, 1 GB, 640 MB, 512 MB, 256 MB,
   128 MB or 64 MB, read either as decimal or binary, up to 3% short) is
   joined with the next file in the list that has the same format and is in
-  the same folder (see
+  the same folder; below 1 GB, the next file must also be named as the
+  recorder's next part (see
   [Files split at the recorder's size limit](files.md#two-gb-parts)). It's
   a guess from the size, so check what the Files tab found.
 - **Other split sizes**, or a split TaperBench missed: choose **Put all the

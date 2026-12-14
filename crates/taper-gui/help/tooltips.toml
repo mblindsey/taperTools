@@ -226,7 +226,7 @@ tip = "How the files on the list make up one recording, for the Editor and Rende
 doc = "files.md#the-recording"
 
 [files.arrange]
-tip = "Automatic: files that stop just under a size recorders split at (2 GB, 4 GB, or a smaller one such as 1.5 GB, 1 GB or 512 MB) are joined end to end with the next, and other files sit side by side as tracks. One track: every file end to end, in list order (also for parts that weren't recognised). Separate tracks: each file on its own track, played together. You can change it later in the Editor by dragging files."
+tip = "Automatic: files that stop just under a size recorders split at (2 GB, 4 GB, or a smaller one such as 1.5 GB, 1 GB or 512 MB) are joined end to end with the next (below 1 GB, only when the next is named as the recorder's next part, such as DR0000_0002 after DR0000_0001), and other files sit side by side as tracks. One track: every file end to end, in list order (also for parts that weren't recognised). Separate tracks: each file on its own track, played together. You can change it later in the Editor by dragging files."
 doc = "files.md#two-gb-parts"
 
 [files.open_in_editor]
