@@ -1,6 +1,6 @@
 # TaperBench status
 
-Updated for the 0.1.23 release (December 2026); the sections below 0.1.11
+Updated for the 0.1.24 release (December 2026); the sections below 0.1.11
 were not rewritten in between. The next coordinator reads
 this with SPEC.md and CLAUDE.md. Details of each release are in CHANGELOG.md.
 
@@ -65,12 +65,16 @@ this with SPEC.md and CLAUDE.md. Details of each release are in CHANGELOG.md.
 - **0.1.23** (pre-release): lofty 0.26, symphonia 0.6 (decoded output
   byte-identical to 0.5), windows/windows-core 0.101 (#172); CI actions
   bump (#165). Rendered FLACs lose the redundant ENCODER comment.
+- **0.1.24** (pre-release): review fixes, MIDI markers never go back in
+  time, update-check test, SPEC.md lists shipped features (#174); Files
+  tab joins parts below 1 GB only when named as the recorder's next, and
+  the bare `taperbench-macos-universal` binary is no longer published
+  (#175).
 
 ## In flight
-- None. Dependabot PRs #166-#169 are superseded by #172. Merged
-  branches remain on the remote; delete them.
-- Next: a full review of the source, docs, video scripts and Markdown
-  files (Michael asked for it after 0.1.23).
+- None. Merged branches remain on the remote; delete them.
+- The full review Michael asked for after 0.1.23 began with #174; carry
+  on with whatever it left open.
 
 ## Follow-ups from 0.1.11
 - Hand-test on real hardware: macOS burn capacity units (BR-37, kept

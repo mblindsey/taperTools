@@ -1,6 +1,10 @@
 # Changes
 
-## Unreleased
+## 0.1.24
+
+Fewer false joins on the Files tab: songs already cut into tracks are no
+longer joined as a recorder's split parts. The Mac app now comes only as
+its zip, and exported MIDI markers stay readable from a trimmed project.
 
 ### Files tab
 - Songs already cut into tracks are no longer taken for a recorder's
