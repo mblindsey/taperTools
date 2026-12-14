@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Render
+- The Folder name help and its tooltip now spell out that `{extra}`
+  writes Show info's Name extra and is empty for most shows, and that
+  `{format}` is the format and bit depth you render to, with examples of
+  folder names with and without a Name extra.
+- A Name extra with `.` after it no longer gives two dots in a folder
+  named by the etree preset: `goose2026-11-04.dpa.flac24`, not
+  `goose2026-11-04.dpa..flac24`.
+
 ### Demo videos
 - A release makes again only the demo videos that changed (in their
   pictures, script or the tools that make them) and copies the rest from

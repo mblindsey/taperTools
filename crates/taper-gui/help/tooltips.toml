@@ -1055,7 +1055,7 @@ tip = "Where the show's folder is made. By default next to the recording."
 doc = "render.md#output-folder"
 
 [render.folder_names]
-tip = "The show folder's name, as wildcards: {abbr}, {date} and {extra} come from Show info's Abbreviation, Date and Name extra (empty for most shows). The default gives goose2026-11-04; the etree preset adds the format (goose2026-11-04.flac24). Hover a wildcard below to see where its value comes from. The info file, ffp and md5 take this name, without the format."
+tip = "The show folder's name, as wildcards: {abbr}, {date} and {extra} come from Show info's Abbreviation, Date and Name extra (empty for most shows). With no Name extra, the default gives goose2026-11-04; the etree preset adds a dot and {format}, the format and bit depth you render to (goose2026-11-04.flac24). A Name extra such as early goes after the date (goose2026-11-04early.flac24). Hover a wildcard below to see where its value comes from. The info file, ffp and md5 take this name, without the format."
 doc = "render.md#folder-name"
 
 [render.file_names]

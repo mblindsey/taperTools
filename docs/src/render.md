@@ -188,11 +188,23 @@ folder instead** goes back to a named one.
 ## Folder name {#folder-name}
 
 The show folder is named the etree way, from wildcards (see
-[File names](#file-names) for the list). The default,
-`{abbr}{date}{extra}`, gives `goose2026-11-04`, which is also the
-show's archive.org identifier. The **etree** preset adds the format,
-`{abbr}{date}{extra}.{format}`, for `goose2026-11-04.flac24`, as etree's
-naming standards suggest. The **Presets** list shows what each one names
+[File names](#file-names) for the list). The default is
+`{abbr}{date}{extra}`: the band's abbreviation, the show date and the
+[Name extra](show-info.md#name-extra). Most shows have no Name extra, so
+`{extra}` writes nothing and the folder is `goose2026-11-04`, which is
+also the show's archive.org identifier. The **etree** preset,
+`{abbr}{date}{extra}.{format}`, adds a dot and the format and bit depth
+you render to (Render › **Format** and **Bit depth**), as etree's naming
+standards suggest. For example:
+
+| Name extra, before, after | Default | etree preset (24-bit FLAC) |
+| --- | --- | --- |
+| empty (most shows) | `goose2026-11-04` | `goose2026-11-04.flac24` |
+| `early`, none, none | `goose2026-11-04early` | `goose2026-11-04early.flac24` |
+| `gefell`, `.`, none | `goose2026-11-04.gefell` | `goose2026-11-04.gefell.flac24` |
+
+`{format}` is `flac16` for 16-bit FLAC, `wav24` for 24-bit WAV, and just
+the extension (`mp3`, `ogg`) for lossy formats. The **Presets** list shows what each one names
 this show's folder (with Show info's band and date, `wgb2026-12-09` and
 `wgb2026-12-09.flac24 (etree)`); until both are filled in, it shows the
 pattern itself, such as `{abbr}{date}{extra}`. Hover over a preset to see
@@ -204,8 +216,8 @@ format: `goose2026-11-04.txt` in `goose2026-11-04.flac24`.
 archive.org identifiers are 5 to 100 characters of letters, digits, `.`,
 `_` and `-`, unique across all of archive.org and fixed once the item
 exists. When someone already used yours, put something in the
-[Name extra](show-info.md#name-extra), such as your mics
-(`goose2026-11-04.gefell`).
+[Name extra](show-info.md#name-extra), such as your mics with a `.`
+before them (`goose2026-11-04.gefell`).
 
 ## File names {#file-names}
 
@@ -241,7 +253,7 @@ set (hover a wildcard under the boxes to see the same):
 | `{track}` | the track number: `01` | the order of the splits |
 | `{title}` | the split's title, made safe for a file name | the Editor's split names, or Show info's tracks |
 | `{artist}` | the artist, made safe for a file name | Show info › Artist |
-| `{format}` | the format and bit depth: `flac16`, `flac24`, `wav24` | Render › Format and Bit depth |
+| `{format}` | the format and bit depth: `flac16`, `flac24`, `wav24`; only the extension for lossy formats: `mp3` | Render › Format and Bit depth |
 
 A wildcard whose part is off or empty writes nothing. Anything else in a
 pattern is kept, with spaces written `_`; characters other than letters,

@@ -446,7 +446,9 @@ pub fn title_slug(title: &str, case: TitleCase) -> String {
 }
 
 /// A whole name made safe: spaces become `_`, only letters, digits, `.`,
-/// `_` and `-` are kept, runs of `_` are joined, and punctuation is trimmed
+/// `_` and `-` are kept, runs of `_` or `.` are joined (a Name extra with
+/// `.` after it, then the etree preset's `.{format}`, gives one dot, not
+/// two), and punctuation is trimmed
 /// off both ends (archive.org identifiers can't start with it, and a
 /// trailing dot is lost on Windows).
 fn clean_name(s: &str) -> String {
@@ -454,7 +456,7 @@ fn clean_name(s: &str) -> String {
     for c in s.chars() {
         let c = fold_accent(c);
         let c = if c.is_whitespace() { '_' } else { c };
-        if c == '_' && out.ends_with('_') {
+        if matches!(c, '_' | '.') && out.ends_with(c) {
             continue;
         }
         if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') {
@@ -732,6 +734,12 @@ mod tests {
         let flac = Naming { folder_names: FORMAT_FOLDER_NAMES.into(), ..Naming::default() };
         assert_eq!(flac.folder(&goose), "goose2026-11-04.flac24");
         assert_eq!(flac.side_files(&goose), "goose2026-11-04");
+        let early = NameParts { extra: "early".into(), ..goose.clone() };
+        assert_eq!(flac.folder(&early), "goose2026-11-04early.flac24");
+        // A dot after the Name extra and the preset's own dot make one.
+        let dots_flac = Naming { folder_names: FORMAT_FOLDER_NAMES.into(), ..dots.clone() };
+        assert_eq!(dots_flac.folder(&dpa), "goose2026-11-04.dpa.flac24");
+        assert_eq!(dots_flac.side_files(&dpa), "goose2026-11-04.dpa");
         assert!(n.problems().is_empty());
         let bad = Naming { file_names: "{abbr}{dte}".into(), ..Naming::default() };
         assert_eq!(bad.problems().len(), 2, "{:?}", bad.problems());
