@@ -1,39 +1,14 @@
 # Changes
 
-## Unreleased
+## 0.1.22
 
-### More recorder splits joined automatically
-- The Files tab and the Editor's **Open…** now recognise parts a recorder
-  split at 1.5 GB, 1 GB, 640 MB, 512 MB, 256 MB, 128 MB and 64 MB, not only
-  near 2 GB and 4 GB, reading each size as decimal or binary. That covers
-  the Tascam HD-P2 (1.5 GB by default), the
-  smaller sizes Tascam's handhelds, the Zoom F8 and Sound Devices recorders
-  let you pick, and Korg MR recorders (1 GB).
-- [Recorders and split files](docs/src/recorders.md) now lists what the
-  makers' manuals say for 20 more recorders, including the Tascam DR-40,
-  DR-05, DR-07, DR-100, DR-60D, DR-70D, DR-2d, HD-P2, FR-AV2 and
-  Portacapture X6/X8, Zoom H5, H6, F3 and F8, Roland R-4, R-05 and R-26,
-  Sony PCM-D50 and PCM-D100 and M-Audio MicroTrack II. The Zoom H4n,
-  Olympus LS-10 and Deity PR-2ii are marked as not confirmed by the maker.
-
-### The guide has its own address
-- The user guide is now at <https://taperbench.com>. The app's Help menu,
-  tooltips' "Learn more" links, the README and the macOS About window all
-  point there; the old mblindsey.github.io/taperbench address forwards to it.
-
-### Link previews
-- Links to the repository and to the user guide now show a picture of
-  TaperBench (its icon, name, tagline and the Editor) in chat apps and on
-  social sites, instead of a plain card.
-
-### Check for updates
-- Settings has a new **Check for updates automatically** box, off unless
-  you turn it on. When it's on, TaperBench asks GitHub for a newer
-  release when it opens, once a day at most, and a line under the tabs
-  offers it: **Download** (the release's page), **Skip this version** or
-  **Not now**. **Check now** beside the box asks straight away. Nothing is
-  downloaded or installed by itself, and the request carries only
-  TaperBench's name and version.
+TaperTools is now TaperBench: a new name, the same app. Your settings,
+profiles, plugin folders and archive.org keys carry over by themselves the
+first time it runs, and the guide is at <https://taperbench.com>. Settings
+can check GitHub for a newer version (off unless you turn it on), the
+Editor exports its splits as markers for Audition, REAPER, Audacity, Pro
+Tools, Logic and others, more recorders' split files are joined
+automatically, and the Mac About panel no longer shows garbled characters.
 
 ### TaperTools is now TaperBench
 - The app has a new name, TaperBench, because another tool for tapers
@@ -51,11 +26,19 @@
   under the old name instead of adding a second set; removing them
   removes both.
 
-### Fixed
-- On a Mac, the About panel (TaperBench menu › About TaperBench) showed
-  garbled characters such as "Â·" and "â€º" where its text has "·" and
-  "›". Its credits file now says it's UTF-8, and a test checks that every
-  HTML file the app bundle carries does.
+### The guide has its own address
+- The user guide is now at <https://taperbench.com>. The app's Help menu,
+  tooltips' "Learn more" links, the README and the macOS About window all
+  point there; the old mblindsey.github.io/taperbench address forwards to it.
+
+### Check for updates
+- Settings has a new **Check for updates automatically** box, off unless
+  you turn it on. When it's on, TaperBench asks GitHub for a newer
+  release when it opens, once a day at most, and a line under the tabs
+  offers it: **Download** (the release's page), **Skip this version** or
+  **Not now**. **Check now** beside the box asks straight away. Nothing is
+  downloaded or installed by itself, and the request carries only
+  TaperBench's name and version.
 
 ### Export split markers for other editors
 - The Editor's **Export cue…** is now **Export markers…**: the splits,
@@ -66,6 +49,31 @@
   cut-out set breaks, and suggested splits not yet answered can go in
   too, marked "(suggested)".
 - `taper markers PROJECT -f FORMAT` does the same from a saved project.
+
+### More recorder splits joined automatically
+- The Files tab and the Editor's **Open…** now recognise parts a recorder
+  split at 1.5 GB, 1 GB, 640 MB, 512 MB, 256 MB, 128 MB and 64 MB, not only
+  near 2 GB and 4 GB, reading each size as decimal or binary. That covers
+  the Tascam HD-P2 (1.5 GB by default), the
+  smaller sizes Tascam's handhelds, the Zoom F8 and Sound Devices recorders
+  let you pick, and Korg MR recorders (1 GB).
+- [Recorders and split files](https://taperbench.com/recorders.html) now lists what the
+  makers' manuals say for 20 more recorders, including the Tascam DR-40,
+  DR-05, DR-07, DR-100, DR-60D, DR-70D, DR-2d, HD-P2, FR-AV2 and
+  Portacapture X6/X8, Zoom H5, H6, F3 and F8, Roland R-4, R-05 and R-26,
+  Sony PCM-D50 and PCM-D100 and M-Audio MicroTrack II. The Zoom H4n,
+  Olympus LS-10 and Deity PR-2ii are marked as not confirmed by the maker.
+
+### Link previews
+- Links to the repository and to the user guide now show a picture of
+  TaperBench (its icon, name, tagline and the Editor) in chat apps and on
+  social sites, instead of a plain card.
+
+### Fixed
+- On a Mac, the About panel (TaperBench menu › About TaperBench) showed
+  garbled characters such as "Â·" and "â€º" where its text has "·" and
+  "›". Its credits file now says it's UTF-8, and a test checks that every
+  HTML file the app bundle carries does.
 
 ## 0.1.21
 
