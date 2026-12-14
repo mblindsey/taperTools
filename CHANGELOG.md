@@ -21,6 +21,11 @@
   tooltips' "Learn more" links, the README and the macOS About window all
   point there; the old mblindsey.github.io/taperbench address forwards to it.
 
+### Link previews
+- Links to the repository and to the user guide now show a picture of
+  TaperBench (its icon, name, tagline and the Editor) in chat apps and on
+  social sites, instead of a plain card.
+
 ### Check for updates
 - Settings has a new **Check for updates automatically** box, off unless
   you turn it on. When it's on, TaperBench asks GitHub for a newer
