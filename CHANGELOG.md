@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Files tab
+- Songs already cut into tracks are no longer taken for a recorder's
+  split parts when one happens to end near 64, 128 or 256 MB (a 24/48
+  song of about 3:40 is near 64 MB). Below 1 GB, a file is now joined with
+  the next only when the next is named as the recorder's next part
+  (`T01_1.WAV` after `T01.WAV`, `DR0000_0002.WAV` after
+  `DR0000_0001.WAV`); at 1 GB and above the size is still enough.
+
+### Downloads
+- The Mac app comes only as `TaperBench-macos-universal.zip`. The
+  separate `taperbench-macos-universal` file, the same program without
+  its app wrapper (no icon, opening in a Terminal window), is no longer
+  published.
+
 ### Fixes
 - **Export markers…** (and `taper markers -f midi`) writes a readable MIDI
   file even from a project whose start is trimmed past its first split

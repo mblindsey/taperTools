@@ -138,19 +138,21 @@ pub fn part_starts(track: &[PathBuf]) -> Result<Vec<u64>> {
 /// say "2 GB" without saying 2,000,000,000 or 2 GiB, so both are covered.
 const SPLIT_SIZES_MB: [u64; 9] = [64, 128, 256, 512, 640, 1024, 1536, 2048, 4096];
 
+/// Split sizes below this (in MB) are only trusted when the file names
+/// agree ([`numbered_parts`]): songs already cut into tracks often end near
+/// 64, 128 or 256 MB (a 24/48 stereo song of 3:36 to 3:53 is about 64 MB),
+/// while hardly any song file reaches 1 GB.
+const NAMES_NEEDED_BELOW_MB: u64 = 1024;
+
 /// How far under a split size (decimal, of the smaller reading) a file may
 /// stop and still count as stopped there, in percent: recorders stop a little
 /// short, by up to a write block or so.
 const NEAR_LIMIT_PERCENT: u64 = 3;
 
-/// Whether a file this big (bytes on disk) stopped at a file size limit.
-///
-/// Only a guess: a file that happens to end just under one of these sizes
-/// looks the same, some recorders split at a size of their own, and some stop
-/// recording at the limit, so the Files tab shows what it found and lets the
-/// user choose otherwise.
-pub fn stopped_at_limit(size: u64) -> bool {
-    SPLIT_SIZES_MB.iter().any(|&mb| {
+/// The split size (in MB) a file this big (bytes on disk) stopped just
+/// under, if any.
+fn limit_hit(size: u64) -> Option<u64> {
+    SPLIT_SIZES_MB.into_iter().find(|&mb| {
         let binary = mb << 20;
         let decimal = mb * 1_000_000;
         let low = decimal - decimal * NEAR_LIMIT_PERCENT / 100;
@@ -158,10 +160,61 @@ pub fn stopped_at_limit(size: u64) -> bool {
     })
 }
 
+/// Whether a file this big (bytes on disk) stopped at a file size limit.
+///
+/// Only a guess: a file that happens to end just under one of these sizes
+/// looks the same, some recorders split at a size of their own, and some stop
+/// recording at the limit, so the Files tab shows what it found and lets the
+/// user choose otherwise. Below 1 GB, [`group_parts`] also wants the names
+/// to look like one recorder's numbered parts.
+pub fn stopped_at_limit(size: u64) -> bool {
+    limit_hit(size).is_some()
+}
+
+/// Whether `next` is named like the part a recorder wrote after `first`:
+/// the same name with a part number added (`T01.WAV`, `T01_1.WAV`), or with
+/// its number one higher (`DR0000_0001.WAV`, `DR0000_0002.WAV`). Track
+/// names don't count: `gd77-05-08d1t01` and `t02`, `Track 01` and `Track
+/// 02`, or two names that differ in more than a number (`01 Bertha`, `02
+/// Greatest Story`).
+pub fn numbered_parts(first: &Path, next: &Path) -> bool {
+    let stem = |p: &Path| p.file_stem().map(|s| s.to_string_lossy().to_lowercase());
+    let (Some(a), Some(b)) = (stem(first), stem(next)) else { return false };
+    if a.starts_with("track") {
+        return false;
+    }
+    // A part number added: `take` then `take_1`, `take-0001`, `take 2`.
+    if let Some(rest) = b.strip_prefix(a.as_str()) {
+        let mut chars = rest.chars();
+        let sep = chars.next();
+        let digits = chars.as_str();
+        return matches!(sep, Some('_' | '-' | ' ' | '.'))
+            && !digits.is_empty()
+            && digits.bytes().all(|c| c.is_ascii_digit());
+    }
+    // The same name around one run of digits, one higher in `next`.
+    let (ab, bb) = (a.as_bytes(), b.as_bytes());
+    let pre = ab.iter().zip(bb).take_while(|(x, y)| x == y).count();
+    // Start the number at the first digit of its run.
+    let pre = (0..=pre).rev().find(|&i| i == 0 || !ab[i - 1].is_ascii_digit()).unwrap_or(0);
+    let run = |s: &[u8]| s[pre..].iter().take_while(|c| c.is_ascii_digit()).count();
+    let (ra, rb) = (run(ab), run(bb));
+    if ra == 0 || rb == 0 || ab[pre + ra..] != bb[pre + rb..] {
+        return false;
+    }
+    // etree track numbers: `d1t01`, `gd77-05-08t01`.
+    if pre >= 1 && ab[pre - 1] == b't' && (pre == 1 || !ab[pre - 2].is_ascii_alphabetic()) {
+        return false;
+    }
+    let num = |s: &[u8], n: usize| std::str::from_utf8(&s[pre..pre + n]).ok()?.parse::<u64>().ok();
+    matches!((num(ab, ra), num(bb, rb)), (Some(x), Some(y)) if y == x + 1)
+}
+
 /// Group files (in the order given) into recordings: a file that stopped
-/// just under a recorder split size ([`stopped_at_limit`]) is joined with the file after it when that one
-/// is in the same folder and has the same format. Everything else stands
-/// alone. Files that can't be read stand alone too.
+/// just under a recorder split size ([`stopped_at_limit`]) is joined with
+/// the file after it when that one is in the same folder and has the same
+/// format, and, for the sizes under 1 GB, is named as the recorder's next
+/// part ([`numbered_parts`]). Everything else stands alone. Files that can't be read stand alone too.
 pub fn group_parts(files: &[PathBuf]) -> Layout {
     group_parts_by(files, |f| {
         let fmt = audio::open(f).ok()?.format();
@@ -174,20 +227,22 @@ pub fn group_parts(files: &[PathBuf]) -> Layout {
 /// already know them and should not open the files again.
 pub fn group_parts_by(files: &[PathBuf], details: impl Fn(&Path) -> Option<(PcmFormat, u64)>) -> Layout {
     let mut out: Layout = Vec::new();
-    let mut prev: Option<(PathBuf, PcmFormat, bool)> = None;
+    let mut prev: Option<(PathBuf, PcmFormat, Option<u64>)> = None;
     for f in files {
         let d = details(f);
         let fmt = d.map(|(fmt, _)| fmt);
-        let full = d.is_some_and(|(_, size)| stopped_at_limit(size));
+        let hit = d.and_then(|(_, size)| limit_hit(size));
         let joins = match (&prev, fmt) {
-            (Some((pp, pf, pfull)), Some(fmt)) => *pfull && *pf == fmt && pp.parent() == f.parent(),
+            (Some((pp, pf, Some(mb))), Some(fmt)) => {
+                *pf == fmt && pp.parent() == f.parent() && (*mb >= NAMES_NEEDED_BELOW_MB || numbered_parts(pp, f))
+            }
             _ => false,
         };
         match out.last_mut() {
             Some(last) if joins => last.push(f.clone()),
             _ => out.push(vec![f.clone()]),
         }
-        prev = fmt.map(|fmt| (f.clone(), fmt, full));
+        prev = fmt.map(|fmt| (f.clone(), fmt, hit));
     }
     out
 }
@@ -280,5 +335,39 @@ mod tests {
         assert!(!stopped_at_limit(1_800_000_000));
         assert!(!stopped_at_limit(100_000_000));
         assert!(!stopped_at_limit(10_000));
+    }
+
+    #[test]
+    fn recorder_part_names() {
+        let yes = |a: &str, b: &str| numbered_parts(Path::new(a), Path::new(b));
+        // A part number added, or the take number one higher.
+        assert!(yes("/c/T01.WAV", "/c/T01_1.WAV"));
+        assert!(yes("/c/ZOOM0001.WAV", "/c/ZOOM0001-0001.WAV"));
+        assert!(yes("/c/DR0000_0001.wav", "/c/DR0000_0002.wav"));
+        assert!(yes("/c/DR0000_0009.wav", "/c/DR0000_0010.wav"));
+        assert!(yes("/c/ZOOM0004_LR.WAV", "/c/ZOOM0005_LR.WAV"));
+        // Track names, a gap in the numbers, or names that differ in more.
+        assert!(!yes("/c/gd77-05-08d1t01.wav", "/c/gd77-05-08d1t02.wav"));
+        assert!(!yes("/c/gd77-05-08t01.wav", "/c/gd77-05-08t02.wav"));
+        assert!(!yes("/c/Track 01.wav", "/c/Track 02.wav"));
+        assert!(!yes("/c/01 Bertha.wav", "/c/02 Greatest Story.wav"));
+        assert!(!yes("/c/DR0000_0001.wav", "/c/DR0000_0003.wav"));
+        assert!(!yes("/c/take.wav", "/c/taken.wav"));
+    }
+
+    #[test]
+    fn small_split_sizes_need_part_names() {
+        let near_64mb = (64u64 << 20) - 4096;
+        let near_2gb = (2u64 << 30) - 4096;
+        let group = |names: &[&str], size: u64| {
+            let files: Vec<PathBuf> = names.iter().map(|n| PathBuf::from(format!("/c/{n}"))).collect();
+            group_parts_by(&files, |_| Some((fmt(), size))).into_iter().map(|g| g.len()).collect::<Vec<_>>()
+        };
+        // Songs already cut into tracks that happen to end near 64 MB stay apart.
+        assert_eq!(group(&["d1t01.wav", "d1t02.wav"], near_64mb), [1, 1]);
+        // A Tascam set to 64 MB: its numbered parts join.
+        assert_eq!(group(&["DR0000_0001.wav", "DR0000_0002.wav"], near_64mb), [2]);
+        // At 2 GB, names don't matter.
+        assert_eq!(group(&["d1t01.wav", "d1t02.wav"], near_2gb), [2]);
     }
 }

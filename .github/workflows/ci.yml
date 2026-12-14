@@ -422,9 +422,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: taperbench-macos-universal
-          path: |
-            universal/taperbench
-            universal/TaperBench-macos-universal.zip
+          path: universal/TaperBench-macos-universal.zip
 
   # The desktop app for Linux and Windows. The Mac app is built by
   # macos-universal. Full runs only.
@@ -495,10 +493,9 @@ jobs:
           # The Linux desktop app's launcher entry and icon (see the README).
           cp src/crates/taper-gui/assets/taperbench.desktop dist/
           cp src/crates/taper-gui/assets/icon/taperbench-256.png dist/taperbench.png
-          cp taperbench-macos-universal/taperbench dist/taperbench-macos-universal
           cp taperbench-macos-universal/TaperBench-macos-universal.zip dist/
           cp taperbench-x86_64-pc-windows-msvc/taperbench.exe dist/taperbench-windows-x86_64.exe
-          chmod +x dist/taper-linux-* dist/taper-macos-* dist/taperbench-linux-* dist/taperbench-macos-*
+          chmod +x dist/taper-linux-* dist/taper-macos-* dist/taperbench-linux-*
       - name: Release notes from the changelog
         env:
           TAG: ${{ inputs.tag || github.ref_name }}
