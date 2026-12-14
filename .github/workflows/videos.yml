@@ -88,7 +88,9 @@ jobs:
           fi
       - name: Make the videos
         run: |
-          if [ -d target/video-last ]; then
+          # Plain make_video.py when there's nothing to compare with, which
+          # also suits a tag from before --reuse.
+          if [ -f target/video-last/video-inputs.txt ]; then
             python3 docs/video/make_video.py --reuse target/video-last
           else
             python3 docs/video/make_video.py
