@@ -1285,7 +1285,7 @@ impl App {
     }
 
     /// The Files list grouped into recordings: a file that stopped at the
-    /// size limit (just under 2 GiB or 4 GiB) joined with the next (worked out when the list changes).
+    /// size limit (just under a split size recorders use) joined with the next (worked out when the list changes).
     fn file_groups(&mut self) -> Vec<Vec<PathBuf>> {
         let files: Vec<PathBuf> = self.lossless_targets();
         if self.groups.0 != files || self.groups.2 != self.meta_gen {

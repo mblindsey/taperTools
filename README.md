@@ -12,9 +12,9 @@ Split, fix, tag, render and upload a show in one free program for Windows, macOS
 [![CI](https://github.com/mblindsey/taperbench/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mblindsey/taperbench/actions/workflows/ci.yml)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
 [![Windows | macOS | Linux](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-informational)](#download)
-[![User guide](https://img.shields.io/badge/user%20guide-online-brightgreen)](https://mblindsey.github.io/taperbench/)
+[![User guide](https://img.shields.io/badge/user%20guide-online-brightgreen)](https://taperbench.com/)
 
-**[Download](#download)** · **[Quick start](#quick-start)** · **[Features](#features)** · **[User guide](https://mblindsey.github.io/taperbench/)** · **[Command line](#command-line)** · **[Build from source](#building-from-source)**
+**[Download](#download)** · **[Quick start](#quick-start)** · **[Features](#features)** · **[User guide](https://taperbench.com/)** · **[Command line](#command-line)** · **[Build from source](#building-from-source)**
 
 ![The TaperBench editor: a four-channel show with track lanes, the mixer along the bottom and the split list on the right](docs/src/images/taperbench-editor.png)
 
@@ -132,7 +132,7 @@ Run `taper --help`, or `taper COMMAND --help`, for every option.
   and timecode kept), FLAC, SHN with seek tables, APE, WavPack, TTA, ALAC,
   AIFF, Wave64, CAF, AU, polywav ISO tracks, 32-bit float, DSD to PCM, and
   MP3, AAC (Mac and Windows), Ogg Vorbis and Opus listening copies, with
-  [clear rules](https://mblindsey.github.io/taperbench/convert.html#what-converts-to-what)
+  [clear rules](https://taperbench.com/convert.html#what-converts-to-what)
   on what converts to what.
 - **Integrity first**: `.ffp`, `.md5`, `.st5` and `.sfv` checksums made and
   verified, sector boundary errors found and fixed byte for byte like
@@ -168,7 +168,7 @@ Run `taper --help`, or `taper COMMAND --help`, for every option.
 ## User guide
 
 A beginner-friendly guide to every tab is at
-**<https://mblindsey.github.io/taperbench/>** (sources in [`docs/`](docs/)).
+**<https://taperbench.com/>** (sources in [`docs/`](docs/)).
 In the app, hover any control for a tooltip with a **Learn more** link, or
 press **F1** (**Cmd+?** on macOS) to open the guide at that control.
 Tooltips appear only while TaperBench is the app in front.
@@ -185,7 +185,7 @@ in scripts and batches.
 | Show details | `taper info FILES` | Includes the FLAC MD5 (ffp), and what the recorder wrote: Broadcast WAV (`bext`), iXML, timecode and marks |
 | Encode to FLAC | `taper encode FILES [-l 0-8] [--ffp] [--md5]` | Verifies while encoding; `--ffp`/`--md5` write checksum files per folder |
 | Decode to WAV | `taper decode FILES` | |
-| Convert between formats | `taper convert -f FORMAT FILES` | Reads WAV, AIFF, Wave64, CAF (PCM or Apple Lossless), AU, FLAC, WavPack, APE, SHN, TTA and ALAC (`.m4a`); writes those plus MP3, Ogg Vorbis, Opus and, on Mac and Windows, AAC (`.m4a`, through the system's own encoder; `--aac-kbps`). Converts DSD (`.dsf`, `.dff`, `.wsd`, DSD64 to DSD512) to 24-bit PCM at 88.2 or 176.4 kHz (`--dsd-rate`); DSD can't be edited, only converted. Also decodes MP3, AAC (`.m4a`, `.aac`), Ogg Vorbis and Opus, to another lossy format or to a 16-bit "listening" WAV named `.from-mp3.wav` (etc.) and marked inside, which the Editor, render and upload refuse; lossy to FLAC or any lossless format is refused. See [What converts to what](https://mblindsey.github.io/taperbench/convert.html#what-converts-to-what). Tags and album art are copied (not into WAV/AIFF, and Wave64, CAF and AU hold none). SHN files get a seek table appended, as `shorten` does (`--no-seek-table` leaves it out) |
+| Convert between formats | `taper convert -f FORMAT FILES` | Reads WAV, AIFF, Wave64, CAF (PCM or Apple Lossless), AU, FLAC, WavPack, APE, SHN, TTA and ALAC (`.m4a`); writes those plus MP3, Ogg Vorbis, Opus and, on Mac and Windows, AAC (`.m4a`, through the system's own encoder; `--aac-kbps`). Converts DSD (`.dsf`, `.dff`, `.wsd`, DSD64 to DSD512) to 24-bit PCM at 88.2 or 176.4 kHz (`--dsd-rate`); DSD can't be edited, only converted. Also decodes MP3, AAC (`.m4a`, `.aac`), Ogg Vorbis and Opus, to another lossy format or to a 16-bit "listening" WAV named `.from-mp3.wav` (etc.) and marked inside, which the Editor, render and upload refuse; lossy to FLAC or any lossless format is refused. See [What converts to what](https://taperbench.com/convert.html#what-converts-to-what). Tags and album art are copied (not into WAV/AIFF, and Wave64, CAF and AU hold none). SHN files get a seek table appended, as `shorten` does (`--no-seek-table` leaves it out) |
 | Listening copies | `taper convert -f mp3 --mp3 V0 FILES` | MP3 V0-V9 or CBR (gapless LAME tag), `--vorbis-quality`, `--opus-kbps`, `--aac-kbps` (Mac and Windows) |
 | Test files | `taper test FILES` | Full decode with MD5 check (FLAC, WavPack, APE); a SHN's seek table is checked against its audio |
 | Checksum files | `taper checksum create -t md5\|ffp\|st5\|sfv FILES` | `.st5` matches `shntool hash -m` |
@@ -221,12 +221,12 @@ in scripts and batches.
 | Band abbreviation | `taper abbr "Grateful Dead" [--online] [--set gd]` | Your list, a built-in list, then the etree wiki's Band Abbreviations page and the Live Music Archive's own item names |
 | Setlist | `taper setlist "Goose" 2023-12-31`, `taper setlist --url LINK`, `taper setlist --sources` | From the band's fan site when TaperBench knows one (phish.net, jerrybase.com, allthings.umphreys.com, davematthewsband.com, livefootsteps.org, cure-concerts.de ...), then setlist.fm, then the track titles of the show's recording in the Live Music Archive; or from any show page you link. In the app one search asks them all and offers each site's setlist. Sites whose robots.txt asks programs to stay away (the etree tracker bt.etree.org, and now El Goose and other Songfish sites' APIs) or that answer with a bot check are never read: **Search in your browser** opens them at the show (the tracker's search by date and band), and **Read pasted setlist** reads a torrent description or info file you paste. `--nearby 3` falls back to the band's nearest show, as a guide to what they were playing. Sites of your own go in `setlist-sources.txt` (Show info › My setlist sources), a plain text file in a folder you choose that starts with 31 fan, archive, trading and Usenet sites. Saved on your computer once found (setlist.fm answers for 7 days, as its terms ask) |
 | Taper naming | `taper name FOLDER --artist ... --date ... [--rename-folder]` | `gd1977-05-08d1t01.flac` tracks and `gd1977-05-08.sbd.miller.flac16` folders (`sts9-2026-11-04` when the abbreviation has a digit, as Render writes); `--two-digit-year`, `-n` previews |
-| Right-click menus | `taper integrate install\|uninstall\|status [--app PATH]` | Adds TaperBench to Finder (Quick Actions), Explorer and Linux file managers: open, lengths, test, verify checksums, encode to FLAC, make .ffp/.md5. Also in the app under Tools. See [the guide](https://mblindsey.github.io/taperbench/right-click.html) |
+| Right-click menus | `taper integrate install\|uninstall\|status [--app PATH]` | Adds TaperBench to Finder (Quick Actions), Explorer and Linux file managers: open, lengths, test, verify checksums, encode to FLAC, make .ffp/.md5. Also in the app under Tools. See [the guide](https://taperbench.com/right-click.html) |
 | Rip a CD | `taper rip [--offset N] [--find-offset FILE] [--test-drive] [--recovery LEVEL] [--speed X] [--no-slow-down] [--image] [--deemphasize] [--burst] [--check-log LOG] [-f FORMAT] [-d DIR]` | Secure, bit-exact ripping of live music from CD-R and CD-RW, to EAC's standard: every sector read twice and re-read where the reads differ (error recovery levels up to 8 identical reads of 82), cache defeat, C2 error pointers, slowing down where reads keep disagreeing, read offset correction (found from a reference rip), overread into the lead-out, a drive test (C2, accurate stream, cache, overread), slower reads for CD-RW; names and tags from the disc's CD-Text; gaps and hidden audio before track 1 kept (and in the cue sheet); pre-emphasis flagged or removed; a file per track or the whole disc as one image with a cue sheet; a log with test and copy CRCs, peak level and track quality and a checksum, a cue sheet and `.ffp`; problem spots repaired into a copy (`taper repair --log`). Linux, macOS and Windows. For archiving live recordings, not for copying commercial CDs |
-| Burn a CD | `taper burn CUE\|FILES [--drive D] [--speed X] [--write-offset N] [--blank\|--blank-full] [--simulate] [--no-verify] [--no-cd-text] [--dry-run] [--log FILE]` | Burns a show to an audio CD disc-at-once, exactly as its cue sheet lays it out: gaps (index 00) with their audio, hidden audio before track 1, `PREGAP`/`POSTGAP`, index points, pre-emphasis and copy flags, CD-Text; or files in order, gapless, with tracks off a sector boundary kept seamless. Write offset correction (found by the check), test write, CD-RW blanking. Then reads the disc back securely and compares the table of contents and every track's CRC with the show, in a log with a checksum. libburn on Linux, Disc Recording on macOS, IMAPI2 on Windows (no index 00 marks, CD-Text or test write there). See [the guide](https://mblindsey.github.io/taperbench/burn.html) |
-| Import from disc | `taper import [DISC] --to DIR [--list] [--show NAME] [--retries N]`, `taper import IMAGE.cue --to DIR [-f FORMAT]` | Copies the shows on a data disc (CD-R/RW, DVD±R/RW, BD-R of `.shn`, `.flac`, ... files) to DIR, re-reading spots that don't read and saving unreadable files only as `NAME.damaged`, then checks every copy against the show's `.md5`/`.ffp`/`.st5`/`.sfv` (case-insensitive names, shortened ISO 9660/Joliet names found by checksum and renamed back). Discs of a multi-disc set merge into one folder. Also writes out the tracks of an audio CD image (BIN/CUE) gaplessly. See [the guide](https://mblindsey.github.io/taperbench/import.html) |
-| Download from archive.org | `taper download ITEM --to DIR [--list] [--all]` | Downloads an archive.org item (identifier or link) into DIR/IDENTIFIER, the uploader's files only unless `--all`, checking each against archive.org's MD5 and size; a file that arrives damaged or stalls is tried again, and files already there and matching are kept, so a stopped download can be run again. See [the guide](https://mblindsey.github.io/taperbench/import.html#download-archive) |
-| Case inserts | `taper insert INFO.txt [-k cd,dvd,cassette,dat] [--picture FILE] [--picture2 FILE] [--paper letter\|a4] [-o FILE.pdf]` | Printable CD jewel case front inserts and tray cards, DVD case wraps and cassette and DAT J-cards, at their real sizes on plain paper with cut and fold lines, as a PDF: band, date, venue, the setlist (shrunk and put in columns to fit) and up to two pictures (phone photos turned upright). Also in the app under Tools. See [the guide](https://mblindsey.github.io/taperbench/inserts.html) |
+| Burn a CD | `taper burn CUE\|FILES [--drive D] [--speed X] [--write-offset N] [--blank\|--blank-full] [--simulate] [--no-verify] [--no-cd-text] [--dry-run] [--log FILE]` | Burns a show to an audio CD disc-at-once, exactly as its cue sheet lays it out: gaps (index 00) with their audio, hidden audio before track 1, `PREGAP`/`POSTGAP`, index points, pre-emphasis and copy flags, CD-Text; or files in order, gapless, with tracks off a sector boundary kept seamless. Write offset correction (found by the check), test write, CD-RW blanking. Then reads the disc back securely and compares the table of contents and every track's CRC with the show, in a log with a checksum. libburn on Linux, Disc Recording on macOS, IMAPI2 on Windows (no index 00 marks, CD-Text or test write there). See [the guide](https://taperbench.com/burn.html) |
+| Import from disc | `taper import [DISC] --to DIR [--list] [--show NAME] [--retries N]`, `taper import IMAGE.cue --to DIR [-f FORMAT]` | Copies the shows on a data disc (CD-R/RW, DVD±R/RW, BD-R of `.shn`, `.flac`, ... files) to DIR, re-reading spots that don't read and saving unreadable files only as `NAME.damaged`, then checks every copy against the show's `.md5`/`.ffp`/`.st5`/`.sfv` (case-insensitive names, shortened ISO 9660/Joliet names found by checksum and renamed back). Discs of a multi-disc set merge into one folder. Also writes out the tracks of an audio CD image (BIN/CUE) gaplessly. See [the guide](https://taperbench.com/import.html) |
+| Download from archive.org | `taper download ITEM --to DIR [--list] [--all]` | Downloads an archive.org item (identifier or link) into DIR/IDENTIFIER, the uploader's files only unless `--all`, checking each against archive.org's MD5 and size; a file that arrives damaged or stalls is tried again, and files already there and matching are kept, so a stopped download can be run again. See [the guide](https://taperbench.com/import.html#download-archive) |
+| Case inserts | `taper insert INFO.txt [-k cd,dvd,cassette,dat] [--picture FILE] [--picture2 FILE] [--paper letter\|a4] [-o FILE.pdf]` | Printable CD jewel case front inserts and tray cards, DVD case wraps and cassette and DAT J-cards, at their real sizes on plain paper with cut and fold lines, as a PDF: band, date, venue, the setlist (shrunk and put in columns to fit) and up to two pictures (phone photos turned upright). Also in the app under Tools. See [the guide](https://taperbench.com/inserts.html) |
 | Info file | `taper infofile FOLDER [--venue ... --city ...] [--checksums] [--write-tags]` | Etree-style .txt from tags, file names, lengths, your profile and the setlist and show notes (`--setlist-url LINK` to pick the page) |
 
 **32-bit float audio** (common from field recorders such as the Zoom F-series
@@ -253,7 +253,7 @@ the desktop app this is a progress window you can hide while you keep
 working, with **Stop** where stopping is safe; the log gets a progress line
 every tenth of the way and a summary at the end. `taper render`, `rip`,
 `burn`, `import` and `download` show the same line on the terminal. See
-[the guide](https://mblindsey.github.io/taperbench/getting-started.html#progress).
+[the guide](https://taperbench.com/getting-started.html#progress).
 
 **Recorder metadata and timecode.** What a field recorder writes into its
 WAV files (Broadcast WAV `bext`, iXML, marks, and the timecode video editors
@@ -262,7 +262,7 @@ it, and in WAV output with `--keep-meta all`. Each split track, trimmed or
 padded file gets its own time reference (where it starts, to the sample),
 resampling rescales it, and processed audio gets a coding history line. RF64
 and BW64 files over 4 GB are read, and WAV output past 4 GB is written as
-RF64. See [the guide](https://mblindsey.github.io/taperbench/recorder-metadata.html).
+RF64. See [the guide](https://taperbench.com/recorder-metadata.html).
 
 ### Mastering a set
 
@@ -631,7 +631,7 @@ TaperBench thanks these people for being part of the project:
 
 The desktop app shows the same list in **Help › About TaperBench**, and the
 guide has it under
-[Acknowledgements](https://mblindsey.github.io/taperbench/licenses.html#acknowledgements).
+[Acknowledgements](https://taperbench.com/licenses.html#acknowledgements).
 [ACKNOWLEDGEMENTS.md](ACKNOWLEDGEMENTS.md) is the one list they all come
 from, and says how to add someone.
 
@@ -646,7 +646,7 @@ Michael B Lindsey.
 In the desktop app, **Help › About TaperBench** shows the version and build,
 links to this repository, and the license, third-party notices, acknowledgements, privacy
 note and no-warranty note, which the guide also has
-([About, license and privacy](https://mblindsey.github.io/taperbench/licenses.html)).
+([About, license and privacy](https://taperbench.com/licenses.html)).
 In short: TaperBench collects nothing about you and goes online only when
 you ask it to (a setlist or band abbreviation lookup, an archive.org
 upload, a link, or an update check if you turn that on in Settings). There's no

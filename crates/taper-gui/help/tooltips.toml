@@ -16,8 +16,9 @@
 # `cargo test -p taper-gui` checks that, and that every name the code uses has
 # an entry here.
 
-# Where the user guide is published (GitHub Pages, built from docs/).
-docs_url = "https://mblindsey.github.io/taperbench/"
+# Where the user guide is published (GitHub Pages, built from docs/, served
+# at the custom domain taperbench.com).
+docs_url = "https://taperbench.com/"
 
 # ------------------------------------------------------------------ app-wide
 
@@ -225,7 +226,7 @@ tip = "How the files on the list make up one recording, for the Editor and Rende
 doc = "files.md#the-recording"
 
 [files.arrange]
-tip = "Automatic: files that stop just under 2 GB or 4 GB are joined end to end with the next, and other files sit side by side as tracks. One track: every file end to end, in list order (also for parts a recorder split at another size, such as 1 GB). Separate tracks: each file on its own track, played together. You can change it later in the Editor by dragging files."
+tip = "Automatic: files that stop just under a size recorders split at (2 GB, 4 GB, or a smaller one such as 1.5 GB, 1 GB or 512 MB) are joined end to end with the next, and other files sit side by side as tracks. One track: every file end to end, in list order (also for parts that weren't recognised). Separate tracks: each file on its own track, played together. You can change it later in the Editor by dragging files."
 doc = "files.md#two-gb-parts"
 
 [files.open_in_editor]
@@ -235,7 +236,7 @@ doc = "files.md#the-recording"
 # ------------------------------------------------------------------ Editor tab
 
 [editor.open]
-tip = "Open files that aren't in the Files tab. Files that stop just under 2 GB or 4 GB are joined with the next into one track."
+tip = "Open files that aren't in the Files tab. Files that stop just under a size recorders split at (such as 2 GB or 4 GB) are joined with the next into one track."
 doc = "editor.md#opening-a-recording"
 
 [editor.recording]
