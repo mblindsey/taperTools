@@ -847,14 +847,28 @@ fn renaming_a_split_keeps_the_focus() {
     s.show.setlist_text = "Lantern Road\nCopper Kettle".into();
     s.editor.marks = marks(&[6, 6], &["Lantern Road", "Copper Kettle"]);
     h.run();
-    h.get_by_label("Track 01 name").click();
-    h.run();
+    // Click into the box until it has the focus: the Editor may still be
+    // laying out the new splits (the song list above them, the waveform's
+    // peaks arriving) when the first click lands, which moved the box from
+    // under it on a slow Windows runner. What this test checks is that the
+    // focus then stays put while typing.
+    let start = Instant::now();
+    loop {
+        h.get_by_label("Track 01 name").click();
+        h.run();
+        if h.get_by_label("Track 01 name").is_focused() {
+            break;
+        }
+        assert!(start.elapsed() < Duration::from_secs(20), "the name box never took the focus");
+        std::thread::sleep(Duration::from_millis(50));
+    }
     h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
     h.run();
     for c in "Opener".chars() {
         h.event(egui::Event::Text(c.to_string()));
         h.run();
     }
+    assert!(h.get_by_label("Track 01 name").is_focused(), "the name box lost the focus");
     assert_eq!(h.state().editor.marks[0].title, "Opener");
 }
 
