@@ -10,6 +10,12 @@
   (`T01_1.WAV` after `T01.WAV`, `DR0000_0002.WAV` after
   `DR0000_0001.WAV`); at 1 GB and above the size is still enough.
 
+### Downloads
+- The Mac app comes only as `TaperBench-macos-universal.zip`. The
+  separate `taperbench-macos-universal` file, the same program without
+  its app wrapper (no icon, opening in a Terminal window), is no longer
+  published.
+
 ### Fixes
 - **Export markers…** (and `taper markers -f midi`) writes a readable MIDI
   file even from a project whose start is trimmed past its first split
