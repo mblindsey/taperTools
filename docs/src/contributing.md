@@ -110,9 +110,10 @@ The [videos](videos.md) are made the same way, from one script per video
 in [`docs/video/scripts/`](https://github.com/mblindsey/taperbench/tree/main/docs/video/scripts):
 a test drives the app on a generated, made-up show and saves its frames, a
 free voice that runs on your computer reads the script, and ffmpeg puts
-them together, with captions and YouTube chapters. Each release builds
-them all again in CI (`videos.yml`), and the guide plays that release's
-videos. To build them yourself after a change to the app:
+them together, with captions and YouTube chapters. Each release makes
+them in CI (`videos.yml`), and the guide plays that release's videos. Only
+a video whose pictures, script or video tools changed since the last
+release is made again; the others are copied from it. To build them yourself after a change to the app:
 
 ```sh
 python3 docs/video/make_video.py                                      # every video

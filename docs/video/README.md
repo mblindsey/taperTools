@@ -38,20 +38,47 @@ Each takes about three minutes. For each script it writes, under
 - `<name>.mp4`: 1920 × 1080, 30 fps, H.264 and AAC, for YouTube.
 - `<name>.srt` and `<name>.vtt`: captions, word for word from the script
   (SubRip for YouTube, WebVTT for the guide).
-- `chapters.txt`: the chapter list to paste into the YouTube description.
+- `<name>.chapters.txt`: the chapter list to paste into the YouTube
+  description.
+
+It also writes `target/video/video-inputs.txt`: for each video made, a
+hash of everything it's made from (below).
 
 A video that won't build (say a label it clicks was renamed) is reported
 and the others still build.
 
 ## Publishing
 
-Each release builds every video again: `release.yml` calls `videos.yml`,
-which attaches the videos and their captions to the release, then starts
-`docs.yml`. That publishes the guide with the newest release's videos in
+Each release makes its videos: `release.yml` calls `videos.yml`, which
+attaches the videos, their captions, chapters and `video-inputs.txt` to
+the release, then starts `docs.yml`. That publishes the guide with the newest release's videos in
 `videos/`, where the guide's Videos page (`docs/src/videos.md`) plays
 them, with captions; each matching guide page links to its video. Nothing
 is committed: the videos live in the releases. `videos.yml` can also be run
-by hand for an existing release's tag.
+by hand for an existing release's tag (tick `everything` to make every
+video again).
+
+### Only what changed
+
+Narrating and encoding take most of the three minutes a video takes, so a
+release makes again only the videos that changed. `videos.yml` downloads
+the last release that has a `video-inputs.txt`, with its videos, and runs
+`make_video.py --reuse` on that folder. Every video's pictures are still
+taken (the app frames and guide pages: about 20 minutes for all 34), then
+hashed with:
+
+- the pictures' pixels, the title and end cards, and where the pointer
+  goes in each frame;
+- the video's script;
+- `make_video.py`, `lexicon.py` and `requirements.txt`.
+
+If the hash matches the one the last release listed, its `.mp4`, `.srt`,
+`.vtt` and `.chapters.txt` are copied instead of being made again. So a
+change to the app's look, a guide page a video shows, or a script's words
+makes only the videos it touches again, while a change to the narrator's
+pronunciations or to how videos are drawn makes them all. A video whose
+pictures show the version number is made again each release. The first release with this has no `video-inputs.txt` to
+compare with, and makes them all.
 
 The first run downloads the voice model (about 340 MB, from the kokoro-onnx
 releases on GitHub) into `~/.cache/taperbench-video`, and spoken sentences
@@ -69,7 +96,8 @@ TaperBench: it's only used to make the videos.
 
 ## After a UI change
 
-1. Run `make_video.py` again (the next release does this by itself).
+1. Run `make_video.py` again (the next release does this by itself, for
+   the videos that changed).
 2. If a label a script clicks or points at was renamed, its capture fails
    and says which: update the script.
 3. Watch the videos whose pictures changed, and fix any narration that no

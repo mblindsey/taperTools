@@ -6,7 +6,7 @@ name: Release
 # If tag v<version> doesn't exist yet, it creates that annotated tag on the
 # pushed commit and runs ci.yml's build and release jobs for it, which
 # publish the downloads (a pre-release for v0.x), then videos.yml's, which
-# builds the demo videos, attaches them to the release and republishes the
+# makes the demo videos that changed (copying the rest from the last release), attaches them to the release and republishes the
 # guide that plays them. If the tag already exists,
 # it does nothing: it never moves, replaces or deletes a tag.
 #

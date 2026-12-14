@@ -11,6 +11,12 @@
   named by the etree preset: `goose2026-11-04.dpa.flac24`, not
   `goose2026-11-04.dpa..flac24`.
 
+### Demo videos
+- A release makes again only the demo videos that changed (in their
+  pictures, script or the tools that make them) and copies the rest from
+  the last release, so its videos are ready sooner. Each video's YouTube
+  chapter list (`<name>.chapters.txt`) is now attached to the release too.
+
 ## 0.1.24
 
 Fewer false joins on the Files tab: songs already cut into tracks are no

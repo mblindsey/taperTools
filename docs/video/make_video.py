@@ -16,8 +16,16 @@
 
 Everything is written under target/video/<name>/: <name>.mp4, captions
 (<name>.srt for YouTube and <name>.vtt for the guide, from the script's
-words and the narration's timing) and
-chapters.txt for the YouTube description. Nothing comes from a real show
+words and the narration's timing) and <name>.chapters.txt for the
+YouTube description.
+
+Steps 3 and 4 take most of the time, so with --reuse DIR (a folder holding
+the last release's videos and its video-inputs.txt) a video whose inputs
+are all as they were is copied from DIR instead of being made again. Its
+inputs are the pictures of steps 1 and 2 (their pixels, and where the
+pointer goes), its script, and this file, lexicon.py and
+requirements.txt; target/video/video-inputs.txt lists their hash for each
+video made or copied. Nothing comes from a real show
 or a real person's files, so the video can be made again on any computer
 whenever the app changes. See docs/video/README.md.
 """
@@ -52,6 +60,9 @@ GLIDE = 0.7
 
 KOKORO = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
 MODEL_FILES = ["kokoro-v1.0.onnx", "voices-v1.0.bin"]
+
+
+INPUTS = "video-inputs.txt"
 
 
 def run(cmd, **kw):
@@ -327,6 +338,38 @@ def compose(slots, pictures: dict, duration: float, audio: Path, out: Path):
         sys.exit("ffmpeg failed")
 
 
+# ---------------------------------------------------------------- reuse
+
+
+def fingerprint(path: Path, pictures: dict, frames: Path) -> str:
+    """A hash of everything the finished video is made from: the script,
+    the tools that make it (how it's narrated, timed and drawn), each
+    picture's pixels and where the pointer goes. Pixels rather than the
+    PNG files, so a picture saved differently but looking the same still
+    counts as the same."""
+    h = hashlib.sha256()
+    for f in [path, HERE / "make_video.py", HERE / "lexicon.py", HERE / "requirements.txt",
+              frames / "shots.txt"]:
+        h.update(f.name.encode() + b"\0" + f.read_bytes() + b"\0")
+    for name in sorted(pictures):
+        with Image.open(pictures[name]) as img:
+            img = img.convert("RGB")
+            h.update(f"{name}\0{img.size}\0".encode() + img.tobytes())
+    return h.hexdigest()
+
+
+def read_inputs(folder: Path) -> dict:
+    """A video-inputs.txt: each video's name and its inputs' hash."""
+    f = folder / INPUTS
+    if not f.exists():
+        return {}
+    return {name: digest for digest, name in (line.split() for line in f.read_text().splitlines() if line)}
+
+
+def outputs(name: str) -> list:
+    return [f"{name}.mp4", f"{name}.srt", f"{name}.vtt", f"{name}.chapters.txt"]
+
+
 # ---------------------------------------------------------------- main
 
 
@@ -335,25 +378,45 @@ def main():
     ap.add_argument("scripts", type=Path, nargs="*",
                     help="the videos' scripts (default: every script in docs/video/scripts)")
     ap.add_argument("--no-capture", action="store_true", help="reuse the app frames from the last run")
+    ap.add_argument("--reuse", type=Path, metavar="DIR",
+                    help="copy each video whose inputs are unchanged from DIR (the last release's videos "
+                         f"and its {INPUTS}) instead of making it again")
     args = ap.parse_args()
-    failed = []
+    previous = read_inputs(args.reuse) if args.reuse else {}
+    if args.reuse:
+        print(f"{len(previous)} video(s) listed in {args.reuse / INPUTS}", flush=True)
+    failed, made, reused = [], {}, []
     for path in args.scripts or sorted((HERE / "scripts").glob("*.toml")):
         # One video that won't build doesn't stop the others.
         try:
-            make(path, args.no_capture)
+            made[path.stem], copied = make(path, args.no_capture, previous, args.reuse)
+            if copied:
+                reused.append(path.stem)
         except (Exception, SystemExit) as e:
             print(f"FAILED {path.name}: {e}", file=sys.stderr)
             failed.append(path.name)
+    # Each video made or copied, and its inputs' hash, for the next release
+    # to compare with.
+    (ROOT / "target/video").mkdir(parents=True, exist_ok=True)
+    (ROOT / "target/video" / INPUTS).write_text("".join(f"{d} {n}\n" for n, d in sorted(made.items())))
+    print(f"\n{len(made) - len(reused)} video(s) made, {len(reused)} unchanged and copied"
+          + (f" ({', '.join(reused)})" if reused else ""))
     if failed:
         sys.exit(f"{len(failed)} video(s) didn't build: {', '.join(failed)}")
 
 
-def make(path: Path, no_capture: bool):
+def make(path: Path, no_capture: bool, previous: dict, reuse: Path | None):
+    """Makes one video; returns its inputs' hash and whether it was copied
+    unchanged from `reuse`."""
     script = tomllib.loads(path.read_text())
     name = path.stem
     work = ROOT / "target/video" / name
     frames, pages = work / "frames", work / "pages"
-    pages.mkdir(parents=True, exist_ok=True)
+    # Fresh pages each time: a page a script no longer names mustn't count
+    # among its inputs.
+    if pages.exists():
+        shutil.rmtree(pages)
+    pages.mkdir(parents=True)
 
     if not no_capture:
         capture_app(path, frames)
@@ -369,6 +432,13 @@ def make(path: Path, no_capture: bool):
     if missing:
         sys.exit(f"no picture for {', '.join(missing)}")
 
+    digest = fingerprint(path, pictures, frames)
+    if reuse and previous.get(name) == digest and all((reuse / f).exists() for f in outputs(name)):
+        for f in outputs(name):
+            shutil.copyfile(reuse / f, work / f)
+        print(f"\n{work / (name + '.mp4')}: unchanged, copied from {reuse}", flush=True)
+        return digest, True
+
     audio, rate, spans, captions = narrate(beats)
     narration = work / "narration.wav"
     sf.write(narration, audio, rate)
@@ -382,7 +452,7 @@ def make(path: Path, no_capture: bool):
         f.write("WEBVTT\n\n")
         for a, b, text in captions:
             f.write(f"{srt_time(a).replace(',', '.')} --> {srt_time(b).replace(',', '.')}\n{text}\n\n")
-    with open(work / "chapters.txt", "w") as f:
+    with open(work / f"{name}.chapters.txt", "w") as f:
         for beat, (start, _) in zip(beats, spans):
             if "chapter" in beat:
                 s = int(start)
@@ -390,7 +460,8 @@ def make(path: Path, no_capture: bool):
 
     compose(timeline(beats, spans, shots), pictures, duration, narration, work / f"{name}.mp4")
     print(f"\n{work / (name + '.mp4')}: {duration:.0f} s")
-    print((work / "chapters.txt").read_text())
+    print((work / f"{name}.chapters.txt").read_text())
+    return digest, False
 
 
 if __name__ == "__main__":
