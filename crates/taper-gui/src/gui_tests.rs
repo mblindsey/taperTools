@@ -831,6 +831,33 @@ fn burn_a_cd_from_the_tools_tab() {
     assert_eq!(got[..want.len()], want[..], "the disc's audio differs from the files'");
 }
 
+/// Typing over a split's name keeps the box's focus, letter after letter,
+/// though the setlist song it named moves under Not on a split yet, above
+/// the list (it used to lose the focus after one letter).
+#[test]
+fn renaming_a_split_keeps_the_focus() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("show.wav");
+    cd_wav(&f, 44100 * 12, 7);
+    let mut h = app();
+    add_files(&mut h, std::slice::from_ref(&f));
+    click(&mut h, "3 Editor");
+    run_until(&mut h, "the recording to open", |a| a.editor.source_format().is_some());
+    let s = h.state_mut();
+    s.show.setlist_text = "Lantern Road\nCopper Kettle".into();
+    s.editor.marks = marks(&[6, 6], &["Lantern Road", "Copper Kettle"]);
+    h.run();
+    h.get_by_label("Track 01 name").click();
+    h.run();
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    h.run();
+    for c in "Opener".chars() {
+        h.event(egui::Event::Text(c.to_string()));
+        h.run();
+    }
+    assert_eq!(h.state().editor.marks[0].title, "Opener");
+}
+
 /// The Editor opens a recording and draws its waveform, with or without a
 /// sound device (CI machines have none).
 #[test]

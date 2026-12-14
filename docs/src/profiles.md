@@ -1,5 +1,7 @@
 # Taper profiles {#profiles-tab}
 
+*Video: [G3. Make your taper profile](videos.md#g3-profile)*
+
 A profile stores the details that stay the same from show to show, so you
 type them once. Choose one on the [Show info](show-info.md#profile) tab,
 and Render puts its details in the tags and info file. Make one profile per

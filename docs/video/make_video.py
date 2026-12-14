@@ -15,7 +15,8 @@
    the test pointed at, and encodes the video with ffmpeg.
 
 Everything is written under target/video/<name>/: <name>.mp4, captions
-(<name>.srt, from the script's words and the narration's timing) and
+(<name>.srt for YouTube and <name>.vtt for the guide, from the script's
+words and the narration's timing) and
 chapters.txt for the YouTube description. Nothing comes from a real show
 or a real person's files, so the video can be made again on any computer
 whenever the app changes. See docs/video/README.md.
@@ -335,8 +336,16 @@ def main():
                     help="the videos' scripts (default: every script in docs/video/scripts)")
     ap.add_argument("--no-capture", action="store_true", help="reuse the app frames from the last run")
     args = ap.parse_args()
+    failed = []
     for path in args.scripts or sorted((HERE / "scripts").glob("*.toml")):
-        make(path, args.no_capture)
+        # One video that won't build doesn't stop the others.
+        try:
+            make(path, args.no_capture)
+        except (Exception, SystemExit) as e:
+            print(f"FAILED {path.name}: {e}", file=sys.stderr)
+            failed.append(path.name)
+    if failed:
+        sys.exit(f"{len(failed)} video(s) didn't build: {', '.join(failed)}")
 
 
 def make(path: Path, no_capture: bool):
@@ -368,6 +377,11 @@ def make(path: Path, no_capture: bool):
     with open(work / f"{name}.srt", "w") as f:
         for i, (a, b, text) in enumerate(captions, 1):
             f.write(f"{i}\n{srt_time(a)} --> {srt_time(b)}\n{text}\n\n")
+    # The same captions as WebVTT, for the guide's Videos page.
+    with open(work / f"{name}.vtt", "w") as f:
+        f.write("WEBVTT\n\n")
+        for a, b, text in captions:
+            f.write(f"{srt_time(a).replace(',', '.')} --> {srt_time(b).replace(',', '.')}\n{text}\n\n")
     with open(work / "chapters.txt", "w") as f:
         for beat, (start, _) in zip(beats, spans):
             if "chapter" in beat:

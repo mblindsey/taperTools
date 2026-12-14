@@ -1,5 +1,7 @@
 # Files {#files-tab}
 
+*Video: [W1. Files: add the recording](videos.md#w01-files)*
+
 The Files tab is where every show starts: the list of files that came off
 your recorder. From here you open the recording in the
 [Editor](editor.md). The [Tools](tools.md) tab works on this list too.

@@ -1,5 +1,7 @@
 # Right-click menus {#right-click-menus}
 
+*Video: [T14. Right-click menus](videos.md#t14-right-click)*
+
 TaperBench can add a menu to your file manager, so the everyday checks work
 straight from a folder window: right-click a show's folder, choose
 **Verify checksums**, and TaperBench opens with the results. Nothing is added

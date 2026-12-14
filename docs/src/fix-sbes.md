@@ -1,5 +1,7 @@
 # Fix SBEs {#fix-sbes-tab}
 
+*Video: [T3. Fix SBEs](videos.md#t03-fix-sbes)*
+
 This section of the [Tools](tools.md) tab fixes a set of CD-quality tracks
 that don't burn cleanly to CD.
 

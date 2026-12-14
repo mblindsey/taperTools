@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Videos for every part of the app
+- 34 short narrated videos, with captions: getting started (3), working on
+  a show from Files to Upload (16) and every tool (15). They're on the
+  guide's new [Videos](docs/src/videos.md) page, which plays them from the
+  guide's own site, and each matching guide page links to its video.
+- They're made from the repo, not recorded: one script per video in
+  [`docs/video/scripts/`](docs/video/README.md) says what the app does on
+  screen and what the narrator says, and `python3 docs/video/make_video.py`
+  builds them all on a made-up show. Each release builds them again
+  (`videos.yml`), attaches them to the release and republishes the guide,
+  so they always match the version you can download.
+
+### Fixes
+- Typing over a split's name in the Editor kept only the first letter when
+  the name was a setlist song: the song moved under Not on a split yet and
+  the box lost the focus. It keeps it now.
+- Tools › Convert said "Convert 1 files" for a single file.
+
 ### More recorder splits joined automatically
 - The Files tab and the Editor's **Open…** now recognise parts a recorder
   split at 1.5 GB, 1 GB, 640 MB, 512 MB, 256 MB, 128 MB and 64 MB, not only

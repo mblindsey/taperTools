@@ -1,5 +1,7 @@
 # Upload {#upload-tab}
 
+*Videos: [W14. Upload to archive.org](videos.md#w14-upload), [W15. Share by copy or torrent](videos.md#w15-copy-torrent)*
+
 Upload comes after Render: once [Render](render.md) has written the finished show
 folder, this tab shares it. You can:
 

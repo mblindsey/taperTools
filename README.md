@@ -173,6 +173,10 @@ In the app, hover any control for a tooltip with a **Learn more** link, or
 press **F1** (**Cmd+?** on macOS) to open the guide at that control.
 Tooltips appear only while TaperBench is the app in front.
 
+There are short narrated videos too, one for each part of the app, on the
+guide's [Videos](https://taperbench.com/videos.html) page. They're built
+from the repo for every release (see [`docs/video/`](docs/video/README.md)).
+
 ## Command line
 
 `taper` does the same jobs from a terminal, one command each, so they fit

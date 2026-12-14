@@ -195,10 +195,8 @@ impl Run {
             Some(h.get_by_role_and_label(egui::accesskit::Role::Button, l).rect().center())
         } else if let Some(l) = step.get("at_start").and_then(|v| v.as_str()) {
             Some(starting(h, l))
-        } else if let Some(a) = step.get("at_point").and_then(|v| v.as_array()) {
-            Some(egui::pos2(number(&a[0]), number(&a[1])))
         } else {
-            None
+            step.get("at_point").and_then(|v| v.as_array()).map(|a| egui::pos2(number(&a[0]), number(&a[1])))
         };
         self.last = p.or(self.last);
         let drawn = step.get("hover").and_then(|v| v.as_bool()).unwrap_or(false);
