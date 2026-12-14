@@ -1,5 +1,16 @@
 # Changes
 
+## Unreleased
+
+### Updated libraries
+- Tag writing (lofty 0.26), MP3, AAC and Ogg Vorbis decoding (Symphonia
+  0.6) and Windows' burning and AAC encoding interfaces (windows 0.101)
+  are on their latest versions. Converting MP3, AAC and Vorbis gives the
+  same samples as before.
+- FLACs that TaperBench tags no longer carry an `ENCODER` field that only
+  repeated the file's vendor string (`reference libFLAC …`); the vendor
+  string itself is still there, as the `flac` tool writes it.
+
 ## 0.1.22
 
 TaperTools is now TaperBench: a new name, the same app. Your settings,
