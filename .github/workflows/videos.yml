@@ -1,11 +1,15 @@
 name: Videos
 
-# Builds every demo video (docs/video/scripts, see docs/video/README.md)
+# Makes the demo videos (docs/video/scripts, see docs/video/README.md)
 # from the app as it is at the release, attaches them to that release, and
 # then republishes the guide, whose Videos page plays them. release.yml
 # calls this after a release is published; it never runs on pull requests
-# or ordinary pushes, since a full build takes about two hours.
-# workflow_dispatch rebuilds them for an existing release's tag.
+# or ordinary pushes. Every video's app pictures are taken again (about 20
+# minutes), but only a video whose pictures, script or video tools changed
+# is narrated and encoded again (about 3 minutes each; all 34 take about
+# two hours): the rest are copied from the last release that has videos,
+# by the hashes in its video-inputs.txt. workflow_dispatch makes them for
+# an existing release's tag, and with `everything` remakes them all.
 
 on:
   workflow_call:
@@ -20,6 +24,10 @@ on:
         description: The release to attach the videos to, such as v0.1.22
         required: true
         type: string
+      everything:
+        description: Make every video again, even those that haven't changed
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -62,14 +70,36 @@ jobs:
         run: |
           python3 -m pip install -r docs/video/requirements.txt
           python3 -m playwright install --with-deps chromium
-      - name: Build every video
-        run: python3 docs/video/make_video.py
-      # Whatever built, even if one video failed (the run still fails).
+      # The newest other release with a video-inputs.txt: its videos are
+      # reused where nothing they're made from has changed.
+      - name: Fetch the last release's videos
+        if: ${{ !inputs.everything }}
+        run: |
+          last=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" --jq \
+            '.[] | select(.tag_name != env.TAG) | select(any(.assets[]; .name == "video-inputs.txt")) | .tag_name' \
+            | head -n 1)
+          mkdir -p target/video-last
+          if [ -n "$last" ]; then
+            echo "Reusing unchanged videos from $last"
+            gh release download "$last" --dir target/video-last --pattern video-inputs.txt \
+              --pattern '*.mp4' --pattern '*.srt' --pattern '*.vtt' --pattern '*.chapters.txt'
+          else
+            echo "No earlier release lists its videos' inputs: making them all"
+          fi
+      - name: Make the videos
+        run: |
+          if [ -d target/video-last ]; then
+            python3 docs/video/make_video.py --reuse target/video-last
+          else
+            python3 docs/video/make_video.py
+          fi
+      # Whatever was made, even if one video failed (the run still fails).
       - name: Attach them to the release
         if: ${{ !cancelled() }}
         run: |
           shopt -s nullglob
-          files=(target/video/*/*.mp4 target/video/*/*.srt target/video/*/*.vtt)
+          files=(target/video/*/*.mp4 target/video/*/*.srt target/video/*/*.vtt target/video/*/*.chapters.txt
+                 target/video/video-inputs.txt)
           gh release upload "$TAG" "${files[@]}" --clobber
       - name: Republish the guide with them
         if: ${{ !cancelled() }}
