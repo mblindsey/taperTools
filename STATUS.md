@@ -1,6 +1,6 @@
 # TaperBench status
 
-Updated for the 0.1.24 release (December 2026); the sections below 0.1.11
+Updated for the 0.1.25 release (December 2026); the sections below 0.1.11
 were not rewritten in between. The next coordinator reads
 this with SPEC.md and CLAUDE.md. Details of each release are in CHANGELOG.md.
 
@@ -70,6 +70,12 @@ this with SPEC.md and CLAUDE.md. Details of each release are in CHANGELOG.md.
   tab joins parts below 1 GB only when named as the recorder's next, and
   the bare `taperbench-macos-universal` binary is no longer published
   (#175).
+- **0.1.25** (pre-release): Render's Folder name help explains `{extra}`
+  and `{format}`, no double dot after a Name extra (#177); releases remake
+  only demo videos whose pictures, script or tools changed, copying the
+  rest by the hashes in the last release's `video-inputs.txt` (#178).
+  0.1.24 has no `video-inputs.txt`, so 0.1.25 still makes all 34; check
+  that 0.1.26's Videos job copies most of them.
 
 ## In flight
 - None. Merged branches remain on the remote; delete them.

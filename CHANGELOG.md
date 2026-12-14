@@ -1,6 +1,10 @@
 # Changes
 
-## Unreleased
+## 0.1.25
+
+Clearer folder names on Render: the help explains `{extra}` and
+`{format}`, and a Name extra no longer leaves two dots in an etree folder
+name. Releases now remake only the demo videos that changed.
 
 ### Render
 - The Folder name help and its tooltip now spell out that `{extra}`
