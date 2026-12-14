@@ -83,7 +83,7 @@ fn strings(sa: *mut SAFEARRAY) -> Vec<String> {
                 if SafeArrayGetElement(sa, &i, &mut var as *mut VARIANT as *mut _).is_ok() {
                     let inner = &var.Anonymous.Anonymous;
                     if inner.vt == VT_BSTR {
-                        v.push(inner.Anonymous.bstrVal.to_string());
+                        v.push(inner.Anonymous.bstrVal.display().to_string());
                     }
                     let _ = VariantClear(&mut var);
                 }
@@ -108,8 +108,8 @@ fn recorder(id: &BSTR) -> Result<(IDiscRecorder2, String, String)> {
             .find_map(|p| p.chars().next().filter(|c| c.is_ascii_alphabetic()))
             .map(|c| format!("{}:", c.to_ascii_uppercase()))
             .unwrap_or_default();
-        let vendor = rec.VendorId().map(|b| b.to_string()).unwrap_or_default();
-        let product = rec.ProductId().map(|b| b.to_string()).unwrap_or_default();
+        let vendor = rec.VendorId().map(|b| b.display().to_string()).unwrap_or_default();
+        let product = rec.ProductId().map(|b| b.display().to_string()).unwrap_or_default();
         let name = format!("{} {}", vendor.trim(), product.trim()).trim().to_string();
         Ok((rec, letter, name))
     }
