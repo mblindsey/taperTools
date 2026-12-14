@@ -7,7 +7,7 @@
 title = "Import from disc"
 subtitle = "Rescue shows from old data discs, and download from archive.org"
 next = "Next: Print case inserts"
-guide = "mblindsey.github.io/taperbench"
+guide = "taperbench.com"
 
 capture = [
   { app = {} },

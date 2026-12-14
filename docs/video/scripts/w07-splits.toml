@@ -6,7 +6,7 @@
 title = "Splits"
 subtitle = "Cut the show into tracks"
 next = "Next: Track names and sets"
-guide = "mblindsey.github.io/taperbench"
+guide = "taperbench.com"
 
 capture = [
   { app = {} },
@@ -45,7 +45,7 @@ capture = [
   { shot = "split-list", at_start = "4 tracks" },
   { shot = "snap", at = "Snap to CD frames" },
   { shot = "cue", at_button = "Import cue…" },
-  { shot = "export-cue", at_button = "Export cue…" },
+  { shot = "export-cue", at = "Export markers…" },
 ]
 
 [[page]]
@@ -184,7 +184,7 @@ the shortest track a CD allows, and a CD holds at most 99 tracks.\
 chapter = "Cue sheets"
 show = ["cue", "export-cue"]
 say = """
-Already have a cue sheet for this show? Import cue loads its splits and titles. Export cue saves yours for other programs.\
+Already have a cue sheet for this show? Import cue loads its splits and titles. Export markers saves yours as a cue sheet, or as markers for other programs.\
 """
 
 [[beat]]

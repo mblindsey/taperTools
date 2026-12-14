@@ -5,7 +5,7 @@
 title = "Info file for a finished folder"
 subtitle = "Bring an old show folder up to today's standard"
 next = "Next: Repair and level"
-guide = "mblindsey.github.io/taperbench"
+guide = "taperbench.com"
 
 capture = [
   { app = {} },

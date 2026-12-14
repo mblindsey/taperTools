@@ -7,7 +7,7 @@
 title = "Trims, fades and set breaks"
 subtitle = "Leave out what isn't the show"
 next = "Next: Balance the mics"
-guide = "mblindsey.github.io/taperbench"
+guide = "taperbench.com"
 
 capture = [
   { app = {} },

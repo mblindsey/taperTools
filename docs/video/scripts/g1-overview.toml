@@ -16,7 +16,7 @@
 title = "TaperBench in 3 minutes"
 subtitle = "Get your live concert recordings ready to share"
 next = "Next: Install and first launch"
-guide = "mblindsey.github.io/taperbench"
+guide = "taperbench.com"
 
 capture = [
   { app = {} },

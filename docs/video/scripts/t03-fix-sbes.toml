@@ -5,7 +5,7 @@
 title = "Fix SBEs"
 subtitle = "Sector boundary errors, and burning without clicks"
 next = "Next: Edit tags"
-guide = "mblindsey.github.io/taperbench"
+guide = "taperbench.com"
 
 capture = [
   { app = {} },

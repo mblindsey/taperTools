@@ -6,7 +6,7 @@
 title = "The taper command line"
 subtitle = "Everything in TaperBench, from a terminal"
 next = "That's the whole series"
-guide = "mblindsey.github.io/taperbench"
+guide = "taperbench.com"
 
 capture = []
 
@@ -131,6 +131,6 @@ say = "Taper, then a command, then minus minus help, shows every option. And the
 [[beat]]
 show = ["end"]
 say = """
-That's the whole series. The guide is at mblindsey dot github dot io slash taperbench, \
+That's the whole series. The guide is at taperbench dot com, \
 and every page links to its video. Happy taping.\
 """

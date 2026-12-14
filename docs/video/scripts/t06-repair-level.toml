@@ -5,7 +5,7 @@
 title = "Repair and level"
 subtitle = "ReplayGain, de-emphasis, DC offset, clicks and resampling"
 next = "Next: Batch rename and torrents"
-guide = "mblindsey.github.io/taperbench"
+guide = "taperbench.com"
 
 capture = [
   { app = {} },

@@ -5,7 +5,7 @@
 title = "Multitrack: polywav and recorder details"
 subtitle = "Pick your channels, and keep the timecode"
 next = "Next: Show info"
-guide = "mblindsey.github.io/taperbench"
+guide = "taperbench.com"
 
 capture = [
   { app = {} },

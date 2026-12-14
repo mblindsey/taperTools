@@ -5,7 +5,7 @@
 title = "shntool, part 2"
 subtitle = "Change the files: join, split, cue, trim, pad and strip"
 next = "Next: Rip a CD-R"
-guide = "mblindsey.github.io/taperbench"
+guide = "taperbench.com"
 
 capture = [
   { app = {} },

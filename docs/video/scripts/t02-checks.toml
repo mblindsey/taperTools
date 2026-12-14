@@ -5,7 +5,7 @@
 title = "Checksums and checks"
 subtitle = "Before you share a show, and every time you download one"
 next = "Next: Fix SBEs"
-guide = "mblindsey.github.io/taperbench"
+guide = "taperbench.com"
 
 capture = [
   { app = {} },

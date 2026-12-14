@@ -6,7 +6,7 @@
 title = "Right-click menus"
 subtitle = "Check a download in one click"
 next = "Next: The taper command line"
-guide = "mblindsey.github.io/taperbench"
+guide = "taperbench.com"
 
 capture = [
   { app = {} },

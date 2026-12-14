@@ -132,9 +132,11 @@ def photograph_pages(pages: list, out: Path, work: Path):
             src = readme if p["source"] == "README.md" else book / p["source"]
             tab.goto(src.as_uri())
             tab.wait_for_load_state("networkidle")
-            # A picture that couldn't be fetched (a README badge, offline)
-            # is left out rather than shown broken.
-            tab.evaluate("document.querySelectorAll('img').forEach(i => { if (!i.naturalWidth) i.remove() })")
+            # Status badges are left out (they show the build's state on the
+            # day, not the app), and so is any picture that couldn't be
+            # fetched, rather than shown broken.
+            tab.evaluate("document.querySelectorAll('img').forEach(i => {"
+                         " if (!i.naturalWidth || /shields\\.io|badge/.test(i.src)) i.remove() })")
             if "at" in p:
                 tab.eval_on_selector(p["at"], "e => e.scrollIntoView({block: 'start'})")
                 tab.evaluate("window.scrollBy(0, -16)")

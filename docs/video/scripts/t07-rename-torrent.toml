@@ -5,7 +5,7 @@
 title = "Batch rename and torrents"
 subtitle = "Tidy names for an old folder, and a torrent for sharing"
 next = "Next: shntool, part 1"
-guide = "mblindsey.github.io/taperbench"
+guide = "taperbench.com"
 
 capture = [
   { app = {} },

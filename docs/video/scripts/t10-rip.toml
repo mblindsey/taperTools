@@ -6,7 +6,7 @@
 title = "Rip a CD-R"
 subtitle = "Archive live recordings bit for bit, before the disc gives out"
 next = "Next: Burn a CD"
-guide = "mblindsey.github.io/taperbench"
+guide = "taperbench.com"
 
 capture = [
   { app = {} },

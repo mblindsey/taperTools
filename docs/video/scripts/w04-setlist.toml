@@ -6,7 +6,7 @@
 title = "Look up the setlist"
 subtitle = "Name your tracks, and lay them out on discs"
 next = "Next: The info file"
-guide = "mblindsey.github.io/taperbench"
+guide = "taperbench.com"
 
 capture = [
   { app = {} },

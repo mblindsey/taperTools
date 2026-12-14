@@ -5,7 +5,7 @@
 title = "Burn a CD"
 subtitle = "Gapless, disc-at-once, and checked bit for bit"
 next = "Next: Import from disc"
-guide = "mblindsey.github.io/taperbench"
+guide = "taperbench.com"
 
 capture = [
   { app = {} },

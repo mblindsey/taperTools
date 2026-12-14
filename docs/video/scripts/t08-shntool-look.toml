@@ -4,7 +4,7 @@
 title = "shntool, part 1"
 subtitle = "Look before you touch: len, info and cmp"
 next = "Next: shntool, part 2"
-guide = "mblindsey.github.io/taperbench"
+guide = "taperbench.com"
 
 capture = [
   { app = {} },

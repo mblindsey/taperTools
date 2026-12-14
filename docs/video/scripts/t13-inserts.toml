@@ -5,7 +5,7 @@
 title = "Print case inserts"
 subtitle = "CD, DVD, cassette and DAT J-cards for a show"
 next = "Next: Right-click menus"
-guide = "mblindsey.github.io/taperbench"
+guide = "taperbench.com"
 
 capture = [
   { app = {} },

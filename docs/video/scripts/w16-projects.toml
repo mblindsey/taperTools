@@ -5,7 +5,7 @@
 title = "Projects"
 subtitle = "Save your work, and fix it later"
 next = "Next: Tools, starting with Convert"
-guide = "mblindsey.github.io/taperbench"
+guide = "taperbench.com"
 
 capture = [
   { app = {} },

@@ -6,7 +6,7 @@
 title = "Share by copy or torrent"
 subtitle = "A drive, a cloud folder, or a tracker"
 next = "Next: Projects"
-guide = "mblindsey.github.io/taperbench"
+guide = "taperbench.com"
 
 capture = [
   { app = {} },

@@ -5,7 +5,7 @@
 title = "Make your taper profile"
 subtitle = "Type your details once, for every show"
 next = "Next: Files, adding the recording"
-guide = "mblindsey.github.io/taperbench"
+guide = "taperbench.com"
 
 capture = [
   { app = {} },

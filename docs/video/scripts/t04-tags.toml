@@ -5,7 +5,7 @@
 title = "Edit tags"
 subtitle = "Fix or fill in the tags on files you already have"
 next = "Next: Info file for a finished folder"
-guide = "mblindsey.github.io/taperbench"
+guide = "taperbench.com"
 
 capture = [
   { app = {} },
