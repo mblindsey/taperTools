@@ -15,3 +15,7 @@ Pushes to `main` publish it to <https://taperbench.com/>
 Settings > Pages > Custom domain, since Actions deploys ignore a CNAME
 file). The app's tooltips link here: see
 [src/contributing.md](src/contributing.md) for how the two fit together.
+
+`theme/head.hbs` adds link-preview tags (Open Graph and Twitter cards) to
+every page, using `src/images/social-preview.png`; see
+[src/contributing.md](src/contributing.md#screenshots) for how to remake it.
