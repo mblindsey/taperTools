@@ -499,10 +499,27 @@ jobs:
           cp taperbench-macos-universal/TaperBench-macos-universal.zip dist/
           cp taperbench-x86_64-pc-windows-msvc/taperbench.exe dist/taperbench-windows-x86_64.exe
           chmod +x dist/taper-linux-* dist/taper-macos-* dist/taperbench-linux-* dist/taperbench-macos-*
+      - name: Release notes from the changelog
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          # This version's CHANGELOG section, without its heading, goes
+          # above GitHub's list of merged pull requests. Kept out of dist/
+          # so it isn't uploaded as a download.
+          awk -v want="## ${TAG#v}" '
+            $0 == want { on = 1; next }
+            on && /^## / { exit }
+            on { print }
+          ' src/CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "::warning::CHANGELOG.md has no section for ${TAG#v}; the release has only GitHub's notes."
+          fi
       - uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           tag_name: ${{ inputs.tag || github.ref_name }}
           files: dist/*
+          # The changelog section first; GitHub's generated notes follow.
+          body_path: notes.md
           # Every v0.x version is a pre-release; v1.0.0 on are full releases.
           prerelease: ${{ startsWith(inputs.tag || github.ref_name, 'v0.') }}
           generate_release_notes: true

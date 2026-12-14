@@ -1,6 +1,6 @@
 # TaperBench status
 
-Updated for the 0.1.21 release (December 2026); the sections below 0.1.11
+Updated for the 0.1.22 release (December 2026); the sections below 0.1.11
 were not rewritten in between. The next coordinator reads
 this with SPEC.md and CLAUDE.md. Details of each release are in CHANGELOG.md.
 
@@ -53,9 +53,19 @@ this with SPEC.md and CLAUDE.md. Details of each release are in CHANGELOG.md.
 - **0.1.21** (pre-release): show photos on Show info, written by Render
   (#155, with Windows picture previews fixed); no doubled files on
   re-add, squeezed lane controls kept, FX buttons say FX (#154).
+- **0.1.22** (pre-release): renamed TaperTools to TaperBench, with
+  settings, keychain keys, env vars and right-click menus carried over
+  (#158, #159); guide at taperbench.com (#162) with link previews (#163);
+  opt-in update check against mblindsey/taperbench's releases (#161);
+  Export markers for other editors (#157); more recorder split sizes
+  (#164); Mac About panel UTF-8 fix (#160); 34 demo videos built and
+  attached by each release, on the guide's Videos page (#170). Release
+  notes now start with the version's CHANGELOG section (ci.yml release
+  job).
 
 ## In flight
-- None. Merged branches remain on the remote; delete them.
+- Dependabot PRs #165-#169 open. Merged branches remain on the remote;
+  delete them.
 
 ## Follow-ups from 0.1.11
 - Hand-test on real hardware: macOS burn capacity units (BR-37, kept

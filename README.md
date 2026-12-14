@@ -621,8 +621,13 @@ Releases are automatic. Open a PR that sets `version` under
 CHANGELOG's **Unreleased** heading into that version. When it merges,
 `.github/workflows/release.yml` sees that tag `v<version>` doesn't exist
 yet, tags the merged commit, and runs the CI build and release jobs, which
-publish every download on the Releases page. Versions `0.x` are published
-as pre-releases; from `1.0.0` on they are full releases.
+publish every download on the Releases page. The release's notes are that
+version's CHANGELOG section, followed by GitHub's list of merged pull
+requests, so write the section for people downloading it, with full links
+rather than links to files in the repository. Then `videos.yml` builds the
+demo videos, attaches them to the same release and republishes the guide.
+Versions `0.x` are published as pre-releases; from `1.0.0` on they are full
+releases.
 
 It never moves or replaces a tag: if `v<version>` already exists, a push
 to main releases nothing. Pushing a `v*` tag by hand still works too.
