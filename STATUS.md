@@ -1,6 +1,6 @@
 # TaperBench status
 
-Updated for the 0.1.22 release (December 2026); the sections below 0.1.11
+Updated for the 0.1.23 release (December 2026); the sections below 0.1.11
 were not rewritten in between. The next coordinator reads
 this with SPEC.md and CLAUDE.md. Details of each release are in CHANGELOG.md.
 
@@ -62,10 +62,15 @@ this with SPEC.md and CLAUDE.md. Details of each release are in CHANGELOG.md.
   attached by each release, on the guide's Videos page (#170). Release
   notes now start with the version's CHANGELOG section (ci.yml release
   job).
+- **0.1.23** (pre-release): lofty 0.26, symphonia 0.6 (decoded output
+  byte-identical to 0.5), windows/windows-core 0.101 (#172); CI actions
+  bump (#165). Rendered FLACs lose the redundant ENCODER comment.
 
 ## In flight
-- Dependabot PRs #165-#169 open. Merged branches remain on the remote;
-  delete them.
+- None. Dependabot PRs #166-#169 are superseded by #172. Merged
+  branches remain on the remote; delete them.
+- Next: a full review of the source, docs, video scripts and Markdown
+  files (Michael asked for it after 0.1.23).
 
 ## Follow-ups from 0.1.11
 - Hand-test on real hardware: macOS burn capacity units (BR-37, kept
