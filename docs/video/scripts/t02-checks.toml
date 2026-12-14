@@ -1,0 +1,172 @@
+# T2. Checksums and checks: testing that files decode, spotting a FLAC
+# made from an MP3, making checksum files, and checking every download.
+# (How a script works: see g1-overview.toml.)
+
+title = "Checksums and checks"
+subtitle = "Before you share a show, and every time you download one"
+next = "Next: Fix SBEs"
+guide = "taperbench.com"
+
+capture = [
+  { app = {} },
+  { fixture = "download" },
+  { click = "Tools" },
+  { section = "tools.verify" },
+  { shot = "verify", at = "Checksums and checks" },
+  { shot = "test", at_button = "Test files (decode + MD5)" },
+  { press = "Test files (decode + MD5)" },
+  { wait = true },
+  { shot = "tested", at = "Clear log" },
+  { press = "Clear log" },
+  { shot = "lossy", at_button = "Check for lossy source" },
+  { press = "Check for lossy source" },
+  { wait = true },
+  { shot = "lossy-done", at = "Clear log" },
+  { press = "Clear log" },
+  { shot = "check-buttons", at_button = "Choose a show folder…" },
+  { press = "These files' folders" },
+  { wait = true },
+  { shot = "checked", at_start = "12 files checked" },
+  { shot = "results", at_start = "chb2026-06-14.flac16.md5" },
+  { app = {} },
+  { fixture = "show" },
+  { click = "Tools" },
+  { section = "tools.verify" },
+  { shot = "kind-ffp", at = "ffp" },
+  { click = "md5" },
+  { shot = "kind-md5", at = "md5" },
+  { click = "st5" },
+  { shot = "kind-st5", at = "st5" },
+  { click = "sfv" },
+  { shot = "kind-sfv", at = "sfv" },
+  { click = "md5" },
+  { press = "Create, one per folder" },
+  { wait = true },
+  { shot = "created", at = "Clear log" },
+]
+
+[[page]]
+name = "guide-test"
+source = "verify.html"
+at = "#test-files"
+
+[[page]]
+name = "guide-lossy"
+source = "verify.html"
+at = "#check-for-lossy-source"
+
+[[page]]
+name = "guide-checksums"
+source = "verify.html"
+at = "#checksum-files"
+
+[[page]]
+name = "guide-results"
+source = "verify.html"
+at = "#verify-checksum-files"
+
+[[beat]]
+chapter = "Why check"
+show = ["title", "verify"]
+say = """
+Trading only works if every copy is perfect. This video covers the checks: \
+before you share a show, and every time you download one.\
+"""
+
+[[beat]]
+chapter = "Test files"
+show = ["test!", "tested"]
+say = """
+Test files reads every file from start to finish, to make sure it plays all the way through. \
+FLAC, WavPack and APE files store a fingerprint of their audio when they're made, \
+and TaperBench checks the audio still matches. A file that fails was damaged in copying. \
+Get it again from the source.\
+"""
+
+[[beat]]
+show = ["guide-test"]
+say = """
+For SHN files, it checks the seek table too. Decoded cleanly, no stored MD5, \
+just means an older encoder made it without a fingerprint. That's normal.\
+"""
+
+[[beat]]
+chapter = "Check for lossy source"
+show = ["guide-lossy"]
+say = """
+Now a trading-community classic: the fake FLAC. MP3 encoders throw away the highest frequencies, \
+leaving a sharp brick-wall cut-off, typically at 16 to 19 kilohertz. \
+Convert an MP3 to FLAC, and that wall is still there.\
+"""
+
+[[beat]]
+show = ["lossy!", "lossy-done"]
+say = """
+Check for lossy source looks for it. Suspicious files are marked LOSSY, with a question mark, in red, \
+with the cut-off frequency and the kind of encoder that usually leaves it.\
+"""
+
+[[beat]]
+show = ["lossy-done"]
+say = """
+It's a strong hint, not proof. A recording made with a lowpass filter, or music with little high end, \
+can look similar. Listen and check the lineage before accusing anyone.\
+"""
+
+[[beat]]
+chapter = "What a checksum is"
+show = ["guide-checksums"]
+say = """
+A checksum is a short fingerprint calculated from a file. Change one bit, and it changes. \
+Traders include checksum files with every show so anyone can check their copy.\
+"""
+
+[[beat]]
+chapter = "Making checksum files"
+show = ["kind-ffp", "kind-md5!", "kind-st5!", "kind-sfv!"]
+say = """
+Under Make checksum files, pick a kind. ffp fingerprints the audio inside each FLAC, \
+so it still matches after tags are edited. It's the etree and Live Music Archive standard. \
+md5 covers each whole file. st5 fingerprints audio in any lossless format, and sfv is for older groups. \
+Use ffp and md5 for FLAC shows.\
+"""
+
+[[beat]]
+show = ["created"]
+say = "Press Create, one per folder, and each folder gets its checksum file."
+
+[[beat]]
+chapter = "Checking a download"
+show = ["check-buttons", "checked"]
+say = """
+Now checking. Do this with every show you download, before you share it on. \
+Choose checksum files picks them. Choose a show folder checks every checksum file in it, and its disc folders. \
+These files' folders checks the folders on the Files list. Each starts checking at once. \
+You can also just drop a checksum file on the window.\
+"""
+
+[[beat]]
+chapter = "Reading the results"
+show = ["results"]
+say = """
+The first line sums it up. Then every file gets a line. OK means it's exactly as when the checksum was made. \
+Failed, doesn't match means damaged or changed: get it again. Failed, missing means it isn't in the folder.\
+"""
+
+[[beat]]
+show = ["guide-results"]
+say = """
+Here's a useful one: a FLAC that fails the md5 but passes the ffp has only had its tags changed. \
+Its audio is fine.\
+"""
+
+[[beat]]
+show = ["guide-results"]
+say = """
+Names are matched regardless of case, since checksums made on Windows often differ only in case. \
+For old CD-Rs and DVDs, Import from disc copies and checks in one go. That's video T12.\
+"""
+
+[[beat]]
+show = ["end"]
+say = "Next: fixing sector boundary errors."

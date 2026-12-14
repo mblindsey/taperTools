@@ -1,0 +1,192 @@
+# W7. Editor: splits. Splitting a whole show into tracks, by ear or with
+# suggestions, and checking every split quickly.
+# (How a script works: see g1-overview.toml.) Points on the waveform are in
+# points: the show's 2:36 spans about x = 642 to 1050.
+
+title = "Splits"
+subtitle = "Cut the show into tracks"
+next = "Next: Track names and sets"
+guide = "taperbench.com"
+
+capture = [
+  { app = {} },
+  { preset = "editor-show", split = false },
+  { shot = "none", at = "3 Editor" },
+  { shot = "song2", at_point = [759, 420] },
+  { click_at = [759, 420] },
+  { press = "Add split (S)" },
+  { shot = "split1", at_button = "Add split (S)" },
+  { shot = "song3", at_point = [857, 420] },
+  { click_at = [857, 420] },
+  { press = "Add split (S)" },
+  { shot = "split2", at_button = "Add split (S)" },
+  { shot = "hear", at_button = "Hear split (P)" },
+  { shot = "delete", at_button = "Delete split (Del)" },
+  { press = "Undo" },
+  { press = "Undo" },
+  { shot = "find-gaps", at_button = "Find gaps" },
+  { press = "Find gaps" },
+  { settle = true },
+  { shot = "gaps", at_button = "Find gaps" },
+  { shot = "why", at_start = "Suggested split 1" },
+  { shot = "hear-suggestion", at_button = "Hear (P)" },
+  { press = "Accept (Enter)" },
+  { shot = "accepted", at_button = "Accept (Enter)" },
+  { press = "Dismiss (X)" },
+  { shot = "dismissed", at_button = "Dismiss (X)" },
+  { press = "Find gaps" },
+  { settle = true },
+  { shot = "again", at_button = "Find gaps" },
+  { press = "Accept all" },
+  { shot = "accept-all", at_start = "4 tracks" },
+  { shot = "sensitivity", at = "sensitivity" },
+  { shot = "gap-length", at = "gaps of at least" },
+  { shot = "track-length", at = "tracks of at least" },
+  { shot = "split-list", at_start = "4 tracks" },
+  { shot = "snap", at = "Snap to CD frames" },
+  { shot = "cue", at_button = "Import cue…" },
+  { shot = "export-cue", at = "Export markers…" },
+]
+
+[[page]]
+name = "guide-finding-gaps"
+source = "editor.html"
+at = "#finding-gaps"
+
+[[page]]
+name = "guide-recorder-marks"
+source = "editor.html"
+at = "#recorder-marks"
+
+[[page]]
+name = "guide-checking"
+source = "editor.html"
+at = "#checking-splits"
+
+[[page]]
+name = "guide-snap"
+source = "editor.html"
+at = "#snap-to-cd-frames"
+
+[[beat]]
+chapter = "What a split is"
+show = ["title", "none"]
+say = """
+A split marks where a new track begins. Every split becomes a track when you render, \
+so this is where a two-hour recording becomes a setlist you can play song by song.\
+"""
+
+[[beat]]
+chapter = "Splitting by ear"
+show = ["song2", "split1!", "song3", "split2!"]
+say = """
+The quickest way is by ear. Play the show and tap S as each song starts. It works while playing, \
+so don't worry about being exact. You'll tidy up after. You can also double-click the waveform to add a split there, \
+and drag any split to move it.\
+"""
+
+[[beat]]
+show = ["split2"]
+say = """
+A common place to split is about 2 seconds before the first note of a song, but the decision is up to you. \
+Scrub to find the first note.\
+"""
+
+[[beat]]
+chapter = "Hear and delete"
+show = ["hear", "delete"]
+say = """
+Hear split, the P key, plays from three seconds before the selected split, so you can check it lands right. \
+Delete split, or the trash can in the split list, removes it and joins its track to the one before. Undo brings it back.\
+"""
+
+[[beat]]
+chapter = "Find gaps"
+show = ["find-gaps", "gaps!"]
+say = """
+Now let TaperBench help. Press Find gaps. It never adds a split by itself. It suggests them, for you to hear and accept.\
+"""
+
+[[beat]]
+show = ["guide-finding-gaps"]
+say = """
+Live shows are rarely silent between songs. The crowd cheers, sometimes as loudly as the band. \
+So Find gaps listens for where the band's bass drops out, the kick drum and bass guitar that carry nearly every song, \
+or where everything goes quiet. It measures against this show's own level, so a loud headliner and a quiet opener both work.\
+"""
+
+[[beat]]
+show = ["why"]
+say = """
+Each suggestion is a dashed line with a question mark, sitting at the gap's quietest half second. \
+The bar above says why it was suggested.\
+"""
+
+[[beat]]
+chapter = "Accept and dismiss"
+show = ["hear-suggestion", "accepted!", "dismissed!", "accept-all!"]
+say = """
+Hear plays from just before it. Accept, the Enter key, makes it a split and moves on. Dismiss, the X key, drops it. \
+Or press Accept all. Undo takes back each accept, or a whole Accept all.\
+"""
+
+[[beat]]
+chapter = "Sensitivity"
+show = ["sensitivity", "again"]
+say = """
+If it suggests too few, say for a polite crowd or a quiet set, raise the sensitivity, or shorten the gap. \
+If it suggests splits inside songs, lower it. Change a setting and press Find gaps again. The second time, it answers at once.\
+"""
+
+[[beat]]
+show = ["gap-length", "track-length"]
+say = """
+Gaps of at least sets how long the drop must last, and tracks of at least stops two suggestions landing too close together. \
+Segues, where one song runs into the next, have no gap to find. Add those splits by hand.\
+"""
+
+[[beat]]
+chapter = "Recorder marks"
+show = ["guide-recorder-marks"]
+say = """
+If you pressed your recorder's mark button between songs, those marks are offered as suggestions too, \
+labelled the recorder's mark. Hear and accept them like any other.\
+"""
+
+[[beat]]
+chapter = "Checking every split"
+show = ["guide-checking"]
+say = """
+Now check every split, fast. Start playing and press Option and right arrow, or Alt and right arrow on Windows and Linux. \
+You jump to the next split and hear the first few seconds of that track. Press it again for the next. \
+If a split's in the wrong place, it's already selected. The arrow keys nudge it, Shift and arrow moves it a second, \
+P hears it again, and Delete removes it.\
+"""
+
+[[beat]]
+chapter = "Snap to CD frames"
+show = ["snap", "guide-snap"]
+say = """
+One more setting matters for CD. Audio CDs are divided into frames of one seventy-fifth of a second. \
+A track break in the middle of a frame is a sector boundary error, or SBE, and the tracks won't burn back to back \
+without a tiny glitch. Turn on Snap to CD frames and splits always land on a frame boundary. \
+Leave it on for CD-quality recordings. It does no harm on others.\
+"""
+
+[[beat]]
+show = ["split-list"]
+say = """
+The split list shows how many tracks you'll get. A length in red is shorter than four seconds, \
+the shortest track a CD allows, and a CD holds at most 99 tracks.\
+"""
+
+[[beat]]
+chapter = "Cue sheets"
+show = ["cue", "export-cue"]
+say = """
+Already have a cue sheet for this show? Import cue loads its splits and titles. Export markers saves yours as a cue sheet, or as markers for other programs.\
+"""
+
+[[beat]]
+show = ["end"]
+say = "Next, we'll name all these tracks from the setlist."

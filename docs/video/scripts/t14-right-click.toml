@@ -1,0 +1,86 @@
+# T14. Right-click menus: TaperBench in the file manager's right-click
+# menu, to check a download in one click. The file managers' own menus
+# can't be filmed headlessly, so they're shown from the guide.
+# (How a script works: see g1-overview.toml.)
+
+title = "Right-click menus"
+subtitle = "Check a download in one click"
+next = "Next: The taper command line"
+guide = "taperbench.com"
+
+capture = [
+  { app = {} },
+  { click = "Tools" },
+  { section = "tools.menus" },
+  { shot = "menus", at = "Right-click menus" },
+  { shot = "add", at_button = "Add right-click menus", hover = true },
+]
+
+[[page]]
+name = "guide-menus"
+source = "right-click.html"
+
+[[page]]
+name = "guide-items"
+source = "right-click.html"
+at = "#menu-items"
+
+[[page]]
+name = "guide-where"
+source = "right-click.html"
+at = "#where-to-find-them"
+
+[[page]]
+name = "guide-remove"
+source = "right-click.html"
+at = "#removing-the-menus"
+
+[[beat]]
+chapter = "One-click checks"
+show = ["title", "guide-menus"]
+say = """
+Downloaded a show? Right-click its folder, choose Verify checksums, and TaperBench opens with the results. \
+Here's how to set that up.\
+"""
+
+[[beat]]
+chapter = "Adding the menus"
+show = ["menus", "add"]
+say = """
+Open Tools, Right-click menus, and click Add right-click menus. Only your own account changes, \
+and no administrator password is needed. Nothing is added until you ask.\
+"""
+
+[[beat]]
+chapter = "What's in them"
+show = ["guide-items"]
+say = """
+The menu has seven items. Open in TaperBench. Show lengths and problems, like shntool len. Test audio files. \
+Verify checksums. Encode to FLAC with ffp. Make ffp and md5. And Import from disc.\
+"""
+
+[[beat]]
+chapter = "Where to find them"
+show = ["guide-where"]
+say = """
+On a Mac, they're under Quick Actions in Finder's right-click menu. The first time, macOS may ask whether Finder may run them. \
+On Windows 11, look under Show more options. On Linux, they appear in GNOME Files, Caja, Nemo and Dolphin.\
+"""
+
+[[beat]]
+show = ["guide-where"]
+say = """
+Choose one, and a TaperBench window opens, adds the files, and runs the job. The results are in the log, with problems in red.\
+"""
+
+[[beat]]
+chapter = "Reinstall and remove"
+show = ["guide-remove"]
+say = """
+Moved TaperBench, say from Downloads to Applications? Open it from the new place and click Reinstall, \
+since the menus point at the copy that added them. Remove takes everything out again.\
+"""
+
+[[beat]]
+show = ["end"]
+say = "Next, the last video: the taper command line."

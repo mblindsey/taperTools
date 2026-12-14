@@ -1,0 +1,152 @@
+# W1. Files: add the recording. Adding a recorder's files, the columns and
+# Problems warnings, and how several files make one recording.
+# (How a script works: see g1-overview.toml.)
+
+title = "Files: add the recording"
+subtitle = "Add what came off the recorder, and check it"
+next = "Next: Polywav files and recorder details"
+guide = "taperbench.com"
+
+capture = [
+  { app = {} },
+  { shot = "empty", at = "1 Files" },
+  { shot = "add-files", at_button = "Add files…" },
+  { shot = "add-folder", at_button = "Add folder…" },
+  { fixture = "parts" },
+  { shot = "parts", at = "260614_203112.WAV" },
+  { shot = "length", at = "Length / format" },
+  { shot = "one-recording", at_start = "These look like one recording" },
+  { shot = "join", at = "Join only the files the recorder split at the size limit; anything else gets its own track" },
+  { shot = "one-track", at = "Put all the files on one track, end to end, in list order", hover = true },
+  { shot = "separate", at = "Give each file its own track (played side by side, like separate mics)", hover = true },
+  { fixture = "numbered" },
+  { shot = "numbered", at = "track 10.wav" },
+  { press = "Sort by name" },
+  { shot = "sorted", at_button = "Sort by name" },
+  { click = "Select track 2.wav" },
+  { shot = "ticked", at = "@" },
+  { click = "Select track 2.wav" },
+  { shot = "unticked", at = "@" },
+  { press = "Clear" },
+  { shot = "cleared", at_button = "Clear" },
+  { fixture = "old-trade" },
+  { shot = "problems", at = "Problems" },
+  { press = "Clear" },
+  { fixture = "parts" },
+  { shot = "open", at_button = "Open these 2 files in the Editor" },
+  { press = "Open these 2 files in the Editor" },
+  { shot = "editor", at = "@" },
+]
+
+[[page]]
+name = "formats"
+source = "files.html"
+at = "#adding-files"
+
+[[page]]
+name = "recorders"
+source = "recorders.html"
+
+[[beat]]
+chapter = "Adding files"
+show = ["title", "empty"]
+say = """
+Every show starts on the Files tab. This is where you add what came off the recorder, check it, \
+and tell TaperBench how the files fit together.\
+"""
+
+[[beat]]
+show = ["add-files", "add-folder"]
+say = """
+There are three ways in. Drag files or whole folders anywhere onto the window. \
+Use Add files to pick single files, or Add folder to add every audio file in a folder and the folders inside it. \
+You can also drop files on the TaperBench icon.\
+"""
+
+[[beat]]
+show = ["formats"]
+say = """
+TaperBench reads the lossless formats tapers meet: WAV and broadcast WAV, AIFF, FLAC, WavPack, \
+Monkey's Audio, Shorten, TTA and Apple Lossless, plus a few more. DSD files can be converted to PCM, but not edited.\
+"""
+
+[[beat]]
+chapter = "The columns"
+show = ["parts", "length"]
+say = """
+Here's a recorder's card. The Length and format column shows each file's running time, its type, \
+and its sample rate, bit depth and channels. These are 24-bit, 48 kilohertz, stereo. \
+On a big list or a slow network drive, a row says reading until its file has been looked at, so the window never stalls.\
+"""
+
+[[beat]]
+chapter = "Split files"
+show = ["length", "recorders"]
+say = """
+Look at the lengths. The first file stops just under 2 gigabytes, and the next one carries on. \
+Many recorders start a new file when the one they're writing reaches a size limit, often near 2 or 4 gigabytes, \
+and often in the middle of a song. The size depends on the recorder and its settings, \
+and a few recorders lose a moment of audio at the split, or stop recording. The guide lists what common recorders do.\
+"""
+
+[[beat]]
+show = ["one-recording"]
+say = """
+TaperBench spots this. A file that stopped just under the limit, followed by one with the same format in the same folder, \
+looks like one recording, and the tab says so. It's a guess from the size, so check what it found.\
+"""
+
+[[beat]]
+chapter = "How files go together"
+show = ["join"]
+say = """
+Here you choose how the files go together. The usual choice joins only the parts the recorder split. \
+They play as one continuous recording: every sample, in order, nothing added, so there's no click at the join.\
+"""
+
+[[beat]]
+show = ["one-track", "separate"]
+say = """
+Put all the files on one track joins everything end to end in list order. Use it for parts TaperBench didn't recognise, \
+or sets you recorded as separate files. Give each file its own track plays them side by side, like separate mics: \
+a left and a right file, or an audience recording with a soundboard to mix. Those should start at the same moment.\
+"""
+
+[[beat]]
+chapter = "File order"
+show = ["numbered", "sorted!"]
+say = """
+Order matters when files are joined. They play in list order. Folders come in the order your file browser shows them, \
+and Sort by name counts the way people do, so track 2 comes before track 10.\
+"""
+
+[[beat]]
+chapter = "Choosing files"
+show = ["ticked!", "unticked!", "cleared!"]
+say = """
+To work on only some files, tick them. With nothing ticked, the whole list is used. \
+Remove selected and Clear take files off the list. Neither deletes anything from your disk.\
+"""
+
+[[beat]]
+chapter = "Problems"
+show = ["problems"]
+say = """
+Now the Problems column. Here's a folder from an older CD-era trade. \
+SBE means a sector boundary error: the track won't burn cleanly to an audio CD. Tools has a fix for that, and a later video shows it. \
+Short is a CD track under four seconds. Header or extra chunks means an unusual WAV header, usually harmless. \
+Truncated means the file is cut off, so copy it again from the source.\
+"""
+
+[[beat]]
+chapter = "Open in the Editor"
+show = ["open", "editor!"]
+say = """
+Multitrack polywav files get a video of their own, next. Back to our recording: press Open in the Editor. \
+You can still change how the files go together there: drag a file onto another track to join it, \
+or onto new track to play it alongside.\
+"""
+
+[[beat]]
+show = ["end"]
+say = "Next: polywav files, and the details your recorder writes into every take."

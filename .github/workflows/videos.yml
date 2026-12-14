@@ -1,0 +1,76 @@
+name: Videos
+
+# Builds every demo video (docs/video/scripts, see docs/video/README.md)
+# from the app as it is at the release, attaches them to that release, and
+# then republishes the guide, whose Videos page plays them. release.yml
+# calls this after a release is published; it never runs on pull requests
+# or ordinary pushes, since a full build takes about two hours.
+# workflow_dispatch rebuilds them for an existing release's tag.
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: The release to attach the videos to, such as v0.1.22
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The release to attach the videos to, such as v0.1.22
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: videos
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build the videos
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    permissions:
+      contents: write # attach the videos to the release
+      actions: write # start docs.yml to republish the guide
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag }}
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: false
+      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
+        with:
+          tool: mdbook
+      - name: Install the app's and the videos' system packages
+        # libasound2-dev and mesa-vulkan-drivers: the headless GUI tests'
+        # (the capture is one); ffmpeg encodes the videos.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev mesa-vulkan-drivers ffmpeg
+      - name: Install the Python packages and Chromium
+        run: |
+          python3 -m pip install -r docs/video/requirements.txt
+          python3 -m playwright install --with-deps chromium
+      - name: Build every video
+        run: python3 docs/video/make_video.py
+      # Whatever built, even if one video failed (the run still fails).
+      - name: Attach them to the release
+        if: ${{ !cancelled() }}
+        run: |
+          shopt -s nullglob
+          files=(target/video/*/*.mp4 target/video/*/*.srt target/video/*/*.vtt)
+          gh release upload "$TAG" "${files[@]}" --clobber
+      - name: Republish the guide with them
+        if: ${{ !cancelled() }}
+        run: gh workflow run docs.yml --ref main

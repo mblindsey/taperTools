@@ -1,0 +1,123 @@
+# T8. shntool, part 1: len, info and cmp, the jobs that only look.
+# (How a script works: see g1-overview.toml.)
+
+title = "shntool, part 1"
+subtitle = "Look before you touch: len, info and cmp"
+next = "Next: shntool, part 2"
+guide = "taperbench.com"
+
+capture = [
+  { app = {} },
+  { fixture = "two-discs" },
+  { preset = "tick", files = [0, 1, 2, 3] },
+  { click = "Tools" },
+  { section = "tools.shntool" },
+  { shot = "shntool", at = "len" },
+  { press = "Run len" },
+  { wait = true },
+  { shot = "len", at_button = "Run len" },
+  { press = "Clear log" },
+  { click = "len by disc" },
+  { press = "Run len" },
+  { wait = true },
+  { shot = "by-disc", at = "len by disc" },
+  { press = "Clear log" },
+  { click = "info" },
+  { press = "Run info" },
+  { wait = true },
+  { shot = "info", at_button = "Run info" },
+  { press = "Clear log" },
+  { preset = "tick", files = [0, 4] },
+  { click = "cmp" },
+  { press = "Run cmp" },
+  { wait = true },
+  { shot = "cmp-same", at_button = "Run cmp" },
+  { preset = "tick", files = [0, 2] },
+  { press = "Run cmp" },
+  { wait = true },
+  { shot = "cmp-differ", at_button = "Run cmp" },
+]
+
+[[page]]
+name = "guide-len"
+source = "tools.html"
+at = "#shntool-len"
+
+[[page]]
+name = "readme-cli"
+source = "README.md"
+at = "#command-line"
+
+[[beat]]
+chapter = "shntool in TaperBench"
+show = ["title", "shntool"]
+say = """
+For years, shntool was the taper's Swiss army knife, run from a terminal or through xACT. \
+Every one of its everyday jobs is built into TaperBench. This first part covers the ones that only look: len, info and cmp.\
+"""
+
+[[beat]]
+chapter = "Running a function"
+show = ["shntool"]
+say = """
+Pick a function, set its options and press Run. Each works on the ticked files on the Files tab, or all of them, \
+and prints its results in the log. Nothing changes the originals.\
+"""
+
+[[beat]]
+chapter = "len"
+show = ["len"]
+say = """
+len shows each file's length, size and problems, character for character as shntool len shows them. \
+If you've read len output for twenty years, it looks exactly like home.\
+"""
+
+[[beat]]
+chapter = "The problem letters"
+show = ["guide-len"]
+say = """
+The problem columns use shntool's letters. c means the audio isn't CD quality. b is a sector boundary error. \
+s is a CD track shorter than four seconds. h is a non-canonical WAV header, e is extra chunks, t is truncated, \
+and j is junk after the audio.\
+"""
+
+[[beat]]
+show = ["guide-len"]
+say = "CD audio's lengths are in minutes, seconds and CD frames. Anything else is in milliseconds."
+
+[[beat]]
+chapter = "len by disc"
+show = ["by-disc!"]
+say = """
+There are three reports. Normal gives a line per file, then the total. The whole set gives only the total. \
+And len by disc gives a subtotal for each disc, so you can check each one fits on a CD-R. \
+The disc comes from file names like d1t01.\
+"""
+
+[[beat]]
+chapter = "info"
+show = ["info"]
+say = """
+info shows everything TaperBench knows about each file: format, length, header details, extra chunks and problems. \
+Handy when a file won't play somewhere else.\
+"""
+
+[[beat]]
+chapter = "cmp"
+show = ["cmp-same"]
+say = """
+cmp compares the audio in two files, whatever their formats. Check a FLAC against the WAV it was made from, \
+or two copies of the same track from different trades. It tells you where they first differ, or that the audio is identical.\
+"""
+
+[[beat]]
+show = ["cmp-differ"]
+say = "Then try it on two copies that aren't the same, and cmp points to the first sample that differs."
+
+[[beat]]
+show = ["readme-cli"]
+say = "Every function has a taper command of the same name, so taper len minus minus by-disc does the same from a terminal."
+
+[[beat]]
+show = ["end"]
+say = "Next, part two: the shntool jobs that make new files."

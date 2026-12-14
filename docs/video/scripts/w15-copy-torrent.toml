@@ -1,0 +1,114 @@
+# W15. Share by copy or torrent: copying a show to a NAS, drive or cloud
+# folder with every file checked, and making a torrent for a tracker.
+# (How a script works: see g1-overview.toml.) The capture machine has no
+# cloud apps, so their buttons are shown from the guide.
+
+title = "Share by copy or torrent"
+subtitle = "A drive, a cloud folder, or a tracker"
+next = "Next: Projects"
+guide = "taperbench.com"
+
+capture = [
+  { app = {} },
+  { preset = "cedar-hollow" },
+  { preset = "upload-folder" },
+  { click = "5 Upload" },
+  { click = "A folder, drive or cloud folder" },
+  { shot = "copy", at = "A folder, drive or cloud folder" },
+  { preset = "copy-dest" },
+  { shot = "dest", at = "Copy into:" },
+  { shot = "replace", at = "Replace files already there" },
+  { shot = "go", at_button = "Upload" },
+  { press = "Upload" },
+  { wait = true },
+  { shot = "copied", at = "@" },
+  { click = "A .torrent" },
+  { shot = "torrent", at = "A .torrent" },
+  { type = "http://tracker.example.org:6969/announce", beside = "Trackers (one per line)", below = true },
+  { click = "private" },
+  { shot = "trackers", at = "private" },
+  { press = "Upload" },
+  { wait = true },
+  { shot = "made", at_button = "Upload" },
+]
+
+[[page]]
+name = "guide-cloud"
+source = "upload.html"
+at = "#cloud-folders"
+
+[[page]]
+name = "guide-torrent"
+source = "upload.html"
+at = "#torrent"
+
+[[page]]
+name = "guide-other"
+source = "upload.html"
+at = "#other-services"
+
+[[beat]]
+chapter = "Sharing without the archive"
+show = ["title", "copy"]
+say = """
+Not every show goes to the archive. Sometimes it's for a friend, the band, or your own backup. \
+The Upload tab can copy it anywhere, or make a torrent.\
+"""
+
+[[beat]]
+chapter = "Copy to a folder"
+show = ["dest", "go", "copied!"]
+say = """
+To copy, choose A folder, drive or cloud folder, press Choose, pick a folder on a NAS or a USB drive, \
+and press the main button at the bottom right. \
+The folder is copied under its own name, and every copied file is read back and checked against the original.\
+"""
+
+[[beat]]
+show = ["replace"]
+say = "If files with those names are already there, it stops, unless you tick Replace files already there."
+
+[[beat]]
+chapter = "Cloud folders"
+show = ["guide-cloud"]
+say = """
+Cloud services are just as easy. The desktop apps for Dropbox, Google Drive, Box, OneDrive, iCloud Drive and Proton Drive \
+keep a folder in sync with your account. TaperBench finds those folders and shows a button for each one. \
+Click one, then press the main button, and the service's own app uploads it.\
+"""
+
+[[beat]]
+show = ["guide-cloud"]
+say = """
+On a Mac, it finds every sync folder in your CloudStorage folder, whatever the service. On Windows, every one File Explorer lists. \
+Two accounts with one service each get their own button. A folder only uploads while its app is running and signed in. \
+When it's done, share it from the service's website. TaperBench never asks for those passwords. Their own apps do the uploading.\
+"""
+
+[[beat]]
+chapter = "No button for your service"
+show = ["dest", "guide-other"]
+say = """
+No button for your service? Install its app and sign in, or pick its folder with Choose. \
+WeTransfer closed its interface for apps, so drop the folder on its web page instead.\
+"""
+
+[[beat]]
+chapter = "Make a torrent"
+show = ["torrent", "trackers", "made!"]
+say = """
+For a tracker, make a torrent. List the tracker's announce address, one per line, and tick private for a private tracker. \
+Press the main button, and the torrent is saved next to the show folder, named after it.\
+"""
+
+[[beat]]
+show = ["guide-torrent"]
+say = """
+The torrent leaves out the project file, because it holds your computer's folder paths, and any link to a file outside the folder. \
+Photos you put in the show folder go along with a copy or a torrent too. To make torrents of folders you already have, \
+there's Tools, Torrents, in its own video.\
+"""
+
+[[beat]]
+show = ["end"]
+say = "Last in the workflow: saving your work as a project, so you can come back and fix it."

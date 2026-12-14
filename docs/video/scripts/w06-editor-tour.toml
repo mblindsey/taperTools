@@ -1,0 +1,196 @@
+# W6. Editor tour: getting around the Editor, playing and scrubbing,
+# zooming and panning, and finding every clip in the show.
+# (How a script works: see g1-overview.toml.) Playback and scrubbing are
+# sound, so the pictures show the controls while the narration explains.
+
+title = "Editor tour"
+subtitle = "Listen, and move around the show"
+next = "Next: Split the show into tracks"
+guide = "taperbench.com"
+
+capture = [
+  { app = {} },
+  { preset = "editor-show", split = false },
+  { shot = "editor", at = "3 Editor" },
+  { shot = "processing", at = "Fades" },
+  { shot = "lanes", at = "Mute" },
+  { shot = "mixer", at = "Master gain" },
+  { shot = "splits", at_start = "Splits: the tracks" },
+  { shot = "show-row", at = "Processing" },
+  { click = "Processing" },
+  { shot = "hidden", at = "@" },
+  { click = "Processing" },
+  { shot = "shown", at = "@" },
+  { shot = "play", at_button = "Play" },
+  { shot = "return", at = "Return on stop" },
+  { key = "End" },
+  { shot = "end", at = "@" },
+  { key = "Home" },
+  { shot = "scrub", at = "Scrub" },
+  { press = "Zoom in" },
+  { press = "Zoom in" },
+  { press = "Zoom in" },
+  { shot = "zoomed", at_button = "Zoom in" },
+  { key = "PageDown" },
+  { shot = "paged", at = "@" },
+  { press = "Fit" },
+  { shot = "fit", at_button = "Fit" },
+  { shot = "mute", at = "Mute", hover = true },
+  { shot = "solo", at = "Solo", hover = true },
+  { shot = "gain", at = "Gain" },
+  { shot = "meters", at = "Master gain" },
+
+  { app = {} },
+  { fixture = "clipped" },
+  { press = "Open in the Editor" },
+  { settle = true },
+  { shot = "clips", at_start = "Recording: 6 clips" },
+  { shot = "clip-summary", at = "@", hover = true },
+  { press = "Next clip" },
+  { shot = "next-clip", at_button = "Next clip" },
+  { press = "Next clip" },
+  { shot = "next-clip-2", at_button = "Next clip" },
+
+  { app = {} },
+  { fixture = "parts" },
+  { press = "Open these 2 files in the Editor" },
+  { shot = "recording-row", at = "new track" },
+]
+
+[[page]]
+name = "guide-resize"
+source = "editor.html"
+at = "#resize-lanes"
+
+[[page]]
+name = "guide-meters"
+source = "editor.html"
+at = "#meters"
+
+[[beat]]
+chapter = "Nothing changes your files"
+show = ["title", "editor"]
+say = """
+The Editor is where the show is made to sound right and cut into tracks. Before we cut anything, let's learn to get around. \
+And remember: nothing here changes a file. It's all a plan that Render carries out.\
+"""
+
+[[beat]]
+chapter = "The recording row"
+show = ["recording-row"]
+say = """
+The Recording row at the top shows what's open. Here, a recorder's two parts sit in one box, \
+so they play end to end as one recording. A dashed join line marks where one file ends and the next begins, \
+and the audio runs straight across it. Drag a file onto another track to join it, or onto new track to play it alongside.\
+"""
+
+[[beat]]
+chapter = "The layout"
+show = ["processing", "lanes", "mixer", "splits"]
+say = """
+Here's the layout, like a recording program's main window. Processing on the left. \
+Track lanes in the middle, one per channel, with the waveform. The mixer along the bottom. \
+And the split list on the right, which is the tracks Render will write.\
+"""
+
+[[beat]]
+show = ["show-row", "hidden!", "shown!"]
+say = """
+The Show row at the top left hides or shows each pane, to give the waveform more room. \
+Right-click any of them for Reset layout.\
+"""
+
+[[beat]]
+chapter = "Playback"
+show = ["play", "return"]
+say = """
+The space bar plays and stops. With Return on stop on, stopping puts the playhead back where you started, \
+so the next space plays the same passage again. Click anywhere in the waveform to move the playhead, \
+and the arrow keys nudge it.\
+"""
+
+[[beat]]
+show = ["end"]
+say = """
+Home goes to the start of the show and End to its end. On a Mac keyboard without those keys, \
+use Command with the left or right arrow.\
+"""
+
+[[beat]]
+chapter = "Scrubbing"
+show = ["scrub"]
+say = """
+Now drag the playhead. That's scrubbing, and it sounds like rocking the reels of a reel to reel by hand. \
+Slow and low, fast and high, and backwards if you drag left. It's how you find the exact first note of a song. \
+Scrubbing is smooth anywhere in WAV and FLAC. Older formats like SHN and APE can stutter going backwards far into a long file. \
+Turn Scrub off if you'd rather drag silently.\
+"""
+
+[[beat]]
+chapter = "Zooming"
+show = ["zoomed!", "fit!"]
+say = """
+To zoom, use what you have. Scroll the mouse wheel over the waveform, or pinch or swipe up and down on a trackpad. \
+The plus and minus keys and the Zoom buttons work too, around the playhead. Fit, or the F key, shows the whole show.\
+"""
+
+[[beat]]
+chapter = "Moving around"
+show = ["zoomed", "paged"]
+say = """
+To move along, hold Shift and scroll, swipe sideways, or drag with the right mouse button like sliding a page. \
+Page Up and Page Down move nine tenths of a screen. And the overview strip above the waveform jumps anywhere in the show. \
+While it plays, the view follows the playhead. Move away by hand, and it stays put until the playhead comes back into view.\
+"""
+
+[[beat]]
+chapter = "Lane controls"
+show = ["mute", "solo", "gain"]
+say = """
+Each track's lane has M for mute, S for solo, the polarity button, a pan knob, a level box and FX. \
+We'll use those in the mixing video.\
+"""
+
+[[beat]]
+chapter = "Resizing lanes"
+show = ["guide-resize"]
+say = """
+The lanes area can be resized too. Drag the line between the controls and the waveform, the line under the overview strip, \
+or the line between two lanes, to look closely at one mic pair. Double-click a line to put it back.\
+"""
+
+[[beat]]
+chapter = "Meters"
+show = ["meters", "guide-meters"]
+say = """
+Now levels. The master meters show what you're hearing, after all the processing. \
+Like a recorder's, they jump up at once and fall back slowly. The number is the loudest peak so far. \
+Zero is the digital maximum, and a healthy live recording peaks around minus six to minus twelve.\
+"""
+
+[[beat]]
+chapter = "CLIP lights"
+show = ["meters"]
+say = """
+CLIP lights when the sound hits the maximum: three or more samples in a row at full scale, or any sample over it. \
+It stays lit until you click it, so you won't miss one while looking away.\
+"""
+
+[[beat]]
+chapter = "Finding clips"
+show = ["clips", "clip-summary"]
+say = """
+When it opens a file, the Editor checks all of it for clipping. Clips show as red bands on the waveform \
+and red ticks on the overview, and a summary counts them. Hover the summary for each channel's peak and true peak.\
+"""
+
+[[beat]]
+show = ["next-clip!", "next-clip-2!"]
+say = """
+Next clip, the C key, and Previous clip, Shift and C, take you from one to the next, so you can listen. \
+A clip in the crowd noise may not matter. One in a quiet song might be worth a note in the info file.\
+"""
+
+[[beat]]
+show = ["end"]
+say = "That's getting around. Next, the main job: splitting the show into tracks."

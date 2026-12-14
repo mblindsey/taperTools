@@ -1,5 +1,7 @@
 # Rip a CD {#rip-a-cd}
 
+*Video: [T10. Rip a CD-R](videos.md#t10-rip)*
+
 **Tools › Rip a CD** copies a CD of live music to files, bit for bit, and
 checks that the copy is exact. It is made for archiving recordings that
 were stored or traded on CD-R and CD-RW: soundboard and audience tapes,

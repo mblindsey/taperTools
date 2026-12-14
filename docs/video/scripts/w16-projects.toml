@@ -1,0 +1,121 @@
+# W16. Projects: save and come back. Saving a project, reopening it to fix a
+# mistake, re-rendering, and what happens when folders move.
+# (How a script works: see g1-overview.toml.)
+
+title = "Projects"
+subtitle = "Save your work, and fix it later"
+next = "Next: Tools, starting with Convert"
+guide = "taperbench.com"
+
+capture = [
+  { app = {} },
+  { preset = "editor-show" },
+  { preset = "cedar-hollow" },
+  { click = "4 Render" },
+  { shot = "save-buttons", at_button = "Save project" },
+  { shot = "with-tracks", at = "Save the project with the tracks" },
+  { press = "Render" },
+  { press = "Render anyway" },
+  { wait = true },
+  { shot = "rendered", at = "@" },
+
+  { app = {} },
+  { shot = "open", at_button = "Open project…" },
+  { preset = "open-project" },
+  { click = "Mixer" },
+  { settle = true },
+  { shot = "opened", at_button = "Open project…" },
+  { type = "Night Ferry (reprise)", into = "Track 03 name" },
+  { shot = "fixed", at = "Track 03 name" },
+  { click = "4 Render" },
+  { click = "Only the tracks I pick" },
+  { click = "03  Night Ferry (reprise)" },
+  { click = "Replace files already there" },
+  { shot = "rerender", at = "Replace files already there" },
+]
+
+[[page]]
+name = "guide-projects"
+source = "projects.html"
+
+[[page]]
+name = "guide-moved"
+source = "projects.html"
+at = "#moved-folders"
+
+[[page]]
+name = "guide-cli"
+source = "projects.html"
+at = "#command-line"
+
+[[beat]]
+chapter = "Why projects"
+show = ["title"]
+say = """
+You render a show, share it, and then hear it: a split in the wrong place, and a misspelled song title. \
+With a project, fixing that takes a minute.\
+"""
+
+[[beat]]
+chapter = "What's saved"
+show = ["guide-projects"]
+say = """
+A project remembers everything you set up: how the files go together, every split with its name and fades, \
+the trims and set breaks, all the processing including plugin settings, Show info and the setlist, and your Render settings. \
+The audio isn't in it, only where the files are. It's a small text file ending in ttproj.\
+"""
+
+[[beat]]
+chapter = "Saving"
+show = ["save-buttons", "with-tracks", "rendered!"]
+say = """
+Save project, at the top right, saves it, asking where the first time. Save project as saves a copy. \
+And if you ticked Save the project with the tracks on Render, every show folder already has the project that made it.\
+"""
+
+[[beat]]
+chapter = "Fixing a mistake"
+show = ["open", "opened!"]
+say = "Let's fix that mistake. Open project, and pick it. Everything loads, and the Editor opens with the recording."
+
+[[beat]]
+show = ["fixed"]
+say = "Move the split, and fix the title in the split list."
+
+[[beat]]
+show = ["rerender"]
+say = """
+On Render, choose Only the tracks I pick and tick the tracks you changed, or render them all. \
+Tick Replace files already there, and press Render. The new tracks, tags, checksums and info file replace the old ones. \
+Your recording is never touched, so you can do this as often as you like.\
+"""
+
+[[beat]]
+chapter = "Moved folders"
+show = ["guide-moved"]
+say = """
+Moved the show to another disk, or another computer? TaperBench looks for the files in the same place relative to the project, \
+then next to it. If one still can't be found, the status line says which. A project opened from a different folder \
+doesn't keep Render's output folder or Replace files already there. Those belong to the computer it was saved on. \
+So nothing gets replaced until you choose.\
+"""
+
+[[beat]]
+chapter = "Opening others' projects"
+show = ["guide-projects"]
+say = """
+Projects are safe to share. Opening one from someone else can't pull files from elsewhere on your computer, \
+and can't load a plugin from outside your plugin folders.\
+"""
+
+[[beat]]
+chapter = "Command line"
+show = ["guide-cli"]
+say = """
+And the taper command line renders a project exactly as the Render tab does. Handy for an MP3 copy of a show, \
+or many shows at once. That's in the command-line video.\
+"""
+
+[[beat]]
+show = ["end"]
+say = "That's the whole workflow. Next, the Tools tab, starting with Convert."

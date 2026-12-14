@@ -27,6 +27,7 @@
 
 ---
 
+- [Videos](videos.md)
 - [Glossary](glossary.md)
 - [Recorders and split files](recorders.md)
 - [Settings](settings.md)

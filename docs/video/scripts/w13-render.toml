@@ -1,0 +1,170 @@
+# W13. Render: writing the show to FLAC with the right bit depth, sample
+# rate and dither, etree names, tags, checksums, the info file and the
+# project, and re-rendering only the tracks you fixed.
+# (How a script works: see g1-overview.toml.)
+
+title = "Render"
+subtitle = "Write the finished tracks"
+next = "Next: Upload"
+guide = "taperbench.com"
+
+capture = [
+  { app = {} },
+  { preset = "profile" },
+  { preset = "editor-show" },
+  { preset = "cedar-hollow" },
+  { click = "4 Render" },
+  { shot = "render", at = "4 Render" },
+  { shot = "summary", at = "What gets rendered" },
+  { open = "Format" },
+  { shot = "formats", at = "@" },
+  { key = "Escape" },
+  { shot = "depth", at = "Bit depth" },
+  { shot = "rate", at = "Sample rate" },
+  { shot = "dither", at = "Dither" },
+  { shot = "save-in", at = "Save in" },
+  { click = "Presets" },
+  { shot = "presets", at = "Presets" },
+  { key = "Escape" },
+  { shot = "folder", at = "Folder name" },
+  { click = "Set numbers in file names" },
+  { shot = "set-numbers", at = "Set numbers in file names" },
+  { press = "Save as the profile's names" },
+  { shot = "saved-names", at_button = "Save as the profile's names" },
+  { shot = "tags", at = "Write tags from Show info" },
+  { shot = "ffp", at = ".ffp" },
+  { shot = "info", at = "Info file" },
+  { shot = "project", at = "Save the project with the tracks" },
+  { shot = "go", at_button = "Render" },
+  { press = "Render" },
+  { shot = "check", at_button = "Render anyway" },
+  { press = "Render anyway" },
+  { wait = true },
+  { shot = "done", at = "@" },
+  { click = "Only the tracks I pick" },
+  { shot = "pick", at = "Only the tracks I pick" },
+  { click = "02  Copper Kettle" },
+  { click = "03  Night Ferry" },
+  { shot = "picked", at = "03  Night Ferry" },
+]
+
+[[page]]
+name = "guide-dither"
+source = "render.html"
+
+[[beat]]
+chapter = "What Render does"
+show = ["title", "render"]
+say = """
+Everything so far has been a plan. Render carries it out. In one pass it reads the recording, applies the processing, \
+leaves out the trims and set breaks, cuts the tracks, and writes them with tags, checksums and the info file. \
+Only new files are written. Your recording is never changed.\
+"""
+
+[[beat]]
+show = ["summary"]
+say = """
+The top says what will be rendered: which files make up the recording, how many tracks your splits make, \
+and what processing is on. If something's wrong, fix it in the Editor and come back.\
+"""
+
+[[beat]]
+chapter = "Format"
+show = ["formats"]
+say = """
+Choose the format. Usually FLAC: lossless, about half the size of WAV, and what trading sites expect. \
+The tab only shows settings that apply to the format you pick.\
+"""
+
+[[beat]]
+chapter = "Bit depth and sample rate"
+show = ["depth", "rate"]
+say = """
+Bit depth: 16-bit is CD quality, 24-bit is what most recorders use. As recorded keeps the recording's own. \
+Sample rate: 44.1 kilohertz is CD, 48 is video and most recorders. Same keeps the recording's own.\
+"""
+
+[[beat]]
+chapter = "Dither"
+show = ["dither"]
+say = """
+Going down to fewer bits, the finest detail is rounded off. At 16-bit that rounding can make fade-outs sound grainy, \
+so dither adds a tiny noise first that turns it into a smooth, far quieter hiss. TPDF is the safe default. \
+Shaped moves that noise above 15 kilohertz. Going to 24-bit, dither is optional. The rounding is about 140 decibels down, \
+far under every recording's own noise. Either choice is inaudible.\
+"""
+
+[[beat]]
+chapter = "CD audio"
+show = ["dither"]
+say = """
+Pick 16-bit, 44.1 kilohertz stereo, and that's CD audio. Every split then lands on a CD sector boundary, \
+so the tracks burn back to back without SBEs, even from a 48 kilohertz recording.\
+"""
+
+[[beat]]
+chapter = "Folder name"
+show = ["save-in", "presets!", "folder"]
+say = """
+Save in is where the show folder goes: next to the recording, or wherever you choose. The folder name is built the etree way, \
+from the abbreviation, date and name extra. The etree preset adds the format, like flac16. \
+That folder name is also your show's archive.org identifier.\
+"""
+
+[[beat]]
+chapter = "File names"
+show = ["set-numbers!"]
+say = """
+File names follow the same pattern: abbreviation, date, name extra, then disc, set and track. \
+Turn on Set numbers in file names for s1t01 style names. Add the title wildcard if you want song names in file names. \
+The line underneath previews the first and last track names before anything is written.\
+"""
+
+[[beat]]
+show = ["saved-names!"]
+say = "Happy with the names? Save as the profile's names keeps them for your next show."
+
+[[beat]]
+chapter = "Tags"
+show = ["tags"]
+say = """
+Write tags from Show info gives each track its title, number, artist, album, date, venue, source, lineage, taper and album art.\
+"""
+
+[[beat]]
+chapter = "Checksums"
+show = ["ffp"]
+say = """
+Tick .ffp, the FLAC fingerprint of each track's audio that etree and the Live Music Archive expect, \
+and .md5, a checksum of each whole file, so people can check their download.\
+"""
+
+[[beat]]
+chapter = "Info file, cue, project"
+show = ["info", "project"]
+say = """
+Info file writes the text file. Cue sheet writes a cue for CD burning programs. Save the project with the tracks puts \
+a project file in the folder, so you can fix a split or a typo later and render again. \
+FLAC tracks keep your recorder's metadata, each with its own timecode. For WAV output, tick Keep recorder metadata \
+to get broadcast WAVs.\
+"""
+
+[[beat]]
+chapter = "Rendering"
+show = ["go", "check!", "done!"]
+say = """
+Press Render to output files. A quick check lists anything worth a second look first. With normalizing on, it measures the whole show first, then writes. \
+The progress window shows each pass and the time left. The log lists each track with its gain, loudness and true peak.\
+"""
+
+[[beat]]
+chapter = "Re-rendering picked tracks"
+show = ["pick!", "picked!"]
+say = """
+Fixed a split on two songs afterwards? Choose Only the tracks I pick, tick those two, tick Replace files already there, \
+and render. They come out exactly as from a whole render, and the checksums and info file are updated for the whole folder.\
+"""
+
+[[beat]]
+show = ["end"]
+say = "That's the finished folder: tracks, info file, checksums, cue sheet and project. Next, let's share it."

@@ -1,5 +1,7 @@
 # Processing {#process-tab}
 
+*Videos: [W10. Balance the mics](videos.md#w10-balance), [W11. EQ and level](videos.md#w11-eq-level), [W12. Plugins and FX chains](videos.md#w12-plugins)*
+
 The **Processing** panel on the left of the [Editor](editor.md) changes
 the sound: fades, balancing the mics, EQ, plugins and loudness. Turn it on
 and off with **Processing** in the **Show:** row at the top left of the

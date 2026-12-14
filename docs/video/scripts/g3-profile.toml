@@ -1,0 +1,112 @@
+# G3. Make your taper profile: a saved, default profile with source and
+# lineage, and where the setlist API keys go. Never a real key on screen.
+# (How a script works: see g1-overview.toml.)
+
+title = "Make your taper profile"
+subtitle = "Type your details once, for every show"
+next = "Next: Files, adding the recording"
+guide = "taperbench.com"
+
+capture = [
+  { app = {} },
+  { click = "2 Show info" },
+  { shot = "show", at = "2 Show info" },
+  { click = "Edit profiles" },
+  { shot = "edit-profiles", at = "Edit profiles" },
+  { press = "New" },
+  { shot = "new", at = "New" },
+  { type = "Schoeps rig", beside = "Profile name" },
+  { shot = "name", at_start = "Profile name" },
+  { type = "Sam Okafor", beside = "Taper (name or handle)" },
+  { shot = "taper", at_start = "Taper (name or handle)" },
+  { type = "Schoeps CMC6/MK4 (ORTF, FOB) > Sound Devices MixPre-6 II", beside = "Source (recording chain)" },
+  { shot = "source", at_start = "Source (recording chain)" },
+  { type = "MixPre-6 II > SD card > TaperBench > FLAC", beside = "Lineage (transfer chain)" },
+  { shot = "lineage", at_start = "Lineage (transfer chain)" },
+  { shot = "notes", at = "Transfer by" },
+  { shot = "style" },
+  { type = "aud,schoeps", beside = "Folder tags (e.g. aud,schoeps)" },
+  { shot = "tags", at = "Folder tags (e.g. aud,schoeps)" },
+  { shot = "keys", at_start = "Get a free setlist.fm API key" },
+  { press = "Save profile" },
+  { shot = "saved", at_button = "Save profile" },
+  { press = "Make default" },
+  { shot = "default", at_button = "Make default" },
+]
+
+[[beat]]
+chapter = "Why profiles"
+show = ["title"]
+say = """
+Your name, your mics and your transfer chain are the same from show to show. \
+A taper profile stores them, so you type them once, and every info file and tag gets them right.\
+"""
+
+[[beat]]
+chapter = "New profile"
+show = ["show!", "edit-profiles!", "new!"]
+say = "Profiles live on the Show info tab, under Edit profiles. Click New to start one."
+
+[[beat]]
+show = ["name"]
+say = """
+The Profile name is just for you. If you have more than one rig, make a profile for each one, \
+say Schoeps rig and stealth rig.\
+"""
+
+[[beat]]
+chapter = "Taper and email"
+show = ["taper"]
+say = """
+Taper is your name or handle, as it should appear in info files. Email is optional. \
+Leave it empty to show only your name, which is what the Live Music Archive's taper field expects.\
+"""
+
+[[beat]]
+chapter = "Source and lineage"
+show = ["source", "lineage"]
+say = """
+Source is your usual recording chain, mics to recorder, the way tapers write it. \
+Lineage is your usual transfer: recorder, to card, to TaperBench, to FLAC. You can still change either one for a single show.\
+"""
+
+[[beat]]
+chapter = "Notes and extra lines"
+show = ["notes"]
+say = """
+Transfer by is for when someone else did the transfer. Notes are lines added to every info file from this profile, \
+and Extra lines go under the header, like a team name.\
+"""
+
+[[beat]]
+chapter = "Style and names"
+show = ["style"]
+say = """
+A profile can also keep how you like things laid out. Set up the info file style on Show info, \
+and press Save as the profile's style. Set your folder and file name patterns on Render, and press Save as the profile's names. \
+Choosing the profile for a show brings both along.\
+"""
+
+[[beat]]
+show = ["tags"]
+say = "Folder tags are short words, like aud and schoeps, that the command-line taper name command adds to folder names."
+
+[[beat]]
+chapter = "API keys"
+show = ["keys"]
+say = """
+Two more fields unlock setlist lookups. setlist.fm and phish.net each give a free personal API key. \
+Sign in on their site, request a key, and paste it here. Keys are stored only on this computer, and used only to look up setlists.\
+"""
+
+[[beat]]
+chapter = "Save and make default"
+show = ["saved!", "default!"]
+say = """
+Press Save profile. It's stored on this computer, and nothing is uploaded. Then press Make default, \
+so TaperBench uses this profile whenever you don't pick one. The trash can deletes a profile, after asking.\
+"""
+
+[[beat]]
+show = ["end"]
+say = "That's setup done. Next, the workflow begins: adding a show on the Files tab."

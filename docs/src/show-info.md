@@ -1,5 +1,7 @@
 # Show info {#show-tab}
 
+*Videos: [W3. Show info: the details](videos.md#w03-show-info), [W4. Look up the setlist](videos.md#w04-setlist), [W5. The info file](videos.md#w05-info-file)*
+
 Show info holds what the show *was* and who recorded it: the artist, date,
 venue and city, the recording's source and lineage, the setlist, and your
 saved taper profiles. Nothing is written from this tab: [Render](render.md)

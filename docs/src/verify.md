@@ -1,5 +1,7 @@
 # Checksums and checks {#verify-tab}
 
+*Video: [T2. Checksums and checks](videos.md#t02-checks)*
+
 **Checksums and checks**, on the [Tools](tools.md) tab, checks files before
 you share them, or after you download them. [Render](render.md#checksums)
 makes .ffp and .md5 files with a show's tracks; this is for checking them,

@@ -1,0 +1,130 @@
+# T9. shntool, part 2: join, split, cue, trim, pad and strip, always into
+# new copies.
+# (How a script works: see g1-overview.toml.)
+
+title = "shntool, part 2"
+subtitle = "Change the files: join, split, cue, trim, pad and strip"
+next = "Next: Rip a CD-R"
+guide = "taperbench.com"
+
+capture = [
+  { app = {} },
+  { fixture = "two-discs" },
+  { click = "Tools" },
+  { section = "tools.shntool" },
+  { preset = "tick", files = [0, 1] },
+  { click = "join" },
+  { shot = "join", at = "join" },
+  { press = "Run join" },
+  { wait = true },
+  { shot = "joined", at_button = "Run join" },
+  { press = "Clear log" },
+  { preset = "tick", files = [2] },
+  { click = "split" },
+  { type = "0:32 1:05.50", beside = "Split at" },
+  { shot = "split", at = "Split at" },
+  { press = "Run split" },
+  { wait = true },
+  { shot = "splitted", at_button = "Run split" },
+  { press = "Clear log" },
+  { preset = "tick", files = [0, 1] },
+  { click = "cue" },
+  { press = "Run cue" },
+  { wait = true },
+  { shot = "cue", at_button = "Run cue" },
+  { press = "Clear log" },
+  { click = "trim" },
+  { shot = "trim", at = "whole CD sectors only" },
+  { click = "pad" },
+  { shot = "pad", at = "pad" },
+  { click = "strip" },
+  { press = "Run strip" },
+  { wait = true },
+  { shot = "strip", at_button = "Run strip" },
+]
+
+[[page]]
+name = "guide-split"
+source = "tools.html"
+at = "#shntool-split"
+
+[[page]]
+name = "guide-strip"
+source = "tools.html"
+at = "#shntool-strip"
+
+[[beat]]
+chapter = "New files only"
+show = ["title", "join"]
+say = """
+Part two: the shntool jobs that make new files. Your originals are never changed. \
+New files go next to them, or into the Output folder you choose, in the same format unless noted.\
+"""
+
+[[beat]]
+chapter = "join"
+show = ["join", "joined"]
+say = """
+join joins the files, in list order, into one file. They must share a format. \
+CD-quality audio is padded with silence to fill the last sector, at the end by default, or at the beginning, or not at all.\
+"""
+
+[[beat]]
+show = ["joined"]
+say = "Use it to rebuild a single disc image from tracks, say before burning a whole disc in one go."
+
+[[beat]]
+chapter = "split"
+show = ["split", "splitted"]
+say = """
+split does the opposite. Give the split times in minutes and seconds, with CD frames or milliseconds, or choose a cue sheet. \
+Names can use percent n for the track number, percent t for the title and percent p for the performer.\
+"""
+
+[[beat]]
+show = ["guide-split"]
+say = """
+Don't know the times? The taper gaps command suggests one in each gap between songs, the same as the Editor's Find gaps. \
+Edit the list, then split with it. For most shows, though, the Editor is the easier way.\
+"""
+
+[[beat]]
+chapter = "cue"
+show = ["cue"]
+say = """
+cue writes a cue sheet for burning CD-quality tracks as one disc: either for one joined WAV, or with a file entry per track.\
+"""
+
+[[beat]]
+chapter = "trim"
+show = ["trim"]
+say = """
+trim cuts digital silence, samples that are exactly zero, from the start or end, and writes trimmed copies. \
+Tick Whole CD sectors only to keep CD audio free of sector boundary errors.\
+"""
+
+[[beat]]
+chapter = "pad"
+show = ["pad"]
+say = """
+pad adds silence to CD-quality files so they end on a sector boundary. But for a set of tracks that play into each other, \
+use Fix SBEs instead. It moves the breaks rather than adding silence, so there's no gap between songs.\
+"""
+
+[[beat]]
+chapter = "strip"
+show = ["strip"]
+say = """
+strip rewrites WAVs with a plain 44-byte header and no extra chunks, dropping broadcast WAV and recorder metadata. \
+Some old burning and trading tools only accept plain WAVs.\
+"""
+
+[[beat]]
+show = ["guide-strip"]
+say = """
+Every job writes into new files, with trimmed, padded or stripped in the name, and every one has a taper command with the same name.\
+"""
+
+[[beat]]
+show = ["end"]
+say = "Next: archiving a live show from a CD-R."

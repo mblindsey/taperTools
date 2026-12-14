@@ -5,8 +5,11 @@ shntool); `speak()` rewrites a line the way a taper says it aloud before
 it goes to the voice. The captions keep the written form.
 
 Agreed with Michael: WAV is "wave", FLAC "flack", SHN alternates "shin"
-and "shorten", APE is "ape", TTA and BWF are spelled out, shntool is
-"shin tool".
+and "shorten", APE is "ape", TTA and BWF are spelled out, with no pause
+between the letters, shntool is "shin tool".
+
+`python3 lexicon.py` prints how the voice will pronounce each entry (its
+phonemes), to check a new one without listening.
 """
 
 import itertools
@@ -22,20 +25,21 @@ LEX = [
     (r"\bTaperBench\b", "Taper Bench"),
     (r"\bshntool\b", "shin tool"),
     (r"\bxACT\b", "ex-act"),
-    (r"\bLMA\b", "L M A"),
-    (r"\bSBEs\b", "S B Ease"),
-    (r"\bSBE\b", "S B E"),
-    (r"\.ffp\b", "F F P"),
-    (r"\.md5\b", "M D 5"),
+    # Initialisms are spelled with hyphens, never spaces: "T T A" makes
+    # the voice pause between letters. Most need nothing: it spells
+    # capitals it can't say as a word (TTA, BWF, LMA, PCM, DSD, FFP, AAC, CAF).
+    (r"\bSBEs\b", "S-B-Es"),
+    (r"\.ffp\b", "FFP"),
+    (r"\.md5\b", "MD5"),
+    (r"\.st5\b", "ST5"),
+    (r"\.sfv\b", "SFV"),
     (r"\bkHz\b", "kilohertz"),
     (r"\bDAT\b", "dat"),
     (r"\bAPE\b", "ape"),
-    (r"\bTTA\b", "T T A"),
-    (r"\bBWF\b", "B W F"),
-    (r"\bCAF\b", "C A F"),
-    (r"\bAU\b", "A U"),
-    (r"\bPCM\b", "P C M"),
-    (r"\bDSD\b", "D S D"),
+    (r"\bAU\b", "A-U"),
+    (r"\bEQ\b", "E-Q"),
+    (r"\bCLI\b", "C-L-I"),
+    (r"\bAIFF\b", "A-I-F-F"),
     (r"\bNAS\b", "naz"),
     (r"\bLUFS\b", "luffs"),
     (r"\betree\b", "e-tree"),
@@ -51,3 +55,17 @@ def speak(text: str) -> str:
     for pattern, said in LEX:
         text = re.sub(pattern, said, text)
     return text
+
+
+if __name__ == "__main__":
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from make_video import kokoro
+
+    k, _ = kokoro()
+    words = [p.strip("\\b").replace("\\.", ".") for p, _ in LEX] + ["TTA", "BWF", "LMA", "PCM", "DSD", "AAC", "CAF", "SHN"]
+    for w in words:
+        line = f"Here is {w} again."
+        print(f"{w:12} {k.tokenizer.phonemize(speak(line), 'en-gb')}")

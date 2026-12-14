@@ -1,5 +1,7 @@
 # Print case inserts {#print-case-inserts}
 
+*Video: [T13. Print case inserts](videos.md#t13-inserts)*
+
 **Tools › Print case inserts** makes inserts for the cases of the discs
 and tapes you trade or keep: the front insert and tray card of a CD
 jewel case, the wrap of a DVD case, and J-cards for cassettes and DATs.

@@ -1,0 +1,161 @@
+# W3. Show info: the show's details, from the taper profile to From the
+# recorder, the way the Live Music Archive and traders expect them.
+# (How a script works: see g1-overview.toml.)
+
+title = "Show info: the details"
+subtitle = "What the show was, and who recorded it"
+next = "Next: Look up the setlist"
+guide = "taperbench.com"
+
+capture = [
+  { app = {} },
+  { preset = "profile", chosen = false },
+  { preset = "editor-show", split = false },
+  { click = "2 Show info" },
+  { shot = "tab", at = "2 Show info" },
+  { shot = "date", at = "Date" },
+  { preset = "profile" },
+  { shot = "profile", at = "Use profile" },
+  { shot = "profile-values", at = "Source" },
+  { type = "The Cedar Hollow Band", beside = "Artist" },
+  { type = "Grange Hall", beside = "Venue" },
+  { type = "Millbrook, Vermont", beside = "City" },
+  { click = "Genre" },
+  { shot = "city", at_start = "Use “" },
+  { press = "Use “Millbrook, VT”" },
+  { shot = "city-fixed", at = "@" },
+  { shot = "abbr", at = "Abbreviation" },
+  { shot = "abbr-lookup", at_button = "Look up online" },
+  { type = "mk4", beside = "Name extra" },
+  { click = "Genre" },
+  { shot = "extra", at = "Name extra" },
+  { type = "", beside = "Name extra" },
+  { key = "Backspace" },
+  { click = "Genre" },
+  { type = "FOB, 20 ft, center", beside = "Location" },
+  { click = "Genre" },
+  { shot = "location", at = "Location" },
+  { shot = "formats", at = "Recorded @" },
+  { scroll = "Note at the Editor's cursor" },
+  { shot = "note-button", at_button = "Note at the Editor's cursor" },
+  { press = "Note at the Editor's cursor" },
+  { shot = "note", at = "@" },
+  { type = "https://cedarhollow.example/shows/2026-06-14", beside = "Band site" },
+  { click = "Genre" },
+  { scroll = "Band site" },
+  { shot = "band-site", at_button = "Remember for this band" },
+  { press = "Remember for this band" },
+  { preset = "photos" },
+  { scroll = "Photos" },
+  { shot = "photos", at = "Photos" },
+  { scroll = "From the recorder" },
+  { shot = "recorder", at = "From the recorder" },
+  { press = "Add to notes" },
+  { shot = "recorder-notes", at = "Add to notes" },
+]
+
+[[page]]
+name = "lma-needs"
+source = "show-info.html"
+at = "#show-details"
+
+[[beat]]
+chapter = "What Show info is"
+show = ["title", "tab"]
+say = """
+Show info holds what the show was and who recorded it. Nothing is written from this tab. \
+Render puts these details into every track's tags and the info file.\
+"""
+
+[[beat]]
+show = ["date"]
+say = """
+When you open a recording, empty fields fill themselves where they can: from the files' tags, \
+from a taper-style name like gd1977-05-08, or from the date your recorder wrote into the file.\
+"""
+
+[[beat]]
+chapter = "Profile"
+show = ["profile", "profile-values"]
+say = """
+Start with Use profile. Pick yours, and Source, Lineage, the taper and the transfer credit fill in. \
+The grey text is the profile's value. Type over it for this show only.\
+"""
+
+[[beat]]
+chapter = "Artist, date, venue, city"
+show = ["city", "city-fixed!"]
+say = """
+Artist and Date are what the setlist lookup needs. Venue and City head the info file. \
+Write City the way the Live Music Archive does: city and two-letter state in the US and Canada, \
+city and country everywhere else. Type it another way, and a button offers the archive's form. \
+It changes nothing until you click it.\
+"""
+
+[[beat]]
+chapter = "Abbreviation"
+show = ["abbr", "abbr-lookup"]
+say = """
+Abbreviation starts your file and folder names, the etree way. TaperBench fills it from your own list, \
+its built-in list of trading bands, the etree wiki, the band's archive.org collection, or the band's initials. \
+Look up online asks the wiki and the archive, and the note says where it came from.\
+"""
+
+[[beat]]
+chapter = "Name extra"
+show = ["extra"]
+say = """
+Name extra goes after the date in names. Leave it empty for most shows. \
+Use it for an early and a late show on one day, or to tell your source from another taper's, like mk4 or gefell. \
+The line below the names previews the folder and first track name.\
+"""
+
+[[beat]]
+chapter = "Location and format lines"
+show = ["location", "formats"]
+say = """
+Location is where your mics were, like FOB, twenty feet, center. It's an info file line only. \
+Recorded at is read from the recording, and Seeded at follows your Render settings, so both stay right on their own.\
+"""
+
+[[beat]]
+chapter = "Notes"
+show = ["note-button", "note!"]
+say = """
+Notes are for anything else, one per line. Note at the Editor's cursor starts a note for the exact spot \
+you're on in the Editor, like track 2 at 5:30, ready for you to finish.\
+"""
+
+[[beat]]
+show = ["band-site"]
+say = "Band site links the band's page for this show. Remember for this band saves it for next time."
+
+[[beat]]
+show = ["lma-needs"]
+say = """
+Empty fields just leave their line out. There's no N/A in the info file. \
+But the Live Music Archive needs a venue, source and setlist, so Upload will ask you for unknown if you leave one empty.\
+"""
+
+[[beat]]
+chapter = "Photos and album art"
+show = ["photos"]
+say = """
+Photos from the show, like the stage, a poster or a ticket stub, go in the Photos strip: drop them on it. \
+The one you make the cover is every track's album art, embedded at render time, in FLAC, MP3, Ogg and more. \
+Keep the cover under about 500 kilobytes, because every track carries its own copy. \
+Taking a photo off leaves the file on your disk.\
+"""
+
+[[beat]]
+chapter = "From the recorder"
+show = ["recorder", "recorder-notes!"]
+say = """
+From the recorder shows what your recorder wrote: the recorder, the start time and the timecode, \
+and from a multitrack recorder, its input names and marks. \
+Add to notes puts it in the info file.\
+"""
+
+[[beat]]
+show = ["end"]
+say = "Next, let's get the setlist."

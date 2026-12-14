@@ -1,5 +1,7 @@
 # Editor {#editor-tab}
 
+*Videos: [W6. Editor tour](videos.md#w06-editor-tour), [W7. Splits](videos.md#w07-splits), [W8. Track names and sets](videos.md#w08-names-sets), [W9. Trims, fades and set breaks](videos.md#w09-trims-breaks)*
+
 The Editor is where the show is made to sound right and cut into
 tracks. It shows the waveform (a picture of the sound: tall where it's loud,
 flat where it's quiet), lets you listen, set up the

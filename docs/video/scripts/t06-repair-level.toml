@@ -1,0 +1,165 @@
+# T6. Repair and level: ReplayGain, de-emphasis, DC offset, repairing
+# clicks and resampling, each on copies.
+# (How a script works: see g1-overview.toml.)
+
+title = "Repair and level"
+subtitle = "ReplayGain, de-emphasis, DC offset, clicks and resampling"
+next = "Next: Batch rename and torrents"
+guide = "taperbench.com"
+
+capture = [
+  { app = {} },
+  { fixture = "untagged" },
+  { click = "Tools" },
+  { section = "tools.misc" },
+  { shot = "misc", at = "ReplayGain, de-emphasis, resample, rename" },
+  { press = "ReplayGain (album per folder)" },
+  { wait = true },
+  { shot = "replaygain", at_button = "ReplayGain (album per folder)" },
+  { app = {} },
+  { fixture = "dat-transfer" },
+  { click = "Tools" },
+  { section = "tools.misc" },
+  { press = "De-emphasize" },
+  { wait = true },
+  { shot = "deemph", at_button = "De-emphasize" },
+  { press = "Clear log" },
+  { press = "Measure DC offset" },
+  { wait = true },
+  { shot = "dc-measure", at_button = "Measure DC offset" },
+  { press = "Remove DC offset" },
+  { wait = true },
+  { shot = "dc-remove", at_button = "Remove DC offset" },
+  { press = "Clear log" },
+  { type = "0:12.345", beside = "Repair clicks at" },
+  { shot = "repair-typed", at = "Repair clicks at" },
+  { press = "Repair" },
+  { wait = true },
+  { shot = "repaired", at_button = "Repair" },
+  { press = "Clear log" },
+  { shot = "resample-to", at = "Resample to" },
+  { press = "Resample" },
+  { wait = true },
+  { shot = "resampled", at_button = "Resample" },
+]
+
+[[page]]
+name = "guide-replaygain"
+source = "tools.html"
+at = "#replaygain"
+
+[[page]]
+name = "guide-deemph"
+source = "tools.html"
+at = "#de-emphasis"
+
+[[page]]
+name = "guide-dc"
+source = "tools.html"
+at = "#dc-offset"
+
+[[page]]
+name = "guide-repair"
+source = "tools.html"
+at = "#repair-clicks"
+
+[[page]]
+name = "guide-resample"
+source = "tools.html"
+at = "#resample"
+
+[[beat]]
+chapter = "Five quick fixes"
+show = ["title", "misc"]
+say = """
+Five quick fixes for files you already have. Each one has a moment when it's exactly right, and a moment when it isn't.\
+"""
+
+[[beat]]
+chapter = "ReplayGain"
+show = ["replaygain"]
+say = """
+ReplayGain measures how loud each track sounds, and each folder as an album, and stores the result in the tags. \
+Players that support it then even out the volume between, say, a live show and a studio album. \
+The audio itself isn't changed, only the tags.\
+"""
+
+[[beat]]
+show = ["guide-replaygain"]
+say = """
+For live shows, use album gain in your player, so the quiet songs stay quieter than the loud ones, as they were on the night. \
+TaperBench uses ReplayGain 2.0, based on the EBU R128 loudness standard.\
+"""
+
+[[beat]]
+chapter = "De-emphasis"
+show = ["deemph"]
+say = """
+De-emphasis. Some early CDs and DAT recorders added pre-emphasis, a treble boost meant to be undone on playback. \
+Copied without undoing it, it sounds harsh and too bright. De-emphasize undoes it, and writes copies with deemph in the names.\
+"""
+
+[[beat]]
+show = ["guide-deemph"]
+say = """
+Only use it on recordings known to be emphasized: a CD with its emphasis flag set, \
+or a DAT deck that recorded with emphasis on. On anything else it just makes the sound dull.\
+"""
+
+[[beat]]
+chapter = "DC offset"
+show = ["guide-dc"]
+say = """
+DC offset is a constant added to a channel, so its waveform isn't centred on zero. Old cassette and DAT transfers often have one. \
+You can't hear it, but it wastes headroom, and a cut where the waveform isn't at zero can click.\
+"""
+
+[[beat]]
+show = ["dc-measure!", "dc-remove!"]
+say = """
+Measure DC offset shows each channel's offset in the log, in percent. Anything under about a hundredth of a percent doesn't matter. \
+Remove DC offset writes copies without it, with dc in the names. The rest of the audio is exactly as it was, just moved.\
+"""
+
+[[beat]]
+chapter = "Repair clicks"
+show = ["repair-typed", "repaired"]
+say = """
+Repair clicks fills in a click, a dropout or a short bit of damage from the audio around it. \
+Find the time by listening in the Editor, where a click shows as a spike. \
+Type it here, add a length in milliseconds after a plus if you need more than two, and press Repair.\
+"""
+
+[[beat]]
+show = ["guide-repair"]
+say = """
+It works the way Audacity's Repair effect does: it models the music on both sides and fills the gap with what the model predicts. \
+Only the repaired spots change. It sounds right over a few milliseconds, so a repair is limited to 53. Listen to every one.\
+"""
+
+[[beat]]
+show = ["guide-repair"]
+say = """
+For problem spots found while ripping a CD-R, use Repair problem spots in Rip a CD instead. \
+It reads them from the rip's log. That's video T10.\
+"""
+
+[[beat]]
+chapter = "Resample"
+show = ["resample-to", "resampled"]
+say = """
+Resample changes sample rate and bit depth, for example from a 48 kilohertz, 24-bit recording to CD's 44.1 and 16. \
+Pick the rate and bits and press Resample. Copies are written in each file's own format, \
+with dither added automatically going down in bits.\
+"""
+
+[[beat]]
+show = ["guide-resample"]
+say = """
+FLAC can't store 32-bit float, so resample float recordings to 24-bit before making FLACs. \
+For a whole show with fades, EQ and loudness at the same time, use Render instead.\
+"""
+
+[[beat]]
+show = ["end"]
+say = "Every job here writes new copies, except ReplayGain, which only changes tags. Next: batch renaming and torrents."

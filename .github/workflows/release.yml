@@ -5,7 +5,9 @@ name: Release
 # On every push to main this reads the workspace version from Cargo.toml.
 # If tag v<version> doesn't exist yet, it creates that annotated tag on the
 # pushed commit and runs ci.yml's build and release jobs for it, which
-# publish the downloads (a pre-release for v0.x). If the tag already exists,
+# publish the downloads (a pre-release for v0.x), then videos.yml's, which
+# builds the demo videos, attaches them to the release and republishes the
+# guide that plays them. If the tag already exists,
 # it does nothing: it never moves, replaces or deletes a tag.
 #
 # So to release: merge a PR that bumps [workspace.package] version in
@@ -67,5 +69,15 @@ jobs:
     permissions:
       contents: write # ci.yml's release job uploads the release
     uses: ./.github/workflows/ci.yml
+    with:
+      tag: ${{ needs.tag.outputs.tag }}
+
+  videos:
+    name: Demo videos
+    needs: [tag, release]
+    permissions:
+      contents: write # videos.yml attaches the videos to the release
+      actions: write # and starts docs.yml to republish the guide
+    uses: ./.github/workflows/videos.yml
     with:
       tag: ${{ needs.tag.outputs.tag }}
