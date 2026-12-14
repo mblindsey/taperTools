@@ -1,6 +1,11 @@
 # Changes
 
-## Unreleased
+## 0.1.23
+
+Library updates: tag writing, MP3/AAC/Ogg Vorbis decoding and Windows'
+burning and AAC interfaces are on their latest versions, with the same
+decoded audio as before. Tagged FLACs no longer repeat the encoder's name
+in an extra `ENCODER` field.
 
 ### Updated libraries
 - Tag writing (lofty 0.26), MP3, AAC and Ogg Vorbis decoding (Symphonia
