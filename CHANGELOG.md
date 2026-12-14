@@ -1,5 +1,13 @@
 # Changes
 
+## Unreleased
+
+### Fixes
+- **Export markers…** (and `taper markers -f midi`) writes a readable MIDI
+  file even from a project whose start is trimmed past its first split
+  (possible only in a hand-edited project); before, such a file was
+  damaged.
+
 ## 0.1.23
 
 Library updates: tag writing, MP3/AAC/Ogg Vorbis decoding and Windows'

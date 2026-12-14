@@ -34,15 +34,21 @@ This must work well before anything else:
 
 ## Also in scope
 - Legacy formats, read and written: SHN (with seek tables), APE, TTA,
-  WavPack, ALAC, AIFF; lossy copies (MP3, Ogg Vorbis, Opus) for listening.
+  WavPack, ALAC, AIFF, Wave64, CAF and AU; DSD (DSF, DSDIFF, WSD) read and
+  converted to PCM; lossy copies (MP3, Ogg Vorbis, Opus, and AAC on Mac
+  and Windows) for listening, never made into FLAC.
 - CD sector boundary (SBE) checks and fixes; shntool functions (len, info,
   join, split, cmp, cue, trim, pad, strip).
-- Checksums (`.ffp`, `.md5`, `.st5`), tests, tags, ReplayGain, resampling,
-  renaming, torrents.
+- Checksums (`.ffp`, `.md5`, `.st5`, `.sfv`), tests, tags, ReplayGain,
+  resampling, renaming, torrents.
 - Secure, bit-exact ripping of live recordings on CD-R and CD-RW, with
-  error checking, to archive them.
+  error checking, to archive them; burning a show to CD-R disc-at-once,
+  read back and checked.
 - Copying shows off data discs (CD-R/RW, DVD±R/RW, BD-R) and checking the
-  copies against their checksum files.
+  copies against their checksum files; downloading a show from
+  archive.org, checked against its MD5s.
+- Splits exported as markers for other audio editors; printable case
+  inserts.
 - Right-click menus in Finder, Explorer and Linux file managers.
 
 ## Out of scope
