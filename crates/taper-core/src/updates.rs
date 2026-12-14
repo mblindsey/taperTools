@@ -99,8 +99,11 @@ mod tests {
     fn picks_the_newest_published_release_above_this_one() {
         let r = newest(LIST, "0.1.21").unwrap().unwrap();
         assert_eq!(r, Release { version: "0.1.22".into(), url: "https://example.com/v0.1.22".into() });
-        // 0.1.10 is newer than 0.1.9: numbers, not text.
         assert_eq!(newest(LIST, "0.1.8").unwrap().unwrap().version, "0.1.22");
+        // 0.1.10 is newer than 0.1.9: numbers, not text.
+        assert_eq!(newest(LIST, "0.1.10").unwrap().unwrap().version, "0.1.22");
+        let old = r#"[{"tag_name": "v0.1.9", "html_url": "https://example.com/v0.1.9"}]"#;
+        assert_eq!(newest(old, "0.1.10").unwrap(), None);
         // Up to date, or ahead of every release (a build from main).
         assert_eq!(newest(LIST, "0.1.22").unwrap(), None);
         assert_eq!(newest(LIST, "0.3.0").unwrap(), None);

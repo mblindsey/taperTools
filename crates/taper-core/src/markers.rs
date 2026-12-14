@@ -380,7 +380,10 @@ impl Markers {
         meta(&mut track, 0, 0x58, &[4, 2, 24, 8]);
         let mut now = 0;
         for i in 0..self.tracks.len() {
-            let at = tick(self.tracks[i].start);
+            // Never back in time: a project edited by hand can put a split
+            // before the trimmed start, and a negative delta would make the
+            // file unreadable.
+            let at = tick(self.tracks[i].start).max(now);
             meta(&mut track, at - now, 0x06, self.name(i).as_bytes());
             now = at;
         }
@@ -592,6 +595,22 @@ mod tests {
         assert_eq!(markers[0], (2.0, "Intro".into()));
         assert_eq!(markers[3], (4800.0, "Track 04".into()));
         assert_eq!(now as f64 / 1920.0, 5000.0);
+    }
+
+    /// A project edited by hand can trim the start past the first split, so
+    /// the first track starts after the second. The MIDI file still reads:
+    /// the second marker goes at the first's time, not back in time.
+    #[test]
+    fn midi_markers_never_go_back_in_time() {
+        let s = RATE as u64;
+        let marks = [Mark::at(0), Mark::at(10 * s)];
+        let m = Markers::from_marks(&marks, Trim { start: 20 * s, end: None }, 60 * s, RATE, &[]);
+        let bytes = m.write(MarkerFormat::Midi);
+        let len = u32::from_be_bytes(bytes[18..22].try_into().unwrap()) as usize;
+        assert_eq!(bytes.len(), 22 + len);
+        // The second marker's delta is 0, not a wrapped-around huge number.
+        let second = bytes.windows(4).filter(|w| w[1..3] == [0xFF, 0x06]).nth(1).unwrap();
+        assert_eq!(second[0], 0);
     }
 
     #[test]
