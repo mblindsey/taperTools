@@ -40,7 +40,7 @@ const APP: &str = "TaperBench project";
 /// How a list of files becomes one recording.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum Arrange {
-    /// Join only files that stopped just under 2 GiB or 4 GiB with the next;
+    /// Join only files that stopped just under a recorder split size with the next;
     /// other files sit side by side.
     #[default]
     Auto,

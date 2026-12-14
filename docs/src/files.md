@@ -96,12 +96,17 @@ the list is ready. Most shows come off the recorder in one of three ways:
 
 ### Files split at the recorder's size limit {#two-gb-parts}
 
-TaperBench spots these: a file that stopped just under 2 GB or 4 GB
-(within 64 MB below 2 GiB or 4 GiB) is followed by
-the next file in the list with the same format, in the same folder. The
-tab says which files look like one recording. It's a guess from the file
-size, so check what it found. Parts a recorder split at another size (a
-Korg MR at about 1 GB, or a recorder set to split at 512 MB or 1 GB) aren't
+TaperBench spots these: a file that stopped just under a size recorders
+split at is followed by the next file in the list with the same format, in
+the same folder. The sizes are 4 GB and 2 GB, and the smaller ones recorders
+use or let you pick: 1.5 GB (the Tascam HD-P2's default), 1 GB (Korg MR),
+640 MB and 512 MB, and the 256 MB, 128 MB and 64 MB that Tascam's handhelds
+offer.
+Manuals don't say whether "2 GB" means 2,000,000,000 bytes or 2 GiB, so
+either counts, and a file up to 3% short of the size still counts. The tab
+says which files look like one recording. It's a guess from the file size,
+so check what it found: a song that happens to end just under one of these
+sizes looks the same. Parts a recorder split at some other size aren't
 recognised: put them on one track with the second choice below. [Recorders and split files](recorders.md) lists what common
 recorders do at a split.
 

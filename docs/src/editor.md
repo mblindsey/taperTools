@@ -49,7 +49,7 @@ recorder can lose audio at its splits (see [Files](files.md#two-gb-parts)).
 A split can go anywhere, including on a join.
 
 **Open…** opens other audio files as a new recording (parts the recorder
-split near 2 GB or 4 GB are joined). If only some channels of a
+split at its size limit are joined). If only some channels of a
 [polywav](polywav.md) are open, the row says which; **all channels** shows
 them all.
 
