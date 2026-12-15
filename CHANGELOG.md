@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.1.26
 
 Fixes from a security and code review: setlist lookups never read your
 own computer or local network, plain-text archive.org keys are found

@@ -1,6 +1,6 @@
 # TaperBench status
 
-Updated for the 0.1.25 release (December 2026); the sections below 0.1.11
+Updated for the 0.1.26 release (December 2026); the sections below 0.1.11
 were not rewritten in between. The next coordinator reads
 this with SPEC.md and CLAUDE.md. Details of each release are in CHANGELOG.md.
 
@@ -74,8 +74,17 @@ this with SPEC.md and CLAUDE.md. Details of each release are in CHANGELOG.md.
   and `{format}`, no double dot after a Name extra (#177); releases remake
   only demo videos whose pictures, script or tools changed, copying the
   rest by the hashes in the last release's `video-inputs.txt` (#178).
-  0.1.24 has no `video-inputs.txt`, so 0.1.25 still makes all 34; check
-  that 0.1.26's Videos job copies most of them.
+  0.1.24 has no `video-inputs.txt`, so 0.1.25 still makes all 34.
+- **0.1.26** (pre-release): fixes from an outside code review (Lumo):
+  setlist links to this computer or the local network refused,
+  plain-text archive.org keys in `profiles.toml` found however spelled
+  and reported, private temp file for settings, archive.org downloads
+  keep MD5-less files by size and count progress honestly, faster
+  torrent verify, robots.txt per port and exact agent token; the video
+  pipeline's Python packages pinned with hashes (`requirements.in` ->
+  `requirements.txt`, `--require-hashes` in videos.yml) and the Kokoro
+  model checked by SHA-256. make_video.py changed, so 0.1.26 makes all
+  videos again; check that 0.1.27's Videos job copies most of them.
 
 ## In flight
 - None. Merged branches remain on the remote; delete them.
