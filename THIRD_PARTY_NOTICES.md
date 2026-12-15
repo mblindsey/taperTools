@@ -34,6 +34,19 @@ section 6(a) asks that a user can change the library and relink the
 program: with that source you can change LAME and rebuild with
 `cargo build --release`.
 
+LAME is reached through two Rust crates published by DoumanAsh,
+`mp3lame-sys` 0.2 (which builds the LAME C source it carries) and
+`mp3lame-encoder` 0.3, both under the GNU Lesser GPL version 3 only
+(their text and copyright lines are in `THIRD_PARTY_LICENSES.html`). So
+each layer has its own license: the LAME C library LGPL-2.0-or-later, as
+above, and the two crates LGPL-3.0-only. TaperBench uses the crates under
+the GNU GPL version 3, which the LGPL version 3 is (with extra
+permissions); the complete source of the programs, the crates included,
+is available as above, which is what LGPL-3.0 section 4(d)(0) asks for a
+statically linked program. Because these crates are "version 3 only",
+the released programs as a whole are under GPL version 3; TaperBench's
+own code stays GPL-3.0-or-later.
+
 AAC is encoded by the operating system's own encoder, Core Audio's
 AudioToolbox on macOS and Media Foundation on Windows (through the
 `windows` crate, MIT OR Apache-2.0). Neither is shipped with TaperBench,

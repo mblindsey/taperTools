@@ -316,6 +316,14 @@ impl AlacEncoder {
         let shift_buffer_uv = vec![0u16; frame_size * 2];
 
         // allocate work buffer for search loop
+        //
+        // TaperBench note: sized at Apple's 5 bytes a sample for a whole
+        // packet of every channel. The search loops code trial blocks of at
+        // most one packet's samples (most at 1/8 or 1/32 of them) into it,
+        // so it always has room. It is not the caller's output buffer,
+        // which `encode` checks against `max_packet_size`: the two figures
+        // differ on purpose, and neither should be resized to match the
+        // other.
         let work_buffer = vec![0u8; max_output_bytes];
 
         // initialize coefs arrays once b/c retaining state across blocks actually improves the encode ratio

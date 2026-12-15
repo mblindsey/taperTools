@@ -634,19 +634,22 @@ impl FlacWriter {
             }
             let mut metadata = Vec::new();
             for b in riff_blocks {
+                // A block that can't be stored fails the whole file rather
+                // than leaving it without the recorder's chunks unnoticed.
                 let m = ffi::FLAC__metadata_object_new(ffi::FLAC__METADATA_TYPE_APPLICATION);
-                if m.is_null() {
-                    break;
-                }
-                metadata.push(m);
-                (*m).data.application.id = *b"riff";
-                let mut data = b.clone();
-                // Copied by libFLAC (copy = true), so `data` may go.
-                if ffi::FLAC__metadata_object_application_set_data(m, data.as_mut_ptr(), data.len() as u32, 1) == 0 {
+                let stored = !m.is_null() && {
+                    metadata.push(m);
+                    (*m).data.application.id = *b"riff";
+                    let mut data = b.clone();
+                    // Copied by libFLAC (copy = true), so `data` may go.
+                    ffi::FLAC__metadata_object_application_set_data(m, data.as_mut_ptr(), data.len() as u32, 1) != 0
+                };
+                if !stored {
                     for m in metadata.drain(..) {
                         ffi::FLAC__metadata_object_delete(m);
                     }
-                    break;
+                    ffi::FLAC__stream_encoder_delete(enc);
+                    return Err(Error::format(path, "could not store the recorder's WAV chunks (out of memory)"));
                 }
             }
             if !metadata.is_empty() {

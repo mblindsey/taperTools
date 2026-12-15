@@ -387,13 +387,19 @@ pub struct Show {
     /// writes into the show folder as `<name>_photo01.jpg` and on.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub photos: Vec<PathBuf>,
-    /// A setlist page to read instead of looking the show up.
+    /// A setlist page to read instead of looking the show up: what the user
+    /// typed, an input only. The info file credits [`Self::setlist_page`]
+    /// instead, the page the songs were actually read from (this one, once
+    /// it has been read).
     pub setlist_url: String,
     /// The songs, one per line (" >" at the end for a segue).
     pub setlist: String,
     pub segues: bool,
     /// Where the setlist came from (site and page), for the info file.
     pub setlist_site: String,
+    /// The page the songs were read from, set when a setlist is looked up
+    /// or read (from [`Self::setlist_url`] too): the info file's "Setlist
+    /// from" link.
     pub setlist_page: String,
     /// Where the microphones were ("SBD cage", "FOB, 20 ft").
     pub mic_location: String,
@@ -559,6 +565,8 @@ impl Show {
             format_seeded: opt(&self.format_seeded).or(generated.seeded),
             extra_lines: self.extra_lines.lines().map(|l| l.trim_end().to_string()).collect(),
             notes: self.notes.lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_string).collect(),
+            // The page the songs came from, not the link typed to find
+            // them (see `setlist_page`).
             setlist_url: opt(&self.setlist_page),
             setlist_source: opt(&self.setlist_page).and(opt(&self.setlist_site)),
             band_site: opt(&self.band_site),

@@ -15,7 +15,9 @@ allow = [
     "GPL-3.0-or-later",
     # libburn (crates/libburn-sys), used under GPL-3.0-or-later.
     "GPL-2.0-or-later",
-    # mp3lame-encoder and mp3lame-sys spell LGPL-3.0-only the old way.
+    # mp3lame-encoder and mp3lame-sys spell LGPL-3.0-only the old way (the
+    # LAME C library itself is LGPL-2.0-or-later; THIRD_PARTY_NOTICES.md
+    # says how each is used).
     "LGPL-3.0",
     "MIT",
     "Apache-2.0",
@@ -34,3 +36,5 @@ allow = [
     "OFL-1.1",
     "Ubuntu-font-1.0",
 ]
+# Not LGPL-2.1: the one crate offering it, r-efi, offers MIT and Apache-2.0
+# too, and is taken under MIT (ci/about.toml lists it that way).
