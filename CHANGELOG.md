@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.1.27
 
 Fixes from a second code review: clearer license notices for the MP3
 encoder, and FLAC files never lose a recorder's WAV chunks unnoticed.
