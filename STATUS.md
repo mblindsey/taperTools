@@ -1,6 +1,6 @@
 # TaperBench status
 
-Updated for the 0.1.26 release (December 2026); the sections below 0.1.11
+Updated for the 0.1.27 release (December 2026); the sections below 0.1.11
 were not rewritten in between. The next coordinator reads
 this with SPEC.md and CLAUDE.md. Details of each release are in CHANGELOG.md.
 
@@ -84,7 +84,14 @@ this with SPEC.md and CLAUDE.md. Details of each release are in CHANGELOG.md.
   pipeline's Python packages pinned with hashes (`requirements.in` ->
   `requirements.txt`, `--require-hashes` in videos.yml) and the Kokoro
   model checked by SHA-256. make_video.py changed, so 0.1.26 makes all
-  videos again; check that 0.1.27's Videos job copies most of them.
+  videos again (done: all 34 attached to v0.1.26 with its
+  `video-inputs.txt`).
+- **0.1.27** (pre-release): fixes from Lumo's second review: a FLAC whose
+  recorder chunks can't be stored fails instead of losing them; MP3
+  encoder license layers spelled out (LAME LGPL-2.0-or-later, its Rust
+  crates LGPL-3.0-only); r-efi credited under MIT (about.toml now matches
+  deny.toml) (#181). Check that 0.1.27's Videos job copies most videos
+  from 0.1.26.
 
 ## In flight
 - None. Merged branches remain on the remote; delete them.
