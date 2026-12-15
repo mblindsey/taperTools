@@ -109,7 +109,7 @@ impl App {
                 // Copying needs a destination, so this opens the section
                 // with the disc chosen rather than starting at once.
                 self.tab = Tab::Tools;
-                self.open_section = Some("tools.import");
+                self.open_section = Some("tools.import".into());
                 match paths.into_iter().find(|p| p.is_dir()) {
                     Some(p) => self.import_from(p),
                     None => self.status = "Choose a disc or folder to import".into(),
@@ -119,7 +119,7 @@ impl App {
                 // Files as given; folders to the checksum files in them.
                 let list = crate::verify::checksum_files_in(&paths, false);
                 self.tab = Tab::Tools;
-                self.open_section = Some("tools.verify");
+                self.open_section = Some("tools.verify".into());
                 self.start_verify(ctx, action.label, list);
             }
             _ => {

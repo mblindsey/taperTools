@@ -4,7 +4,9 @@
 # How a script works:
 # - [[beat]]: `say` is the narration (spoken after lexicon.py, and the
 #   captions word for word); `show` lists the pictures, in turn across the
-#   beat; `chapter` starts a YouTube chapter.
+#   beat; `chapter` starts a YouTube chapter. A script needs at least one
+#   beat, and each beat something to say and to show: make_video.py
+#   refuses one that hasn't, saying which.
 # - A picture is a `shot` from `capture` below, a [[page]] (the README or a
 #   guide page), or "title" / "end", the cards make_video.py draws. A shot
 #   whose name ends in "!" is clicked: the picture before it stays up while

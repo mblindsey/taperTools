@@ -399,13 +399,15 @@ struct IaDoc {
     rights: Option<serde_json::Value>,
 }
 
-fn ia_search(query: &str, fields: &str, rows: u32) -> Result<String> {
-    let url = format!(
-        "https://archive.org/advancedsearch.php?q={}&fl[]={}&rows={rows}&output=json",
-        percent_encode(query),
-        fields.replace(',', "&fl[]=")
-    );
-    archive_get(&url, |a, url| a.get(url).call())
+fn ia_search(query: &str, fields: &[&str], rows: u32) -> Result<String> {
+    archive_get(&ia_search_url(query, fields, rows), |a, url| a.get(url).call())
+}
+
+/// archive.org's advanced search link for `query`, returning `fields`: each
+/// field name is encoded on its own, so no name can break the link.
+fn ia_search_url(query: &str, fields: &[&str], rows: u32) -> String {
+    let fl: String = fields.iter().map(|f| format!("&fl[]={}", percent_encode(f))).collect();
+    format!("https://archive.org/advancedsearch.php?q={}{fl}&rows={rows}&output=json", percent_encode(query))
 }
 
 /// The longest archive.org may ask us to wait before we give up and say so.
@@ -524,7 +526,7 @@ pub fn recordings_of(collection: Option<&str>, band: &str, date: ShowDate) -> Re
             )
         }
     };
-    parse_recordings(&ia_search(&q, "identifier,source,taper", 50)?)
+    parse_recordings(&ia_search(&q, &["identifier", "source", "taper"], 50)?)
 }
 
 fn parse_recordings(json: &str) -> Result<Vec<Recording>> {
@@ -612,7 +614,7 @@ pub fn lookup_lma_band(band: &str) -> Result<Option<LmaBand>> {
     // phrase early and change the query.
     let phrase: String = band.chars().filter(|c| !matches!(c, '"' | '\\')).collect();
     let q = format!("mediatype:collection AND collection:etree AND title:(\"{phrase}\")");
-    let found = parse_collections(&ia_search(&q, "identifier,title,rights", 10)?)?;
+    let found = parse_collections(&ia_search(&q, &["identifier", "title", "rights"], 10)?)?;
     let norm = |s: &str| s.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect::<String>();
     let Some((collection, title, rights)) =
         found.iter().find(|(_, t, _)| norm(t) == norm(band)).or(found.first()).cloned()
@@ -624,7 +626,7 @@ pub fn lookup_lma_band(band: &str) -> Result<Option<LmaBand>> {
     if collection.is_empty() || !collection.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')) {
         return Err(Error::msg(format!("archive.org returned an odd collection identifier {collection:?}")));
     }
-    let items = ia_search(&format!("collection:{collection} AND mediatype:etree"), "identifier", 50)?;
+    let items = ia_search(&format!("collection:{collection} AND mediatype:etree"), &["identifier"], 50)?;
     // The notes as they are now: the search index can lag behind.
     let rights = collection_rights(&collection).unwrap_or(rights);
     Ok(Some(LmaBand { collection, title, abbreviation: abbreviation_from_identifiers(&items)?, rights }))
@@ -633,6 +635,16 @@ pub fn lookup_lma_band(band: &str) -> Result<Option<LmaBand>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn search_links_encode_each_field() {
+        assert_eq!(
+            ia_search_url("collection:x AND y", &["identifier", "title"], 10),
+            "https://archive.org/advancedsearch.php?q=collection%3Ax%20AND%20y&fl[]=identifier&fl[]=title&rows=10\
+             &output=json"
+        );
+        assert!(ia_search_url("q", &["a&b c[]"], 1).contains("&fl[]=a%26b%20c%5B%5D&rows=1"));
+    }
 
     const FM: &str = r#"{"type":"setlists","itemsPerPage":20,"page":1,"total":1,"setlist":[{
       "id":"1","eventDate":"08-05-1977","url":"https://www.setlist.fm/setlist/grateful-dead/1977/barton-hall.html",

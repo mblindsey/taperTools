@@ -321,6 +321,12 @@ ever sent to archive.org, over an encrypted connection. **Forget saved
 keys** removes them. If someone else might have seen your secret key, make
 new keys on the same archive.org page; the old ones stop working.
 
+TaperBench 0.1.10 and earlier could leave the keys in plain text in
+`profiles.toml` (in the [settings folder](settings.md#settings)). If
+TaperBench finds them there, under any spelling, it removes them from the
+file and says so in the log and the status line: make new keys on
+archive.org then, since a plain file may have been copied or backed up.
+
 ### The band's collection {#band-collection}
 
 Click **Find the band** to look the artist from Show info up on the LMA.

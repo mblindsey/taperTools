@@ -6,10 +6,11 @@ app changes, run the script again and the video follows.
 
 | File | What it is |
 | --- | --- |
-| `scripts/` | One script per video (34): the app steps to film, each beat's narration and what's on screen while it's said, and the YouTube chapters. `g` is getting started, `w` working on a show, `t` the tools |
+| `scripts/` | One script per video: the app steps to film, each beat's narration and what's on screen while it's said, and the YouTube chapters. `g` is getting started, `w` working on a show, `t` the tools |
 | `make_video.py` | Builds a video from a script (below) |
 | `lexicon.py` | How the narrator says tapers' jargon (WAV is "wave", FLAC "flack", shntool "shin tool") |
-| `requirements.txt` | The Python packages `make_video.py` needs |
+| `requirements.in` | The Python packages `make_video.py` needs, each pinned to one version |
+| `requirements.txt` | Made from `requirements.in`: those packages and every package they need, each with its files' SHA-256 hashes (below) |
 
 The app's frames come from one test, `video_frames` in
 `crates/taper-gui/src/gui_tests/video.rs`, which follows the script's
@@ -21,7 +22,7 @@ recording or person appears in a video, and no keys are ever on screen.
 
 ## Making a video
 
-You need Rust, Python 3.11 or newer, ffmpeg, mdBook and Chromium (on Linux
+You need Rust, Python 3.12 or newer, ffmpeg, mdBook and Chromium (on Linux
 the same packages CI installs for the GUI tests: `libasound2-dev` and
 `mesa-vulkan-drivers`). Then:
 
@@ -45,7 +46,8 @@ It also writes `target/video/video-inputs.txt`: for each video made, a
 hash of everything it's made from (below).
 
 A video that won't build (say a label it clicks was renamed) is reported
-and the others still build.
+and the others still build. A script with no beats, or a beat that shows
+or says nothing, is refused with a message saying which.
 
 ## Publishing
 
@@ -64,11 +66,12 @@ Narrating and encoding take most of the three minutes a video takes, so a
 release makes again only the videos that changed. `videos.yml` downloads
 the last release that has a `video-inputs.txt`, with its videos, and runs
 `make_video.py --reuse` on that folder. Every video's pictures are still
-taken (the app frames and guide pages: about 20 minutes for all 34), then
+taken (the app frames and guide pages: about 20 minutes for them all), then
 hashed with:
 
-- the pictures' pixels, the title and end cards, and where the pointer
-  goes in each frame;
+- the pictures' pixels, including the title and end cards (drawn from the
+  script's `title`, `subtitle`, `next` and `guide`, so changing those
+  words makes the video again), and where the pointer goes in each frame;
 - the video's script;
 - `make_video.py`, `lexicon.py` and `requirements.txt`.
 
@@ -81,10 +84,28 @@ pictures show the version number is made again each release. The first release w
 compare with, and makes them all.
 
 The first run downloads the voice model (about 340 MB, from the kokoro-onnx
-releases on GitHub) into `~/.cache/taperbench-video`, and spoken sentences
-are kept there too: changing one line of a script speaks only that line
+releases on GitHub) into `~/.cache/taperbench-video` (or
+`TAPERBENCH_VIDEO_CACHE`), and spoken sentences are kept there too. The
+model is run, so its two files are checked against the SHA-256 hashes in
+`make_video.py` (`MODEL_FILES`) after downloading and before every use: a
+file that doesn't match is deleted and no video is made. A new model
+version needs new hashes, taken from files fetched and checked by hand.
+Kept sentences: changing one line of a script speaks only that line
 again. `--no-capture` reuses the last run's app frames, for a change that
 touches only the narration.
+
+## Packages and what CI trusts
+
+`videos.yml` runs `make_video.py` in a job whose token can attach files
+to releases and start workflows, so nothing it installs floats:
+`requirements.txt` pins every package, and every package those need, to
+one version and the SHA-256 of its files, and CI installs it with
+`pip install --require-hashes`. pip refuses a file that doesn't match, so
+a package replaced or newly released on PyPI never runs there. To move to
+newer packages, edit the versions in `requirements.in` and make
+`requirements.txt` again with the `uv pip compile` line at its top; the
+next release then makes every video again (`requirements.txt` is among
+their inputs).
 
 ## The voice
 

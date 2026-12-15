@@ -260,8 +260,7 @@ impl Run {
         } else if let Some(label) = s("press") {
             press(self.h(), label);
         } else if let Some(id) = s("section") {
-            let id: &'static str = Box::leak(id.to_string().into_boxed_str());
-            self.h().state_mut().open_section = Some(id);
+            self.h().state_mut().open_section = Some(id.to_string());
             self.h().run();
         } else if let Some(text) = s("type") {
             let at = if let Some(into) = s("into") {
@@ -1096,8 +1095,9 @@ fn preset(r: &mut Run, name: &str, step: &toml::Table) {
                 cue.push_str(&format!("TRACK {:02} AUDIO\nTITLE \"{t}\"\n", i + 1));
             }
             std::fs::write(disc.join("disc.cue"), cue).unwrap();
-            // SAFETY: the video test runs on its own, one step at a time.
-            unsafe { std::env::set_var(taper_core::rip::DEMO_ENV, &disc) };
+            // For this process, not in the environment, which other
+            // threads may be reading.
+            taper_core::rip::set_demo_folder(Some(disc));
             let out = r.path("CD rips");
             let h = r.h();
             let name = "TaperBench demo drive".to_string();

@@ -16,12 +16,105 @@
 use crate::error::{Error, Result};
 use crate::online::{agent, net_err, percent_encode, USER_AGENT_PRODUCT};
 
-/// The host of an `http(s)://` link, lower case, without a port.
+/// The host of an `http(s)://` link, lower case, without a port (or the
+/// brackets around an IPv6 address).
 pub fn host(url: &str) -> Option<String> {
+    authority(url).map(|(h, _)| h)
+}
+
+/// The host and port of an `http(s)://` link: the port as written, or
+/// `None` when the link gives none.
+fn authority(url: &str) -> Option<(String, Option<u16>)> {
     let rest = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"))?;
-    let h = rest.split(['/', '?', '#']).next()?;
-    let h = h.rsplit('@').next()?.split(':').next()?;
-    (!h.is_empty()).then(|| h.to_ascii_lowercase())
+    let a = rest.split(['/', '?', '#']).next()?;
+    let a = a.rsplit('@').next()?;
+    let (h, port) = match a.strip_prefix('[') {
+        // [::1]:8080
+        Some(v6) => {
+            let (h, after) = v6.split_once(']')?;
+            (h, after.strip_prefix(':'))
+        }
+        None => match a.split_once(':') {
+            Some((h, p)) => (h, Some(p)),
+            None => (a, None),
+        },
+    };
+    let port = match port {
+        Some(p) => Some(p.parse::<u16>().ok()?),
+        None => None,
+    };
+    (!h.is_empty()).then(|| (h.to_ascii_lowercase(), port))
+}
+
+/// `scheme://host[:port]` of a link, where its `robots.txt` is: RFC 9309
+/// applies a `robots.txt` to the scheme, host and port it was read from.
+/// The scheme's own port (80, 443) is left out.
+fn origin(url: &str) -> Option<String> {
+    let (h, port) = authority(url)?;
+    let https = url.starts_with("https://");
+    let scheme = if https { "https" } else { "http" };
+    let h = if h.contains(':') { format!("[{h}]") } else { h };
+    Some(match port {
+        Some(p) if p != if https { 443 } else { 80 } => format!("{scheme}://{h}:{p}"),
+        _ => format!("{scheme}://{h}"),
+    })
+}
+
+/// Whether an address is this computer or a private network's rather than
+/// the internet's: loopback, private (10/8, 172.16/12, 192.168/16, IPv6
+/// fc00::/7), link-local (169.254/16, where cloud servers answer metadata
+/// requests, and fe80::/10), shared (100.64/10), unspecified or broadcast.
+fn local_ip(ip: std::net::IpAddr) -> bool {
+    use std::net::IpAddr;
+    match ip {
+        IpAddr::V4(v4) => {
+            let [a, b, ..] = v4.octets();
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                || v4.is_broadcast()
+                || (a == 100 && (64..128).contains(&b))
+                || a == 0
+        }
+        IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return local_ip(IpAddr::V4(v4));
+            }
+            let first = v6.segments()[0];
+            v6.is_loopback() || v6.is_unspecified() || (first & 0xfe00) == 0xfc00 || (first & 0xffc0) == 0xfe80
+        }
+    }
+}
+
+/// Whether a link points at this computer or the local network, by its
+/// name (`localhost`, `*.local`) or address, or by what its name looks up
+/// to. Setlists are on public websites; a link that points inward (pasted
+/// from a planted info file, say, or a redirect) could make TaperBench ask
+/// a router, a local service or a cloud server's metadata service
+/// something, so it is refused. A name that doesn't look up here is left to
+/// the request itself (which fails, or goes through a proxy).
+fn local_link(url: &str) -> bool {
+    #[cfg(test)]
+    if origin(url).is_some_and(|o| tests::LOCAL_OK.with(|ok| ok.borrow().contains(&o))) {
+        return false;
+    }
+    use std::net::ToSocketAddrs;
+    let Some((h, port)) = authority(url) else { return false };
+    let name = h.trim_end_matches('.');
+    if name == "localhost" || name.ends_with(".localhost") || name.ends_with(".local") {
+        return true;
+    }
+    if let Ok(ip) = name.parse::<std::net::IpAddr>() {
+        return local_ip(ip);
+    }
+    let port = port.unwrap_or(if url.starts_with("https://") { 443 } else { 80 });
+    (name, port).to_socket_addrs().is_ok_and(|mut addrs| addrs.any(|a| local_ip(a.ip())))
+}
+
+/// Why a link to this computer or the local network isn't read.
+fn local_err(host: &str) -> Error {
+    Error::msg(format!("{host} {LOCAL_MARK}, not a public website, so TaperBench doesn't read it"))
 }
 
 /// The path and query of a link (`/setlists/x.html?y`).
@@ -47,14 +140,16 @@ pub fn browser_only(host: &str) -> bool {
 }
 
 /// Whether an error is a site keeping programs out (browser-only, or a bot
-/// check), rather than the site being down.
+/// check), or a link TaperBench doesn't follow (to this computer or the
+/// local network), rather than the site being down.
 pub fn refused(e: &Error) -> bool {
     let m = e.to_string();
-    m.contains(BROWSER_ONLY_MARK) || m.contains(BOT_CHECK_MARK)
+    m.contains(BROWSER_ONLY_MARK) || m.contains(BOT_CHECK_MARK) || m.contains(LOCAL_MARK)
 }
 
 const BROWSER_ONLY_MARK: &str = "is for your browser only";
 const BOT_CHECK_MARK: &str = "answered with a bot check";
+const LOCAL_MARK: &str = "is on this computer or your local network";
 
 /// Why a browser-only site isn't read.
 fn browser_only_err(host: &str) -> Error {
@@ -92,12 +187,18 @@ pub struct Answer {
 /// Without headers, up to 10 redirects are followed here, one at a time, so
 /// that a redirect to a [browser-only](BROWSER_ONLY) site is never asked
 /// either. A bot check comes back as an error saying to use the browser.
+///
+/// A link (or a redirect) to this computer or the local network is
+/// refused before anything is sent ([`local_link`]).
 pub fn get(url: &str, headers: &[(&str, &str)]) -> Result<Answer> {
     let mut url = url.to_string();
     for _ in 0..=10 {
         let site = host(&url).unwrap_or_default();
         if browser_only(&site) {
             return Err(browser_only_err(&site));
+        }
+        if local_link(&url) {
+            return Err(local_err(&site));
         }
         let mut req = agent().get(&url);
         for (k, v) in headers {
@@ -215,7 +316,11 @@ pub fn robots_allows(robots: &str, path: &str) -> bool {
             groups.iter().filter(|(a, _)| a.iter().any(|x| want(x))).flat_map(|(_, r)| r.clone()).collect();
         groups.iter().any(|(a, _)| a.iter().any(|x| want(x))).then_some(rules)
     };
-    let rules = pick(&|a| ours.contains(a) && a != "*").or_else(|| pick(&|a| a == "*")).unwrap_or_default();
+    // A group is ours when its product token (the name before any `/`
+    // version) is ours, case-insensitively (RFC 9309 2.2.1): not when it is
+    // only part of our name, as `taper` or `bench` would be.
+    let token = |a: &str| a.split(['/', ' ']).next().unwrap_or("").to_string();
+    let rules = pick(&|a| token(a) == ours).or_else(|| pick(&|a| a == "*")).unwrap_or_default();
     let matches = |pat: &str| -> bool {
         // `*` matches anything, `$` anchors the end.
         let (pat, anchored) = pat.strip_suffix('$').map_or((pat, false), |p| (p, true));
@@ -251,14 +356,14 @@ pub struct Page {
 }
 
 /// Refuse a page the site's `robots.txt` asks programs not to read. Each
-/// site's `robots.txt` is read once per run.
+/// site's `robots.txt` is read once per run, from the page's own scheme,
+/// host and port, to which RFC 9309 applies it ([`origin`]).
 fn check_robots(url: &str) -> Result<()> {
     use std::collections::HashMap;
     use std::sync::Mutex;
     static ROBOTS: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
     let h = host(url).ok_or_else(|| Error::msg("that doesn't look like a web link"))?;
-    let scheme = if url.starts_with("http://") { "http" } else { "https" };
-    let key = format!("{scheme}://{h}");
+    let key = origin(url).ok_or_else(|| Error::msg("that doesn't look like a web link"))?;
     let known = ROBOTS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).get(&key).cloned();
     let rules = match known {
         Some(r) => r,
@@ -320,6 +425,9 @@ pub fn page_robots(url: &str, robots: bool) -> Result<Page> {
     let h = host(url).ok_or_else(|| Error::msg("that doesn't look like a web link"))?;
     if browser_only(&h) {
         return Err(browser_only_err(&h));
+    }
+    if local_link(url) {
+        return Err(local_err(&h));
     }
     if robots {
         check_robots(url)?;
@@ -383,11 +491,30 @@ pub fn parse_wayback(json: &str) -> Option<String> {
 mod tests {
     use super::*;
 
+    thread_local! {
+        /// Test servers on this computer that [`local_link`] lets through
+        /// (on that test's thread only), by [`origin`].
+        pub(super) static LOCAL_OK: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    /// Lets this thread read `server`'s links, for a test server here.
+    fn allow_local(server: &std::net::TcpListener) {
+        let o = format!("http://{}", server.local_addr().unwrap());
+        LOCAL_OK.with(|ok| ok.borrow_mut().push(o));
+    }
+
     #[test]
     fn hosts_and_paths() {
         assert_eq!(host("https://Elgoose.net/setlists/x.html").as_deref(), Some("elgoose.net"));
         assert_eq!(host("http://www.deadandcodb.com:8080/ViewSetlist?show=1").as_deref(), Some("www.deadandcodb.com"));
         assert_eq!(host("ftp://x"), None);
+        assert_eq!(host("http://[::1]:8080/x").as_deref(), Some("::1"));
+        assert_eq!(authority("http://user@a.org:8080/x"), Some(("a.org".into(), Some(8080))));
+        assert_eq!(authority("http://a.org:nope/x"), None);
+        assert_eq!(origin("https://A.org:443/x?y").as_deref(), Some("https://a.org"));
+        assert_eq!(origin("http://a.org:8080/x").as_deref(), Some("http://a.org:8080"));
+        assert_eq!(origin("https://a.org:80/").as_deref(), Some("https://a.org:80"));
+        assert_eq!(origin("http://[::1]:81/").as_deref(), Some("http://[::1]:81"));
         assert_eq!(path_of("http://www.deadandcodb.com/ViewSetlist?show=1#top"), "/ViewSetlist?show=1");
         assert_eq!(path_of("https://gdsets.com"), "/");
     }
@@ -397,9 +524,11 @@ mod tests {
         use std::io::{Read, Write};
         // Where the redirect points: it must never be asked anything.
         let away = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        allow_local(&away);
         away.set_nonblocking(true).unwrap();
         let away_url = format!("http://{}/steal", away.local_addr().unwrap());
         let api = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        allow_local(&api);
         let url = format!("http://{}/v5/setlists.json", api.local_addr().unwrap());
         let server = std::thread::spawn(move || {
             let (mut c, _) = api.accept().unwrap();
@@ -432,6 +561,7 @@ mod tests {
     fn redirects_to_browser_only_sites_are_not_followed() {
         use std::io::{Read, Write};
         let api = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        allow_local(&api);
         let url = format!("http://{}/show", api.local_addr().unwrap());
         let server = std::thread::spawn(move || {
             let (mut c, _) = api.accept().unwrap();
@@ -444,6 +574,56 @@ mod tests {
         let e = get(&url, &[]).err().unwrap();
         server.join().unwrap();
         assert!(e.to_string().contains("bt.etree.org is for your browser only"), "{e}");
+    }
+
+    #[test]
+    fn links_to_this_computer_or_the_local_network_are_refused() {
+        for url in [
+            "http://127.0.0.1:1/x",
+            "http://localhost/",
+            "http://LOCALHOST.:8080/",
+            "http://nas.local/setlists",
+            "http://169.254.169.254/latest/meta-data/",
+            "http://10.0.0.1/",
+            "http://172.16.5.4/",
+            "http://192.168.1.1/",
+            "http://100.64.0.1/",
+            "http://0.0.0.0/",
+            "http://[::1]/",
+            "http://[fe80::1]/",
+            "http://[fd00::1]/",
+            "http://[::ffff:127.0.0.1]/",
+        ] {
+            assert!(local_link(url), "{url}");
+            // Refused before anything is sent, and not looked for on the
+            // Wayback Machine instead.
+            let e = get(url, &[]).err().unwrap();
+            assert!(e.to_string().contains(LOCAL_MARK) && refused(&e), "{url}: {e}");
+            assert!(refused(&page_robots(url, true).err().unwrap()), "{url}");
+        }
+        for url in ["https://elgoose.net/x", "http://8.8.8.8/", "http://172.32.0.1/", "http://[2001:db8::1]/"] {
+            assert!(!local_link(url), "{url}");
+        }
+    }
+
+    #[test]
+    fn redirects_to_the_local_network_are_not_followed() {
+        use std::io::{Read, Write};
+        // The test's own server is let through; where it points is not.
+        let api = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        allow_local(&api);
+        let url = format!("http://{}/show", api.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut c, _) = api.accept().unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = c.read(&mut buf);
+            let r = "HTTP/1.1 302 Found\r\nlocation: http://169.254.169.254/latest/meta-data/\r\n\
+                     content-length: 0\r\nconnection: close\r\n\r\n";
+            c.write_all(r.as_bytes()).unwrap();
+        });
+        let e = get(&url, &[]).err().unwrap();
+        server.join().unwrap();
+        assert!(e.to_string().contains("169.254.169.254 is on this computer or your local network"), "{e}");
     }
 
     #[test]
@@ -473,6 +653,9 @@ mod tests {
         assert!(robots_allows(r, "/api/docs"));
         let ours = format!("User-agent: *\nDisallow: /\n\nUser-agent: {}\nAllow: /\n", USER_AGENT_PRODUCT);
         assert!(robots_allows(&ours, "/anything"));
+        assert!(robots_allows("User-agent: *\nDisallow: /\n\nUser-agent: taperbench/1.0\nAllow: /\n", "/x"));
+        // A group for part of our name isn't ours.
+        assert!(robots_allows("User-agent: taper\nDisallow: /\n\nUser-agent: bench\nDisallow: /\n", "/x"));
         assert!(!robots_allows("User-agent: *\nDisallow: /*.php$\n", "/concerts/1985-12-05.php"));
         assert!(robots_allows("User-agent: *\nDisallow: /*.php$\n", "/concerts/1985-12-05.php?x=1"));
         assert!(robots_allows("User-agent: *\nDisallow:\n", "/x"));

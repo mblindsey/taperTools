@@ -161,6 +161,18 @@ pub fn read_text_capped(path: &Path, max: u64) -> Result<String> {
 /// opened or followed, so writing the temporary file can't truncate some
 /// other file, and two writers never share one.
 pub fn reserve_temp(dest: &Path) -> Result<PathBuf> {
+    reserve_temp_as(dest, false)
+}
+
+/// [`reserve_temp`] for a file that will hold secrets (API keys): on macOS
+/// and Linux it is created readable by this user only (mode 600), so it is
+/// never readable by others, even empty. (On Windows, files in the per-user
+/// folders it's used in are private to the user already.)
+pub fn reserve_temp_private(dest: &Path) -> Result<PathBuf> {
+    reserve_temp_as(dest, true)
+}
+
+fn reserve_temp_as(dest: &Path, private: bool) -> Result<PathBuf> {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let name = dest.file_name().ok_or_else(|| Error::msg(format!("bad output path {}", dest.display())))?;
@@ -170,7 +182,16 @@ pub fn reserve_temp(dest: &Path) -> Result<PathBuf> {
         tmp_name.push(name);
         tmp_name.push(format!(".{}-{n}.taper-tmp", std::process::id()));
         let tmp = dest.with_file_name(tmp_name);
-        match std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp) {
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        if private {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        #[cfg(not(unix))]
+        let _ = private;
+        match opts.open(&tmp) {
             Ok(_) => return Ok(tmp),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(Error::Io { path: tmp, source: e }),
@@ -375,7 +396,18 @@ pub fn write_replacing<T>(dest: &Path, f: impl FnOnce(&Path) -> Result<T>) -> Re
 /// [`write_replacing`], but with `replace` false an existing `dest` is
 /// left alone and the write fails (see [`publish`]).
 pub fn write_new_or_replacing<T>(dest: &Path, replace: bool, f: impl FnOnce(&Path) -> Result<T>) -> Result<T> {
-    let tmp = reserve_temp(dest)?;
+    write_through_temp(dest, replace, false, f)
+}
+
+/// [`write_replacing`] for a file that holds secrets: the temporary file
+/// `f` writes is private from the moment it is made
+/// ([`reserve_temp_private`]), and so is `dest` once it's moved into place.
+pub fn write_private_replacing<T>(dest: &Path, f: impl FnOnce(&Path) -> Result<T>) -> Result<T> {
+    write_through_temp(dest, true, true, f)
+}
+
+fn write_through_temp<T>(dest: &Path, replace: bool, private: bool, f: impl FnOnce(&Path) -> Result<T>) -> Result<T> {
+    let tmp = reserve_temp_as(dest, private)?;
     // The temporary file goes on any error, or if `f` panics.
     let guard = TempGuard::new(&tmp);
     let v = f(&tmp)?;

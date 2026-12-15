@@ -78,7 +78,9 @@ impl App {
                     &dest,
                     |f, o| match o {
                         Outcome::Downloaded => r.line(format!("OK      {}", f.name)),
-                        Outcome::AlreadyHere => r.line(format!("        {} (already here, same MD5)", f.name)),
+                        Outcome::AlreadyHere => {
+                            r.line(format!("        {} (already here, {})", f.name, iadownload::kept_by(f)))
+                        }
                         Outcome::Failed(why) => r.line(format!("FAILED  {}: {why}", f.name)),
                     },
                     |d, t| r.bytes(d, t),

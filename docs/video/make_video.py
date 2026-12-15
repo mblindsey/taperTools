@@ -59,7 +59,17 @@ SENTENCE_GAP, BEAT_GAP = 0.35, 0.45
 GLIDE = 0.7
 
 KOKORO = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
-MODEL_FILES = ["kokoro-v1.0.onnx", "voices-v1.0.bin"]
+# The voice model's files and their SHA-256, checked after every download
+# and before every use: the model is run, so a file that isn't the one
+# these were taken from (2026-12-15) is never loaded. A new model version
+# needs new hashes, from files fetched and checked by hand.
+MODEL_FILES = {
+    "kokoro-v1.0.onnx": "7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5",
+    "voices-v1.0.bin": "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d",
+}
+# Kokoro speaks at 24 kHz; every clip must, or the captions and the video's
+# length would be timed wrongly.
+RATE = 24000
 
 
 INPUTS = "video-inputs.txt"
@@ -186,19 +196,52 @@ def card(lines: list, out: Path):
 # ---------------------------------------------------------------- narration
 
 
+class ModelError(Exception):
+    """The voice model isn't the one MODEL_FILES names: no video is made."""
+
+
+def sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while chunk := f.read(1 << 20):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def model_file(cache: Path, name: str) -> Path:
+    """One of the model's files, downloaded once (to a .part file, renamed
+    only once its hash matches) and checked each time it's used."""
+    path, want = cache / name, MODEL_FILES[name]
+    if path.exists() and sha256(path) != want:
+        path.unlink()
+        raise ModelError(f"{path} isn't the file it should be (its SHA-256 doesn't match), so it was deleted; "
+                         "run again to download it afresh")
+    if not path.exists():
+        print(f"Downloading {name} (once)…", flush=True)
+        part = path.with_name(name + ".part")
+        urllib.request.urlretrieve(KOKORO + name, part)
+        got = sha256(part)
+        if got != want:
+            part.unlink()
+            raise ModelError(f"{KOKORO + name} isn't the file it should be: SHA-256 {got}, expected {want}")
+        part.rename(path)
+    return path
+
+
 def kokoro():
     from kokoro_onnx import Kokoro
 
     cache = Path(os.environ.get("TAPERBENCH_VIDEO_CACHE", Path.home() / ".cache/taperbench-video"))
     cache.mkdir(parents=True, exist_ok=True)
-    for f in MODEL_FILES:
-        if not (cache / f).exists():
-            print(f"Downloading {f} (once)…", flush=True)
-            urllib.request.urlretrieve(KOKORO + f, cache / f)
-    return Kokoro(str(cache / MODEL_FILES[0]), str(cache / MODEL_FILES[1])), cache
+    model, voices = (model_file(cache, f) for f in MODEL_FILES)
+    return Kokoro(str(model), str(voices)), cache
 
 
 def sentences(text: str) -> list:
+    """A beat's narration, a sentence (and a caption) at a time. It splits
+    after every ".", "!" or "?" followed by a space, so an abbreviation
+    such as "Mr." or "vs." would end a caption early: the scripts spell
+    those out (see lexicon.py)."""
     return [s for s in re.split(r"(?<=[.!?])\s+", " ".join(text.split())) if s]
 
 
@@ -211,7 +254,6 @@ def narrate(beats: list):
     regenerate the rest.
     """
     k, cache = kokoro()
-    rate = 24000
     audio, spans, captions = [], [], []
     t = 0.0
     for beat in beats:
@@ -220,18 +262,27 @@ def narrate(beats: list):
             said = speak(s)
             key = hashlib.sha256(f"{VOICE}|{SPEED}|{said}".encode()).hexdigest()[:20]
             clip = cache / f"{key}.wav"
+            # A clip kept from a Kokoro that spoke at another rate is
+            # spoken again: every clip must be at RATE.
+            if clip.exists() and sf.info(clip).samplerate != RATE:
+                clip.unlink()
             if not clip.exists():
                 a, sr = k.create(said, voice=VOICE, speed=SPEED, lang="en-gb")
+                if sr != RATE:
+                    raise SystemExit(f"Kokoro spoke at {sr} Hz, not {RATE}: set RATE in make_video.py to match")
                 sf.write(clip, a, sr)
-            a, sr = sf.read(clip, dtype="float32")
-            rate = sr
-            captions.append((t, t + len(a) / sr, s))
-            audio += [a, np.zeros(int(sr * SENTENCE_GAP), dtype=np.float32)]
-            t += len(a) / sr + SENTENCE_GAP
-        audio.append(np.zeros(int(rate * BEAT_GAP), dtype=np.float32))
-        t += BEAT_GAP
+            a, _ = sf.read(clip, dtype="float32")
+            # Silence and times in samples, so they add up to the audio
+            # exactly.
+            gap = np.zeros(round(RATE * SENTENCE_GAP), dtype=np.float32)
+            captions.append((t, t + len(a) / RATE, s))
+            audio += [a, gap]
+            t += (len(a) + len(gap)) / RATE
+        gap = np.zeros(round(RATE * BEAT_GAP), dtype=np.float32)
+        audio.append(gap)
+        t += len(gap) / RATE
         spans.append((start, t - start))
-    return np.concatenate(audio), rate, spans, captions
+    return np.concatenate(audio), RATE, spans, captions
 
 
 def srt_time(t: float) -> str:
@@ -359,11 +410,21 @@ def fingerprint(path: Path, pictures: dict, frames: Path) -> str:
 
 
 def read_inputs(folder: Path) -> dict:
-    """A video-inputs.txt: each video's name and its inputs' hash."""
+    """A video-inputs.txt: each video's name and its inputs' hash, one
+    "<sha256> <name>" a line. A line that isn't is an error, never skipped:
+    a misread line would only make its video again, unexplained."""
     f = folder / INPUTS
     if not f.exists():
         return {}
-    return {name: digest for digest, name in (line.split() for line in f.read_text().splitlines() if line)}
+    found = {}
+    for n, line in enumerate(f.read_text().splitlines(), 1):
+        if not line.strip():
+            continue
+        parts = line.split(maxsplit=1)
+        if len(parts) != 2 or not re.fullmatch(r"[0-9a-f]{64}", parts[0]):
+            sys.exit(f"{f}, line {n}: not a SHA-256 and a video's name: {line!r}")
+        found[parts[1].strip()] = parts[0]
+    return found
 
 
 def outputs(name: str) -> list:
@@ -392,6 +453,9 @@ def main():
             made[path.stem], copied = make(path, args.no_capture, previous, args.reuse)
             if copied:
                 reused.append(path.stem)
+        except ModelError as e:
+            # The same for every video: stop.
+            sys.exit(f"FAILED: {e}")
         except (Exception, SystemExit) as e:
             print(f"FAILED {path.name}: {e}", file=sys.stderr)
             failed.append(path.name)
@@ -410,6 +474,15 @@ def make(path: Path, no_capture: bool, previous: dict, reuse: Path | None):
     unchanged from `reuse`."""
     script = tomllib.loads(path.read_text())
     name = path.stem
+    # Refused here, with why, rather than failing later in compose().
+    beats = script.get("beat", [])
+    if not beats:
+        sys.exit("the script has no [[beat]]s")
+    for i, b in enumerate(beats, 1):
+        if not b.get("show"):
+            sys.exit(f"beat {i} shows nothing (its show list is empty)")
+        if not b.get("say", "").strip():
+            sys.exit(f"beat {i} says nothing")
     work = ROOT / "target/video" / name
     frames, pages = work / "frames", work / "pages"
     # Fresh pages each time: a page a script no longer names mustn't count
@@ -427,7 +500,6 @@ def make(path: Path, no_capture: bool, previous: dict, reuse: Path | None):
          pages / "end.png")
 
     pictures = {p.stem: p for p in list(frames.glob("*.png")) + list(pages.glob("*.png"))}
-    beats = script["beat"]
     missing = [n.rstrip("!") for b in beats for n in b["show"] if n.rstrip("!") not in pictures]
     if missing:
         sys.exit(f"no picture for {', '.join(missing)}")
