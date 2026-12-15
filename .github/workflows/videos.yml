@@ -67,8 +67,19 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libasound2-dev mesa-vulkan-drivers ffmpeg
       - name: Install the Python packages and Chromium
+        # Every package pinned and checked against its hash
+        # (docs/video/requirements.txt), since this job's token can change
+        # releases. --ignore-installed: the runner's own Python packages
+        # are other versions, and pip mustn't try to remove them. A tag
+        # from before the hashes (0.1.25 or older) installs its packages
+        # unchecked, with a warning.
         run: |
-          python3 -m pip install -r docs/video/requirements.txt
+          if grep -q -- '--hash=sha256:' docs/video/requirements.txt; then
+            python3 -m pip install --require-hashes --ignore-installed -r docs/video/requirements.txt
+          else
+            echo "::warning::$TAG's docs/video/requirements.txt has no hashes: its packages aren't checked"
+            python3 -m pip install -r docs/video/requirements.txt
+          fi
           python3 -m playwright install --with-deps chromium
       # The newest other release with a video-inputs.txt: its videos are
       # reused where nothing they're made from has changed.

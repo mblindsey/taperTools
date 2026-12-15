@@ -1198,6 +1198,16 @@ enum TorrentCmd {
     },
 }
 
+/// The saved settings ([`Store::load`]), saying on stderr if archive.org
+/// keys were found in them in plain text (and removed).
+fn load_store() -> taper_core::Result<Store> {
+    let mut store = Store::load()?;
+    if let Some(w) = store.warning.take() {
+        eprintln!("warning: {w}");
+    }
+    Ok(store)
+}
+
 fn main() -> ExitCode {
     // Started by the plugin scanner to look at one plugin in isolation.
     // (It ends the process itself and never returns.)
@@ -1271,7 +1281,7 @@ fn rip_cmd(a: RipArgs) -> Result<bool> {
     };
     let mut drive = rip::open(&path)?;
     let name = drive.name();
-    let mut store = Store::load()?;
+    let mut store = load_store()?;
     let recovery = Recovery::from(a.recovery);
     let read = ReadOptions {
         secure: !a.burst,
@@ -1407,7 +1417,7 @@ fn burn_cmd(a: BurnArgs) -> Result<bool> {
     let reader_name = rip::open(&path).ok().map(|d| d.name());
     let mut burner = burn::open(&path)?;
     let name = burner.name();
-    let mut store = Store::load()?;
+    let mut store = load_store()?;
     let write_offset = match a.write_offset {
         Some(o) => {
             if store.write_offsets.get(&name) != Some(&o) {
@@ -1957,7 +1967,7 @@ fn download_cmd(a: DownloadArgs) -> Result<bool> {
             line.borrow_mut().end_line();
             match o {
                 Outcome::Downloaded => println!("ok      {}", f.name),
-                Outcome::AlreadyHere => println!("kept    {} (already here, same MD5)", f.name),
+                Outcome::AlreadyHere => println!("kept    {} (already here, {})", f.name, iadownload::kept_by(f)),
                 Outcome::Failed(why) => println!("FAILED  {}: {why}", f.name),
             }
         },
@@ -3112,7 +3122,7 @@ fn render_project(a: &RenderArgs) -> Result<taper_core::project::Project> {
     if show.abbr.trim().is_empty() && !show.artist.trim().is_empty() {
         // Your own list first; the core falls back to the built-in list
         // and the band's initials.
-        if let Ok(store) = Store::load() {
+        if let Ok(store) = load_store() {
             if let Some((x, _)) = taper_core::bands::resolve_offline(&store, &show.artist) {
                 show.abbr = x;
             }
@@ -3200,7 +3210,7 @@ fn render_project(a: &RenderArgs) -> Result<taper_core::project::Project> {
 fn render_cmd(a: RenderArgs) -> Result<bool> {
     use taper_core::project::{self, Mark, Note};
     let p = render_project(&a)?;
-    let store = Store::load()?;
+    let store = load_store()?;
     let profile = match &p.profile {
         Some(name) => match store.get(name) {
             Some(pr) => Some(pr.clone()),
@@ -3676,7 +3686,7 @@ fn describe_profile(p: &Profile, is_default: bool) -> String {
 }
 
 fn profile_cmd(c: ProfileCmd) -> Result<bool> {
-    let mut store = Store::load()?;
+    let mut store = load_store()?;
     match c {
         ProfileCmd::List => {
             if store.profiles.is_empty() {
@@ -3820,7 +3830,7 @@ fn setlist_cmd(
         println!("\nAny other site's show page can be read with --url (a best guess to check).");
         return Ok(true);
     }
-    let store = Store::load()?;
+    let store = load_store()?;
     let opts = setlist_options(&store, profile, source, refresh)?;
     if let Some(url) = url {
         let (s, report) = setlists::from_url(&opts, &url)?;
@@ -3884,7 +3894,7 @@ fn resolve_abbr(store: &Store, band: &str, online_ok: bool) -> Result<(String, &
 }
 
 fn abbr_cmd(band: &str, online_ok: bool, set: Option<String>) -> Result<bool> {
-    let mut store = Store::load()?;
+    let mut store = load_store()?;
     if let Some(a) = set {
         let a = naming::sanitize(&a).to_lowercase();
         if a.is_empty() {
@@ -3959,7 +3969,7 @@ struct InfoArgs {
 }
 
 fn infofile_cmd(a: InfoArgs) -> Result<bool> {
-    let store = Store::load()?;
+    let store = load_store()?;
     let profile = store.pick(a.profile.as_deref())?;
     let files = audio_inputs(std::slice::from_ref(&a.folder))?;
     let mut info = infofile::gather(&files)?;
@@ -4110,7 +4120,7 @@ struct NameArgs {
 }
 
 fn name_cmd(a: NameArgs) -> Result<bool> {
-    let store = Store::load()?;
+    let store = load_store()?;
     let profile = store.pick(a.profile.as_deref())?;
     let files = audio_inputs(std::slice::from_ref(&a.folder))?;
     let info = infofile::gather(&files)?;

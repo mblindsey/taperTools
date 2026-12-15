@@ -526,7 +526,7 @@ struct App {
     iadl: ia_download::DownloadState,
     /// A Tools section to open when the tab is next drawn (a right-click
     /// launch that needs one).
-    open_section: Option<&'static str>,
+    open_section: Option<String>,
     /// Pane sizes, which panes are open and the window's size (see [`panes`]).
     layout: panes::Layout,
     /// Light, dark or the system's setting (see [`theme`]).
@@ -654,6 +654,11 @@ impl App {
         // A new project starts from the Settings window's New projects
         // values (the profile's names still win, as before).
         app.start_new_project(app.settings.saved.new_project.clone());
+        // Archive.org keys found in plain text in the settings (and removed).
+        if let Some(warning) = app.store.warning.take() {
+            app.log.push(format!("Warning: {warning}"));
+            app.status = warning;
+        }
         app
     }
 
@@ -1025,7 +1030,7 @@ impl eframe::App for App {
             .partition(|p| p.is_file() && taper_core::util::has_ext(p, taper_core::integrate::CHECKSUM_EXTENSIONS));
         if !sums.is_empty() {
             self.tab = Tab::Tools;
-            self.open_section = Some("tools.verify");
+            self.open_section = Some("tools.verify".into());
             self.start_verify(&ctx, "Verify checksums", sums);
         }
         // On Tools, a dropped picture is Edit tags' album art; elsewhere,
@@ -2104,7 +2109,7 @@ impl App {
             for (title, key, f) in sections {
                 egui::CollapsingHeader::new(typography::section(title))
                     .id_salt(key)
-                    .open((open == Some(key)).then_some(true))
+                    .open((open.as_deref() == Some(key)).then_some(true))
                     .show(ui, |ui| f(self, ui, ctx))
                     .header_response
                     .help(key);

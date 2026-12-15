@@ -123,14 +123,15 @@ pub fn safe_path(name: &str) -> Option<PathBuf> {
 pub enum Outcome {
     /// Downloaded, and its MD5 matches archive.org's.
     Downloaded,
-    /// Already in the folder with archive.org's MD5: left as it was.
+    /// Already in the folder with archive.org's MD5 (or, for a file it
+    /// lists no MD5 for, its size): left as it was.
     AlreadyHere,
     /// Not downloaded, with why.
     Failed(String),
 }
 
 /// Download `files` of item `identifier` into `dest/<identifier>`. A file
-/// already there with the right MD5 is kept; the rest are written to a
+/// already there with the right MD5 (or size, when no MD5 is listed) is kept; the rest are written to a
 /// `.part` file, checked against archive.org's MD5 (and size), and only
 /// then given their name. A file that arrives damaged, or whose connection
 /// stalls for [`STALL`], is tried again twice; one archive.org doesn't
@@ -202,7 +203,10 @@ fn download_from(
         .http_status_as_error(false)
         .build()
         .into();
-    let mut done = 0u64;
+    // Bytes of the files that arrived or were already here; a file that
+    // fails is taken out of the total instead, so the bar only counts what
+    // is really in the folder.
+    let (mut done, mut total) = (0u64, total);
     let mut out = Vec::new();
     for f in files {
         if cancel() {
@@ -212,7 +216,7 @@ fn download_from(
             None => Outcome::Failed("its name would put it outside the show folder".into()),
             Some(rel) => {
                 let path = folder.join(&rel);
-                if !f.md5.is_empty() && path.is_file() && file_md5(&path).ok().as_deref() == Some(f.md5.as_str()) {
+                if already_here(&path, f) {
                     Outcome::AlreadyHere
                 } else {
                     let url = format!(
@@ -250,7 +254,10 @@ fn download_from(
                 }
             }
         };
-        done += f.size;
+        match outcome {
+            Outcome::Failed(_) => total -= f.size,
+            _ => done += f.size,
+        }
         progress(done, total);
         note(f, &outcome);
         out.push((f.name.clone(), outcome));
@@ -328,6 +335,32 @@ fn fetch(
         let _ = fs::remove_file(&part);
     }
     Ok(result?)
+}
+
+/// Whether `f` is already in the folder, so it isn't fetched again: the same
+/// MD5 as archive.org lists, or, for a file archive.org lists no MD5 for,
+/// the same size. A file only ever gets its real name once it has fully
+/// arrived (it is fetched as `.part`), so a file of the listed size is a
+/// finished download. With neither an MD5 nor a size listed, there's
+/// nothing to compare, and it is fetched again.
+fn already_here(path: &Path, f: &RemoteFile) -> bool {
+    if !path.is_file() {
+        return false;
+    }
+    if !f.md5.is_empty() {
+        return file_md5(path).ok().as_deref() == Some(f.md5.as_str());
+    }
+    f.size > 0 && fs::metadata(path).is_ok_and(|m| m.len() == f.size)
+}
+
+/// Why a file [already here](Outcome::AlreadyHere) was kept, for the log:
+/// "same MD5", or "same size" when archive.org lists no MD5 for it.
+pub fn kept_by(f: &RemoteFile) -> &'static str {
+    if f.md5.is_empty() {
+        "same size"
+    } else {
+        "same MD5"
+    }
 }
 
 fn file_md5(p: &Path) -> std::io::Result<String> {
@@ -546,6 +579,65 @@ mod tests {
             matches!(&outcomes[0].1, Outcome::Failed(why) if why.contains("doesn't have this file")),
             "{outcomes:?}"
         );
+        assert_eq!(server.join().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn progress_counts_only_files_that_arrived() {
+        let tmp = tempfile::tempdir().unwrap();
+        let gone = b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n".to_vec();
+        let (base, server) = fake(vec![gone, ok(b"good")]);
+        let mut seen = Vec::new();
+        download_from(
+            &base,
+            "gd1977-05-08.sbd.x",
+            &[remote("t01.flac", b"audio"), remote("t02.flac", b"good")],
+            tmp.path(),
+            STALL,
+            &mut |_, _| {},
+            &mut |done, total| seen.push((done, total)),
+            &|| false,
+        )
+        .unwrap();
+        server.join().unwrap();
+        // The missing file leaves the total; the bar ends full of what came.
+        assert_eq!(seen.first(), Some(&(0, 4)), "{seen:?}");
+        assert_eq!(seen.last(), Some(&(4, 4)), "{seen:?}");
+        assert!(seen.iter().all(|(d, t)| d <= t), "{seen:?}");
+    }
+
+    #[test]
+    fn a_file_with_no_listed_md5_is_kept_by_its_size() {
+        let tmp = tempfile::tempdir().unwrap();
+        let id = "gd1977-05-08.sbd.x";
+        fs::create_dir_all(tmp.path().join(id)).unwrap();
+        fs::write(tmp.path().join(id).join("t01.flac"), b"audio").unwrap();
+        fs::write(tmp.path().join(id).join("t02.flac"), b"half").unwrap();
+        let no_md5 = |name: &str, size| RemoteFile {
+            name: name.into(),
+            size,
+            md5: String::new(),
+            original: true,
+            format: String::new(),
+        };
+        // t02 is the wrong size, so it is fetched again; t01 isn't.
+        let (base, server) = fake(vec![ok(b"whole")]);
+        let (folder, outcomes) = download_from(
+            &base,
+            id,
+            &[no_md5("t01.flac", 5), no_md5("t02.flac", 5)],
+            tmp.path(),
+            STALL,
+            &mut |_, _| {},
+            &mut |_, _| {},
+            &|| false,
+        )
+        .unwrap();
+        assert_eq!(
+            outcomes.iter().map(|(_, o)| o.clone()).collect::<Vec<_>>(),
+            [Outcome::AlreadyHere, Outcome::Downloaded]
+        );
+        assert_eq!(fs::read(folder.join("t02.flac")).unwrap(), b"whole");
         assert_eq!(server.join().unwrap().len(), 1);
     }
 

@@ -614,7 +614,10 @@ pub fn verify(t: &Torrent, data_dir: &Path, mut progress: impl FnMut(u64, u64)) 
     }
     let total = offset;
     let mut ok = 0;
+    // In the order found, with a set to check against: a badly damaged
+    // download of thousands of files mustn't search the list each time.
     let mut damaged: Vec<String> = Vec::new();
+    let mut seen_damaged: std::collections::HashSet<&str> = std::collections::HashSet::new();
     let mut buf = vec![0u8; 1 << 16];
     let mut done = 0u64;
     // The file being read, kept open from one piece to the next (a big
@@ -625,7 +628,19 @@ pub fn verify(t: &Torrent, data_dir: &Path, mut progress: impl FnMut(u64, u64)) 
         let end = (start + t.piece_length).min(total);
         let mut h = Sha1::new();
         let mut readable = true;
-        for (k, (fs, fe, _, p)) in spans.iter().enumerate().filter(|(_, (fs, fe, _, _))| *fe > start && *fs < end) {
+        // The files this piece covers. The spans are in order and end in
+        // order, so they start at the first that ends after `start`, found
+        // by halving rather than by looking at every file for every piece.
+        let first = spans.partition_point(|(_, fe, _, _)| *fe <= start);
+        let covered = || {
+            spans[first..]
+                .iter()
+                .enumerate()
+                .map(move |(k, s)| (first + k, s))
+                .take_while(|(_, (fs, _, _, _))| *fs < end)
+                .filter(|(_, (fs, fe, _, _))| *fe > start && *fs < end)
+        };
+        for (k, (fs, fe, _, p)) in covered() {
             let from = start.max(*fs) - fs;
             let to = end.min(*fe) - fs;
             let res = (|| -> std::io::Result<()> {
@@ -655,8 +670,10 @@ pub fn verify(t: &Torrent, data_dir: &Path, mut progress: impl FnMut(u64, u64)) 
         if good {
             ok += 1;
         } else {
-            for (_, _, name, _) in spans.iter().filter(|(fs, fe, _, _)| *fe > start && *fs < end) {
-                if !damaged.contains(name) {
+            // An empty file has no bytes to be damaged (a missing one is
+            // in `problems`).
+            for (_, (_, _, name, _)) in covered().filter(|(_, (fs, fe, _, _))| fe > fs) {
+                if seen_damaged.insert(name) {
                     damaged.push(name.clone());
                 }
             }
@@ -808,5 +825,28 @@ mod tests {
         let r = verify(&t, dir.path(), |_, _| {}).unwrap();
         assert!(!r.complete());
         assert_eq!(r.damaged_files, vec!["show/d1/t01.flac".to_string()]);
+    }
+
+    #[test]
+    fn damaged_pieces_name_each_file_they_cover_once() {
+        // Many small files, several to a piece, and an empty one between.
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("show");
+        std::fs::create_dir_all(&root).unwrap();
+        for i in 0..300 {
+            std::fs::write(root.join(format!("f{i:03}.txt")), vec![i as u8; 1000]).unwrap();
+        }
+        std::fs::write(root.join("f150a.txt"), b"").unwrap();
+        let bytes = create(&root, &CreateOptions::default(), |_, _| {}).unwrap();
+        let t = parse(&bytes).unwrap();
+        assert!(verify(&t, dir.path(), |_, _| {}).unwrap().complete());
+        // Damage every file: each is named once, in order.
+        for i in 0..300 {
+            std::fs::write(root.join(format!("f{i:03}.txt")), vec![!(i as u8); 1000]).unwrap();
+        }
+        let r = verify(&t, dir.path(), |_, _| {}).unwrap();
+        let names: Vec<String> = t.files.iter().filter(|f| f.length > 0).map(|f| f.path.join("/")).collect();
+        assert_eq!(r.damaged_files.len(), 300);
+        assert!(r.damaged_files.iter().zip(&names).all(|(d, n)| d == &format!("show/{n}")), "{:?}", r.damaged_files);
     }
 }

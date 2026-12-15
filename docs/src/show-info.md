@@ -343,7 +343,11 @@ found. It honors the site's robots.txt, and if the page no longer loads it
 tries the copy in the Internet Archive's
 [Wayback Machine](https://web.archive.org). A site that's up but keeps
 programs out (a bot check, or the etree tracker and database) isn't read,
-and neither is its Wayback copy: open the page and paste instead.
+and neither is its Wayback copy: open the page and paste instead. Setlists
+are on public websites, so a link (or a redirect) to your own computer or
+local network, such as `localhost`, `192.168.…` or `10.…`, is never read:
+a link in a downloaded info file can't make TaperBench ask your router or
+another device on your network anything.
 
 ### My setlist sources {#my-sources}
 

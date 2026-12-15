@@ -10,6 +10,10 @@ between the letters, shntool is "shin tool".
 
 `python3 lexicon.py` prints how the voice will pronounce each entry (its
 phonemes), to check a new one without listening.
+
+Write abbreviations out in the scripts ("mister", "Saint", "versus"):
+make_video.py's `sentences()` ends a caption after every "." followed by
+a space, so "Mr." or "vs." would cut a caption short.
 """
 
 import itertools

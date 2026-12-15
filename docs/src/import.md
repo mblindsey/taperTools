@@ -164,8 +164,11 @@ minutes without a byte, is fetched again, up to three tries in all; a
 large file on a slow connection takes as long as it needs. A file
 archive.org no longer has, or won't give out, isn't asked for again, and
 **Stop** works at once, even while archive.org has asked TaperBench to wait.
-Files already in the folder with the right MD5 are kept, so a
-download that stopped or failed can simply be run again. archive.org's own
+Files already in the folder with the right MD5 are kept (or, for a file
+archive.org lists no MD5 for, the right size: a file only gets its name
+once it has fully arrived), so a download that stopped or failed can
+simply be run again. The progress bar counts only files that arrived or
+were already there: a file that fails is taken out of the total. archive.org's own
 bookkeeping files (`_meta.xml`, `_files.xml`, its torrent) are left
 behind, and a file whose name would land outside the show folder is
 refused.

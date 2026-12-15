@@ -2451,10 +2451,9 @@ fn docs_rip_picture() {
     std::fs::create_dir_all(&xdg).unwrap();
     std::fs::write(xdg.join("user-dirs.dirs"), "XDG_MUSIC_DIR=\"$HOME/Music\"\n").unwrap();
     let mut h = app();
-    // SAFETY: this test is run on its own, by hand (after app(), which
-    // clears the demo drive's variable).
+    taper_core::rip::set_demo_folder(Some(disc));
+    // SAFETY: this test is run on its own, by hand.
     unsafe {
-        std::env::set_var(taper_core::rip::DEMO_ENV, &disc);
         std::env::set_var("HOME", "/home/taper");
         std::env::set_var("XDG_CONFIG_HOME", &xdg);
     }
@@ -3195,7 +3194,7 @@ fn inserts_section_previews_a_show() {
     h.set_size(egui::vec2(1360.0, 2000.0));
     h.state_mut().show.cover = Some(photo.clone());
     click(&mut h, "Tools");
-    h.state_mut().open_section = Some("tools.inserts");
+    h.state_mut().open_section = Some("tools.inserts".into());
     h.run();
     h.state_mut().inserts.from = From::InfoFile(Some(info));
     h.run();
@@ -3232,7 +3231,7 @@ fn docs_inserts_picture() {
     h.set_size(egui::vec2(1280.0, 1480.0));
     h.state_mut().show.cover = Some(photo);
     click(&mut h, "Tools");
-    h.state_mut().open_section = Some("tools.inserts");
+    h.state_mut().open_section = Some("tools.inserts".into());
     h.state_mut().inserts.from = From::InfoFile(Some(info));
     h.run();
     // Park the pointer where it highlights nothing.

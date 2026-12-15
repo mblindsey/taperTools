@@ -1,5 +1,51 @@
 # Changes
 
+## Unreleased
+
+Fixes from a security and code review: setlist lookups never read your
+own computer or local network, plain-text archive.org keys are found
+however they're spelled (and you're told to replace them), archive.org
+downloads keep files that have no MD5, and the demo videos' tools are
+pinned and checked.
+
+### Show info
+- A setlist link (or a redirect) to your own computer or local network
+  (`localhost`, `127.0.0.1`, `192.168.…`, `10.…`, `169.254.…` and the
+  like, by name, address or what a name looks up to) is refused, so a
+  link in a downloaded info file can't make TaperBench ask your router or
+  another device on your network anything.
+- A site's `robots.txt` is read from the page's own port, as RFC 9309
+  says, and only rules for TaperBench by name apply to it (not those for
+  a name that's only part of it, such as `taper`).
+
+### Settings and keys
+- archive.org keys left in plain text in `profiles.toml` by 0.1.10 or
+  earlier are now found under any spelling and anywhere in the file,
+  removed, and reported in the log and status line, with a reminder to
+  make new keys. If they can't be removed, it says so.
+- The settings file's temporary copy is private (mode 600 on macOS and
+  Linux) from the moment it's made.
+
+### Tools
+- Download from archive.org keeps a file already in the folder that
+  archive.org lists no MD5 for when its size matches, instead of fetching
+  it again every time, and the log says whether a file was kept by MD5 or
+  by size.
+- Download from archive.org's progress bar counts only files that
+  arrived: a file that fails is taken out of the total, so the bar no
+  longer reaches 100% for a download that didn't finish.
+- Verify torrent is much faster on a badly damaged download of thousands
+  of files, and no longer names an empty file as damaged.
+
+### Demo videos
+- Every Python package the videos are made with is pinned to one version
+  and checked against its hash, and the voice model's files are checked
+  against their SHA-256 after downloading and before every use.
+- A script with no beats, or a beat that says or shows nothing, is
+  refused with a message saying which; a damaged `video-inputs.txt` line
+  is an error rather than silently remaking a video; every narration clip
+  must be at the voice's sample rate.
+
 ## 0.1.25
 
 Clearer folder names on Render: the help explains `{extra}` and

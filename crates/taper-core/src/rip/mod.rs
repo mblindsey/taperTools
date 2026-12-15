@@ -201,7 +201,7 @@ pub struct DriveInfo {
 /// The CD drives found. On macOS only drives with a disc in them show.
 pub fn drives() -> Vec<DriveInfo> {
     let mut v = system_drives();
-    if std::env::var_os(DEMO_ENV).is_some() {
+    if demo_folder().is_some() {
         v.push(DriveInfo { path: DEMO_PATH.into(), name: DEMO_NAME.into() });
     }
     v
@@ -223,6 +223,23 @@ fn system_drives() -> Vec<DriveInfo> {
 /// documentation's screenshots, and tests, without a CD drive.
 pub const DEMO_ENV: &str = "TAPERBENCH_DEMO_DRIVE";
 const DEMO_PATH: &str = "demo:";
+
+/// The demo drive's folder set by [`set_demo_folder`], which wins over
+/// [`DEMO_ENV`].
+static DEMO_FOLDER: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+
+/// Sets (or, with `None`, clears) the demo drive's folder for this process,
+/// in place of [`DEMO_ENV`]: for tests, which mustn't change the
+/// environment while other threads may be reading it.
+pub fn set_demo_folder(dir: Option<PathBuf>) {
+    *DEMO_FOLDER.lock().unwrap_or_else(|e| e.into_inner()) = dir;
+}
+
+/// The demo drive's folder: [`set_demo_folder`]'s, or else [`DEMO_ENV`]'s.
+fn demo_folder() -> Option<PathBuf> {
+    let set = DEMO_FOLDER.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    set.or_else(|| std::env::var_os(DEMO_ENV).map(PathBuf::from))
+}
 const DEMO_NAME: &str = "TaperBench demo drive";
 
 /// A made-up disc's CD-Text, codes, flags and pregaps: what the demo drive
@@ -386,8 +403,8 @@ pub fn open_demo_folder(dir: &Path) -> Result<Box<dyn Drive>> {
 /// Opens a drive by its [`DriveInfo::path`].
 pub fn open(path: &str) -> Result<Box<dyn Drive>> {
     if path == DEMO_PATH {
-        let dir = std::env::var_os(DEMO_ENV).ok_or_else(|| Error::msg("the demo drive isn't set up"))?;
-        return Ok(Box::new(DemoDrive::open(Path::new(&dir))?));
+        let dir = demo_folder().ok_or_else(|| Error::msg("the demo drive isn't set up"))?;
+        return Ok(Box::new(DemoDrive::open(&dir)?));
     }
     #[cfg(target_os = "linux")]
     return Ok(Box::new(linux::LinuxDrive::open(path)?));
