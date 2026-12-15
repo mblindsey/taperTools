@@ -1,5 +1,23 @@
 # Changes
 
+## Unreleased
+
+Fixes from a second code review: clearer license notices for the MP3
+encoder, and FLAC files never lose a recorder's WAV chunks unnoticed.
+
+### Render and convert
+- Writing a FLAC that keeps a recorder's WAV chunks (iXML, bext and the
+  like) now fails with a message if a chunk can't be stored, instead of
+  writing the file without them.
+
+### Licenses
+- THIRD_PARTY_NOTICES.md and the guide's Licenses page now say which
+  license each layer of the MP3 encoder is used under: the LAME C library
+  LGPL-2.0-or-later, its Rust crates `mp3lame-sys` and `mp3lame-encoder`
+  LGPL-3.0-only.
+- THIRD_PARTY_LICENSES.html lists r-efi under MIT, one of the licenses it
+  offers, rather than LGPL-2.1-or-later, matching the licenses CI allows.
+
 ## 0.1.26
 
 Fixes from a security and code review: setlist lookups never read your

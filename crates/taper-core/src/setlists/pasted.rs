@@ -109,7 +109,10 @@ fn disc_heading(line: &str) -> Option<&str> {
         return None;
     }
     let after = rest[word_end..].trim_start_matches(|c: char| c.is_whitespace() || matches!(c, ':' | '-' | '.' | ')'));
-    // Map back to the original line's text.
+    // Map back to the original line's text: `after` is a tail of `lower`,
+    // which is the trimmed line ASCII-lowercased, so it has the same bytes
+    // in the same places, and a tail of the same length starts on a
+    // character boundary of the original too.
     Some(&line.trim()[line.trim().len() - after.len()..])
 }
 

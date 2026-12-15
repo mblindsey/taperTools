@@ -269,7 +269,10 @@ pub(crate) fn song(raw: &str) -> Option<Song> {
             segue = true;
         }
     }
-    // Leading "1.", "01)", "12 -", "d1t01", "t03".
+    // Leading "1.", "01)", "12 -", "d1t01", "t03". Found in `lower` and cut
+    // from `s` at the same byte: sound because ASCII lowercasing changes no
+    // byte's length or place, and only ASCII bytes are stepped over, so the
+    // cut is always on a character boundary of `s` too.
     let lower = s.to_ascii_lowercase();
     let after_num = {
         let b = lower.as_bytes();

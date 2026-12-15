@@ -7,14 +7,15 @@
 # Rebuild it whenever Cargo.lock or a workspace crate's version changes;
 # CI's "License list is current" job fails until you do. A crate under a license not listed
 # here makes the command fail: check the license is GPL-3.0-compatible
-# before adding it.
+# before adding it. It matches deny.toml's allow list: a crate offering a
+# choice (r-efi is MIT OR Apache-2.0 OR LGPL-2.1-or-later) is listed under
+# the first of its licenses accepted here, so a license left out (LGPL-2.1)
+# isn't taken when a simpler one is offered.
 accepted = [
     "GPL-3.0",
     "GPL-3.0-or-later",
     "GPL-2.0",
     "GPL-2.0-or-later",
-    "LGPL-2.1",
-    "LGPL-2.1-or-later",
     "LGPL-3.0",
     "MIT",
     "Apache-2.0",
