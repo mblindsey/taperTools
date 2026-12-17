@@ -4599,7 +4599,7 @@ dependencies = [
  "clap-sys",
  "crc32fast",
  "dirs",
- "getrandom 0.4.3",
+ "getrandom 0.4.4",
  "image",
  "libburn-sys",
  "libc",
