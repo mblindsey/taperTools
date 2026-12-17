@@ -74,9 +74,21 @@ A project opened from a different folder than the one it was saved in
 the folder to make the show folder in, or **Replace files already there**:
 those belong to the computer it was saved on. Render puts the tracks next
 to the recording until you choose a folder, and replaces nothing. The
-status line says so when the project had them. A project you open from the
+status line says so when the project had them. Its cover and show photos
+come only from the project's own folder (by name, next to the project
+file), never from elsewhere on your computer, because Render copies them
+into the show folder you share: add them again on Show info if they were
+somewhere else. A project you open from the
 folder it was saved in (including the one Render saves with the tracks)
-keeps them all.
+keeps them all, as long as this computer's TaperBench saved it: every
+saved project carries a seal made with a random key kept in TaperBench's
+settings folder, so a project from someone else that names your folder
+still counts as from somewhere else. A project saved by a version before
+0.1.28, or on another computer, gets the seal the next time you save it.
+A file on a network server (`\\server\share\...` on Windows) named in a
+project from somewhere else isn't looked at, only its name next to the
+project: on Windows, looking at a file on a server sends that server your
+sign-in.
 
 ## Rendering from the command line {#command-line}
 

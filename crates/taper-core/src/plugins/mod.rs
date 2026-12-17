@@ -318,7 +318,9 @@ pub fn default_dirs(format: Format) -> Vec<PathBuf> {
 /// Windows is VST2, and installs into a VST2 folder.)
 pub fn standard_dirs(format: Format) -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = Vec::new();
-    let home = dirs::home_dir().unwrap_or_default();
+    // With no home folder, the folders inside it are left out: an empty
+    // path would make them relative to the current folder.
+    let home = dirs::home_dir().filter(|h| h.is_absolute());
     let win_dirs = |sub: &str| -> Vec<PathBuf> {
         let mut v = Vec::new();
         if let Some(l) = std::env::var_os("LOCALAPPDATA") {
@@ -332,13 +334,13 @@ pub fn standard_dirs(format: Format) -> Vec<PathBuf> {
     match format {
         Format::Vst3 => {
             if cfg!(target_os = "macos") {
-                v.push(home.join("Library/Audio/Plug-Ins/VST3"));
+                v.extend(home.as_ref().map(|h| h.join("Library/Audio/Plug-Ins/VST3")));
                 v.push("/Library/Audio/Plug-Ins/VST3".into());
                 v.push("/Network/Library/Audio/Plug-Ins/VST3".into());
             } else if cfg!(windows) {
                 v.extend(win_dirs("VST3"));
             } else {
-                v.push(home.join(".vst3"));
+                v.extend(home.as_ref().map(|h| h.join(".vst3")));
                 v.push("/usr/lib64/vst3".into());
                 v.push("/usr/lib/vst3".into());
                 v.push("/usr/local/lib64/vst3".into());
@@ -347,19 +349,19 @@ pub fn standard_dirs(format: Format) -> Vec<PathBuf> {
         }
         Format::Clap => {
             if cfg!(target_os = "macos") {
-                v.push(home.join("Library/Audio/Plug-Ins/CLAP"));
+                v.extend(home.as_ref().map(|h| h.join("Library/Audio/Plug-Ins/CLAP")));
                 v.push("/Library/Audio/Plug-Ins/CLAP".into());
             } else if cfg!(windows) {
                 v.extend(win_dirs("CLAP"));
             } else {
-                v.push(home.join(".clap"));
+                v.extend(home.as_ref().map(|h| h.join(".clap")));
                 v.push("/usr/lib/clap".into());
                 v.push("/usr/local/lib/clap".into());
             }
         }
         Format::Vst2 => {
             if cfg!(target_os = "macos") {
-                v.push(home.join("Library/Audio/Plug-Ins/VST"));
+                v.extend(home.as_ref().map(|h| h.join("Library/Audio/Plug-Ins/VST")));
                 v.push("/Library/Audio/Plug-Ins/VST".into());
             } else if cfg!(windows) {
                 #[cfg(windows)]
@@ -375,8 +377,8 @@ pub fn standard_dirs(format: Format) -> Vec<PathBuf> {
                     v.push(c.join("Steinberg").join("VST2"));
                 }
             } else {
-                v.push(home.join(".vst"));
-                v.push(home.join(".lxvst"));
+                v.extend(home.as_ref().map(|h| h.join(".vst")));
+                v.extend(home.as_ref().map(|h| h.join(".lxvst")));
                 for lib in ["/usr/lib64", "/usr/lib", "/usr/local/lib64", "/usr/local/lib"] {
                     v.push(Path::new(lib).join("vst"));
                     v.push(Path::new(lib).join("lxvst"));
@@ -384,7 +386,7 @@ pub fn standard_dirs(format: Format) -> Vec<PathBuf> {
             }
         }
         Format::AudioUnit => {
-            v.push(home.join("Library/Audio/Plug-Ins/Components"));
+            v.extend(home.as_ref().map(|h| h.join("Library/Audio/Plug-Ins/Components")));
             v.push("/Library/Audio/Plug-Ins/Components".into());
         }
     }

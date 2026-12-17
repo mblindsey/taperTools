@@ -321,8 +321,8 @@ impl Markers {
                 s,
                 "{},{},{},{},{},{},{:.6},{:.6},{},{},{}",
                 i + 1,
-                csv_field(&t.title),
-                csv_field(t.set.as_deref().unwrap_or("")),
+                spreadsheet_field(&t.title),
+                spreadsheet_field(t.set.as_deref().unwrap_or("")),
                 clock(self.secs(t.start), true),
                 clock(self.secs(t.end), true),
                 clock(self.secs(t.end - t.start), true),
@@ -443,11 +443,30 @@ fn csv_field(s: &str) -> String {
     }
 }
 
+/// A CSV field for a spreadsheet. Titles can come from setlist pages on the
+/// web, and a spreadsheet runs a field starting with `=`, `+`, `-` or `@` as
+/// a formula (`=HYPERLINK(...)`), so such a field starts with `'`, which
+/// spreadsheets show as plain text (OWASP's advice on CSV injection).
+fn spreadsheet_field(s: &str) -> String {
+    if s.starts_with(['=', '+', '-', '@']) {
+        csv_field(&format!("'{s}"))
+    } else {
+        csv_field(s)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     const RATE: u32 = 48000;
+
+    #[test]
+    fn spreadsheet_titles_are_never_formulas() {
+        assert_eq!(spreadsheet_field("=HYPERLINK(\"http://x\")"), "\"'=HYPERLINK(\"\"http://x\"\")\"");
+        assert_eq!(spreadsheet_field("-> Jam"), "'-> Jam");
+        assert_eq!(spreadsheet_field("Dark Star"), "Dark Star");
+    }
 
     fn show() -> Markers {
         let s = RATE as u64;

@@ -433,6 +433,17 @@ fn vst2_scan_params_state_and_process() {
     p.load_state(&state).unwrap();
     assert_eq!(p.param(0), 0.25);
     assert!(p.load_state(b"not ours").is_err());
+    // Settings from a project (someone else's): saved as TaperBench saves
+    // them (a header, the kind, then the program and each value), but a
+    // block of data for a plugin that doesn't keep one is refused, and
+    // values out of range or not numbers are kept to 0..1 or left out.
+    let header = &state[..state.len() - 9];
+    let with = |kind: u8, value: f32| [header, &[kind], &0i32.to_le_bytes(), &value.to_le_bytes()].concat();
+    assert!(p.load_state(&with(1, 0.0)).is_err(), "not a plugin that keeps a block");
+    p.load_state(&with(2, f32::NAN)).unwrap();
+    assert_eq!(p.param(0), 0.25);
+    p.load_state(&with(2, 5.0)).unwrap();
+    assert_eq!(p.param(0), 1.0);
     drop(p);
 
     let dir = tempfile::tempdir().unwrap();
@@ -463,6 +474,26 @@ fn vst2_scan_params_state_and_process() {
     for (x, y) in a.iter().zip(&b) {
         assert!((x * 0.5 - y).abs() < 1e-6, "{x} {y}");
     }
+    // A project from someone else naming parameters and a program the
+    // plugin doesn't have: left out, not passed to a plugin that would use
+    // them unchecked (the test plugin aborts on them, as such plugins can
+    // crash). Parameter 0 still applies.
+    let mut slot = PluginSlot::new(info.clone());
+    let mut odd = b"TTv2\x02".to_vec();
+    odd.extend_from_slice(&7i32.to_le_bytes());
+    for v in [0.25f32, 0.9, 0.9] {
+        odd.extend_from_slice(&v.to_le_bytes());
+    }
+    slot.state = Some(odd);
+    slot.params = vec![(5, 0.3), (u32::MAX, 0.3)];
+    let c = run(vec![slot]);
+    for (x, y) in a.iter().zip(&c) {
+        assert!((x * 0.5 - y).abs() < 1e-6, "{x} {y}");
+    }
+    let p = plugins::load(&info).unwrap();
+    assert_eq!(p.param(9), 0.0);
+    assert_eq!(p.param_text(9, 0.0), "0.000");
+    drop(p);
     // A mono file through the stereo plugin comes back mono.
     let m = dir.path().join("mono.wav");
     write_float(&m, 1, 5_000, |i, _| (i % 50) as f32 / 50.0);

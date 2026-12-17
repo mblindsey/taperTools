@@ -2,6 +2,35 @@
 
 ## Unreleased
 
+### Security
+- VST2 plugins: parameter numbers and the program number from a project
+  are only passed to the plugin when it has them. Many VST2 plugins use
+  them unchecked, so a project from someone else could crash the app.
+- A project opened from another folder takes its cover and show photos
+  only from its own folder, so it can't name a picture elsewhere on your
+  computer and have Render copy it into the show you share.
+- A project keeps Render's output folder, its "make the show folder in"
+  folder and Replace files only when this computer's TaperBench saved it
+  in the folder it is opened from. Before, a project from someone else
+  could name your folder (or just `.`) as the one it was saved in and
+  keep them. Saved projects now carry a seal made with a key kept in the
+  settings folder; older projects get one the next time they are saved.
+- A project from someone else that names a file on a network server
+  (`\\server\share`) no longer makes TaperBench look at it, which on
+  Windows sends that server your sign-in.
+- VST2 plugins: settings from a project are kept to 0..1 (values that
+  aren't numbers are left out), and a block of saved settings is only
+  handed to a plugin that keeps its settings that way.
+- A track title with a line break in it can no longer add lines to the
+  cue sheet Render writes for the tracks.
+- The Download button for a new version only opens TaperBench's own
+  release pages.
+- Plugin folders inside your home folder are left out when there is no
+  home folder, instead of being looked for in the current folder.
+- Spreadsheet (.csv) marker exports put a `'` before a title starting
+  with `=`, `+`, `-` or `@`, so a song title from a web page can't run as
+  a spreadsheet formula.
+
 ### Plugins
 - A VST3 plugin whose latency depends on one of its settings (a
   limiter's lookahead, say) is now lined up correctly: TaperBench hands

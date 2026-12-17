@@ -18,6 +18,20 @@ use crate::online::{agent, net_err};
 pub const RELEASES_API: &str = "https://api.github.com/repos/mblindsey/taperbench/releases?per_page=30";
 
 /// The running version, as `Cargo.toml` gives it.
+/// Where TaperBench's releases are shown.
+pub const RELEASES_PAGE: &str = "https://github.com/mblindsey/taperbench/releases";
+
+/// The page to open for `release`: its own when it is one of TaperBench's
+/// release pages, otherwise the list of releases. The address comes from
+/// the internet, so the Download button never opens anywhere else.
+pub fn download_page(release: &Release) -> &str {
+    if release.url.starts_with(&format!("{RELEASES_PAGE}/")) {
+        &release.url
+    } else {
+        RELEASES_PAGE
+    }
+}
+
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 
 /// A release newer than the running version.
@@ -99,6 +113,10 @@ mod tests {
     fn picks_the_newest_published_release_above_this_one() {
         let r = newest(LIST, "0.1.21").unwrap().unwrap();
         assert_eq!(r, Release { version: "0.1.22".into(), url: "https://example.com/v0.1.22".into() });
+        // Only TaperBench's own release pages are opened.
+        assert_eq!(download_page(&r), RELEASES_PAGE);
+        let ours = Release { version: "0.1.22".into(), url: format!("{RELEASES_PAGE}/tag/v0.1.22") };
+        assert_eq!(download_page(&ours), ours.url);
         assert_eq!(newest(LIST, "0.1.8").unwrap().unwrap().version, "0.1.22");
         // 0.1.10 is newer than 0.1.9: numbers, not text.
         assert_eq!(newest(LIST, "0.1.10").unwrap().unwrap().version, "0.1.22");

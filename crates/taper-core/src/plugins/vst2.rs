@@ -509,9 +509,21 @@ impl Vst2Plugin {
         unsafe { &*self.effect }
     }
 
+    /// `id` as a parameter index the plugin has. VST2 parameters are
+    /// indexes, and many plugins use one without checking it, so an index
+    /// from a project file (someone else's) must be in range first.
+    fn index(&self, id: u32) -> Option<i32> {
+        i32::try_from(id).ok().filter(|&i| i < self.e().param_count)
+    }
+
+    /// Values are normalized (0..1); one from a project (NaN, -5) is kept
+    /// in range, and a value that isn't a number isn't passed on.
     fn set_now(&self, id: u32, v: f64) {
-        if let (Some(set), Ok(i)) = (self.e().set_param, i32::try_from(id)) {
-            unsafe { set(self.effect, i, v as f32) };
+        if !v.is_finite() {
+            return;
+        }
+        if let (Some(set), Some(i)) = (self.e().set_param, self.index(id)) {
+            unsafe { set(self.effect, i, v.clamp(0.0, 1.0) as f32) };
         }
     }
 
@@ -574,8 +586,8 @@ impl Plugin for Vst2Plugin {
         if let Some(&(_, v)) = self.pending.iter().rev().find(|(i, _)| *i == id) {
             return v;
         }
-        match (self.e().get_param, i32::try_from(id)) {
-            (Some(g), Ok(i)) => unsafe { g(self.effect, i) as f64 },
+        match (self.e().get_param, self.index(id)) {
+            (Some(g), Some(i)) => unsafe { g(self.effect, i) as f64 },
             _ => 0.0,
         }
     }
@@ -595,7 +607,7 @@ impl Plugin for Vst2Plugin {
         if (self.param(id) - v).abs() > 1e-6 || !self.pending.is_empty() {
             return format!("{v:.3}");
         }
-        let Ok(i) = i32::try_from(id) else { return format!("{v:.3}") };
+        let Some(i) = self.index(id) else { return format!("{v:.3}") };
         let shown = unsafe { text(self.effect, op::PARAM_VALUE_TEXT, i) };
         if shown.is_empty() {
             return format!("{v:.3}");
@@ -752,6 +764,9 @@ impl Plugin for Vst2Plugin {
         let rest = state.strip_prefix(STATE_MAGIC.as_slice()).ok_or_else(fail)?;
         let (&kind, data) = rest.split_first().ok_or_else(fail)?;
         match kind {
+            // Only a plugin that keeps its settings as a block of data can
+            // take one back; others may not check what they're handed.
+            STATE_BLOB if self.e().features & abi::feature::SETTINGS_BLOB == 0 => return Err(fail()),
             STATE_BLOB => unsafe {
                 let mut copy = data.to_vec();
                 dispatch(self.effect, op::SET_SETTINGS, 0, copy.len() as isize, copy.as_mut_ptr() as *mut c_void, 0.0);
@@ -759,7 +774,11 @@ impl Plugin for Vst2Plugin {
             STATE_PARAMS => {
                 let program = data.get(..4).ok_or_else(fail)?;
                 let program = i32::from_le_bytes(program.try_into().map_err(|_| fail())?);
-                unsafe { dispatch(self.effect, op::SET_PROGRAM, 0, program as isize, std::ptr::null_mut(), 0.0) };
+                // Like parameters, a program number from a project is only
+                // passed on when the plugin has that program.
+                if (0..self.e().program_count).contains(&program) {
+                    unsafe { dispatch(self.effect, op::SET_PROGRAM, 0, program as isize, std::ptr::null_mut(), 0.0) };
+                }
                 for (i, v) in data[4..].chunks_exact(4).enumerate() {
                     let v = f32::from_le_bytes([v[0], v[1], v[2], v[3]]);
                     self.set_now(i as u32, v as f64);
