@@ -312,3 +312,40 @@ fn lpc_blocks_decode_as_shorten_and_ffmpeg_do() {
     let got = taper_core::util::hex(&taper_core::ops::pcm_md5(&path).unwrap());
     assert_eq!(got, "e7cbf518acc8dec739a3e7cd8d348506");
 }
+
+/// SPEC.md's Shorten parity: TaperBench's Shorten output is byte for byte
+/// what `shorten` 3.6.1 made for the same audio at its default settings
+/// (`X.shn`, seek table appended). Each reference file is decoded, and its
+/// audio encoded again.
+#[test]
+fn encoder_matches_shorten_byte_for_byte() {
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["tone", "noise", "mono"] {
+        let reference = data(&format!("{name}.shn"));
+        let src = dir.path().join(format!("{name}.shn"));
+        std::fs::write(&src, &reference).unwrap();
+        let mut r = audio::open(&src).unwrap();
+        let fmt = r.format();
+        let mut pcm = Vec::new();
+        let mut buf = vec![0u8; 1 << 16];
+        loop {
+            let n = r.read(&mut buf).unwrap();
+            if n == 0 {
+                break;
+            }
+            pcm.extend_from_slice(&buf[..n]);
+        }
+        let out = dir.path().join(format!("{name}-ours.shn"));
+        let mut w = audio::create(&out, OutputFormat::Shn, fmt, None, &Default::default()).unwrap();
+        w.write(&pcm).unwrap();
+        w.finish().unwrap();
+        let ours = std::fs::read(&out).unwrap();
+        let first = reference.iter().zip(&ours).position(|(a, b)| a != b);
+        assert!(
+            first.is_none() && ours.len() == reference.len(),
+            "{name}.shn: {} bytes, ours {}; first difference at {first:?}",
+            reference.len(),
+            ours.len()
+        );
+    }
+}

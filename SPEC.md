@@ -74,7 +74,8 @@ This must work well before anything else:
   `metaflac`; WavPack matches `wavpack`/`wvunpack`; `ffmpeg` decodes the
   APE, TTA, ALAC and Shorten files TaperBench writes to the same audio.
 - **Shorten parity**: Shorten output, seek tables included, matches the
-  original `shorten` byte for byte (CI does not check this yet).
+  original `shorten` byte for byte (`tests/shorten.rs` re-encodes the
+  `shorten` 3.6.1 reference files in `tests/data/shorten` and compares).
 - **Lossless means lossless**: converting, splitting, joining and rendering
   with no processing copy the samples bit for bit, at any bit depth.
 - **Same bytes everywhere**: every encoder and process gives the same
