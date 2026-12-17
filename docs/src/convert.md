@@ -200,9 +200,16 @@ some shares mounted through FUSE on Linux (sshfs, for example). On a local
 card the file is then moved over a placeholder TaperBench creates first; on
 a network share, where another computer could swap that placeholder, the
 file is copied into it instead, which takes longer (the file crosses the
-network twice). If the output folder itself is moved or replaced while a
-file is being written (for a link to another folder, say), the file isn't
-saved and you get an error saying so.
+network twice). The catch with that copy: if the computer crashes or loses
+power during it, a partly copied file can be left under the final name, so
+check the folder (or verify its checksums) after a crash. If the copy fails
+any other way, the placeholder is removed. If the output folder itself is
+moved or replaced while a file is being written (for a link to another
+folder, say), the file isn't saved and you get an error saying so. The
+temporary file keeps a random name, so nothing can be set up in advance to
+catch its writes, and on Linux the file is written through the handle
+TaperBench opened it with, wherever its folder goes. Output folders you may
+write in but not open (drop folders) work too.
 
 ## Output folder {#output-folder}
 

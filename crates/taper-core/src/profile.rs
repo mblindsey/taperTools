@@ -280,13 +280,7 @@ impl Store {
         // is created readable by this user only (mode 600), so it is
         // private from the moment it exists. On Windows, files in the
         // per-user config folder are private to the user already.
-        crate::util::write_private_replacing(&path, |tmp| {
-            use std::io::Write;
-            let mut f = std::fs::OpenOptions::new().write(true).truncate(true).open(tmp).at(tmp)?;
-            f.write_all(text.as_bytes()).at(tmp)?;
-            f.sync_all().at(tmp)?;
-            Ok(())
-        })
+        crate::util::write_file_private_replacing(&path, text.as_bytes())
     }
 
     /// The profile called `name` (case-insensitive).

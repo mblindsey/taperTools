@@ -56,10 +56,16 @@
   server checks it); on shares with neither (SMB shares on a Mac), the
   file is copied into a placeholder created for it instead of moved over
   it, which is slower but never replaces anything.
-- Temporary files are created, checked, moved into place and flushed
-  through one open handle on the output folder (on macOS and Linux), and
-  a file is not saved if its folder was moved or swapped for a link while
-  it was being written.
+  If the computer crashes during that copy, a partly copied file can be
+  left under the final name; any other failure removes the placeholder.
+- Temporary files have random names, and are created, checked, moved
+  into place and flushed through one open handle on the output folder and
+  one on the file itself (on macOS and Linux; on Linux encoders write
+  through that file handle too). A file is not saved if its folder was
+  moved or swapped for a link while it was being written. Write-only drop
+  folders still work, and on Windows, volumes whose full path can't be
+  looked up (some RAM disks, VirtualBox shared folders) are written to as
+  before.
 
 ### Fixes found by the new damaged-file tests
 - A damaged JPEG or PNG claiming billions of pixels is refused when it

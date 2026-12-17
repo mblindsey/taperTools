@@ -2,6 +2,8 @@
 
 use std::cmp::Ordering;
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
 
 use crate::error::{Error, IoContext, Result};
 
@@ -155,15 +157,16 @@ pub fn read_text_capped(path: &Path, max: u64) -> Result<String> {
 
 /// Reserve a new, empty temporary file next to `dest`.
 ///
-/// The name is hidden (`.NAME.PID-N.taper-tmp`), unique to this process and
-/// call, and the file is created exclusively: an existing file or link of
-/// that name (a leftover, or one planted to point elsewhere) is never
-/// opened or followed, so writing the temporary file can't truncate some
-/// other file, and two writers never share one.
+/// The name is hidden and random (`.NAME.<16 hex digits>.taper-tmp`), so
+/// nobody can tell it in advance, and the file is created exclusively: an
+/// existing file or link of that name (a leftover, or one planted to point
+/// elsewhere) is never opened or followed, so writing the temporary file
+/// can't truncate some other file, and two writers never share one.
 ///
-/// The folder is opened once, here, and kept open (see [`TempFile`]).
+/// The folder is opened once, here, and kept open, and so is the new file
+/// (see [`TempFile`]).
 pub fn reserve_temp(dest: &Path) -> Result<TempFile> {
-    reserve_temp_as(dest, false)
+    reserve_temp_as(dest, false, None)
 }
 
 /// [`reserve_temp`] for a file that will hold secrets (API keys): on macOS
@@ -171,28 +174,73 @@ pub fn reserve_temp(dest: &Path) -> Result<TempFile> {
 /// never readable by others, even empty. (On Windows, files in the per-user
 /// folders it's used in are private to the user already.)
 pub fn reserve_temp_private(dest: &Path) -> Result<TempFile> {
-    reserve_temp_as(dest, true)
+    reserve_temp_as(dest, true, None)
 }
 
-fn reserve_temp_as(dest: &Path, private: bool) -> Result<TempFile> {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static NEXT: AtomicU64 = AtomicU64::new(0);
+/// `dir`, when given, is the already open folder `dest` is in.
+fn reserve_temp_as(dest: &Path, private: bool, dir: Option<Arc<FolderHandle>>) -> Result<TempFile> {
     let name = dest.file_name().ok_or_else(|| Error::msg(format!("bad output path {}", dest.display())))?;
-    let folder = folder_of(dest);
-    let dir = FolderHandle::open(folder).at(folder)?;
+    let dir = match dir {
+        Some(d) => d,
+        None => {
+            let folder = folder_of(dest);
+            Arc::new(FolderHandle::open(folder).at(folder)?)
+        }
+    };
     for _ in 0..100 {
-        let n = NEXT.fetch_add(1, Ordering::Relaxed);
         let mut tmp_name = std::ffi::OsString::from(".");
         tmp_name.push(name);
-        tmp_name.push(format!(".{}-{n}.taper-tmp", std::process::id()));
+        tmp_name.push(format!(".{:016x}.taper-tmp", random_u64()));
         let tmp = dest.with_file_name(&tmp_name);
-        match dir.create_new(&tmp_name, private) {
-            Ok(_) => return Ok(TempFile { path: tmp, name: tmp_name, dir, published: false }),
+        match dir.create_new(&tmp_name, if private { 0o600 } else { 0o666 }) {
+            Ok(file) => {
+                let writer = reopen_path(&file).unwrap_or_else(|| tmp.clone());
+                return Ok(TempFile {
+                    path: tmp,
+                    writer,
+                    name: tmp_name,
+                    dir,
+                    file: Some(file),
+                    path_used: AtomicBool::new(false),
+                    published: false,
+                });
+            }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(Error::Io { path: tmp, source: e }),
         }
     }
     Err(Error::msg(format!("couldn't make a temporary file next to {}", dest.display())))
+}
+
+/// 64 bits nobody can guess: std's hasher keys come from the system's
+/// random source (once per thread, then stepped), and SipHash hides them.
+fn random_u64() -> u64 {
+    use std::hash::{BuildHasher, Hasher};
+    use std::sync::atomic::AtomicU64;
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+    h.write_u64(NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    h.finish()
+}
+
+/// On Linux, `/proc/self/fd/N` for the open `file`: opening that path opens
+/// the file itself, whatever happened to the folder it's in meanwhile. Only
+/// when it is checked to lead there (`/proc` can be missing). Elsewhere,
+/// `None`.
+fn reopen_path(file: &std::fs::File) -> Option<PathBuf> {
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        use std::os::fd::AsRawFd;
+        use std::os::unix::fs::MetadataExt;
+        let p = PathBuf::from(format!("/proc/self/fd/{}", file.as_raw_fd()));
+        let (a, b) = (file.metadata().ok()?, std::fs::metadata(&p).ok()?);
+        ((a.dev(), a.ino()) == (b.dev(), b.ino())).then_some(p)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    {
+        let _ = file;
+        None
+    }
 }
 
 /// The folder `path` is in, as a path that can be opened ("." for a bare
@@ -235,56 +283,123 @@ pub fn create_exclusive(dir: &Path, prefix: &str, suffix: &str) -> Result<(PathB
 }
 
 /// A temporary file made by [`reserve_temp`] beside the file it will
-/// become, and the folder it was made in, held open until it's published.
+/// become, held open, with the folder it was made in, until it's published.
 ///
-/// Writers open the file by its [`path`](TempFile::path). Everything else
-/// goes through the folder handle, so a folder on the way that's swapped
-/// meanwhile (for a link to somewhere else, say, by another user or by
-/// the server of a network share) can't redirect it:
+/// Write it through [`file`](TempFile::file) where you can. Writers that
+/// need a path (the audio encoders open, reopen and read back their output
+/// by path) get [`path`](TempFile::path):
 ///
-/// - macOS and Linux: the file is created in the open folder
-///   (`openat` with `O_EXCL | O_NOFOLLOW`); [`publish`] first checks that
-///   the file the path leads to is still that file, so writes that went
-///   elsewhere are never published, then flushes it, moves it
-///   (`renameat`, `renameat2`, `renameatx_np`, `linkat`) and flushes the
-///   folder, all relative to the same handle. Writers still open the file
-///   by path, so a swap while they write can make them write a new file in
-///   the other folder; it is caught by that check, not prevented.
+/// - Linux: `/proc/self/fd/N`, which opens the very file held open here, so
+///   a folder on the way that's swapped while they write (for a link to a
+///   folder holding a link at the temporary name, say, by another user or
+///   by the server of a network share) can't redirect them.
+/// - macOS and Windows (and Linux without `/proc`): the file's own path. A
+///   swap can then redirect a writer; the random name means no link can be
+///   waiting for it, and [`publish`] refuses a file whose path no longer
+///   leads to it, or that was handed out by path and is still empty (its
+///   writes went elsewhere: every encoder writes at least a header).
+///
+/// Everything else goes through the folder handle and the open file:
+///
+/// - macOS and Linux: the file is created in the open folder (`openat`
+///   with `O_EXCL | O_NOFOLLOW`); [`publish`] checks (`fstat`, `fstatat`)
+///   that the name in that folder is still the open file, flushes the open
+///   file, moves it (`renameat`, `renameat2`, `renameatx_np`, `linkat`) and
+///   flushes the folder, all relative to the same handle. A folder this
+///   user may write in but not read (a drop folder, mode 300) is opened
+///   for lookups only (`O_PATH` on Linux, `O_SEARCH` on macOS), and its
+///   flush is skipped; if even that fails, names are looked up by path as
+///   before.
 /// - Windows has no `openat` in the standard library, and its native
 ///   equivalent (`NtCreateFile` relative to a folder handle) is not used:
-///   the folder's final path (links resolved) is recorded when the file
-///   is made, and [`publish`] refuses if the file's final path is no
-///   longer in that folder.
+///   the folder's final path (links resolved) is recorded when the file is
+///   made, and [`publish`] refuses if the file's final path is no longer in
+///   that folder. Where the final path can't be had (some RAM disks,
+///   VirtualBox shared folders, some network redirectors), that check is
+///   skipped.
 ///
 /// Dropped without being published (an error, or a panic), the file is
 /// removed.
 pub struct TempFile {
+    /// Its own path, beside the file it will become.
     path: PathBuf,
+    /// What [`TempFile::path`] gives writers.
+    writer: PathBuf,
     name: std::ffi::OsString,
-    dir: FolderHandle,
+    dir: Arc<FolderHandle>,
+    /// Open for reading and writing until it is published or dropped.
+    file: Option<std::fs::File>,
+    /// [`TempFile::path`] was handed out.
+    path_used: AtomicBool,
     published: bool,
 }
 
 impl TempFile {
-    /// Where writers write the file.
+    /// The path writers that can't use [`file`](TempFile::file) write the
+    /// file at (see above: on Linux, `/proc/self/fd/N`). Name the file in
+    /// messages by [`location`](TempFile::location), or pass errors through
+    /// [`relabel`](TempFile::relabel).
     pub fn path(&self) -> &Path {
+        self.path_used.store(true, std::sync::atomic::Ordering::Relaxed);
+        &self.writer
+    }
+
+    /// The file, open for reading and writing. [`publish`] flushes it.
+    pub fn file(&self) -> &std::fs::File {
+        self.file.as_ref().expect("a temporary file is open until it's published")
+    }
+
+    /// Its own path, beside the file it will become.
+    pub fn location(&self) -> &Path {
         &self.path
+    }
+
+    /// `e`, naming this file by its [`location`](TempFile::location) where
+    /// it named the [`path`](TempFile::path) writers were given.
+    pub fn relabel(&self, e: Error) -> Error {
+        match e {
+            Error::Io { path, source } if path == self.writer => Error::Io { path: self.path.clone(), source },
+            Error::Format { path, msg } if path == self.writer => Error::Format { path: self.path.clone(), msg },
+            Error::Unsupported(path) if path == self.writer => Error::Unsupported(self.path.clone()),
+            e => e,
+        }
+    }
+
+    /// [`reserve_temp`] for `dest`, sharing this file's folder handle when
+    /// `dest` is in the same folder, so many files kept waiting at once
+    /// (`taper fix`) don't each hold the folder open.
+    pub fn sibling(&self, dest: &Path) -> Result<TempFile> {
+        let same = folder_of(dest) == folder_of(&self.path);
+        reserve_temp_as(dest, false, same.then(|| Arc::clone(&self.dir)))
     }
 }
 
 impl Drop for TempFile {
     fn drop(&mut self) {
         if !self.published {
+            drop(self.file.take());
             self.dir.remove(&self.name, &self.path);
         }
     }
 }
 
-/// An open folder, on macOS and Linux; on Windows, its final path.
+/// A folder opened once for making, checking and moving files in it.
 #[cfg(unix)]
-struct FolderHandle(std::fs::File);
+struct FolderHandle {
+    /// The open folder, or `None` if it couldn't be opened even for lookups
+    /// (then names are looked up by path, as before).
+    fd: Option<std::fs::File>,
+    /// The folder, as given.
+    folder: PathBuf,
+}
+
+/// On Windows, the folder and its final path (links resolved), when it
+/// can be had.
 #[cfg(not(unix))]
-struct FolderHandle(PathBuf);
+struct FolderHandle {
+    folder: PathBuf,
+    real: Option<PathBuf>,
+}
 
 #[cfg(unix)]
 fn c_name(name: &std::ffi::OsStr) -> std::io::Result<std::ffi::CString> {
@@ -308,12 +423,35 @@ impl FolderHandle {
         use std::os::unix::fs::OpenOptionsExt;
         // The folder the user chose may itself be reached through links;
         // it's from here on that nothing is looked up by path again.
-        std::fs::OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY).open(folder).map(FolderHandle)
+        let open = |flags: libc::c_int| {
+            std::fs::OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY | flags).open(folder)
+        };
+        let fd = match open(0) {
+            Ok(f) => Some(f),
+            // A folder this user may write in but not read (mode 300 or
+            // 733, a drop folder): open it for lookups only.
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+                #[cfg(any(target_os = "linux", target_os = "android"))]
+                let search = Some(libc::O_PATH);
+                #[cfg(target_os = "macos")]
+                let search = Some(libc::O_SEARCH);
+                #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "macos")))]
+                let search: Option<libc::c_int> = None;
+                search.and_then(|s| open(s).ok())
+            }
+            Err(e) => return Err(e),
+        };
+        Ok(FolderHandle { fd, folder: folder.to_path_buf() })
     }
 
-    fn fd(&self) -> libc::c_int {
+    /// `name` in this folder, for an `*at` call: the folder handle and the
+    /// name, or, without a handle, the current folder and the full path.
+    fn at(&self, name: &std::ffi::OsStr) -> std::io::Result<(libc::c_int, std::ffi::CString)> {
         use std::os::fd::AsRawFd;
-        self.0.as_raw_fd()
+        match &self.fd {
+            Some(f) => Ok((f.as_raw_fd(), c_name(name)?)),
+            None => Ok((libc::AT_FDCWD, c_name(self.folder.join(name).as_os_str())?)),
+        }
     }
 
     /// Open `name` in this folder, never following a link there.
@@ -324,87 +462,96 @@ impl FolderHandle {
         mode: libc::c_uint,
     ) -> std::io::Result<std::fs::File> {
         use std::os::fd::FromRawFd;
-        let c = c_name(name)?;
+        let (d, c) = self.at(name)?;
         let flags = flags | libc::O_NOFOLLOW | libc::O_CLOEXEC;
         // SAFETY: `c` is NUL-terminated; a new fd is owned by the File only.
-        let fd = cvt(unsafe { libc::openat(self.fd(), c.as_ptr(), flags, mode) })?;
+        let fd = cvt(unsafe { libc::openat(d, c.as_ptr(), flags, mode) })?;
         Ok(unsafe { std::fs::File::from_raw_fd(fd) })
     }
 
-    fn create_new(&self, name: &std::ffi::OsStr, private: bool) -> std::io::Result<std::fs::File> {
-        self.open_at(name, libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL, if private { 0o600 } else { 0o666 })
+    /// Create `name` exclusively, open for reading and writing.
+    fn create_new(&self, name: &std::ffi::OsStr, mode: u32) -> std::io::Result<std::fs::File> {
+        self.open_at(name, libc::O_RDWR | libc::O_CREAT | libc::O_EXCL, mode as libc::c_uint)
     }
 
     fn remove(&self, name: &std::ffi::OsStr, _path: &Path) {
-        if let Ok(c) = c_name(name) {
+        if let Ok((d, c)) = self.at(name) {
             // SAFETY: `c` is NUL-terminated.
-            unsafe { libc::unlinkat(self.fd(), c.as_ptr(), 0) };
+            unsafe { libc::unlinkat(d, c.as_ptr(), 0) };
         }
     }
 
     fn rename(&self, from: &std::ffi::OsStr, to: &std::ffi::OsStr) -> std::io::Result<()> {
-        let (f, t) = (c_name(from)?, c_name(to)?);
+        let ((df, f), (dt, t)) = (self.at(from)?, self.at(to)?);
         // SAFETY: both names are NUL-terminated.
-        cvt(unsafe { libc::renameat(self.fd(), f.as_ptr(), self.fd(), t.as_ptr()) }).map(drop)
+        cvt(unsafe { libc::renameat(df, f.as_ptr(), dt, t.as_ptr()) }).map(drop)
     }
 
-    /// The file `path` leads to now is our `name` in this folder, and it
-    /// holds what was written (flushed here).
-    fn check_and_sync(&self, name: &std::ffi::OsStr, path: &Path) -> std::io::Result<bool> {
+    fn link(&self, from: &std::ffi::OsStr, to: &std::ffi::OsStr) -> std::io::Result<()> {
+        let ((df, f), (dt, t)) = (self.at(from)?, self.at(to)?);
+        // SAFETY: both names are NUL-terminated.
+        cvt(unsafe { libc::linkat(df, f.as_ptr(), dt, t.as_ptr(), 0) }).map(drop)
+    }
+
+    /// The device and inode `name` in this folder has (a link's own, not
+    /// what it leads to).
+    fn id_at(&self, name: &std::ffi::OsStr) -> std::io::Result<(u64, u64)> {
+        let (d, c) = self.at(name)?;
+        // SAFETY: fstatat fills the zeroed struct, or fails.
+        let mut st: libc::stat = unsafe { std::mem::zeroed() };
+        cvt(unsafe { libc::fstatat(d, c.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) })?;
+        Ok((st.st_dev as u64, st.st_ino as u64))
+    }
+
+    /// Whether `name` in this folder is still the open `file` (not a link
+    /// or another file put there), and `path` still leads to it (the
+    /// folder wasn't moved or swapped for a link).
+    fn holds(&self, name: &std::ffi::OsStr, path: &Path, file: &std::fs::File) -> std::io::Result<bool> {
         use std::os::unix::fs::MetadataExt;
-        // Non-blocking, so a FIFO swapped in can't stall the open.
-        let ours = self.open_at(name, libc::O_RDONLY | libc::O_NONBLOCK, 0)?;
-        let (a, b) = (ours.metadata()?, std::fs::symlink_metadata(path)?);
-        if !a.is_file() || (a.dev(), a.ino()) != (b.dev(), b.ino()) {
-            return Ok(false);
-        }
-        ours.sync_all()?;
-        Ok(true)
+        let ours = file.metadata()?;
+        let id = (ours.dev(), ours.ino());
+        let there = std::fs::symlink_metadata(path).ok().map(|m| (m.dev(), m.ino()));
+        Ok(ours.is_file() && self.id_at(name).ok() == Some(id) && there == Some(id))
     }
 
-    /// Make the moves in this folder durable. Best effort.
+    /// Make the moves in this folder durable. Best effort: a folder opened
+    /// for lookups only can't be flushed.
     fn sync(&self) {
-        let _ = self.0.sync_all();
+        match &self.fd {
+            Some(f) => {
+                let _ = f.sync_all();
+            }
+            None => {
+                let _ = std::fs::File::open(&self.folder).and_then(|f| f.sync_all());
+            }
+        }
     }
 
     /// How this folder's file system can move a file in without replacing
     /// one, as far as its type tells.
     fn no_replace(&self) -> NoReplace {
-        // SAFETY: fstatfs fills the zeroed struct, or fails.
+        use std::os::fd::AsRawFd;
+        // SAFETY: (f)statfs fills the zeroed struct, or fails.
         let mut st: libc::statfs = unsafe { std::mem::zeroed() };
-        if unsafe { libc::fstatfs(self.fd(), &mut st) } != 0 {
+        let r = match &self.fd {
+            Some(f) => unsafe { libc::fstatfs(f.as_raw_fd(), &mut st) },
+            None => match c_name(self.folder.as_os_str()) {
+                Ok(c) => unsafe { libc::statfs(c.as_ptr(), &mut st) },
+                Err(_) => -1,
+            },
+        };
+        if r != 0 {
             // Unknown: assume the worst.
             return NoReplace { atomic_move: true, hard_link: true, shared: true };
         }
         #[cfg(any(target_os = "linux", target_os = "android"))]
         {
-            // linux/magic.h. Truncated: f_type is signed on some targets.
-            const CIFS: u32 = 0xFF53_4D42;
-            const SMB2: u32 = 0xFE53_4D42;
-            const SHARED: [u32; 9] = [
-                0x6969,      // NFS
-                0x517B,      // SMB (old smbfs)
-                CIFS,        // SMB 1 (cifs)
-                SMB2,        // SMB 2 and 3 (cifs)
-                0x0102_1997, // 9p
-                0x5346_414F, // AFS
-                0x00C3_6400, // Ceph
-                0x7375_7245, // Coda
-                0x6573_5546, // FUSE: sshfs, rclone, gvfs… (or a local disk)
-            ];
-            let t = st.f_type as u32;
-            // The Linux SMB client checks RENAME_NOREPLACE against what it
-            // has cached and then asks the server for a rename that replaces
-            // (ReplaceIfExists = 1, fs/smb/client/smb2inode.c), so it isn't
-            // atomic against other computers: link instead, which it asks for
-            // with ReplaceIfExists = 0.
-            NoReplace { atomic_move: t != CIFS && t != SMB2, hard_link: true, shared: SHARED.contains(&t) }
+            // Truncated: f_type is signed on some targets.
+            NoReplace::for_linux(st.f_type as u32)
         }
         #[cfg(target_os = "macos")]
         {
-            // smbfs, nfs, afpfs, webdav… are not MNT_LOCAL. renamex_np's
-            // RENAME_EXCL is refused (ENOTSUP) by any that can't do it.
-            NoReplace { atomic_move: true, hard_link: true, shared: (st.f_flags & libc::MNT_LOCAL as u32) == 0 }
+            NoReplace::for_macos((st.f_flags & libc::MNT_LOCAL as u32) != 0)
         }
         #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "macos")))]
         {
@@ -412,73 +559,88 @@ impl FolderHandle {
         }
     }
 
-    /// Move `from` to `to`, in this folder, unless `to` exists (then
-    /// `AlreadyExists`), never replacing a file: see [`publish`].
-    fn move_new(&self, from: &std::ffi::OsStr, to: &std::ffi::OsStr, how: NoReplace) -> std::io::Result<()> {
+    /// Move `from` (the open `file`) to `to`, in this folder, unless `to`
+    /// exists (then `AlreadyExists`), never replacing a file: see
+    /// [`publish`].
+    fn move_new(
+        &self,
+        from: &std::ffi::OsStr,
+        to: &std::ffi::OsStr,
+        file: &std::fs::File,
+        how: NoReplace,
+    ) -> std::io::Result<()> {
         use std::io::ErrorKind;
-        let (f, t) = (c_name(from)?, c_name(to)?);
+        use std::os::unix::fs::MetadataExt;
         if how.atomic_move {
-            match self.rename_noreplace(&f, &t) {
+            match self.rename_noreplace(from, to) {
                 Err(e) if e.kind() == ErrorKind::Unsupported => {}
                 r => return r,
             }
         }
         if how.hard_link {
-            // SAFETY: both names are NUL-terminated.
-            match cvt(unsafe { libc::linkat(self.fd(), f.as_ptr(), self.fd(), t.as_ptr(), 0) }) {
-                Ok(_) => {
+            match self.link(from, to) {
+                Ok(()) => {
                     // If the temporary name can't go, `to` is still in place.
-                    // SAFETY: as above.
-                    unsafe { libc::unlinkat(self.fd(), f.as_ptr(), 0) };
+                    self.remove(from, Path::new(""));
                     return Ok(());
                 }
-                Err(e) if e.kind() == ErrorKind::AlreadyExists => return Err(e),
+                Err(e) if e.kind() == ErrorKind::AlreadyExists => {
+                    // On NFS a link the server made can be reported as
+                    // "exists" when the request was sent twice: then the
+                    // file has two names, and `to` is one (as open(2)
+                    // says to check).
+                    let ours = file.metadata()?;
+                    if ours.nlink() == 2 && self.id_at(to).ok() == Some((ours.dev(), ours.ino())) {
+                        self.remove(from, Path::new(""));
+                        return Ok(());
+                    }
+                    return Err(e);
+                }
                 Err(_) => {}
             }
         }
         // Claim `to` by creating it exclusively (atomic on local disks, SMB
-        // and NFS 3 or later). On a local disk, move the finished file over
-        // that claim: only programs on this computer that can write here
-        // could swap `to` in between. On a share, other computers could, so
-        // copy into the claim instead and never move over anything.
-        let mut out = self.create_new(to, false)?;
+        // and NFS 3 or later), with the temporary file's permissions. On a
+        // local disk, move the finished file over that claim: only programs
+        // on this computer that can write here could swap `to` in between.
+        // On a share, other computers could, so copy into the claim instead
+        // and never move over anything. A crash or power cut during that
+        // copy leaves a part-copied file under the final name (the price of
+        // never replacing on a share that can't do better); the copy is
+        // flushed before the temporary file goes.
+        let mode = file.metadata()?.mode() & 0o777;
+        let mut out = self.create_new(to, mode)?;
         let done = if how.shared {
-            self.open_at(from, libc::O_RDONLY, 0)
-                .and_then(|mut inp| std::io::copy(&mut inp, &mut out))
-                .and_then(|_| out.sync_all())
-                .map(|_| self.remove(from, Path::new("")))
+            copy_from_start(file, &mut out).and_then(|_| out.sync_all()).map(|_| self.remove(from, Path::new("")))
         } else {
             self.rename(from, to)
         };
         done.inspect_err(|_| {
-            // Remove the claim, if it's still ours.
-            use std::os::unix::fs::MetadataExt;
-            let ours = out.metadata().map(|m| (m.dev(), m.ino())).ok();
-            let now = self.open_at(to, libc::O_RDONLY | libc::O_NONBLOCK, 0).and_then(|f| f.metadata());
-            if now.is_ok_and(|m| Some((m.dev(), m.ino())) == ours) {
-                self.remove(to, Path::new(""));
-            }
+            // This call created `to` just now, exclusively, and no writer
+            // that doesn't replace would replace it: take the claim back,
+            // so no empty or part-copied file is left at the final name.
+            self.remove(to, Path::new(""));
         })
     }
 
     /// `renameat2(RENAME_NOREPLACE)` (Linux) or `renameatx_np(RENAME_EXCL)`
     /// (macOS) in this folder. `Unsupported` where the system or the file
     /// system can't (NFS on Linux, smbfs, nfs and msdos on macOS).
-    fn rename_noreplace(&self, from: &std::ffi::CStr, to: &std::ffi::CStr) -> std::io::Result<()> {
+    fn rename_noreplace(&self, from: &std::ffi::OsStr, to: &std::ffi::OsStr) -> std::io::Result<()> {
         use std::io::{Error as IoError, ErrorKind};
+        let ((df, f), (dt, t)) = (self.at(from)?, self.at(to)?);
         #[cfg(any(target_os = "linux", target_os = "android"))]
         // SAFETY: renameat2 reads the two NUL-terminated names only. Called
         // through syscall, which older C libraries without it also have.
         let r = unsafe {
-            libc::syscall(libc::SYS_renameat2, self.fd(), from.as_ptr(), self.fd(), to.as_ptr(), libc::RENAME_NOREPLACE)
-                as libc::c_int
+            libc::syscall(libc::SYS_renameat2, df, f.as_ptr(), dt, t.as_ptr(), libc::RENAME_NOREPLACE) as libc::c_int
         };
         #[cfg(target_os = "macos")]
         // SAFETY: renameatx_np reads the two NUL-terminated names only.
-        let r = unsafe { libc::renameatx_np(self.fd(), from.as_ptr(), self.fd(), to.as_ptr(), libc::RENAME_EXCL) };
+        let r = unsafe { libc::renameatx_np(df, f.as_ptr(), dt, t.as_ptr(), libc::RENAME_EXCL) };
         #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "macos")))]
         let r = {
-            let _ = (from, to);
+            let _ = (df, f, dt, t);
             return Err(ErrorKind::Unsupported.into());
         };
         if r == 0 {
@@ -494,29 +656,38 @@ impl FolderHandle {
     }
 }
 
+/// Copy all of `file`, from its start, to `out`.
+#[cfg(unix)]
+fn copy_from_start(file: &std::fs::File, out: &mut std::fs::File) -> std::io::Result<u64> {
+    use std::io::Seek;
+    let mut r = file;
+    r.seek(std::io::SeekFrom::Start(0))?;
+    std::io::copy(&mut r, out)
+}
+
 #[cfg(not(unix))]
 impl FolderHandle {
     fn open(folder: &Path) -> std::io::Result<FolderHandle> {
-        std::fs::canonicalize(folder).map(FolderHandle)
+        // canonicalize fails on some volumes (RAM disks, VirtualBox shared
+        // folders, some network redirectors): then there is no check.
+        let real = std::fs::canonicalize(folder).ok();
+        Ok(FolderHandle { folder: folder.to_path_buf(), real })
     }
 
-    fn create_new(&self, name: &std::ffi::OsStr, _private: bool) -> std::io::Result<std::fs::File> {
-        std::fs::OpenOptions::new().write(true).create_new(true).open(self.0.join(name))
+    fn create_new(&self, name: &std::ffi::OsStr, _mode: u32) -> std::io::Result<std::fs::File> {
+        std::fs::OpenOptions::new().read(true).write(true).create_new(true).open(self.folder.join(name))
     }
 
     fn remove(&self, _name: &std::ffi::OsStr, path: &Path) {
         let _ = std::fs::remove_file(path);
     }
 
-    /// The file at `path` is still in the folder it was made in, and holds
-    /// what was written (flushed here).
-    fn check_and_sync(&self, _name: &std::ffi::OsStr, path: &Path) -> std::io::Result<bool> {
-        if std::fs::canonicalize(path)?.parent() != Some(self.0.as_path()) {
-            return Ok(false);
+    /// Whether the file at `path` is still in the folder it was made in.
+    fn holds(&self, _name: &std::ffi::OsStr, path: &Path, _file: &std::fs::File) -> std::io::Result<bool> {
+        match &self.real {
+            Some(real) => Ok(std::fs::canonicalize(path).ok().as_deref().and_then(Path::parent) == Some(real)),
+            None => Ok(true),
         }
-        // Windows can flush only a file opened for writing.
-        std::fs::OpenOptions::new().write(true).open(path)?.sync_all()?;
-        Ok(true)
     }
 
     /// Windows has no folder flush, and doesn't need one.
@@ -524,7 +695,7 @@ impl FolderHandle {
 }
 
 /// What a file system offers to move a file in without replacing one.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 #[cfg(unix)]
 struct NoReplace {
     /// Try the one-step no-replace move.
@@ -536,24 +707,69 @@ struct NoReplace {
     shared: bool,
 }
 
+#[cfg(unix)]
+impl NoReplace {
+    /// For a Linux file system of type `f_type` (`statfs`).
+    #[cfg(any(target_os = "linux", target_os = "android", test))]
+    #[cfg_attr(not(any(target_os = "linux", target_os = "android")), allow(dead_code))]
+    fn for_linux(f_type: u32) -> NoReplace {
+        // linux/magic.h.
+        const CIFS: u32 = 0xFF53_4D42;
+        const SMB2: u32 = 0xFE53_4D42;
+        const SHARED: [u32; 9] = [
+            0x6969,      // NFS
+            0x517B,      // SMB (old smbfs)
+            CIFS,        // SMB 1 (cifs)
+            SMB2,        // SMB 2 and 3 (cifs)
+            0x0102_1997, // 9p
+            0x5346_414F, // AFS
+            0x00C3_6400, // Ceph
+            0x7375_7245, // Coda
+            0x6573_5546, // FUSE: sshfs, rclone, gvfs… (or a local disk)
+        ];
+        // The Linux SMB client checks RENAME_NOREPLACE against what it has
+        // cached and then asks the server for a rename that replaces
+        // (ReplaceIfExists = 1, fs/smb/client/smb2inode.c), so it isn't
+        // atomic against other computers: link instead, which it asks for
+        // with ReplaceIfExists = 0.
+        NoReplace { atomic_move: f_type != CIFS && f_type != SMB2, hard_link: true, shared: SHARED.contains(&f_type) }
+    }
+
+    /// For a macOS file system, `local` when mounted `MNT_LOCAL`: smbfs,
+    /// nfs, afpfs, webdav… are not. renamex_np's RENAME_EXCL is refused
+    /// (ENOTSUP) by any that can't do it.
+    #[cfg(any(target_os = "macos", test))]
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    fn for_macos(local: bool) -> NoReplace {
+        NoReplace { atomic_move: true, hard_link: true, shared: !local }
+    }
+}
+
 /// Move the finished temporary file onto `dest`, which must be the file
 /// it was reserved for. With `replace` false, an existing `dest` is never
 /// replaced, even one that appeared while the file was being written,
 /// even by another computer writing to the same network share: the move
 /// fails instead with "… already exists".
 ///
-/// The file's contents and the move are flushed to disk here, so a crash
-/// right after can't leave `dest` gone or empty.
+/// It is refused (and the file removed) if the temporary file's name no
+/// longer leads to the file made for it, or the file was handed to a
+/// writer by path, not through `/proc/self/fd` (see [`TempFile`]), and is
+/// still empty: either way, the writes went somewhere else.
+///
+/// The file's contents (through the handle it was made with) and the move
+/// are flushed to disk here, so a crash right after can't leave `dest`
+/// gone or empty.
 ///
 /// Not replacing takes, in order, what the file system offers:
 /// 1. a one-step no-replace move (`renameat2` `RENAME_NOREPLACE` on
 ///    Linux, `renameatx_np` `RENAME_EXCL` on macOS, `MoveFileExW` without
 ///    `MOVEFILE_REPLACE_EXISTING` on Windows, which on an SMB share asks
 ///    the server not to replace). Not used on SMB shares on Linux, whose
-///    client only checks its cache (see `FolderHandle::no_replace`).
+///    client only checks its cache (see `NoReplace::for_linux`).
 /// 2. a hard link, which fails atomically when `dest` exists, also on SMB
 ///    and NFS servers (the open(2) manual recommends `link` for exactly
-///    this on NFS). Then the temporary name goes.
+///    this on NFS, and checking the link count when it says "exists").
+///    Then the temporary name goes.
 /// 3. neither (FAT and exFAT drives on macOS, some FUSE file systems; SMB
 ///    shares on macOS, whose smbfs has neither): `dest` is claimed by
 ///    creating it exclusively. On a local drive the file is then moved
@@ -561,48 +777,48 @@ struct NoReplace {
 ///    swap the claim for its own file in between, the file is copied into
 ///    the claim instead (slower: it crosses the network twice), so even
 ///    then nothing is ever replaced. This is how a share without atomic
-///    moves fails closed without refusing to write.
+///    moves fails closed without refusing to write. The catch: a crash or
+///    power cut during that copy leaves a part-copied `dest`. On an error
+///    the claim is removed.
 pub fn publish(mut tmp: TempFile, dest: &Path, replace: bool) -> Result<()> {
     let to = dest.file_name().ok_or_else(|| Error::msg(format!("bad output path {}", dest.display())))?;
     if folder_of(dest) != folder_of(&tmp.path) {
         return Err(Error::msg(format!("{} isn't beside {}", tmp.path.display(), dest.display())));
     }
     let folder = folder_of(dest);
-    if !tmp.dir.check_and_sync(&tmp.name, &tmp.path).at(&tmp.path)? {
-        return Err(Error::msg(format!(
+    let moved = || {
+        Error::msg(format!(
             "{} was moved or replaced while a file was being written in it, so the file wasn't saved",
             folder.display()
-        )));
+        ))
+    };
+    {
+        let file = tmp.file();
+        if !tmp.dir.holds(&tmp.name, &tmp.path, file).at(&tmp.path)? {
+            return Err(moved());
+        }
+        let by_path = tmp.writer == tmp.path && tmp.path_used.load(std::sync::atomic::Ordering::Relaxed);
+        if by_path && file.metadata().at(&tmp.path)?.len() == 0 {
+            return Err(moved());
+        }
+        file.sync_all().at(&tmp.path)?;
     }
     #[cfg(unix)]
     let r = if replace {
         tmp.dir.rename(&tmp.name, to)
     } else {
         let how = tmp.dir.no_replace();
-        tmp.dir.move_new(&tmp.name, to, how)
+        tmp.dir.move_new(&tmp.name, to, tmp.file(), how)
     };
     #[cfg(not(unix))]
-    let _ = to;
-    #[cfg(not(unix))]
-    let r = if replace {
-        std::fs::rename(&tmp.path, dest)
-    } else {
-        // Hard link, then claim and move, as on Unix (see above), for a
-        // file system that can't (none known: FAT, exFAT and SMB all can).
-        match rename_noreplace_windows(&tmp.path, dest) {
-            Err(e) if e.kind() == std::io::ErrorKind::Unsupported => match std::fs::hard_link(&tmp.path, dest) {
-                Ok(()) => {
-                    let _ = std::fs::remove_file(&tmp.path);
-                    Ok(())
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(e),
-                Err(_) => std::fs::OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(dest)
-                    .and_then(|_| std::fs::rename(&tmp.path, dest)),
-            },
-            r => r,
+    let r = {
+        let _ = to;
+        // Closed first: not every Windows file system moves an open file.
+        drop(tmp.file.take());
+        if replace {
+            std::fs::rename(&tmp.path, dest)
+        } else {
+            move_new_windows(&tmp.path, dest)
         }
     };
     match r {
@@ -616,6 +832,31 @@ pub fn publish(mut tmp: TempFile, dest: &Path, replace: bool) -> Result<()> {
             Err(Error::msg(format!("{} already exists", dest.display())))
         }
         Err(e) => Err(Error::Io { path: dest.to_path_buf(), source: e }),
+    }
+}
+
+/// Move `tmp` to `dest` unless `dest` exists: in one step, else by a hard
+/// link, else by claiming `dest` and moving over the claim (for a file
+/// system that can do neither; none known: NTFS, FAT, exFAT and SMB all
+/// can). The claim is removed if the move fails.
+#[cfg(not(unix))]
+fn move_new_windows(tmp: &Path, dest: &Path) -> std::io::Result<()> {
+    use std::io::ErrorKind;
+    match rename_noreplace_windows(tmp, dest) {
+        Err(e) if e.kind() == ErrorKind::Unsupported => match std::fs::hard_link(tmp, dest) {
+            Ok(()) => {
+                let _ = std::fs::remove_file(tmp);
+                Ok(())
+            }
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => Err(e),
+            Err(_) => {
+                drop(std::fs::OpenOptions::new().write(true).create_new(true).open(dest)?);
+                std::fs::rename(tmp, dest).inspect_err(|_| {
+                    let _ = std::fs::remove_file(dest);
+                })
+            }
+        },
+        r => r,
     }
 }
 
@@ -648,7 +889,8 @@ fn rename_noreplace_windows(tmp: &Path, dest: &Path) -> std::io::Result<()> {
 
 /// Write to a new temporary file next to `dest` (see [`reserve_temp`]),
 /// then move it into place, so an output can safely replace its own input
-/// and a failure leaves no half file and the old `dest` untouched.
+/// and a failure leaves no half file and the old `dest` untouched. `f`
+/// gets [`TempFile::path`]; errors naming it name the temporary file.
 pub fn write_replacing<T>(dest: &Path, f: impl FnOnce(&Path) -> Result<T>) -> Result<T> {
     write_new_or_replacing(dest, true, f)
 }
@@ -667,10 +909,10 @@ pub fn write_private_replacing<T>(dest: &Path, f: impl FnOnce(&Path) -> Result<T
 }
 
 fn write_through_temp<T>(dest: &Path, replace: bool, private: bool, f: impl FnOnce(&Path) -> Result<T>) -> Result<T> {
-    let tmp = reserve_temp_as(dest, private)?;
+    let tmp = reserve_temp_as(dest, private, None)?;
     // The temporary file goes on any error, or if `f` panics (when `tmp`
     // is dropped).
-    let v = f(tmp.path())?;
+    let v = f(tmp.path()).map_err(|e| tmp.relabel(e))?;
     // On Windows this fails when another program has `dest` open (a
     // player, say).
     publish(tmp, dest, replace)?;
@@ -687,13 +929,21 @@ pub fn write_file_replacing(dest: &Path, bytes: &[u8]) -> Result<()> {
 /// (even one that appears meanwhile) is left alone and the write fails
 /// with "… already exists".
 pub fn write_file_new_or_replacing(dest: &Path, replace: bool, bytes: &[u8]) -> Result<()> {
-    write_new_or_replacing(dest, replace, |tmp| {
-        use std::io::Write;
-        let mut f = std::fs::OpenOptions::new().write(true).truncate(true).open(tmp).at(tmp)?;
-        f.write_all(bytes).at(tmp)?;
-        f.sync_all().at(tmp)?;
-        Ok(())
-    })
+    write_file_through_temp(dest, replace, false, bytes)
+}
+
+/// [`write_file_replacing`] for a file that holds secrets (see
+/// [`write_private_replacing`]).
+pub fn write_file_private_replacing(dest: &Path, bytes: &[u8]) -> Result<()> {
+    write_file_through_temp(dest, true, true, bytes)
+}
+
+/// Written through the temporary file's own handle, never by path.
+fn write_file_through_temp(dest: &Path, replace: bool, private: bool, bytes: &[u8]) -> Result<()> {
+    use std::io::Write;
+    let tmp = reserve_temp_as(dest, private, None)?;
+    tmp.file().write_all(bytes).at(tmp.location())?;
+    publish(tmp, dest, replace)
 }
 
 /// Check a whole batch's outputs before anything is written: no two
@@ -976,6 +1226,8 @@ pub fn output_path(input: &Path, dir: Option<&Path>, suffix: &str, ext: &str) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    use std::io::Write;
 
     #[test]
     fn exclusive_files_are_new_and_private() {
@@ -1062,7 +1314,7 @@ mod tests {
         };
         std::fs::write(&dest, b"theirs").unwrap();
         let t = fill(b"new");
-        let tmp = t.path().to_path_buf();
+        let tmp = t.location().to_path_buf();
         let e = publish(t, &dest, false).unwrap_err();
         assert!(e.to_string().ends_with("already exists"), "{e}");
         assert_eq!(std::fs::read(&dest).unwrap(), b"theirs");
@@ -1080,6 +1332,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn every_fallback_still_never_replaces() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
         for (atomic_move, hard_link, shared) in [
             (true, false, false),
             (false, true, false),
@@ -1089,17 +1342,160 @@ mod tests {
             let how = NoReplace { atomic_move, hard_link, shared };
             let dir = tempfile::tempdir().unwrap();
             let dest = dir.path().join("out.flac");
-            let t = reserve_temp(&dest).unwrap();
-            std::fs::write(t.path(), b"new").unwrap();
+            let to = dest.file_name().unwrap();
+            let t = reserve_temp_private(&dest).unwrap();
+            t.file().write_all(b"new").unwrap();
             std::fs::write(&dest, b"theirs").unwrap();
-            let e = t.dir.move_new(&t.name, dest.file_name().unwrap(), how).unwrap_err();
+            let e = t.dir.move_new(&t.name, to, t.file(), how).unwrap_err();
             assert_eq!(e.kind(), std::io::ErrorKind::AlreadyExists, "{how:?}");
             assert_eq!(std::fs::read(&dest).unwrap(), b"theirs", "{how:?}");
             std::fs::remove_file(&dest).unwrap();
-            t.dir.move_new(&t.name, dest.file_name().unwrap(), how).unwrap();
+            t.dir.move_new(&t.name, to, t.file(), how).unwrap();
             assert_eq!(std::fs::read(&dest).unwrap(), b"new", "{how:?}");
-            assert!(!t.path().exists(), "{how:?}");
+            assert!(!t.location().exists(), "{how:?}");
+            // On a share the file is copied into the claim, never moved
+            // over it; elsewhere it is the temporary file itself, moved.
+            let ino = t.file().metadata().unwrap().ino();
+            assert_eq!(std::fs::metadata(&dest).unwrap().ino() != ino, shared, "{how:?}");
+            // The claim keeps the temporary file's (private) permissions.
+            assert_eq!(std::fs::metadata(&dest).unwrap().permissions().mode() & 0o777, 0o600, "{how:?}");
         }
+    }
+
+    /// A move into a claim that fails takes the claim back: no empty or
+    /// part-copied file is left under the final name.
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_claim_is_taken_back() {
+        for shared in [false, true] {
+            let how = NoReplace { atomic_move: false, hard_link: false, shared };
+            let dir = tempfile::tempdir().unwrap();
+            let dest = dir.path().join("out.flac");
+            let mut t = reserve_temp(&dest).unwrap();
+            t.file().write_all(b"new").unwrap();
+            if shared {
+                // The copy can't read the file.
+                t.file = Some(std::fs::OpenOptions::new().write(true).open(t.location()).unwrap());
+            } else {
+                // The move finds no file to move.
+                std::fs::remove_file(t.location()).unwrap();
+            }
+            assert!(t.dir.move_new(&t.name, dest.file_name().unwrap(), t.file(), how).is_err());
+            assert!(!dest.exists(), "shared: {shared}");
+        }
+    }
+
+    /// NFS can answer a link it made with "exists" (a resent request):
+    /// with the file's two names both ours, that's success.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_reported_as_existing_but_made_counts() {
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("out.flac");
+        let t = reserve_temp(&dest).unwrap();
+        t.file().write_all(b"new").unwrap();
+        std::fs::hard_link(t.location(), &dest).unwrap();
+        let how = NoReplace { atomic_move: false, hard_link: true, shared: true };
+        t.dir.move_new(&t.name, dest.file_name().unwrap(), t.file(), how).unwrap();
+        assert_eq!(std::fs::read(&dest).unwrap(), b"new");
+        assert!(!t.location().exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn file_systems_are_classified() {
+        // ext4, btrfs, tmpfs: local.
+        for t in [0xEF53, 0x9123_683E, 0x0102_1994] {
+            assert_eq!(NoReplace::for_linux(t), NoReplace { atomic_move: true, hard_link: true, shared: false });
+        }
+        // SMB on Linux: never its cache-checked no-replace move.
+        for t in [0xFF53_4D42, 0xFE53_4D42] {
+            assert_eq!(NoReplace::for_linux(t), NoReplace { atomic_move: false, hard_link: true, shared: true });
+        }
+        // NFS, FUSE: shares.
+        for t in [0x6969, 0x6573_5546] {
+            assert_eq!(NoReplace::for_linux(t), NoReplace { atomic_move: true, hard_link: true, shared: true });
+        }
+        assert!(NoReplace::for_macos(false).shared && !NoReplace::for_macos(true).shared);
+        // A temporary folder is on a local disk.
+        let dir = tempfile::tempdir().unwrap();
+        let t = reserve_temp(&dir.path().join("x")).unwrap();
+        assert!(!t.dir.no_replace().shared, "{:?}", t.dir.no_replace());
+    }
+
+    /// The folder is swapped for a link to one holding a link at the
+    /// temporary name while the file is written, then swapped back before
+    /// it's published. The link's target must never be written, and what's
+    /// published is what was written (Linux), or nothing (elsewhere).
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_swapped_and_swapped_back_redirects_nothing() {
+        let base = tempfile::tempdir().unwrap();
+        let p = |n: &str| base.path().join(n);
+        let (show, moved, evil) = (p("show"), p("moved"), p("evil"));
+        for d in [&show, &evil] {
+            std::fs::create_dir(d).unwrap();
+        }
+        std::fs::write(p("victim"), b"keep me").unwrap();
+        let dest = show.join("out.flac");
+        std::fs::write(&dest, b"old").unwrap();
+        let t = reserve_temp(&dest).unwrap();
+        let linux = cfg!(any(target_os = "linux", target_os = "android"));
+        if linux {
+            // Elsewhere writers follow the path, and only the random name
+            // keeps a link from waiting for them there.
+            std::os::unix::fs::symlink(p("victim"), evil.join(t.location().file_name().unwrap())).unwrap();
+        }
+        std::fs::rename(&show, &moved).unwrap();
+        std::os::unix::fs::symlink(&evil, &show).unwrap();
+        let w = std::fs::write(t.path(), b"new");
+        std::fs::remove_file(&show).unwrap();
+        std::fs::rename(&moved, &show).unwrap();
+        let r = publish(t, &dest, true);
+        assert_eq!(std::fs::read(p("victim")).unwrap(), b"keep me");
+        w.unwrap();
+        if linux {
+            r.unwrap();
+            assert_eq!(std::fs::read(&dest).unwrap(), b"new");
+        } else {
+            // The writes went into the other folder: nothing is published.
+            assert!(r.is_err());
+            assert_eq!(std::fs::read(&dest).unwrap(), b"old");
+        }
+        assert_eq!(std::fs::read_dir(&show).unwrap().count(), 1, "no temporary file left");
+    }
+
+    /// A folder this user may write in but not list (a drop folder).
+    #[cfg(unix)]
+    #[test]
+    fn write_only_folders_can_be_written() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = tempfile::tempdir().unwrap();
+        let drop_box = base.path().join("drop");
+        std::fs::create_dir(&drop_box).unwrap();
+        std::fs::set_permissions(&drop_box, std::fs::Permissions::from_mode(0o300)).unwrap();
+        let dest = drop_box.join("show.flac");
+        let r = write_new_or_replacing(&dest, false, |t| std::fs::write(t, b"new").at(t));
+        std::fs::set_permissions(&drop_box, std::fs::Permissions::from_mode(0o700)).unwrap();
+        r.unwrap();
+        assert_eq!(std::fs::read(&dest).unwrap(), b"new");
+    }
+
+    #[test]
+    fn errors_name_the_temporary_file_and_unwritten_files_are_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("out.wav");
+        let e = write_replacing(&dest, |t| -> Result<()> { Err(Error::format(t, "broken")) }).unwrap_err();
+        assert!(e.to_string().contains(".out.wav.") && !e.to_string().contains("/proc/"), "{e}");
+        // Handed out by path and never written: refused where writes by
+        // path could have gone elsewhere; fine where they can't.
+        let t = reserve_temp(&dest).unwrap();
+        let _ = t.path();
+        let r = publish(t, &dest, true);
+        assert_eq!(r.is_ok(), cfg!(any(target_os = "linux", target_os = "android")), "{r:?}");
+        // Written through the handle, an empty file is fine everywhere.
+        write_file_replacing(&dest, b"").unwrap();
+        assert_eq!(std::fs::read(&dest).unwrap(), b"");
     }
 
     #[cfg(unix)]
@@ -1146,8 +1542,8 @@ mod tests {
         std::fs::write(&victim, b"keep me").unwrap();
         let dest = dir.path().join("out.flac");
         let t = reserve_temp(&dest).unwrap();
-        std::fs::remove_file(t.path()).unwrap();
-        std::os::unix::fs::symlink(&victim, t.path()).unwrap();
+        std::fs::remove_file(t.location()).unwrap();
+        std::os::unix::fs::symlink(&victim, t.location()).unwrap();
         assert!(publish(t, &dest, false).is_err());
         assert!(!dest.exists());
         assert_eq!(std::fs::read(&victim).unwrap(), b"keep me");
@@ -1178,9 +1574,9 @@ mod tests {
         #[cfg(unix)]
         std::os::unix::fs::symlink(&victim, dir.path().join(".out.wav.taper-tmp")).unwrap();
         let (a, b) = (reserve_temp(&dest).unwrap(), reserve_temp(&dest).unwrap());
-        assert_ne!(a.path(), b.path());
+        assert_ne!(a.location(), b.location());
         assert_eq!(std::fs::read(a.path()).unwrap(), b"");
-        let (pa, pb) = (a.path().to_path_buf(), b.path().to_path_buf());
+        let (pa, pb) = (a.location().to_path_buf(), b.location().to_path_buf());
         drop((a, b));
         assert!(!pa.exists() && !pb.exists(), "unpublished temporary files go when dropped");
         write_replacing(&dest, |t| std::fs::write(t, b"new audio").at(t)).unwrap();

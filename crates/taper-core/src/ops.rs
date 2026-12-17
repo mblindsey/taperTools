@@ -1065,7 +1065,11 @@ pub fn fix(inputs: &[PathBuf], opts: &FixOptions, spec: &OutputSpec) -> Result<V
         }
         // Write to a temp file; all renames happen after every input is closed
         // (Windows cannot replace a file that is still open for reading).
-        let tmp = crate::util::reserve_temp(&dest)?;
+        // Files waiting in one folder share one handle on it.
+        let tmp = match pending.last() {
+            Some((prev, _)) => prev.sibling(&dest)?,
+            None => crate::util::reserve_temp(&dest)?,
+        };
         let res = (|| -> Result<()> {
             let mut w = audio::create(tmp.path(), spec.format, PcmFormat::CD, Some(len + plan.padding), &spec.write)?;
             let mut left = len;
@@ -1084,7 +1088,7 @@ pub fn fix(inputs: &[PathBuf], opts: &FixOptions, spec: &OutputSpec) -> Result<V
             w.finish()
         })();
         // On an error, the temporary files go as they're dropped.
-        res?;
+        res.map_err(|e| tmp.relabel(e))?;
         pending.push((tmp, dest.clone()));
         stream_pos += len;
         results.push((plan.clone(), Some(dest)));
