@@ -848,7 +848,7 @@ pub(crate) fn is_time(s: &str) -> bool {
     let parts: Vec<&str> = main.split(':').collect();
     (2..=3).contains(&parts.len())
         && parts.iter().all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()))
-        && frac.map_or(true, |f| !f.is_empty() && f.chars().all(|c| c.is_ascii_digit()))
+        && frac.is_none_or(|f| !f.is_empty() && f.chars().all(|c| c.is_ascii_digit()))
 }
 
 /// The run of lines from the first track, set or disc heading to the

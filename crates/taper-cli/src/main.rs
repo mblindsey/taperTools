@@ -3252,7 +3252,7 @@ fn render_cmd(a: RenderArgs) -> Result<bool> {
             }
             let start = if i == 0 { m.frame.max(p.trim.start) } else { m.frame };
             let end = marks.get(i + 1).map_or(show_end, Mark::end_of_previous);
-            let picked = a.tracks.as_ref().map_or(true, |t| t.0.contains(&i));
+            let picked = a.tracks.as_ref().is_none_or(|t| t.0.contains(&i));
             println!(
                 "{:>9}  {:>9}  {}{}",
                 len(start),

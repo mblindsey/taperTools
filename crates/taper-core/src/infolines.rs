@@ -116,7 +116,7 @@ impl Source {
             let f = &t[0];
             let Ok(i) = crate::audio::info(f) else { return None };
             match iso_origin(f, i.format, i.data_len) {
-                Some((p, fmt, chans)) if poly.as_ref().map_or(true, |(q, _)| *q == p) => {
+                Some((p, fmt, chans)) if poly.as_ref().is_none_or(|(q, _)| *q == p) => {
                     let names = crate::polywav::track_names(&p).unwrap_or_default();
                     let iso = chans
                         .iter()

@@ -97,7 +97,7 @@ impl Edit {
 
     /// Whether track `i` is written.
     pub fn writes(&self, i: usize) -> bool {
-        self.only.as_ref().map_or(true, |o| o.contains(&i))
+        self.only.as_ref().is_none_or(|o| o.contains(&i))
     }
 
     /// Where the set break before cut `k` (0-based) starts, if one is cut out.

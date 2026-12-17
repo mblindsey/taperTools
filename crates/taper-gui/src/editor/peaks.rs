@@ -47,7 +47,7 @@ impl Peaks {
         self.levels[0].data.extend_from_slice(mm);
         for k in 1..self.levels.len() {
             let n = self.levels[k - 1].data.len() / ch;
-            if n % FACTOR != 0 {
+            if !n.is_multiple_of(FACTOR) {
                 break;
             }
             self.roll_up(k, n - FACTOR, n);

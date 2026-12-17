@@ -96,7 +96,7 @@ impl DsdLayout {
     }
     /// "DSD64", "DSD128", ...: the rate as a multiple of 44.1 kHz (or 48 kHz).
     pub fn rate_name(&self) -> String {
-        let base = if self.rate % 44100 == 0 { 44100 } else { 48000 };
+        let base = if self.rate.is_multiple_of(44100) { 44100 } else { 48000 };
         format!("DSD{}", self.rate / base)
     }
 }
@@ -147,7 +147,7 @@ fn check(path: &Path, l: &DsdLayout) -> Result<()> {
     if l.channels == 0 || l.channels > 64 {
         return Err(Error::format(path, format!("DSD: unsupported channel count {}", l.channels)));
     }
-    let family = l.rate % (64 * 44100) == 0 || l.rate % (64 * 48000) == 0;
+    let family = l.rate.is_multiple_of(64 * 44100) || l.rate.is_multiple_of(64 * 48000);
     if !family || l.rate == 0 || l.rate > 64 * 48000 * 16 {
         return Err(Error::format(path, format!("DSD: unsupported sample rate {} Hz", l.rate)));
     }
@@ -268,7 +268,7 @@ fn parse_dff(path: &Path, f: &mut File, file_size: u64) -> Result<DsdLayout> {
     let channels = channels.ok_or_else(|| bad("no channels (CHNL) property"))?;
     let (data_offset, declared) = data.ok_or_else(|| bad("no DSD audio chunk"))?;
     let present = declared.min(file_size.saturating_sub(data_offset));
-    let per = |bytes: u64| if channels == 0 { 0 } else { bytes / channels as u64 * 8 };
+    let per = |bytes: u64| if channels == 0 { 0 } else { (bytes / channels as u64).saturating_mul(8) };
     Ok(DsdLayout {
         container: DsdContainer::Dff,
         channels,
@@ -295,12 +295,12 @@ fn parse_wsd(path: &Path, h: &[u8], file_size: u64) -> Result<DsdLayout> {
         _ => return Err(bad("the audio's position is damaged")),
     };
     let mut rate = be32(h, 36);
-    if rate % (64 * 44100) != 0 && rate % (64 * 48000) != 0 {
+    if !rate.is_multiple_of(64 * 44100) && !rate.is_multiple_of(64 * 48000) {
         rate = le32(h, 36);
     }
     let channels = (h[44] & 0x0f) as u16;
     let bytes = file_size.saturating_sub(data_offset);
-    let samples = if channels == 0 { 0 } else { bytes / channels as u64 * 8 };
+    let samples = if channels == 0 { 0 } else { (bytes / channels as u64).saturating_mul(8) };
     Ok(DsdLayout {
         container: DsdContainer::Wsd,
         channels,
@@ -326,7 +326,7 @@ pub struct DsdOptions {
 
 /// The PCM rate DSD at `dsd_rate` becomes.
 pub fn output_rate(dsd_rate: u32, opts: &DsdOptions) -> std::result::Result<u32, String> {
-    let base = if dsd_rate % 44100 == 0 { 44100 } else { 48000 };
+    let base = if dsd_rate.is_multiple_of(44100) { 44100 } else { 48000 };
     let multiple = dsd_rate / (64 * base);
     let factor = match opts.rate {
         None if multiple <= 1 => 2,
@@ -336,7 +336,7 @@ pub fn output_rate(dsd_rate: u32, opts: &DsdOptions) -> std::result::Result<u32,
         Some(r) => return Err(format!("DSD converts to 88.2 or 176.4 kHz (96 or 192 for 48 kHz DSD), not {r} Hz")),
     };
     let out = base * factor;
-    if dsd_rate % (8 * out) != 0 {
+    if !dsd_rate.is_multiple_of(8 * out) {
         return Err(format!("DSD at {dsd_rate} Hz can't be converted to {out} Hz"));
     }
     Ok(out)
@@ -439,7 +439,7 @@ impl Design {
         let mut n2 = taps_for((stop2 - pass) / fs2) | 1;
         // Make the whole delay a whole number of output samples, so it can
         // be taken out exactly.
-        while (k as u64 + (n2 as u64 - 1) / 2) % r != 0 {
+        while !(k as u64 + (n2 as u64 - 1) / 2).is_multiple_of(r) {
             n2 += 2;
         }
         let g = lowpass(n2, out / 2.0 / fs2).into_iter().map(f64::from).collect();
@@ -488,7 +488,7 @@ impl Channel {
         self.hist[self.hpos] = x;
         let s = self.s;
         self.s += 1;
-        if s < d.delay || (s - d.delay) % d.r != 0 {
+        if s < d.delay || !(s - d.delay).is_multiple_of(d.r) {
             return None;
         }
         // hist[hpos - i] is stage 1 sample s - i.

@@ -371,7 +371,7 @@ impl Source {
 
     /// Whether the source can be used with these keys.
     pub fn usable(&self, keys: &Keys) -> bool {
-        self.key.map_or(true, |k| keys.get(k).is_some())
+        self.key.is_none_or(|k| keys.get(k).is_some())
     }
 }
 
@@ -788,7 +788,7 @@ pub fn date_in_text(text: &str) -> Option<ShowDate> {
     let lower = text.to_lowercase();
     let mut best: Option<(usize, ShowDate)> = None;
     let mut take = |pos: usize, d: ShowDate| {
-        if best.map_or(true, |(p, _)| pos < p) {
+        if best.is_none_or(|(p, _)| pos < p) {
             best = Some((pos, d));
         }
     };

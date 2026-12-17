@@ -151,7 +151,7 @@ pub fn parse_site(json: &str, name: &str, site: &str, artist: &str) -> Result<Ve
         let city = text(first, &["city"]).map(|c| {
             let state = text(first, &["state"]);
             let country = text(first, &["country"]);
-            let us = country.as_deref().map_or(true, |c| matches!(c, "USA" | "US" | "United States" | "Canada"));
+            let us = country.as_deref().is_none_or(|c| matches!(c, "USA" | "US" | "United States" | "Canada"));
             match (state, country) {
                 (Some(s), _) if us => format!("{c}, {s}"),
                 (_, Some(n)) => format!("{c}, {n}"),

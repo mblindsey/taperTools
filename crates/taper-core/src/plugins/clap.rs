@@ -931,7 +931,7 @@ impl Plugin for ClapPlugin {
         }
         let p = self.inst.plugin();
         if !self.processing {
-            self.processing = unsafe { (*p).start_processing.map_or(true, |s| s(p)) };
+            self.processing = unsafe { (*p).start_processing.is_none_or(|s| s(p)) };
             if !self.processing {
                 return Err(Error::msg(format!("{}: couldn't start processing", self.info.name)));
             }

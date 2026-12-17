@@ -690,7 +690,7 @@ impl PcmWrite for AlacWriter {
 
     fn finish(mut self: Box<Self>) -> Result<()> {
         let block = self.format.block_align() as usize;
-        if self.buf.len() % block != 0 {
+        if !self.buf.len().is_multiple_of(block) {
             return Err(Error::format(&self.path, "PCM data ended in the middle of a sample frame"));
         }
         if !self.buf.is_empty() {

@@ -10,9 +10,15 @@ version = "0.1.27"
 edition = "2021"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/mblindsey/taperbench"
-rust-version = "1.80"
+rust-version = "1.95"
 
 [profile.release]
 lto = true
 codegen-units = 1
 strip = true
+
+# `as_chunks` (Rust 1.88) would replace `chunks_exact(N)` throughout the
+# codec and DSP code. Those loops are byte-for-byte checked by the golden
+# tests and gain nothing from the change, so the lint stays off.
+[workspace.lints.clippy]
+chunks_exact_to_as_chunks = "allow"

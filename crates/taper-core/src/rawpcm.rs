@@ -187,7 +187,7 @@ impl RawPcmWriter {
 impl crate::audio::PcmWrite for RawPcmWriter {
     fn write(&mut self, data: &[u8]) -> Result<()> {
         let bps = self.format.bytes_per_sample() as usize;
-        let chunk: Vec<u8> = if self.carry.is_empty() && data.len() % bps == 0 {
+        let chunk: Vec<u8> = if self.carry.is_empty() && data.len().is_multiple_of(bps) {
             data.to_vec()
         } else {
             self.carry.extend_from_slice(data);
@@ -203,7 +203,7 @@ impl crate::audio::PcmWrite for RawPcmWriter {
 
     fn finish(mut self: Box<Self>) -> Result<()> {
         let path = self.path.clone();
-        if !self.carry.is_empty() || self.written % self.format.block_align() as u64 != 0 {
+        if !self.carry.is_empty() || !self.written.is_multiple_of(self.format.block_align() as u64) {
             return Err(Error::format(&path, "PCM data ended in the middle of a sample frame"));
         }
         let end = self.header_len + self.written;

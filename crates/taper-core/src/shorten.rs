@@ -571,7 +571,7 @@ pub fn walk(
                 }
             }
             FN_DIFF0 | FN_DIFF1 | FN_DIFF2 | FN_DIFF3 | FN_QLPC | FN_ZERO => {
-                if chan == 0 && blocks % BLOCKS_PER_ENTRY == 0 {
+                if chan == 0 && blocks.is_multiple_of(BLOCKS_PER_ENTRY) {
                     if let Some(entries) = entries.as_deref_mut() {
                         entries.push(snapshot(before, frames, bitshift, &history, &offset));
                     }

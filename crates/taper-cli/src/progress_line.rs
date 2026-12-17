@@ -38,7 +38,7 @@ impl ProgressLine {
         let now = Instant::now();
         self.t.update(now, unit, done, total);
         if self.tty {
-            let due = self.drawn.map_or(true, |d| now.duration_since(d) >= Duration::from_millis(500));
+            let due = self.drawn.is_none_or(|d| now.duration_since(d) >= Duration::from_millis(500));
             if due || done == total {
                 // Spaces, not an ANSI "clear to end of line", blank what's
                 // left of a longer earlier line: the Windows console shows

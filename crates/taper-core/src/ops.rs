@@ -157,7 +157,7 @@ impl LenRow {
         }
         format!(
             "-{}{}",
-            if i.data_len % SECTOR_BYTES != 0 { 'b' } else { '-' },
+            if !i.data_len.is_multiple_of(SECTOR_BYTES) { 'b' } else { '-' },
             if i.data_len < MIN_CD_TRACK_BYTES { 's' } else { '-' }
         )
     }
@@ -186,7 +186,7 @@ impl LenRow {
     }
     /// CD-quality audio whose length isn't a whole number of CD sectors.
     pub fn has_sbe(&self) -> bool {
-        self.info.format.is_cd_quality() && self.info.data_len % SECTOR_BYTES != 0
+        self.info.format.is_cd_quality() && !self.info.data_len.is_multiple_of(SECTOR_BYTES)
     }
 }
 
@@ -387,7 +387,7 @@ pub fn format_info(path: &Path, i: &AudioInfo) -> String {
     s.push_str(&format!("Compression ratio:         {:.4}\n", i.ratio()));
     s.push_str(&format!("CD quality properties:     {}\n", if f.is_cd_quality() { "yes" } else { "no" }));
     if f.is_cd_quality() {
-        let ok = i.data_len % SECTOR_BYTES == 0;
+        let ok = i.data_len.is_multiple_of(SECTOR_BYTES);
         s.push_str(&format!(
             "Sector boundary:           {}\n",
             if ok { "ok".to_string() } else { format!("not aligned ({} bytes over)", i.data_len % SECTOR_BYTES) }

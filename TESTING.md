@@ -56,7 +56,7 @@ cargo test --all
 | Kind | Where | What it checks |
 | --- | --- | --- |
 | Unit tests | `#[cfg(test)]` modules in `crates/*/src` | One function or module at a time |
-| Library tests | `crates/taper-core/tests/*.rs` | Formats, tags, BWF, effects, plugins, Shorten, disc import, show photos (HEIC, GPS removal, names), fuzzed input |
+| Library tests | `crates/taper-core/tests/*.rs` | Formats, tags, BWF, effects, plugins, Shorten, disc import, show photos (HEIC, GPS removal, names), fuzzed input (every format TaperBench reads, plus show photos) |
 | Command tests | `crates/taper-cli/tests/cli.rs` | Each `taper` command and its options |
 | **Feature tests** | `crates/taper-cli/tests/features.rs` | Whole taper workflows through the real `taper` program, bit for bit (below) |
 | **Same bytes everywhere** | `crates/taper-cli/tests/golden.rs` | Every encoder and audio process makes identical files on every platform (below) |

@@ -985,7 +985,7 @@ mod tests {
 
     impl ShnBits {
         fn uvar(&mut self, nbin: u32, v: u32) {
-            self.bits.extend(std::iter::repeat(false).take((v >> nbin) as usize));
+            self.bits.extend(std::iter::repeat_n(false, (v >> nbin) as usize));
             self.bits.push(true);
             self.bits.extend((0..nbin).rev().map(|i| v >> i & 1 != 0));
         }

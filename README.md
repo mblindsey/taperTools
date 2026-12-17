@@ -563,7 +563,7 @@ taper torrent create flac16 -t https://tracker.example/announce --private
 
 ## Building from source
 
-Install Rust (https://rustup.rs), CMake and a C compiler (on Linux, also
+Install Rust 1.95 or later (https://rustup.rs), CMake and a C compiler (on Linux, also
 the ALSA headers: `libasound2-dev` on Debian and Ubuntu), then:
 
 ```sh
