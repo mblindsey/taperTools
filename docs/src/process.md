@@ -294,6 +294,13 @@ plugin on a stereo track hears only the left channel; a plugin with
 fewer outputs than the recording has channels repeats its last output on the
 remaining ones. A plugin that has no audio outputs at all isn't loaded.
 
+Some plugins delay the sound they pass on (a limiter that looks ahead, a
+linear-phase EQ) and say by how much. TaperBench takes that delay back
+out, so the processed show lines up with the original to the sample. When
+the delay depends on a setting, TaperBench hands the plugin its settings
+and, if the plugin reports a new delay, restarts it before reading the
+delay, both when rendering and when playing.
+
 Each track of the mixer can have its own chain too: press its **FX** button
 here or in the Editor's mixer. See [FX chains](editor.md#fx-chains).
 

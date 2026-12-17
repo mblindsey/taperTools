@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Plugins
+- A VST3 plugin whose latency depends on one of its settings (a
+  limiter's lookahead, say) is now lined up correctly: TaperBench hands
+  it its settings and restarts it when it reports a new latency, before
+  reading the latency, in renders and when live playback reuses it
+  (also when the plugin reported the change from its own window).
+  Before, the output could come out late by the difference.
+
 ### Fixes found by the new damaged-file tests
 - A damaged JPEG or PNG claiming billions of pixels is refused when it
   would have to be shrunk (for Upload, album art or a case insert),

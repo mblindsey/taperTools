@@ -491,13 +491,17 @@ impl IAttributeListTrait for AttrList {
     }
 }
 
-/// Receives edits a plugin makes on its own (`IComponentHandler`). There is
-/// no plugin window to make them in, so they are accepted and ignored; many
-/// plugins assume a handler is set and crash without one.
+/// Receives what a plugin tells the host (`IComponentHandler`): edits made
+/// in its own window, and restart requests (a latency change is acted on in
+/// [`Vst3Plugin::settle`]). Many plugins assume a handler is set and crash
+/// without one.
 #[derive(Default)]
 struct EditHandler {
     /// Changes made in the plugin's own window, for the host to pick up.
     edits: Arc<std::sync::Mutex<Vec<(u32, f64)>>>,
+    /// `restartComponent` flags the plugin has raised and the host hasn't
+    /// acted on yet (see [`Vst3Plugin::activate`]).
+    restart: std::sync::atomic::AtomicI32,
 }
 
 impl Class for EditHandler {
@@ -521,7 +525,8 @@ impl IComponentHandlerTrait for EditHandler {
         kResultOk
     }
 
-    unsafe fn restartComponent(&self, _flags: i32) -> tresult {
+    unsafe fn restartComponent(&self, flags: i32) -> tresult {
+        self.restart.fetch_or(flags, std::sync::atomic::Ordering::AcqRel);
         kResultOk
     }
 }
@@ -1067,7 +1072,7 @@ impl Plugin for Vst3Plugin {
         self.pos = 0;
         self.in_bufs = vec![vec![0.0; max_block]; self.in_ch.max(1)];
         self.out_bufs = vec![vec![0.0; max_block]; self.out_ch];
-        Ok(())
+        self.settle()
     }
 
     fn process(&mut self, input: &[Vec<f32>], output: &mut [Vec<f32>], frames: usize) -> Result<()> {
@@ -1175,6 +1180,57 @@ impl Plugin for Vst3Plugin {
 
     fn latency(&self) -> u32 {
         unsafe { self.processor.getLatencySamples() }
+    }
+
+    /// Parameters reach a VST3 processor only with audio: they are sent in
+    /// `process`. A plugin whose latency depends on one (a lookahead
+    /// setting, say) changes it then, after TaperBench has read it to line
+    /// the output up. VST3 allows a process call with no samples to deliver
+    /// parameters, so send them now; then, if the plugin says its latency
+    /// changed (or reports a different one), restart it as the VST3 rules
+    /// ask (deactivate, activate), so `latency()` gives the value the audio
+    /// will have. A plugin that refuses the empty call keeps its parameters
+    /// queued for the first real block, as before.
+    fn settle(&mut self) -> Result<()> {
+        use std::sync::atomic::Ordering;
+        if !self.active {
+            return Ok(());
+        }
+        let before = self.latency();
+        if !self.pending.is_empty() {
+            let channels = self.channels.max(1);
+            let queued = self.pending.clone();
+            let input = vec![Vec::new(); channels];
+            let mut output = vec![Vec::new(); channels];
+            if self.process(&input, &mut output, 0).is_err() {
+                self.pending = queued;
+            }
+        }
+        let latency_changed = vst3::Steinberg::Vst::RestartFlags_::kLatencyChanged as i32;
+        let asked = self._handler.restart.swap(0, Ordering::AcqRel) & latency_changed != 0;
+        if asked || self.latency() != before {
+            unsafe {
+                self.processor.setProcessing(0);
+                self.component.setActive(0);
+                if self.component.setActive(1) != kResultOk {
+                    self.active = false;
+                    return Err(Error::msg(format!(
+                        "{}: couldn't be activated again after its latency changed",
+                        self.info.name
+                    )));
+                }
+                self.processor.setProcessing(1);
+            }
+            // A plugin may raise the flag again while restarting; the
+            // latency read next is already the new one.
+            self._handler.restart.fetch_and(!latency_changed, Ordering::AcqRel);
+        }
+        Ok(())
+    }
+
+    fn needs_settle(&self) -> bool {
+        let latency_changed = vst3::Steinberg::Vst::RestartFlags_::kLatencyChanged as i32;
+        self.active && self._handler.restart.load(std::sync::atomic::Ordering::Acquire) & latency_changed != 0
     }
 
     fn deactivate(&mut self) {
