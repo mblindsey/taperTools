@@ -313,12 +313,15 @@ pub fn copy_folder(
         refuse_links(&canon(dest), &Path::new(name).join(f))?;
         // Copied to a temporary file beside it, checked, then moved into
         // place: stopping, a failure or a panic leaves an earlier copy as
-        // it was and no temporary file.
-        let tmp = crate::util::reserve_temp(&dst)?;
-        let guard = crate::util::TempGuard::new(&tmp);
+        // it was and no temporary file. The folder is opened once, just
+        // after that check, and the file is made and moved through that
+        // handle; the copy is written and read back through the file's own
+        // handle, never by path (see `util::TempFile`).
+        let reserved = crate::util::reserve_temp(&dst)?;
+        let tmp = reserved.location();
         let copied = (|| -> Result<()> {
             let mut input = File::open(&src).at(&src)?;
-            let mut output = std::fs::OpenOptions::new().write(true).truncate(true).open(&tmp).at(&tmp)?;
+            let mut output = reserved.file();
             loop {
                 if !keep_going() {
                     return Err(Error::msg("stopped"));
@@ -327,20 +330,18 @@ pub fn copy_folder(
                 if n == 0 {
                     break;
                 }
-                output.write_all(&buf[..n]).at(&tmp)?;
+                output.write_all(&buf[..n]).at(tmp)?;
                 done += n as u64;
                 progress(done, total);
             }
-            output.sync_all().at(&tmp)?;
-            drop(output);
-            if !same_contents(&src, &tmp)? {
+            output.sync_all().at(tmp)?;
+            if !same_contents(&src, reserved.file(), tmp)? {
                 return Err(Error::msg(format!("{} doesn't match the original after copying", dst.display())));
             }
             Ok(())
         })();
         copied?;
-        crate::util::publish(&tmp, &dst, overwrite)?;
-        guard.keep();
+        crate::util::publish(reserved, &dst, overwrite)?;
     }
     Ok(target)
 }
@@ -365,16 +366,21 @@ fn refuse_links(root: &Path, rel: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Whether two files hold the same bytes.
-fn same_contents(a: &Path, b: &Path) -> Result<bool> {
-    if std::fs::metadata(a).at(a)?.len() != std::fs::metadata(b).at(b)?.len() {
+/// Whether the file `a` and the open file `b` (read from its start; `b_path`
+/// names it in errors) hold the same bytes.
+fn same_contents(a: &Path, b: &File, b_path: &Path) -> Result<bool> {
+    use std::io::Seek;
+    let b_len = b.metadata().at(b_path)?.len();
+    if std::fs::metadata(a).at(a)?.len() != b_len {
         return Ok(false);
     }
-    let (mut fa, mut fb) = (File::open(a).at(a)?, File::open(b).at(b)?);
+    let mut fb = b;
+    fb.seek(std::io::SeekFrom::Start(0)).at(b_path)?;
+    let mut fa = File::open(a).at(a)?;
     let (mut ba, mut bb) = (vec![0u8; 1 << 20], vec![0u8; 1 << 20]);
     loop {
         let n = read_full(&mut fa, &mut ba).at(a)?;
-        let m = read_full(&mut fb, &mut bb).at(b)?;
+        let m = read_full(&mut fb, &mut bb).at(b_path)?;
         if n != m || ba[..n] != bb[..m] {
             return Ok(false);
         }
@@ -384,7 +390,7 @@ fn same_contents(a: &Path, b: &Path) -> Result<bool> {
     }
 }
 
-fn read_full(f: &mut File, buf: &mut [u8]) -> std::io::Result<usize> {
+fn read_full(f: &mut impl Read, buf: &mut [u8]) -> std::io::Result<usize> {
     let mut n = 0;
     while n < buf.len() {
         match f.read(&mut buf[n..])? {

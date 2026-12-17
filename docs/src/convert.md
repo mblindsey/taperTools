@@ -190,6 +190,33 @@ More about checksums on the [Verify](verify.md#checksum-files) page.
 When ticked, a file that already exists where a new file would go is
 replaced. When off, existing files are left alone.
 
+Either way, each new file is written under a hidden temporary name in the
+output folder and only then moved into place, so a failed or stopped
+conversion never leaves half a file. When replacing is off, the move never
+replaces a file, even one another program or another computer put there
+while the conversion ran. Most disks and shares can promise that in one
+step. A few can't, such as SMB shares and FAT cards on a Mac, and
+some shares mounted through FUSE on Linux (sshfs, for example). On a local
+card the file is then moved over a placeholder TaperBench creates first; on
+a network share, where another computer could swap that placeholder, the
+file is copied into it instead, which takes longer (the file crosses the
+network twice). The catch with that copy: if the computer crashes or loses
+power during it, a partly copied file can be left under the final name, so
+check the folder (or verify its checksums) after a crash. If the copy fails
+any other way, the placeholder is removed. If the output folder itself is
+moved or replaced while a file is being written (for a link to another
+folder, say), the file isn't saved and you get an error saying so. On
+Windows that's caught only if the folder is still moved or replaced when
+the file is finished, and not at all on volumes whose full path Windows
+can't look up (some RAM disks, VirtualBox shared folders). The temporary
+file keeps a random name, so nothing can be set up in advance to catch its
+writes. On Linux the file is written through the handle TaperBench opened
+it with, wherever its folder goes. On a Mac and on Windows, copies,
+settings and projects are written that way too, but the audio encoders
+write by the file's path, so a folder swapped while they write can send
+their writes elsewhere before the file is refused. Output folders you may
+write in but not open (drop folders) work too.
+
 ## Output folder {#output-folder}
 
 Where the new files go. Out of the box, each new file is written next to the

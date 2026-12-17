@@ -531,7 +531,10 @@ with **Choose…** and click **Upload**. The
 show folder is copied inside it under its own name, and every copied file
 is read back and checked against the original. If files with the same
 names are already there, the copy stops, unless you tick **Replace files
-already there**.
+already there**. With it unticked, a file another computer puts on a
+shared drive while the copy runs is never replaced either (see
+[Replace existing files](convert.md#replace-existing-files) for how, and
+why it can take longer on a Mac's SMB shares).
 
 ### Dropbox, Google Drive, Box, OneDrive, iCloud Drive and Proton Drive {#cloud-folders}
 

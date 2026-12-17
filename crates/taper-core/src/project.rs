@@ -1563,7 +1563,7 @@ fn write_checksum_file(files: &[PathBuf], kind: ChecksumKind, out: &Path, replac
         return Err(Error::msg(format!("{} already exists", out.display())));
     }
     let text = checksum::create(kind, &files, &out, |_| {})?;
-    crate::util::write_new_or_replacing(&out, replace, |tmp| std::fs::write(tmp, &text).at(tmp))?;
+    crate::util::write_file_new_or_replacing(&out, replace, text.as_bytes())?;
     Ok(out)
 }
 
@@ -1813,7 +1813,7 @@ pub fn render_tracks(
             failed(note, format!("{} already exists", path.display()));
             return;
         }
-        match crate::util::write_new_or_replacing(&path, spec.overwrite, |tmp| std::fs::write(tmp, &text).at(tmp)) {
+        match crate::util::write_file_new_or_replacing(&path, spec.overwrite, text.as_bytes()) {
             Ok(()) => note(Note::Done(format!("wrote the {what} {}", path.display()))),
             Err(e) => failed(note, format!("{}: {e}", path.display())),
         }

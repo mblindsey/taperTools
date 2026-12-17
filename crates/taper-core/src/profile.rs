@@ -280,13 +280,7 @@ impl Store {
         // is created readable by this user only (mode 600), so it is
         // private from the moment it exists. On Windows, files in the
         // per-user config folder are private to the user already.
-        crate::util::write_private_replacing(&path, |tmp| {
-            use std::io::Write;
-            let mut f = std::fs::OpenOptions::new().write(true).truncate(true).open(tmp).at(tmp)?;
-            f.write_all(text.as_bytes()).at(tmp)?;
-            f.sync_all().at(tmp)?;
-            Ok(())
-        })
+        crate::util::write_file_private_replacing(&path, text.as_bytes())
     }
 
     /// The profile called `name` (case-insensitive).
@@ -372,8 +366,8 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let tmp = tempfile::tempdir().unwrap();
         let dest = tmp.path().join("profiles.toml");
-        let t = crate::util::reserve_temp_private(&dest).unwrap();
-        assert_eq!(std::fs::metadata(&t).unwrap().permissions().mode() & 0o777, 0o600);
+        let mut t = crate::util::reserve_temp_private(&dest).unwrap();
+        assert_eq!(std::fs::metadata(t.path()).unwrap().permissions().mode() & 0o777, 0o600);
         crate::util::write_private_replacing(&dest, |p| {
             assert_eq!(std::fs::metadata(p).unwrap().permissions().mode() & 0o777, 0o600);
             std::fs::write(p, "x").at(p)
