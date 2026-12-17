@@ -378,3 +378,19 @@ fn flac_of_unknown_length_is_measured() {
     assert_eq!(read_all(&wav), data);
     assert_eq!(taper_core::flac::test_file(&flac).unwrap(), taper_core::flac::VerifyOutcome::Ok);
 }
+
+#[test]
+fn split_reports_off_sector_points_to_the_caller() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("in.wav");
+    write_wav(&src, PcmFormat::CD, &pcm(SECTOR_BYTES as usize * 4, 3));
+    let (on, off) = (SECTOR_BYTES, SECTOR_BYTES * 2 + 4);
+    let r =
+        ops::split_checked(&src, &[on, off], &SplitNames::default(), &spec(&dir.path().join("out"), OutputFormat::Wav))
+            .unwrap();
+    assert_eq!(r.written.len(), 3);
+    assert_eq!(r.warnings, vec![format!("warning: split point {off} is not on a CD sector boundary")]);
+    let r = ops::split_checked(&src, &[on], &SplitNames::default(), &spec(&dir.path().join("out2"), OutputFormat::Wav))
+        .unwrap();
+    assert!(r.warnings.is_empty());
+}

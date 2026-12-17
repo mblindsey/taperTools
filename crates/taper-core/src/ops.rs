@@ -687,8 +687,25 @@ pub fn tag_split(written: &[PathBuf], names: &SplitNames, show: &ShowTags) -> Ve
     problems
 }
 
-/// Split `input` at byte offsets `points` (ascending). Returns the files written.
+/// What [`split_checked`] did: the files written, and a warning for each
+/// split point that is off a CD sector boundary.
+#[derive(Debug, Default)]
+pub struct SplitResult {
+    pub written: Vec<PathBuf>,
+    pub warnings: Vec<String>,
+}
+
+/// Split `input` at byte offsets `points` (ascending). Returns the files
+/// written. Sector-boundary warnings are dropped; use [`split_checked`] to
+/// get them.
 pub fn split(input: &Path, points: &[u64], names: &SplitNames, spec: &OutputSpec) -> Result<Vec<PathBuf>> {
+    split_checked(input, points, names, spec).map(|r| r.written)
+}
+
+/// Like [`split`], and also returns a warning for each split point of a
+/// CD-quality file that is not on a CD sector boundary, for the caller to show.
+pub fn split_checked(input: &Path, points: &[u64], names: &SplitNames, spec: &OutputSpec) -> Result<SplitResult> {
+    let mut warnings = Vec::new();
     let mut r = audio::open(input)?;
     let fmt = r.format();
     let total = r.data_len();
@@ -701,7 +718,7 @@ pub fn split(input: &Path, points: &[u64], names: &SplitNames, spec: &OutputSpec
             return Err(Error::msg(format!("split point {p} is beyond the end of the audio ({total} bytes)")));
         }
         if fmt.is_cd_quality() && p % SECTOR_BYTES != 0 {
-            eprintln!("warning: split point {p} is not on a CD sector boundary");
+            warnings.push(format!("warning: split point {p} is not on a CD sector boundary"));
         }
         bounds.push(p);
     }
@@ -725,7 +742,7 @@ pub fn split(input: &Path, points: &[u64], names: &SplitNames, spec: &OutputSpec
         })?;
         written.push(dest);
     }
-    Ok(written)
+    Ok(SplitResult { written, warnings })
 }
 
 // ---------------------------------------------------------------- cmp
