@@ -153,7 +153,12 @@ pub fn supported(path: &Path) -> bool {
 /// Read the tags of the file at `path`: the format's main tag, plus
 /// free-form fields from its native tag.
 pub fn read(path: &Path) -> Result<TagSet> {
-    let file = lofty::read_from_path(path).map_err(|e| lofty_err(path, e))?;
+    // Only the tags are needed, not the audio properties: skipping them
+    // also keeps lofty's length arithmetic away from a damaged file's
+    // header fields (a DSF claiming an absurd length overflowed it).
+    let file = lofty::probe::Probe::open(path)
+        .and_then(|p| p.options(ParseOptions::new().read_properties(false)).read())
+        .map_err(|e| lofty_err(path, e))?;
     let empty = Tag::new(file.primary_tag_type());
     let tag = file.primary_tag().or_else(|| file.first_tag()).unwrap_or(&empty);
     let s = |k: ItemKey| tag.get_string(k).map(str::to_string);

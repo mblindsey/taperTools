@@ -60,7 +60,7 @@ fn binary_path(path: &Path) -> Result<PathBuf> {
     let files: Vec<PathBuf> = std::fs::read_dir(&dir)
         .map(|rd| {
             rd.filter_map(|e| e.ok().map(|e| e.path()))
-                .filter(|p| p.is_file() && want.map_or(true, |x| super::has_ext(p, x)))
+                .filter(|p| p.is_file() && want.is_none_or(|x| super::has_ext(p, x)))
                 .collect()
         })
         .unwrap_or_default();

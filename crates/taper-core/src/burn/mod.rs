@@ -961,7 +961,7 @@ pub fn burn(
     } else {
         None
     };
-    let ok = verify.as_ref().map_or(true, |v| v.ok());
+    let ok = verify.as_ref().is_none_or(|v| v.ok());
     let log_text = burn_log(&name, &media, plan, opts, burner.marks_gaps(), verify.as_ref(), ok);
     Ok(BurnReport { verify, log_text, ok })
 }

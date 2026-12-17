@@ -340,11 +340,7 @@ pub fn robots_allows(robots: &str, path: &str) -> bool {
         }
         !anchored || at == path.len() || parts.last().is_some_and(|p| p.is_empty())
     };
-    rules
-        .iter()
-        .filter(|(_, p)| matches(p))
-        .max_by_key(|(allow, p)| (p.len(), *allow))
-        .map_or(true, |(allow, _)| *allow)
+    rules.iter().filter(|(_, p)| matches(p)).max_by_key(|(allow, p)| (p.len(), *allow)).is_none_or(|(allow, _)| *allow)
 }
 
 /// A web page read for the generic reader.

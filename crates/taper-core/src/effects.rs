@@ -712,7 +712,7 @@ impl MixState {
         let latency = tracks.iter().filter_map(|t| t.fx.as_ref().map(|c| c.latency())).max().unwrap_or(0);
         for t in &mut tracks {
             let own = t.fx.as_ref().map_or(0, |c| c.latency());
-            t.delay.extend(std::iter::repeat((0.0, 0.0)).take((latency - own) as usize));
+            t.delay.extend(std::iter::repeat_n((0.0, 0.0), (latency - own) as usize));
         }
         Ok(MixState {
             in_ch,
@@ -873,7 +873,7 @@ impl ProcessOptions {
         self.channels.is_none()
             && self.mixer.is_none()
             && self.recenter.is_none()
-            && self.width.map_or(true, |w| w == 1.0)
+            && self.width.is_none_or(|w| w == 1.0)
             && self.rate.is_none()
             && self.sample.is_none()
             && self.fade_in <= 0.0

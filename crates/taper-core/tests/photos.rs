@@ -321,3 +321,34 @@ fn the_upload_checks_look_at_pictures() {
     assert!(f.warnings.iter().any(|w| w.starts_with("stage.jpg holds where it was taken")), "{:?}", f.warnings);
     assert_eq!(f.player_picture, Some(PathBuf::from("band.jpg")));
 }
+
+/// A damaged JPEG header claiming 65,279 × 65,535 pixels is refused before
+/// decoding, instead of asking for 12 GB (found by the fuzz tests).
+#[test]
+fn a_photo_claiming_billions_of_pixels_is_refused() {
+    let img = image::RgbImage::from_fn(40, 30, |x, y| image::Rgb([(x * 6) as u8, (y * 8) as u8, 90]));
+    let mut c = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut c, image::ImageFormat::Jpeg).unwrap();
+    let mut v = c.into_inner();
+    let sof = v.windows(2).position(|w| w == [0xFF, 0xC0]).unwrap();
+    v[sof + 5..sof + 9].copy_from_slice(&[0xFE, 0xFF, 0xFF, 0xFF]);
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("huge.jpg");
+    std::fs::write(&p, &v).unwrap();
+    let opts = taper_core::upload::photos::Options { remove_location: true, shrink: true };
+    let e = taper_core::upload::photos::prepare(&p, opts).unwrap_err().to_string();
+    assert!(e.contains("too large"), "{e}");
+    let e = taper_core::inserts::load_picture(&p).unwrap_err().to_string();
+    assert!(e.contains("too large"), "{e}");
+}
+
+/// A damaged copy of `rotated-gps.heic` whose EXIF item claims to be about
+/// 4 GB long: refused, instead of zune-heic allocating that much first
+/// (found by the fuzz tests).
+#[test]
+fn a_heic_item_longer_than_the_file_is_refused() {
+    let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/photos/damaged-item-length.heic");
+    let opts = taper_core::upload::photos::Options { remove_location: true, shrink: true };
+    let e = taper_core::upload::photos::prepare(&p, opts).unwrap_err().to_string();
+    assert!(e.contains("longer than the file"), "{e}");
+}

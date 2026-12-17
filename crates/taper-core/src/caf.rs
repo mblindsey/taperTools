@@ -172,7 +172,7 @@ pub fn parse_layout(path: &Path) -> Result<CafLayout> {
                 return Err(bad("the bytes per packet don't match the channels"));
             }
             // The container size; 20-bit audio sits in 3 bytes.
-            let container = d.bytes_per_packet / d.channels * 8;
+            let container = (d.bytes_per_packet / d.channels).saturating_mul(8);
             if d.bits == 0 || d.bits > container || container > 64 {
                 return Err(bad(&format!("unsupported sample size {} bits", d.bits)));
             }

@@ -1181,7 +1181,7 @@ impl Project {
     pub fn marks(&self) -> Vec<Mark> {
         let mut m = self.splits.clone();
         m.sort_by_key(|m| m.frame);
-        if m.first().map_or(true, |m| m.frame != 0) {
+        if m.first().is_none_or(|m| m.frame != 0) {
             m.insert(0, Mark::default());
         }
         m[0].cut_from = None;

@@ -148,7 +148,7 @@ pub(crate) fn make_tracks(p: &mut ProcessState, rec: &crate::editor::Recording) 
         let mut stems = Vec::new();
         for (i, f) in firsts.iter().enumerate() {
             let ch = taper_core::audio::open(f)?.format().channels as usize;
-            file_of.extend(std::iter::repeat((i, ch)).take(ch));
+            file_of.extend(std::iter::repeat_n((i, ch), ch));
             stems.push(f.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default());
         }
         let picked: Vec<usize> = rec.channels.clone().unwrap_or_else(|| (0..all.len()).collect());

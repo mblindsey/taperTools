@@ -595,7 +595,7 @@ impl Speed {
             return false;
         }
         let now = self.now;
-        let Some(next) = SLOW_STEPS.into_iter().find(|&x| now.map_or(true, |n| x < n)) else { return false };
+        let Some(next) = SLOW_STEPS.into_iter().find(|&x| now.is_none_or(|n| x < n)) else { return false };
         if drive.set_speed(next.saturating_mul(KBPS_1X)).is_err() {
             self.stuck = true;
             return false;
@@ -2033,7 +2033,7 @@ mod tests {
                     buf[(s - lba) as usize * SECTOR + 100] ^= 0x55;
                 }
             }
-            let fast = self.speeds.last().map_or(true, |&k| k > 4 * KBPS_1X);
+            let fast = self.speeds.last().is_none_or(|&k| k > 4 * KBPS_1X);
             for &s in &self.slow_only {
                 if fast && (lba..lba + n as u32).contains(&s) {
                     buf[(s - lba) as usize * SECTOR + 9] ^= self.count(s) as u8 | 1;

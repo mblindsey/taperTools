@@ -2214,7 +2214,7 @@ impl App {
                     ed.go_to_suggestion(cur.unwrap_or(0).saturating_sub(1));
                 }
                 if ui
-                    .add_enabled(cur.map_or(true, |i| i + 1 < n), egui::Button::new("Next"))
+                    .add_enabled(cur.is_none_or(|i| i + 1 < n), egui::Button::new("Next"))
                     .help("editor.suggestions")
                     .clicked()
                 {

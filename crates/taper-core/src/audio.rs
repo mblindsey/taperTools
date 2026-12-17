@@ -444,7 +444,7 @@ impl AudioInfo {
     /// True when the audio holds a whole number of sample frames. Anything else
     /// means the last frame was cut off.
     pub fn block_aligned(&self) -> bool {
-        self.data_len % self.format.block_align() as u64 == 0
+        self.data_len.is_multiple_of(self.format.block_align() as u64)
     }
 }
 

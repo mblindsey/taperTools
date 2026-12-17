@@ -121,6 +121,18 @@ fn read_everything(path: &Path) {
         let _ = taper_core::shorten::decode(&bytes);
     }
     let _ = taper_core::shorten::check(path);
+    // DSD files are only ever converted: their own reader, not audio::open.
+    let _ = taper_core::dsd::parse_layout(path);
+    if let Ok(mut r) = taper_core::dsd::DsdReader::open(path, &Default::default()) {
+        let mut buf = vec![0u8; 1 << 14];
+        let mut total = 0u64;
+        while let Ok(n) = taper_core::audio::PcmRead::read(&mut r, &mut buf) {
+            if n == 0 || total > 64 << 20 {
+                break;
+            }
+            total += n as u64;
+        }
+    }
 }
 
 /// Run `f` on a thread with a time limit; report a panic or a hang.
@@ -254,6 +266,196 @@ fn damaged_ape() {
 #[test]
 fn damaged_alac() {
     fuzz_format(OutputFormat::Alac, 0x414c_4108);
+}
+
+#[test]
+fn damaged_w64() {
+    fuzz_format(OutputFormat::W64, 0x5736_3409);
+}
+
+#[test]
+fn damaged_au() {
+    fuzz_format(OutputFormat::Au, 0x2e73_6e0a);
+}
+
+#[test]
+fn damaged_caf() {
+    fuzz_format(OutputFormat::Caf, 0x6361_660b);
+}
+
+#[test]
+fn damaged_mp3() {
+    fuzz_format(OutputFormat::Mp3, 0x4d50_330c);
+}
+
+#[test]
+fn damaged_ogg_vorbis() {
+    fuzz_format(OutputFormat::Ogg, 0x4f67_670d);
+}
+
+#[test]
+fn damaged_opus() {
+    fuzz_format(OutputFormat::Opus, 0x4f70_750e);
+}
+
+/// RF64 (the WAV form for files past 4 GB): TaperBench writes it only for
+/// big outputs, so build a small one by hand from a plain WAV.
+#[test]
+fn damaged_rf64() {
+    let dir = tempfile::tempdir().unwrap();
+    let wav = std::fs::read(sample_file(dir.path(), OutputFormat::Wav)).unwrap();
+    let data = &wav[44..];
+    let mut v = b"RF64".to_vec();
+    v.extend_from_slice(&u32::MAX.to_le_bytes());
+    v.extend_from_slice(b"WAVE");
+    v.extend_from_slice(b"ds64");
+    v.extend_from_slice(&28u32.to_le_bytes());
+    let riff = (4 + 36 + 24 + 8 + data.len()) as u64;
+    v.extend_from_slice(&riff.to_le_bytes());
+    v.extend_from_slice(&(data.len() as u64).to_le_bytes());
+    v.extend_from_slice(&(data.len() as u64 / 4).to_le_bytes());
+    v.extend_from_slice(&0u32.to_le_bytes());
+    v.extend_from_slice(&wav[12..36]); // fmt chunk
+    v.extend_from_slice(b"data");
+    v.extend_from_slice(&u32::MAX.to_le_bytes());
+    v.extend_from_slice(data);
+    let p = dir.path().join("rf64.wav");
+    std::fs::write(&p, &v).unwrap();
+    assert_eq!(taper_core::audio::info(&p).unwrap().data_len, data.len() as u64, "sample RF64 reads");
+    fuzz_bytes(&v, OutputFormat::Wav, 0x5246_3634);
+}
+
+/// `n` bytes of DSD-like bits (any bit pattern is valid DSD).
+fn dsd_bytes(n: usize, seed: u64) -> Vec<u8> {
+    let mut rng = Rng(seed);
+    (0..n).map(|_| rng.next() as u8).collect()
+}
+
+/// A small stereo DSF file (Sony): 4096-byte blocks per channel.
+fn sample_dsf() -> Vec<u8> {
+    let block = 4096usize;
+    let data = dsd_bytes(2 * block, 0x6473_6601);
+    let samples = (block * 8) as u64;
+    let mut v = b"DSD ".to_vec();
+    v.extend_from_slice(&28u64.to_le_bytes());
+    v.extend_from_slice(&((28 + 52 + 12 + data.len()) as u64).to_le_bytes());
+    v.extend_from_slice(&0u64.to_le_bytes());
+    v.extend_from_slice(b"fmt ");
+    v.extend_from_slice(&52u64.to_le_bytes());
+    for x in [1u32, 0, 2, 2, 2_822_400, 1] {
+        v.extend_from_slice(&x.to_le_bytes());
+    }
+    v.extend_from_slice(&samples.to_le_bytes());
+    v.extend_from_slice(&(block as u32).to_le_bytes());
+    v.extend_from_slice(&0u32.to_le_bytes());
+    v.extend_from_slice(b"data");
+    v.extend_from_slice(&((12 + data.len()) as u64).to_le_bytes());
+    v.extend_from_slice(&data);
+    v
+}
+
+/// A small stereo DSDIFF file (Philips): big-endian chunks.
+fn sample_dff() -> Vec<u8> {
+    let ck = |v: &mut Vec<u8>, id: &[u8; 4], body: &[u8]| {
+        v.extend_from_slice(id);
+        v.extend_from_slice(&(body.len() as u64).to_be_bytes());
+        v.extend_from_slice(body);
+        if body.len() % 2 == 1 {
+            v.push(0);
+        }
+    };
+    let mut snd = b"SND ".to_vec();
+    ck(&mut snd, b"FS  ", &2_822_400u32.to_be_bytes());
+    let mut chnl = 2u16.to_be_bytes().to_vec();
+    chnl.extend_from_slice(b"SLFTSRGT");
+    ck(&mut snd, b"CHNL", &chnl);
+    ck(&mut snd, b"CMPR", b"DSD \x0enot compressed\x00");
+    let mut body = b"DSD ".to_vec();
+    ck(&mut body, b"FVER", &0x0105_0000u32.to_be_bytes());
+    ck(&mut body, b"PROP", &snd);
+    ck(&mut body, b"DSD ", &dsd_bytes(8192, 0x6466_6601));
+    let mut v = b"FRM8".to_vec();
+    v.extend_from_slice(&(body.len() as u64).to_be_bytes());
+    v.extend_from_slice(&body);
+    v
+}
+
+/// Damaged DSD files. `fuzz_bytes` names them by `of`'s extension, so they
+/// are written as `.dsf`/`.dff` here instead.
+fn fuzz_dsd(orig: &[u8], ext: &str, seed: u64) {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join(format!("sample.{ext}"));
+    std::fs::write(&p, orig).unwrap();
+    taper_core::dsd::parse_layout(&p).expect("sample DSD file reads");
+    let mut rng = Rng(seed);
+    let mut failures = Vec::new();
+    for case in 0..cases() {
+        let bytes = damage(orig, &mut rng);
+        let path = dir.path().join(format!("case{case}.{ext}"));
+        std::fs::write(&path, &bytes).unwrap();
+        let keep = path.clone();
+        if let Err(e) = guarded(format!("{ext} case {case}"), move || read_everything(&keep)) {
+            let saved = std::env::temp_dir().join(format!("taper-fuzz-{seed}-{case}.{ext}"));
+            let _ = std::fs::copy(&path, &saved);
+            failures.push(format!("{e} (file saved as {})", saved.display()));
+        }
+        let _ = std::fs::remove_file(&path);
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn damaged_dsf() {
+    fuzz_dsd(&sample_dsf(), "dsf", 0x4453_4601);
+}
+
+#[test]
+fn damaged_dff() {
+    fuzz_dsd(&sample_dff(), "dff", 0x4446_4601);
+}
+
+/// Show photos and covers come from anyone's show folder too: damaged
+/// JPEG, PNG, GIF and HEIC files must give a photo or an error. Header
+/// fields set to extremes (a PNG claiming 65535 x 65535 pixels, say) must
+/// not make the decoder try to allocate gigabytes.
+#[test]
+fn damaged_photos() {
+    use taper_core::upload::photos::{album_art, prepare, Options};
+    let img = image::RgbImage::from_fn(40, 30, |x, y| image::Rgb([(x * 6) as u8, (y * 8) as u8, 90]));
+    let mut samples: Vec<(&str, Vec<u8>)> = Vec::new();
+    for (ext, f) in
+        [("jpg", image::ImageFormat::Jpeg), ("png", image::ImageFormat::Png), ("gif", image::ImageFormat::Gif)]
+    {
+        let mut c = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut c, f).unwrap();
+        samples.push((ext, c.into_inner()));
+    }
+    let heic = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/photos/rotated-gps.heic");
+    samples.push(("heic", std::fs::read(heic).unwrap()));
+    let dir = tempfile::tempdir().unwrap();
+    let mut rng = Rng(0x7068_6f74);
+    let mut failures = Vec::new();
+    for (ext, orig) in &samples {
+        for case in 0..cases() {
+            let path = dir.path().join(format!("case{case}.{ext}"));
+            std::fs::write(&path, damage(orig, &mut rng)).unwrap();
+            let p = path.clone();
+            if let Err(e) = guarded(format!("{ext} photo case {case}"), move || {
+                for o in
+                    [Options { remove_location: true, shrink: true }, Options { remove_location: false, shrink: false }]
+                {
+                    let _ = prepare(&p, o);
+                }
+                let _ = album_art(&p);
+            }) {
+                let saved = std::env::temp_dir().join(format!("taper-fuzz-photo-{case}.{ext}"));
+                let _ = std::fs::copy(&path, &saved);
+                failures.push(format!("{e} (file saved as {})", saved.display()));
+            }
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 /// ALAC keeps its index (`moov`) at the end of the file, out of reach of

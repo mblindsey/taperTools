@@ -1,5 +1,27 @@
 # Changes
 
+## Unreleased
+
+### Fixes found by the new damaged-file tests
+- A damaged JPEG or PNG claiming billions of pixels is refused when it
+  would have to be shrunk (for Upload, album art or a case insert),
+  instead of the app asking for gigabytes of memory and quitting.
+- A damaged HEIC photo whose EXIF item claims to be gigabytes long is
+  refused before it is decoded, for the same reason.
+- Damaged DSF, DSDIFF and CAF headers with absurd sizes give an error
+  instead of an arithmetic overflow.
+- Reading tags no longer reads a file's audio properties, which it
+  didn't use; a damaged DSF length overflowed them in the tag library.
+
+### Building from source
+- The minimum Rust version is now 1.95, which the current dependencies
+  need (Cargo.toml said 1.80). CI checks that it stays high enough.
+
+### Tests
+- Damaged-file tests now also cover Wave64, AU, CAF, RF64, MP3, Ogg
+  Vorbis, Opus, DSF and DSDIFF files and show photos (JPEG, PNG, GIF and
+  HEIC): each must give a result or an error, never a crash or a hang.
+
 ## 0.1.27
 
 Fixes from a second code review: clearer license notices for the MP3

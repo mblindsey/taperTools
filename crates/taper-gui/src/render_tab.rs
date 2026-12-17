@@ -658,7 +658,7 @@ impl App {
         let only = self.picked_tracks(&self.editor.marks);
         let folder = self.render_folder()?;
         let dests = self.planned_dests(&folder);
-        let mut writes = dests.into_iter().enumerate().filter(|(i, _)| only.as_ref().map_or(true, |o| o.contains(i)));
+        let mut writes = dests.into_iter().enumerate().filter(|(i, _)| only.as_ref().is_none_or(|o| o.contains(i)));
         writes.find(|(_, d)| d.exists()).map(|(_, d)| d)
     }
 

@@ -1538,7 +1538,7 @@ impl Chain {
             latency += lat as u64;
             let skip = Skip {
                 off: !on || s.bypass,
-                delay: if lat > 0 { vec![std::iter::repeat(0.0).take(lat).collect(); channels] } else { Vec::new() },
+                delay: if lat > 0 { vec![std::iter::repeat_n(0.0, lat).collect(); channels] } else { Vec::new() },
             };
             plugins.push(p);
             live.push((key, skip));
@@ -1823,7 +1823,7 @@ mod tests {
             v.to_string()
         }
         fn activate(&mut self, _: f64, channels: usize, _: usize) -> Result<()> {
-            self.hist = vec![std::iter::repeat(0.0).take(self.lat).collect(); channels];
+            self.hist = vec![std::iter::repeat_n(0.0, self.lat).collect(); channels];
             Ok(())
         }
         fn process(&mut self, input: &[Vec<f32>], output: &mut [Vec<f32>], frames: usize) -> Result<()> {

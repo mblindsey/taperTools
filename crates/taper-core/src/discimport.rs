@@ -868,7 +868,7 @@ pub fn verify_show(folder: &Path, restore_names: bool, cancel: &dyn Fn() -> bool
                                         if let Some(to) = resolve_listed(&base, &line.name) {
                                             if !to.exists()
                                                 && to.starts_with(folder)
-                                                && to.parent().map_or(true, |d| fs::create_dir_all(d).is_ok())
+                                                && to.parent().is_none_or(|d| fs::create_dir_all(d).is_ok())
                                                 && fs::rename(&f, &to).is_ok()
                                             {
                                                 renamed = true;
@@ -973,7 +973,7 @@ impl ImportReport {
                         f.outcome,
                         CopyOutcome::Copied { .. } | CopyOutcome::AlreadyThere | CopyOutcome::KeptBoth { .. }
                     )
-                }) && s.check.as_ref().map_or(true, |c| c.ok())
+                }) && s.check.as_ref().is_none_or(|c| c.ok())
             })
     }
 

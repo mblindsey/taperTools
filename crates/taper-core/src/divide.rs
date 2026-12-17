@@ -108,7 +108,7 @@ pub fn part_project(project: &Project, span: (u64, Option<u64>), part: &Part, fi
     let splits: Vec<Mark> = project
         .marks()
         .into_iter()
-        .filter(|m| m.frame >= start && end.map_or(true, |e| m.frame < e))
+        .filter(|m| m.frame >= start && end.is_none_or(|e| m.frame < e))
         .map(|m| Mark {
             frame: m.frame - start,
             // A set break cut out before a part's first split is the

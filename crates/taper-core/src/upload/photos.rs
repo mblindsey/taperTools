@@ -57,6 +57,23 @@ pub const LARGE_BYTES: u64 = 500 * 1000;
 /// The largest photo read (a phone's photos are a few MB).
 const MAX_READ: u64 = 128 << 20;
 
+/// The longest side of a photo decoded (to shrink it or turn HEIC into
+/// JPEG). A 200-megapixel phone photo is 16,320 pixels wide.
+const MAX_DECODE_SIDE: u32 = 1 << 14;
+
+/// The most pixels decoded: 268 million, about 800 MB as RGB. A damaged
+/// header can claim 65,535 × 65,535 pixels, which would ask for gigabytes
+/// before any of the picture is read.
+const MAX_DECODE_PIXELS: u64 = (MAX_DECODE_SIDE as u64) * (MAX_DECODE_SIDE as u64);
+
+/// Refuse to decode a picture claiming more than [`MAX_DECODE_PIXELS`].
+pub(crate) fn check_decode_size(path: &Path, w: u32, h: u32) -> Result<()> {
+    if w as u64 * h as u64 > MAX_DECODE_PIXELS {
+        return Err(Error::format(path, format!("can't read this photo: {w} × {h} pixels is too large to shrink")));
+    }
+    Ok(())
+}
+
 /// JPEG quality of the photos written.
 const QUALITY: u8 = 88;
 
@@ -407,6 +424,7 @@ pub fn prepare(path: &Path, options: Options) -> Result<Prepared> {
             let had = exif.as_deref().is_some_and(exif_has_location);
             let orientation = dec.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
             if options.shrink && w.max(h) > MAX_SIDE {
+                check_decode_size(path, w, h)?;
                 let icc = dec.icc_profile().ok().flatten();
                 let mut img = DynamicImage::from_decoder(dec).map_err(|e| bad(&e))?;
                 img.apply_orientation(orientation);
@@ -435,6 +453,7 @@ pub fn prepare(path: &Path, options: Options) -> Result<Prepared> {
             let dec = image::codecs::png::PngDecoder::new(std::io::Cursor::new(&data)).map_err(|e| bad(&e))?;
             let (w, h) = dec.dimensions();
             if options.shrink && w.max(h) > MAX_SIDE {
+                check_decode_size(path, w, h)?;
                 let img = DynamicImage::from_decoder(dec).map_err(|e| bad(&e))?;
                 let img = img.resize(MAX_SIDE, MAX_SIDE, image::imageops::FilterType::Lanczos3);
                 let mut out = Vec::new();
@@ -477,11 +496,86 @@ fn upright(w: u32, h: u32, o: image::metadata::Orientation) -> (u32, u32) {
     }
 }
 
+/// Whether every item extent a HEIF file's `iloc` box lists fits in the
+/// file. zune-heic 0.5.1 allocates an EXIF item's stated length before
+/// reading it, so a damaged length asks for gigabytes (found by the fuzz
+/// tests). Written from the box layout in ISO/IEC 14496-12 (`meta` and
+/// `iloc`). A file this can't follow is left to the decoder to judge.
+fn heif_extents_fit(data: &[u8]) -> bool {
+    /// The boxes in `d`: (type, body).
+    fn boxes(mut d: &[u8]) -> Vec<([u8; 4], &[u8])> {
+        let mut out = Vec::new();
+        while d.len() >= 8 {
+            let size = u32::from_be_bytes([d[0], d[1], d[2], d[3]]) as u64;
+            let kind = [d[4], d[5], d[6], d[7]];
+            let (head, size) = match size {
+                0 => (8, d.len() as u64),
+                1 if d.len() >= 16 => (16, u64::from_be_bytes(d[8..16].try_into().unwrap())),
+                1 => break,
+                n => (8, n),
+            };
+            if size < head || size > d.len() as u64 {
+                break;
+            }
+            out.push((kind, &d[head as usize..size as usize]));
+            d = &d[size as usize..];
+        }
+        out
+    }
+    fn int(d: &mut &[u8], n: usize) -> Option<u64> {
+        if n > 8 || d.len() < n {
+            return None;
+        }
+        let v = d[..n].iter().fold(0u64, |a, &b| a << 8 | b as u64);
+        *d = &d[n..];
+        Some(v)
+    }
+    fn fits(mut d: &[u8], file_len: u64) -> Option<bool> {
+        let version = int(&mut d, 4)? >> 24;
+        let sizes = int(&mut d, 2)?;
+        let (offset_size, length_size) = ((sizes >> 12) as usize, (sizes >> 8 & 15) as usize);
+        let (base_size, index_size) = ((sizes >> 4 & 15) as usize, (sizes & 15) as usize);
+        let count = int(&mut d, if version < 2 { 2 } else { 4 })?;
+        for _ in 0..count {
+            int(&mut d, if version < 2 { 2 } else { 4 })?; // item ID
+            if version >= 1 {
+                int(&mut d, 2)?; // construction method
+            }
+            int(&mut d, 2)?; // data reference index
+            int(&mut d, base_size)?;
+            for _ in 0..int(&mut d, 2)? {
+                if version >= 1 {
+                    int(&mut d, index_size)?;
+                }
+                int(&mut d, offset_size)?;
+                if int(&mut d, length_size)? > file_len {
+                    return Some(false);
+                }
+            }
+        }
+        Some(true)
+    }
+    let len = data.len() as u64;
+    for (kind, body) in boxes(data) {
+        if &kind == b"meta" && body.len() >= 4 {
+            for (k, b) in boxes(&body[4..]) {
+                if &k == b"iloc" {
+                    return fits(b, len).unwrap_or(true);
+                }
+            }
+        }
+    }
+    true
+}
+
 /// Decode a HEIC / HEIF photo, upright (its rotation and mirroring
 /// applied), with its EXIF and colour profile.
 type Decoded = (DynamicImage, Option<Vec<u8>>, Option<Vec<u8>>);
 
 fn decode_heif(data: &[u8]) -> std::result::Result<Decoded, String> {
+    if !heif_extents_fit(data) {
+        return Err("an item is longer than the file".into());
+    }
     use zune_heic::zune_core::bytestream::ZCursor;
     use zune_heic::zune_core::colorspace::ColorSpace;
     use zune_heic::zune_core::options::DecoderOptions;
@@ -490,8 +584,8 @@ fn decode_heif(data: &[u8]) -> std::result::Result<Decoded, String> {
     let options = DecoderOptions::default()
         .hvec_set_use_videotoolbox(false)
         .set_hevc_max_mdat_size(MAX_READ as usize)
-        .set_max_width(1 << 15)
-        .set_max_height(1 << 15);
+        .set_max_width(MAX_DECODE_SIDE as usize)
+        .set_max_height(MAX_DECODE_SIDE as usize);
     let mut dec = zune_heic::HeifDecoder::new_with_options(ZCursor::new(data), options);
     let pixels = dec.decode().map_err(|e| format!("{e:?}"))?;
     let (w, h) = (dec.width().ok_or("no width")? as u32, dec.height().ok_or("no height")? as u32);

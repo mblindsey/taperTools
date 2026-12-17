@@ -44,7 +44,7 @@ pub fn unavailable() -> Option<&'static str> {
 /// The rate a `rate` Hz recording is encoded at: 44.1 kHz for the 44.1 kHz
 /// family, 48 kHz for everything else.
 pub fn encode_rate(rate: u32) -> u32 {
-    if rate % 11_025 == 0 {
+    if rate.is_multiple_of(11_025) {
         44_100
     } else {
         48_000

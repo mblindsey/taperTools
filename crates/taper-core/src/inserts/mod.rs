@@ -368,6 +368,8 @@ pub fn load_picture(path: &Path) -> Result<Picture> {
     } else {
         let reader = ImageReader::open(path).at(path)?.with_guessed_format().at(path)?;
         let mut dec = reader.into_decoder().map_err(bad)?;
+        let (w, h) = dec.dimensions();
+        crate::upload::photos::check_decode_size(path, w, h)?;
         let orientation = dec.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
         let mut img = DynamicImage::from_decoder(dec).map_err(bad)?;
         img.apply_orientation(orientation);
