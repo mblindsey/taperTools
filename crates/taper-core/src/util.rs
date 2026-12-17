@@ -2,7 +2,6 @@
 
 use std::cmp::Ordering;
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 use crate::error::{Error, IoContext, Result};
@@ -195,15 +194,26 @@ fn reserve_temp_as(dest: &Path, private: bool, dir: Option<Arc<FolderHandle>>) -
         match dir.create_new(&tmp_name, if private { 0o600 } else { 0o666 }) {
             Ok(file) => {
                 let writer = reopen_path(&file).unwrap_or_else(|| tmp.clone());
-                return Ok(TempFile {
+                #[allow(unused_mut)]
+                let mut t = TempFile {
                     path: tmp,
                     writer,
                     name: tmp_name,
                     dir,
                     file: Some(file),
-                    path_used: AtomicBool::new(false),
+                    #[cfg(unix)]
+                    id: (0, 0),
+                    by_path: false,
                     published: false,
-                });
+                };
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::MetadataExt;
+                    // On an error the file goes as `t` is dropped.
+                    let m = t.file().metadata().at(&t.path)?;
+                    t.id = (m.dev(), m.ino());
+                }
+                return Ok(t);
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(Error::Io { path: tmp, source: e }),
@@ -283,7 +293,10 @@ pub fn create_exclusive(dir: &Path, prefix: &str, suffix: &str) -> Result<(PathB
 }
 
 /// A temporary file made by [`reserve_temp`] beside the file it will
-/// become, held open, with the folder it was made in, until it's published.
+/// become, with the folder it was made in held open until it's published.
+/// The file itself is held open while it's written through
+/// [`file`](TempFile::file); see [`close`](TempFile::close) and
+/// [`path`](TempFile::path) for when it isn't.
 ///
 /// Write it through [`file`](TempFile::file) where you can. Writers that
 /// need a path (the audio encoders open, reopen and read back their output
@@ -293,30 +306,44 @@ pub fn create_exclusive(dir: &Path, prefix: &str, suffix: &str) -> Result<(PathB
 ///   a folder on the way that's swapped while they write (for a link to a
 ///   folder holding a link at the temporary name, say, by another user or
 ///   by the server of a network share) can't redirect them.
-/// - macOS and Windows (and Linux without `/proc`): the file's own path. A
-///   swap can then redirect a writer; the random name means no link can be
-///   waiting for it, and [`publish`] refuses a file whose path no longer
-///   leads to it, or that was handed out by path and is still empty (its
-///   writes went elsewhere: every encoder writes at least a header).
+/// - macOS and Windows (and Linux without `/proc`): the file's own path,
+///   and the file is closed here (so a system encoder that opens it for
+///   itself, Media Foundation or Core Audio, can, and may replace it). A
+///   folder on the way swapped while they write *can* redirect them: the
+///   writer opens the swapped-in path, and if a link waits at the end of
+///   it, opening it to write (`File::create`) empties and writes the file
+///   the link leads to, which this user may write. The random name means
+///   no link can be waiting at the temporary name in advance, and
+///   [`publish`] then refuses to save (it never moves or names the
+///   redirected file), but it cannot undo writes already made. Only the
+///   writers given [`file`](TempFile::file) (copies, settings, projects,
+///   uploads) are protected there.
 ///
-/// Everything else goes through the folder handle and the open file:
+/// Everything else goes through the folder handle:
 ///
 /// - macOS and Linux: the file is created in the open folder (`openat`
-///   with `O_EXCL | O_NOFOLLOW`); [`publish`] checks (`fstat`, `fstatat`)
-///   that the name in that folder is still the open file, flushes the open
-///   file, moves it (`renameat`, `renameat2`, `renameatx_np`, `linkat`) and
-///   flushes the folder, all relative to the same handle. A folder this
-///   user may write in but not read (a drop folder, mode 300) is opened
-///   for lookups only (`O_PATH` on Linux, `O_SEARCH` on macOS), and its
-///   flush is skipped; if even that fails, names are looked up by path as
-///   before.
+///   with `O_EXCL | O_NOFOLLOW`) and its device and inode are recorded.
+///   [`publish`] opens the name in that folder again if the file was
+///   closed (`openat` with `O_NOFOLLOW`, so never through a link), checks
+///   (`fstat`, `fstatat`) that the name is still that file (or, if it was
+///   handed out by path, still a plain file: a system encoder may have
+///   replaced it) and that the file's own path still leads to it (the
+///   folder wasn't moved or swapped), flushes it, moves it (`renameat`,
+///   `renameat2`, `renameatx_np`, `linkat`) and flushes the folder, all
+///   relative to the same handle. A folder this user may write in but not
+///   read (a drop folder, mode 300) is opened for lookups only (`O_PATH`
+///   on Linux, `O_SEARCH` on macOS), and its flush is skipped; if even
+///   that fails, names are looked up by path as before.
 /// - Windows has no `openat` in the standard library, and its native
 ///   equivalent (`NtCreateFile` relative to a folder handle) is not used:
 ///   the folder's final path (links resolved) is recorded when the file is
 ///   made, and [`publish`] refuses if the file's final path is no longer in
-///   that folder. Where the final path can't be had (some RAM disks,
-///   VirtualBox shared folders, some network redirectors), that check is
-///   skipped.
+///   that folder. That catches a folder moved, or swapped for a link,
+///   while it stays so; a folder swapped and swapped back before
+///   [`publish`], or one swapped between that check and the move (which
+///   is by path), isn't caught. Where the final path can't be had (some
+///   RAM disks, VirtualBox shared folders, some network redirectors),
+///   there is no check at all.
 ///
 /// Dropped without being published (an error, or a panic), the file is
 /// removed.
@@ -327,10 +354,15 @@ pub struct TempFile {
     writer: PathBuf,
     name: std::ffi::OsString,
     dir: Arc<FolderHandle>,
-    /// Open for reading and writing until it is published or dropped.
+    /// Open while it's written through [`TempFile::file`] (or, on Linux,
+    /// `/proc/self/fd/N`); `None` once closed or handed out by path, until
+    /// [`publish`] opens it again.
     file: Option<std::fs::File>,
-    /// [`TempFile::path`] was handed out.
-    path_used: AtomicBool,
+    /// The device and inode of the file made.
+    #[cfg(unix)]
+    id: (u64, u64),
+    /// Handed out by its own path, so a writer may have replaced it.
+    by_path: bool,
     published: bool,
 }
 
@@ -339,14 +371,39 @@ impl TempFile {
     /// file at (see above: on Linux, `/proc/self/fd/N`). Name the file in
     /// messages by [`location`](TempFile::location), or pass errors through
     /// [`relabel`](TempFile::relabel).
-    pub fn path(&self) -> &Path {
-        self.path_used.store(true, std::sync::atomic::Ordering::Relaxed);
+    ///
+    /// Where that's the file's own path (macOS, Windows, Linux without
+    /// `/proc`), the file is closed here, so that a writer can open it
+    /// without a sharing violation (Windows) and may replace it (Core
+    /// Audio's `kAudioFileFlags_EraseFile`); [`file`](TempFile::file) then
+    /// can't be used.
+    pub fn path(&mut self) -> &Path {
+        if self.writer == self.path {
+            self.by_path = true;
+            self.file = None;
+        }
         &self.writer
     }
 
     /// The file, open for reading and writing. [`publish`] flushes it.
+    ///
+    /// # Panics
+    ///
+    /// Once the file is [closed](TempFile::close) or handed out by its own
+    /// [`path`](TempFile::path).
     pub fn file(&self) -> &std::fs::File {
-        self.file.as_ref().expect("a temporary file is open until it's published")
+        self.file.as_ref().expect("a temporary file is open until it's closed, handed out by path or published")
+    }
+
+    /// Close the file while it waits to be published, so that many files
+    /// waiting at once (`taper fix`) hold no file handles (macOS allows a
+    /// program 256 by default). [`publish`] opens it again by its name in
+    /// the folder, never through a link, and checks it's the same file
+    /// (unless it was handed out by path: see [`path`](TempFile::path)).
+    /// After this [`path`](TempFile::path) gives the file's own path.
+    pub fn close(&mut self) {
+        self.file = None;
+        self.writer = self.path.clone();
     }
 
     /// Its own path, beside the file it will become.
@@ -371,6 +428,30 @@ impl TempFile {
     pub fn sibling(&self, dest: &Path) -> Result<TempFile> {
         let same = folder_of(dest) == folder_of(&self.path);
         reserve_temp_as(dest, false, same.then(|| Arc::clone(&self.dir)))
+    }
+
+    /// Make sure the file is open (opening it again by its name in the
+    /// folder if it was closed) and is still the file this was made for:
+    /// `false` if not (see [`FolderHandle::holds`]).
+    fn reopen_checked(&mut self) -> std::io::Result<bool> {
+        let file = match self.file.take() {
+            Some(f) => f,
+            None => match self.dir.reopen(&self.name, &self.path) {
+                Ok(f) => f,
+                // Gone, or a link (ELOOP) or something else put there.
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+                #[cfg(unix)]
+                Err(e) if e.raw_os_error() == Some(libc::ELOOP) => return Ok(false),
+                Err(e) => return Err(e),
+            },
+        };
+        #[cfg(unix)]
+        let expect = (!self.by_path).then_some(self.id);
+        #[cfg(not(unix))]
+        let expect: Option<(u64, u64)> = None;
+        let ok = self.dir.holds(&self.name, &self.path, &file, expect)?;
+        self.file = Some(file);
+        Ok(ok)
     }
 }
 
@@ -503,15 +584,28 @@ impl FolderHandle {
         Ok((st.st_dev as u64, st.st_ino as u64))
     }
 
-    /// Whether `name` in this folder is still the open `file` (not a link
-    /// or another file put there), and `path` still leads to it (the
-    /// folder wasn't moved or swapped for a link).
-    fn holds(&self, name: &std::ffi::OsStr, path: &Path, file: &std::fs::File) -> std::io::Result<bool> {
+    /// Open `name` in this folder again, to read, never through a link
+    /// (`ELOOP` if it's one) and without waiting on a pipe put there.
+    fn reopen(&self, name: &std::ffi::OsStr, _path: &Path) -> std::io::Result<std::fs::File> {
+        self.open_at(name, libc::O_RDONLY | libc::O_NONBLOCK, 0)
+    }
+
+    /// Whether `file` is a plain file (with the device and inode `expect`,
+    /// when given), `name` in this folder is still it (not a link or
+    /// another file put there), and `path` still leads to it (the folder
+    /// wasn't moved or swapped for a link).
+    fn holds(
+        &self,
+        name: &std::ffi::OsStr,
+        path: &Path,
+        file: &std::fs::File,
+        expect: Option<(u64, u64)>,
+    ) -> std::io::Result<bool> {
         use std::os::unix::fs::MetadataExt;
         let ours = file.metadata()?;
         let id = (ours.dev(), ours.ino());
         let there = std::fs::symlink_metadata(path).ok().map(|m| (m.dev(), m.ino()));
-        Ok(ours.is_file() && self.id_at(name).ok() == Some(id) && there == Some(id))
+        Ok(ours.is_file() && expect.is_none_or(|e| e == id) && self.id_at(name).ok() == Some(id) && there == Some(id))
     }
 
     /// Make the moves in this folder durable. Best effort: a folder opened
@@ -541,8 +635,10 @@ impl FolderHandle {
             },
         };
         if r != 0 {
-            // Unknown: assume the worst.
-            return NoReplace { atomic_move: true, hard_link: true, shared: true };
+            // Unknown: assume the worst, a network share whose one-step
+            // no-replace move may only check a cache (as the Linux SMB
+            // client's does): link, else copy into a claim.
+            return NoReplace { atomic_move: false, hard_link: true, shared: true };
         }
         #[cfg(any(target_os = "linux", target_os = "android"))]
         {
@@ -580,7 +676,9 @@ impl FolderHandle {
         if how.hard_link {
             match self.link(from, to) {
                 Ok(()) => {
-                    // If the temporary name can't go, `to` is still in place.
+                    // If the temporary name can't go, `to` is still in place
+                    // and the hidden `.taper-tmp` name is left beside it
+                    // (best effort, as on every path below that removes it).
                     self.remove(from, Path::new(""));
                     return Ok(());
                 }
@@ -610,7 +708,10 @@ impl FolderHandle {
         // flushed before the temporary file goes.
         let mode = file.metadata()?.mode() & 0o777;
         let mut out = self.create_new(to, mode)?;
+        let claim = out.metadata().map(|m| (m.dev(), m.ino()));
         let done = if how.shared {
+            // A failed removal of the temporary name leaves the hidden
+            // `.taper-tmp` file beside the finished copy.
             copy_from_start(file, &mut out).and_then(|_| out.sync_all()).map(|_| self.remove(from, Path::new("")))
         } else {
             self.rename(from, to)
@@ -619,7 +720,15 @@ impl FolderHandle {
             // This call created `to` just now, exclusively, and no writer
             // that doesn't replace would replace it: take the claim back,
             // so no empty or part-copied file is left at the final name.
-            self.remove(to, Path::new(""));
+            // On a share another computer could have swapped it for its
+            // own file meanwhile, so only if it's still our claim.
+            let still_ours = match claim {
+                Ok(id) => self.id_at(to).ok() == Some(id),
+                Err(_) => false,
+            };
+            if !how.shared || still_ours {
+                self.remove(to, Path::new(""));
+            }
         })
     }
 
@@ -682,8 +791,24 @@ impl FolderHandle {
         let _ = std::fs::remove_file(path);
     }
 
-    /// Whether the file at `path` is still in the folder it was made in.
-    fn holds(&self, _name: &std::ffi::OsStr, path: &Path, _file: &std::fs::File) -> std::io::Result<bool> {
+    /// Open the file at `path` again, to flush it.
+    fn reopen(&self, _name: &std::ffi::OsStr, path: &Path) -> std::io::Result<std::fs::File> {
+        // FlushFileBuffers needs write access.
+        std::fs::OpenOptions::new().read(true).write(true).open(path)
+    }
+
+    /// Whether the file at `path` is still in the folder it was made in,
+    /// as its final path tells (see [`TempFile`] for what this misses).
+    fn holds(
+        &self,
+        _name: &std::ffi::OsStr,
+        path: &Path,
+        file: &std::fs::File,
+        _expect: Option<(u64, u64)>,
+    ) -> std::io::Result<bool> {
+        if !file.metadata()?.is_file() {
+            return Ok(false);
+        }
         match &self.real {
             Some(real) => Ok(std::fs::canonicalize(path).ok().as_deref().and_then(Path::parent) == Some(real)),
             None => Ok(true),
@@ -792,15 +917,15 @@ pub fn publish(mut tmp: TempFile, dest: &Path, replace: bool) -> Result<()> {
             folder.display()
         ))
     };
+    if !tmp.reopen_checked().at(&tmp.path)? {
+        return Err(moved());
+    }
     {
         let file = tmp.file();
-        if !tmp.dir.holds(&tmp.name, &tmp.path, file).at(&tmp.path)? {
+        if tmp.by_path && file.metadata().at(&tmp.path)?.len() == 0 {
             return Err(moved());
         }
-        let by_path = tmp.writer == tmp.path && tmp.path_used.load(std::sync::atomic::Ordering::Relaxed);
-        if by_path && file.metadata().at(&tmp.path)?.len() == 0 {
-            return Err(moved());
-        }
+        // fsync(2) flushes a file opened read-only too.
         file.sync_all().at(&tmp.path)?;
     }
     #[cfg(unix)]
@@ -845,6 +970,8 @@ fn move_new_windows(tmp: &Path, dest: &Path) -> std::io::Result<()> {
     match rename_noreplace_windows(tmp, dest) {
         Err(e) if e.kind() == ErrorKind::Unsupported => match std::fs::hard_link(tmp, dest) {
             Ok(()) => {
+                // If this fails, the hidden `.taper-tmp` name is left
+                // beside `dest`.
                 let _ = std::fs::remove_file(tmp);
                 Ok(())
             }
@@ -891,6 +1018,10 @@ fn rename_noreplace_windows(tmp: &Path, dest: &Path) -> std::io::Result<()> {
 /// then move it into place, so an output can safely replace its own input
 /// and a failure leaves no half file and the old `dest` untouched. `f`
 /// gets [`TempFile::path`]; errors naming it name the temporary file.
+///
+/// On macOS and Windows (and Linux without `/proc`) `f` gets the file's
+/// own path, and an output `f` leaves empty is refused (as if its folder
+/// had been swapped: see [`publish`]), so `f` must write at least one byte.
 pub fn write_replacing<T>(dest: &Path, f: impl FnOnce(&Path) -> Result<T>) -> Result<T> {
     write_new_or_replacing(dest, true, f)
 }
@@ -909,7 +1040,7 @@ pub fn write_private_replacing<T>(dest: &Path, f: impl FnOnce(&Path) -> Result<T
 }
 
 fn write_through_temp<T>(dest: &Path, replace: bool, private: bool, f: impl FnOnce(&Path) -> Result<T>) -> Result<T> {
-    let tmp = reserve_temp_as(dest, private, None)?;
+    let mut tmp = reserve_temp_as(dest, private, None)?;
     // The temporary file goes on any error, or if `f` panics (when `tmp`
     // is dropped).
     let v = f(tmp.path()).map_err(|e| tmp.relabel(e))?;
@@ -1308,7 +1439,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let dest = dir.path().join("d");
         let fill = |what: &[u8]| {
-            let t = reserve_temp(&dest).unwrap();
+            let mut t = reserve_temp(&dest).unwrap();
             std::fs::write(t.path(), what).unwrap();
             t
         };
@@ -1439,7 +1570,7 @@ mod tests {
         std::fs::write(p("victim"), b"keep me").unwrap();
         let dest = show.join("out.flac");
         std::fs::write(&dest, b"old").unwrap();
-        let t = reserve_temp(&dest).unwrap();
+        let mut t = reserve_temp(&dest).unwrap();
         let linux = cfg!(any(target_os = "linux", target_os = "android"));
         if linux {
             // Elsewhere writers follow the path, and only the random name
@@ -1489,7 +1620,7 @@ mod tests {
         assert!(e.to_string().contains(".out.wav.") && !e.to_string().contains("/proc/"), "{e}");
         // Handed out by path and never written: refused where writes by
         // path could have gone elsewhere; fine where they can't.
-        let t = reserve_temp(&dest).unwrap();
+        let mut t = reserve_temp(&dest).unwrap();
         let _ = t.path();
         let r = publish(t, &dest, true);
         assert_eq!(r.is_ok(), cfg!(any(target_os = "linux", target_os = "android")), "{r:?}");
@@ -1534,6 +1665,64 @@ mod tests {
         assert_eq!(std::fs::read(&dest).unwrap(), b"new");
     }
 
+    /// A closed file waiting to be published is opened again by name and
+    /// must still be the file made, never a file or link put in its place.
+    #[cfg(unix)]
+    #[test]
+    fn closed_files_are_reopened_and_checked() {
+        use std::io::Write;
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("out.wav");
+        // Closed, then published: written, flushed and moved.
+        let mut t = reserve_temp(&dest).unwrap();
+        t.file().write_all(b"new").unwrap();
+        t.close();
+        assert!(t.file.is_none());
+        publish(t, &dest, false).unwrap();
+        assert_eq!(std::fs::read(&dest).unwrap(), b"new");
+        // Another file put at the temporary name.
+        let other = dir.path().join("other.wav");
+        let mut t = reserve_temp(&dest).unwrap();
+        t.file().write_all(b"ours").unwrap();
+        t.close();
+        std::fs::write(&other, b"theirs").unwrap();
+        std::fs::rename(&other, t.location()).unwrap();
+        assert!(publish(t, &dest, true).is_err());
+        assert_eq!(std::fs::read(&dest).unwrap(), b"new");
+        // A link put there: refused, never followed.
+        let victim = dir.path().join("victim");
+        std::fs::write(&victim, b"keep me").unwrap();
+        let mut t = reserve_temp(&dest).unwrap();
+        t.file().write_all(b"ours").unwrap();
+        t.close();
+        std::fs::remove_file(t.location()).unwrap();
+        std::os::unix::fs::symlink(&victim, t.location()).unwrap();
+        assert!(publish(t, &dest, true).is_err());
+        assert_eq!(std::fs::read(&victim).unwrap(), b"keep me");
+        assert_eq!(std::fs::read(&dest).unwrap(), b"new");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2, "no temporary file left");
+    }
+
+    /// Handed out by its own path (macOS, Windows), the file may be
+    /// replaced by its writer (Core Audio erases and makes it anew): a
+    /// plain file at the name, in the same folder, is published.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_its_writer_replaced_by_path_is_published() {
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("out.m4a");
+        let mut t = reserve_temp(&dest).unwrap();
+        // As on macOS: the file's own path, and the file closed.
+        t.close();
+        let p = t.path().to_path_buf();
+        assert_eq!(p, t.location());
+        assert!(t.file.is_none());
+        std::fs::remove_file(&p).unwrap();
+        std::fs::write(&p, b"new").unwrap();
+        publish(t, &dest, false).unwrap();
+        assert_eq!(std::fs::read(&dest).unwrap(), b"new");
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_link_planted_at_the_temporary_name_is_never_published() {
@@ -1573,7 +1762,7 @@ mod tests {
         std::fs::write(&victim, b"keep me").unwrap();
         #[cfg(unix)]
         std::os::unix::fs::symlink(&victim, dir.path().join(".out.wav.taper-tmp")).unwrap();
-        let (a, b) = (reserve_temp(&dest).unwrap(), reserve_temp(&dest).unwrap());
+        let (mut a, b) = (reserve_temp(&dest).unwrap(), reserve_temp(&dest).unwrap());
         assert_ne!(a.location(), b.location());
         assert_eq!(std::fs::read(a.path()).unwrap(), b"");
         let (pa, pb) = (a.location().to_path_buf(), b.location().to_path_buf());

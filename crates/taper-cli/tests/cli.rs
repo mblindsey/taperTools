@@ -956,3 +956,25 @@ fn insert_makes_a_pdf_from_an_info_file() {
     let (ok, out) = taper(&["insert", "show.txt", "--picture", "show.txt"], d);
     assert!(!ok && out.contains("not a picture"), "{out}");
 }
+
+/// Fixed tracks wait, closed, until every input is read: 60 tracks fix
+/// with only 40 files open allowed (macOS allows 256 by default).
+#[cfg(unix)]
+#[test]
+fn fixing_many_tracks_keeps_few_files_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    for i in 0..60u8 {
+        write_cd_wav(&d.join(format!("show d1t{i:02}.wav")), 2352 * 3 + 4, i);
+    }
+    let out = Command::new("sh")
+        .arg("-c")
+        .arg("ulimit -n 40 && exec \"$0\" fix -d out .")
+        .arg(env!("CARGO_BIN_EXE_taper"))
+        .current_dir(d)
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{text}");
+    assert_eq!(std::fs::read_dir(d.join("out")).unwrap().count(), 60, "{text}");
+}

@@ -59,13 +59,19 @@
   If the computer crashes during that copy, a partly copied file can be
   left under the final name; any other failure removes the placeholder.
 - Temporary files have random names, and are created, checked, moved
-  into place and flushed through one open handle on the output folder and
-  one on the file itself (on macOS and Linux; on Linux encoders write
-  through that file handle too). A file is not saved if its folder was
-  moved or swapped for a link while it was being written. Write-only drop
-  folders still work, and on Windows, volumes whose full path can't be
-  looked up (some RAM disks, VirtualBox shared folders) are written to as
-  before.
+  into place and flushed through one open handle on the output folder (on
+  macOS and Linux). Copies, settings and projects are written through the
+  file's own handle; encoders write through it on Linux too, but on macOS
+  and Windows (and Linux without `/proc`) they write by the file's path.
+  A file is not saved if its folder was moved or swapped for a link while
+  it was being written (on Windows, only while the folder stays moved or
+  swapped). Where encoders write by path, such a swap can still redirect
+  their writes before the file is refused. Write-only drop folders still
+  work, and on Windows, volumes whose full path can't be looked up (some
+  RAM disks, VirtualBox shared folders) are written to without that check.
+- Fixing a long show (`taper fix`, Fix SBEs) keeps no file open per
+  finished track while the rest are written, so shows of hundreds of
+  tracks no longer run out of open files (macOS allows 256).
 
 ### Fixes found by the new damaged-file tests
 - A damaged JPEG or PNG claiming billions of pixels is refused when it

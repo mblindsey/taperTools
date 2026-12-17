@@ -1065,8 +1065,10 @@ pub fn fix(inputs: &[PathBuf], opts: &FixOptions, spec: &OutputSpec) -> Result<V
         }
         // Write to a temp file; all renames happen after every input is closed
         // (Windows cannot replace a file that is still open for reading).
-        // Files waiting in one folder share one handle on it.
-        let tmp = match pending.last() {
+        // Files waiting in one folder share one handle on it, and each is
+        // closed once written (`TempFile::close`), so a long show holds no
+        // file per track.
+        let mut tmp = match pending.last() {
             Some((prev, _)) => prev.sibling(&dest)?,
             None => crate::util::reserve_temp(&dest)?,
         };
@@ -1089,6 +1091,7 @@ pub fn fix(inputs: &[PathBuf], opts: &FixOptions, spec: &OutputSpec) -> Result<V
         })();
         // On an error, the temporary files go as they're dropped.
         res.map_err(|e| tmp.relabel(e))?;
+        tmp.close();
         pending.push((tmp, dest.clone()));
         stream_pos += len;
         results.push((plan.clone(), Some(dest)));

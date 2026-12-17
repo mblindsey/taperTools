@@ -205,10 +205,16 @@ power during it, a partly copied file can be left under the final name, so
 check the folder (or verify its checksums) after a crash. If the copy fails
 any other way, the placeholder is removed. If the output folder itself is
 moved or replaced while a file is being written (for a link to another
-folder, say), the file isn't saved and you get an error saying so. The
-temporary file keeps a random name, so nothing can be set up in advance to
-catch its writes, and on Linux the file is written through the handle
-TaperBench opened it with, wherever its folder goes. Output folders you may
+folder, say), the file isn't saved and you get an error saying so. On
+Windows that's caught only if the folder is still moved or replaced when
+the file is finished, and not at all on volumes whose full path Windows
+can't look up (some RAM disks, VirtualBox shared folders). The temporary
+file keeps a random name, so nothing can be set up in advance to catch its
+writes. On Linux the file is written through the handle TaperBench opened
+it with, wherever its folder goes. On a Mac and on Windows, copies,
+settings and projects are written that way too, but the audio encoders
+write by the file's path, so a folder swapped while they write can send
+their writes elsewhere before the file is refused. Output folders you may
 write in but not open (drop folders) work too.
 
 ## Output folder {#output-folder}
