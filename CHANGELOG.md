@@ -39,6 +39,15 @@
   (also when the plugin reported the change from its own window).
   Before, the output could come out late by the difference.
 
+### Shorten
+- Shorten files TaperBench writes are now byte for byte what `shorten`
+  3.6.1 writes at its default settings, seek table included: TaperBench
+  picks each block's predictor and coding width, writes silent blocks as
+  zero blocks and pads the end the same way. The audio inside is
+  unchanged. A test compares the two on
+  every build. (The golden checksums for `shn/cd.shn` and `shn/mono.shn`
+  change because of this.)
+
 ### Fixes found by the new damaged-file tests
 - A damaged JPEG or PNG claiming billions of pixels is refused when it
   would have to be shrunk (for Upload, album art or a case insert),

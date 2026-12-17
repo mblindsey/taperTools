@@ -729,6 +729,9 @@ struct ShnEncoder {
     planes: Vec<Vec<i32>>,
     carries: Vec<oxideav_shorten::ChannelCarry>,
     means: Vec<oxideav_shorten::MeanEstimator>,
+    /// Each channel's last three samples (zeros at the start), for
+    /// [`shorten_choice`].
+    last: Vec<[i32; 3]>,
     /// The encoded blocks. The stream header goes in front at the end, when
     /// the length for the stored WAV header is known.
     body: oxideav_shorten::BitWriter,
@@ -754,6 +757,7 @@ impl ShnEncoder {
             planes: vec![Vec::new(); ch],
             carries: (0..ch).map(|_| oxideav_shorten::ChannelCarry::new(carry_len)).collect(),
             means: (0..ch).map(|_| oxideav_shorten::MeanEstimator::new(header.meanblocks)).collect(),
+            last: vec![[0; 3]; ch],
             body: oxideav_shorten::BitWriter::new(),
         }
     }
@@ -782,9 +786,23 @@ impl ShnEncoder {
         let block = &self.planes[c][start..start + len];
         let (carry, mean) = (&mut self.carries[c], &mut self.means[c]);
         let mu = mean.mu_chan();
-        let choice = oxideav_shorten::select_predictor_auto(block, mu, carry, self.header.maxlpcorder)
-            .ok_or("no predictor fits a block")?;
-        oxideav_shorten::write_selected_block(&mut self.body, &choice, block, mu, carry).map_err(|e| e.to_string())?;
+        if block.iter().all(|&v| v == 0) {
+            oxideav_shorten::write_zero_block(&mut self.body);
+        } else {
+            let (f, energy) = shorten_choice(block, mu, self.last[c]);
+            let w = &mut self.body;
+            match f {
+                0 => oxideav_shorten::write_diff0_block(w, energy, block, mu),
+                1 => oxideav_shorten::write_diff1_block(w, energy, block, carry),
+                2 => oxideav_shorten::write_diff2_block(w, energy, block, carry),
+                _ => oxideav_shorten::write_diff3_block(w, energy, block, carry),
+            }
+            .map_err(|e| e.to_string())?;
+        }
+        let l = &mut self.last[c];
+        for &v in block {
+            *l = [l[1], l[2], v];
+        }
         carry.update_after_block(block);
         mean.record_block(block);
         Ok(())
@@ -806,6 +824,14 @@ impl ShnEncoder {
         let mut head = shn::BitWriter::new();
         shn::write_parameter_block(&mut head, &self.header);
         shn::write_verbatim_block(&mut head, wav).map_err(|e| e.to_string())?;
+        // How `shorten` 3.6.1 ends its files (seen in its output, as for
+        // `shorten_choice`): a 1 bit after the quit command, then zeros to
+        // a whole 32-bit word, counted from after the 5-byte prefix.
+        self.body.write_bit(1);
+        let used = (head.bits_written() + self.body.bits_written()) % 32;
+        for _ in 0..(32 - used) % 32 {
+            self.body.write_bit(0);
+        }
         let (head_bits, body_bits) = (head.bits_written(), self.body.bits_written());
         Ok(vec![
             Piece::bytes(out),
@@ -813,6 +839,42 @@ impl ShnEncoder {
             Piece { data: self.body.into_bytes(), bits: body_bits },
         ])
     }
+}
+
+/// The predictor and residual size `shorten` 3.6.1 picks for a block, so
+/// TaperBench's Shorten files come out byte for byte as `shorten`'s do
+/// (SPEC.md, "Shorten parity"). Worked out from `shorten`'s output, not its
+/// code (whose license TaperBench can't use): on the reference files in
+/// `tests/data/shorten` (2,103 blocks), it takes the fixed predictor
+/// (`DIFF0`..`DIFF3`) with the smallest sum of absolute residuals, the
+/// lowest on a tie, and the residual size `k` with
+/// `2^k <= (50/51) * sum / n < 2^(k+1)` (0 below 2), where `n` is the
+/// block's length: the largest `k` that fits, a little below `log2` of the
+/// mean residual. A test checks every block of those files.
+/// `last` is the channel's previous three samples.
+fn shorten_choice(block: &[i32], mu: i64, last: [i32; 3]) -> (u32, u32) {
+    let (mut p1, mut p2, mut p3) = (last[2] as i64, last[1] as i64, last[0] as i64);
+    let mut sums = [0u64; 4];
+    for &x in block {
+        let x = x as i64;
+        let pred = [mu, p1, 2 * p1 - p2, 3 * (p1 - p2) + p3];
+        for (s, p) in sums.iter_mut().zip(pred) {
+            *s += (x - p).unsigned_abs();
+        }
+        (p3, p2, p1) = (p2, p1, x);
+    }
+    let mut f = 0;
+    for i in 1..4 {
+        if sums[i] < sums[f] {
+            f = i;
+        }
+    }
+    let (sum, n) = (sums[f] as u128, block.len() as u128);
+    let mut k = 0u32;
+    while k < 31 && 51 * n * (1u128 << (k + 1)) <= 50 * sum {
+        k += 1;
+    }
+    (f as u32, k)
 }
 
 /// Part of an encoded file: `bits` bits, MSB first, in `data` (zero-padded
@@ -1098,33 +1160,23 @@ mod tests {
     // Lengths around the block (256) and frame (46080 at 44.1 kHz) sizes.
     const LENGTHS: [usize; 6] = [0, 1, 255, 256 * 3, 46080, 46080 * 2 + 777];
 
+    /// The streamed Shorten encoder (which makes `shorten`'s choices, see
+    /// `shorten_choice` and `tests/shorten.rs`) gives back the input at every
+    /// length, and its seek table is the one made from its own stream.
     #[test]
-    fn shorten_streamed_matches_whole_buffer_encoder() {
+    fn shorten_streamed_round_trips() {
         let dir = tempfile::tempdir().unwrap();
         for (ch, bits) in [(1, 16), (2, 16), (2, 8), (3, 16)] {
             for frames in LENGTHS {
                 let f = fmt(ch, bits);
                 let s = signal(frames, ch as usize, bits);
-                let header = oxideav_shorten::ShortenStreamHeader {
-                    version: 2,
-                    filetype: if bits == 8 { 2 } else { 5 },
-                    channels: ch as u32,
-                    blocksize: 256,
-                    maxlpcorder: 0,
-                    meanblocks: 4,
-                    skipbytes: 0,
-                };
-                let raw: Vec<i32> = if bits == 8 { s.iter().map(|v| v + 128).collect() } else { s.clone() };
-                let len = (s.len() * f.bytes_per_sample() as usize) as u64;
-                let wav = crate::wav::canonical_header(f, len).unwrap();
-                let want = oxideav_shorten::encode_stream(&header, &raw, &wav).unwrap();
                 let got = encode(dir.path(), LegacyCodec::Shn, f, &s);
                 let what = format!("{ch} ch {bits}-bit, {frames} frames");
                 // Mono and stereo files end with a seek table, made from the stream.
                 let stream = match crate::shorten::appended(&got) {
                     Some((at, table)) => {
                         assert!(ch <= 2, "{what}: table on a {ch}-channel file");
-                        assert_eq!(table, crate::shorten::build_table(&want).unwrap(), "{what}");
+                        assert_eq!(table, crate::shorten::build_table(&got[..at]).unwrap(), "{what}");
                         &got[..at]
                     }
                     None => {
@@ -1132,7 +1184,12 @@ mod tests {
                         &got[..]
                     }
                 };
-                assert_eq!(stream, &want[..], "{what}");
+                let (_, d) = crate::shorten::decode(stream).unwrap();
+                let raw: Vec<i32> = if bits == 8 { s.iter().map(|v| v + 128).collect() } else { s.clone() };
+                for (c, samples) in d.channels.iter().enumerate() {
+                    let want: Vec<i32> = raw.iter().skip(c).step_by(ch as usize).copied().collect();
+                    assert_eq!(samples, &want, "{what}, channel {c}");
+                }
             }
         }
     }
