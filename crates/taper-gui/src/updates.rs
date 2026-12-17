@@ -143,7 +143,7 @@ impl Updates {
             ui.horizontal_wrapped(|ui| {
                 ui.label(format!("A newer TaperBench, {}, is out.", r.version));
                 if ui.button("Download").help("settings.check_updates").clicked() {
-                    ui.ctx().open_url(egui::OpenUrl::new_tab(&r.url));
+                    ui.ctx().open_url(egui::OpenUrl::new_tab(taper_core::updates::download_page(&r)));
                     self.notice = None;
                 }
                 if ui.button("Skip this version").help("settings.check_updates").clicked() {

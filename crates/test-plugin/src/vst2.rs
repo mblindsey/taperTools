@@ -45,6 +45,11 @@ unsafe extern "C" fn dispatch(e: *mut Effect, opcode: i32, index: i32, value: is
             1
         }
         op::SET_PROGRAM => {
+            // Like plugins that index their program list without checking:
+            // a host must only ask for programs the plugin has.
+            if value != 0 {
+                std::process::abort();
+            }
             g.program = value as i32;
             0
         }
@@ -85,13 +90,19 @@ unsafe extern "C" fn dispatch(e: *mut Effect, opcode: i32, index: i32, value: is
     }
 }
 
+// Like plugins that index their parameter array without checking: a host
+// must only use indexes below `param_count`.
 unsafe extern "C" fn set_param(e: *mut Effect, index: i32, value: f32) {
-    if index == 0 {
-        me(e).gain = value.clamp(0.0, 1.0);
+    if index != 0 {
+        std::process::abort();
     }
+    me(e).gain = value.clamp(0.0, 1.0);
 }
 
 unsafe extern "C" fn get_param(e: *mut Effect, index: i32) -> f32 {
+    if index != 0 {
+        std::process::abort();
+    }
     if index == 0 {
         me(e).gain
     } else {

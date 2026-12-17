@@ -858,7 +858,7 @@ splits** puts them in too, named "(suggested)".
 | Pro Tools marker list (.txt) | The marker list as Pro Tools' **Export Session Info as Text** writes it. | Marker tools for Pro Tools read it. Pro Tools itself reads markers from a MIDI file: use the next choice. |
 | Logic Pro, Pro Tools and others: MIDI markers (.mid) | A MIDI file holding only markers (at 120 BPM). | Logic Pro: **File › Import › MIDI File**. Pro Tools: **File › Import › MIDI**, with **Import Markers** and **Import Tempo Map** ticked. Cubase, Nuendo and Studio One read it too. |
 | Cue sheet (.cue) | A cue sheet for the recording's own file, times on CD frames. | CD burning and splitting programs. One-file recordings only. |
-| Spreadsheet (.csv) | Track, title, set, start, end and length, in time, seconds and samples. | Any spreadsheet. |
+| Spreadsheet (.csv) | Track, title, set, start, end and length, in time, seconds and samples. A title starting with `=`, `+`, `-` or `@` gets a `'` in front, so the spreadsheet shows it as text rather than running it as a formula. | Any spreadsheet. |
 
 Times are in the recording as the Editor shows it. For a recording made of
 more than one file (two sets, or a recorder's split files), load the files

@@ -913,6 +913,11 @@ pub struct Project {
     pub render: RenderSettings,
     /// The taper profile used, by name.
     pub profile: Option<String>,
+    /// Proof that this computer's TaperBench saved the project in `base`
+    /// with these output settings (see [`Project::seal`]); written on
+    /// every save.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seal: Option<String>,
 }
 
 impl Default for Project {
@@ -933,6 +938,7 @@ impl Default for Project {
             show: Show::default(),
             render: RenderSettings::default(),
             profile: None,
+            seal: None,
         }
     }
 }
@@ -945,7 +951,14 @@ impl Default for Project {
 /// file's folder, never the current folder, and a path is never followed
 /// out of that folder with `..`: a project from someone else mustn't be
 /// able to pull files from elsewhere on this computer into the tracks.
-pub fn relocate(p: &Path, old: Option<&Path>, new: Option<&Path>) -> PathBuf {
+///
+/// Unless `trusted` (this TaperBench saved the project, see
+/// [`Project::seal`]), a network or device path (`\\server\share\x`,
+/// `\\.\x`) isn't even looked at, only its name next to the project:
+/// on Windows, looking at a file on a server sends that server your
+/// sign-in, which a project from someone else mustn't be able to make
+/// TaperBench do.
+pub fn relocate(p: &Path, old: Option<&Path>, new: Option<&Path>, trusted: bool) -> PathBuf {
     let inside = |rest: &Path| rest.components().all(|c| matches!(c, Component::Normal(_) | Component::CurDir));
     // Relative: inside the project's folder. Rooted paths (`/x`, `C:\x`,
     // `\\server\x`, and `\x` on Windows) are followed below.
@@ -956,6 +969,10 @@ pub fn relocate(p: &Path, old: Option<&Path>, new: Option<&Path>) -> PathBuf {
             (false, Some(name)) => new.join(name),
             (false, None) => new.to_path_buf(),
         };
+    }
+    if !trusted && network_or_device(p) {
+        let Some(new) = new else { return p.to_path_buf() };
+        return p.file_name().map_or_else(|| new.to_path_buf(), |n| new.join(n));
     }
     if p.exists() {
         return p.to_path_buf();
@@ -978,16 +995,60 @@ pub fn relocate(p: &Path, old: Option<&Path>, new: Option<&Path>) -> PathBuf {
     p.to_path_buf()
 }
 
+/// A Windows path on a server (`\\server\share`, `\\?\UNC\...`) or
+/// a device (`\\.\x`). Never true elsewhere.
+fn network_or_device(p: &Path) -> bool {
+    use std::path::Prefix;
+    match p.components().next() {
+        Some(Component::Prefix(pre)) => {
+            matches!(pre.kind(), Prefix::UNC(..) | Prefix::VerbatimUNC(..) | Prefix::DeviceNS(..))
+        }
+        _ => false,
+    }
+}
+
 /// Whether a project saved in folder `base` is being opened from that same
-/// folder `here` (rather than one that was moved, copied or sent).
+/// folder `here` (rather than one that was moved, copied or sent). A
+/// relative `base` (TaperBench saves absolute ones) never matches: `"."`
+/// would match whatever folder the project is opened from.
 fn same_folder(base: Option<&Path>, here: Option<&Path>) -> bool {
     let (Some(base), Some(here)) = (base, here) else { return false };
+    if !base.is_absolute() {
+        return false;
+    }
     let here = if here.as_os_str().is_empty() { Path::new(".") } else { here };
     let canon = |p: &Path| std::fs::canonicalize(p).ok();
     match (canon(base), canon(here)) {
         (Some(a), Some(b)) => a == b,
         _ => false,
     }
+}
+
+/// This computer's random key for [`Project::seal`], made the first time
+/// it's wanted and kept in the settings folder.
+fn install_key() -> Option<[u8; 32]> {
+    static KEY: std::sync::OnceLock<Option<[u8; 32]>> = std::sync::OnceLock::new();
+    *KEY.get_or_init(|| {
+        if cfg!(test) {
+            return Some([7; 32]);
+        }
+        let path = crate::profile::config_dir().ok()?.join("install-key");
+        let read = |p: &Path| std::fs::read(p).ok().and_then(|b| <[u8; 32]>::try_from(b.as_slice()).ok());
+        if let Some(k) = read(&path) {
+            return Some(k);
+        }
+        let mut k = [0u8; 32];
+        getrandom::fill(&mut k).ok()?;
+        std::fs::create_dir_all(path.parent()?).ok()?;
+        // Another TaperBench may make one at the same time: the first
+        // written wins, and both use it.
+        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&path);
+        match &mut f {
+            Ok(f) => std::io::Write::write_all(f, &k).ok()?,
+            Err(_) => return read(&path),
+        }
+        Some(k)
+    })
 }
 
 /// The folder Render makes next to the recording: "date artist venue flac".
@@ -1106,7 +1167,9 @@ pub fn file_name(show: &Show, first: Option<&Path>) -> String {
 /// A cue sheet for tracks in separate files: (file name, title). The
 /// show's performer is the album's, and tracks have none of their own.
 pub fn tracks_cue(title: Option<&str>, performer: Option<&str>, files: &[(String, String)]) -> String {
-    let q = |s: &str| format!("\"{}\"", s.replace('"', "'"));
+    // Quoted as every cue sheet TaperBench writes is: a title with a line
+    // break in it can't start a cue command of its own.
+    let q = crate::cue::quote;
     let mut out = String::new();
     if let Some(p) = performer {
         out += &format!("PERFORMER {}\n", q(p));
@@ -1142,9 +1205,31 @@ impl Project {
         Ok(p)
     }
 
-    /// The project as text (pretty JSON).
+    /// The project as text (pretty JSON), sealed (see [`Project::seal`]).
     pub fn to_text(&self) -> String {
-        serde_json::to_string_pretty(self).unwrap_or_default()
+        let mut p = self.clone();
+        p.seal = p.seal();
+        serde_json::to_string_pretty(&p).unwrap_or_default()
+    }
+
+    /// A project's `base` comes from the file, so someone could send a
+    /// project naming the folder they expect it to be saved in, with an
+    /// output folder and Replace files on. The seal ties `base` and those
+    /// settings to a random key kept in this computer's settings folder
+    /// (`install-key`): only a project this TaperBench saved has a seal
+    /// that matches, and only such a project keeps them (see
+    /// [`Project::relocate`]). `None` when there is no key and none can be
+    /// made.
+    pub fn seal(&self) -> Option<String> {
+        use sha2::Digest;
+        let key = install_key()?;
+        let settings =
+            serde_json::to_vec(&(&self.base, &self.render.out_dir, &self.render.save_in, self.render.overwrite))
+                .ok()?;
+        let mut h = sha2::Sha256::new();
+        h.update(key);
+        h.update(settings);
+        Some(crate::util::hex(&h.finalize()))
     }
 
     /// Point every path at where the files are now, for a project file
@@ -1158,20 +1243,40 @@ impl Project {
     /// able to send the render somewhere else or replace files there.
     /// Returns true when it did that.
     pub fn relocate(&mut self, here: Option<&Path>) -> bool {
-        let moved = !same_folder(self.base.as_deref(), here);
+        let sealed = self.seal.is_some() && self.seal == self.seal();
+        let moved = !sealed || !same_folder(self.base.as_deref(), here);
+        let trusted = sealed;
         if moved {
             self.render.out_dir = None;
             self.render.save_in = None;
             self.render.overwrite = false;
         }
         let old = self.base.clone();
-        let fix = |p: &mut PathBuf| *p = relocate(p, old.as_deref(), here);
+        let fix = |p: &mut PathBuf| *p = relocate(p, old.as_deref(), here, trusted);
         self.files.iter_mut().for_each(fix);
         self.recording.layout.iter_mut().flatten().for_each(fix);
+        // Pictures go into the show folder and on to archive.org, so a
+        // project from someone else mustn't be able to name one elsewhere
+        // on this computer (`/Users/Public/Pictures/...`) and have Render
+        // copy it into a show that gets shared: in a moved project they
+        // come only from the project's own folder, or by name next to it.
+        let picture = |p: &mut PathBuf| {
+            fix(p);
+            if let (true, Some(here)) = (moved, here) {
+                let canon = |q: &Path| std::fs::canonicalize(q).ok();
+                let inside = match (canon(p), canon(here)) {
+                    (Some(a), Some(b)) => a.starts_with(b),
+                    _ => false,
+                };
+                if !inside {
+                    *p = p.file_name().map_or_else(|| here.to_path_buf(), |n| here.join(n));
+                }
+            }
+        };
         if let Some(c) = &mut self.show.cover {
-            fix(c);
+            picture(c);
         }
-        self.show.photos.iter_mut().for_each(fix);
+        self.show.photos.iter_mut().for_each(picture);
         moved
     }
 
@@ -1819,15 +1924,23 @@ mod tests {
     use crate::effects::EqKind;
 
     #[test]
+    fn a_title_cant_add_commands_to_the_tracks_cue_sheet() {
+        let files = [("01.flac".to_string(), "Song\nFILE \"x.wav\" WAVE".to_string())];
+        let cue = tracks_cue(Some("Show\r\nREM x"), None, &files);
+        assert_eq!(cue.lines().filter(|l| l.trim_start().starts_with("FILE")).count(), 1, "{cue}");
+        assert!(!cue.lines().any(|l| l.starts_with("REM")), "{cue}");
+    }
+
+    #[test]
     fn moved_folders_are_followed() {
         let dir = tempfile::tempdir().unwrap();
         let f = dir.path().join("a.wav");
         std::fs::write(&f, b"x").unwrap();
         // Saved when the folder was /old/show; now it's here.
-        let got = relocate(Path::new("/old/show/a.wav"), Some(Path::new("/old/show")), Some(dir.path()));
+        let got = relocate(Path::new("/old/show/a.wav"), Some(Path::new("/old/show")), Some(dir.path()), false);
         assert_eq!(got, f);
         // Not found anywhere: left as it was.
-        let got = relocate(Path::new("/old/show/b.wav"), Some(Path::new("/old/show")), Some(dir.path()));
+        let got = relocate(Path::new("/old/show/b.wav"), Some(Path::new("/old/show")), Some(dir.path()), false);
         assert_eq!(got, Path::new("/old/show/b.wav"));
     }
 
@@ -1840,11 +1953,22 @@ mod tests {
         std::fs::write(show.join("private.jpg"), b"y").unwrap();
         // `..` after the old base isn't followed out of the folder; the
         // name is looked for next to the project instead.
-        let got = relocate(Path::new("/old/show/../private.jpg"), Some(Path::new("/old/show")), Some(&show));
+        let got = relocate(Path::new("/old/show/../private.jpg"), Some(Path::new("/old/show")), Some(&show), false);
         assert_eq!(got, show.join("private.jpg"));
         // A relative path is inside the project's folder, not the current one.
-        assert_eq!(relocate(Path::new("a.wav"), None, Some(&show)), show.join("a.wav"));
-        assert_eq!(relocate(Path::new("../private.jpg"), None, Some(&show)), show.join("private.jpg"));
+        assert_eq!(relocate(Path::new("a.wav"), None, Some(&show), false), show.join("a.wav"));
+        assert_eq!(relocate(Path::new("../private.jpg"), None, Some(&show), false), show.join("private.jpg"));
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn network_paths_in_a_project_from_someone_else_are_not_looked_at() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = Path::new(r"\\attacker.example\share\a.wav");
+        assert!(network_or_device(p));
+        assert_eq!(relocate(p, None, Some(dir.path()), false), dir.path().join("a.wav"));
+        assert!(network_or_device(Path::new(r"\\.\PhysicalDrive0")));
+        assert!(!network_or_device(Path::new(r"C:\show\a.wav")));
     }
 
     #[test]
@@ -1856,11 +1980,25 @@ mod tests {
         p.render.out_dir = Some(dir.path().join("elsewhere"));
         p.render.save_in = Some(dir.path().join("somewhere"));
         p.render.overwrite = true;
-        // Saved in this folder: everything is kept.
+        // Saved in this folder by this TaperBench: everything is kept.
         let mut same = p.clone();
         same.base = Some(here.clone());
-        assert!(!same.relocate(Some(&here)));
+        same.seal = same.seal();
+        assert!(!same.clone().relocate(Some(&here)));
         assert!(same.render.out_dir.is_some() && same.render.save_in.is_some() && same.render.overwrite);
+        // Naming this folder isn't enough: without this computer's seal,
+        // or with the settings changed after sealing, nothing is kept.
+        let mut unsealed = same.clone();
+        unsealed.seal = None;
+        assert!(unsealed.relocate(Some(&here)));
+        let mut changed = same.clone();
+        changed.render.out_dir = Some(dir.path().join("changed"));
+        assert!(changed.relocate(Some(&here)));
+        // A relative base would match any folder; it never counts.
+        let mut dot = p.clone();
+        dot.base = Some(PathBuf::from("."));
+        dot.seal = dot.seal();
+        assert!(dot.relocate(Some(Path::new(""))));
         // Saved somewhere else, or with no folder at all: the output
         // settings belong to that computer and aren't kept.
         for base in [Some(dir.path().join("other")), None] {
@@ -1873,6 +2011,7 @@ mod tests {
         let cwd = std::env::current_dir().unwrap();
         let mut rel = p.clone();
         rel.base = Some(cwd.clone());
+        rel.seal = rel.seal();
         assert!(!rel.relocate(Some(Path::new(""))));
         // Project::open does the same.
         let mut saved = p.clone();
@@ -1881,6 +2020,32 @@ mod tests {
         std::fs::write(&file, saved.to_text()).unwrap();
         let opened = Project::open(&file).unwrap();
         assert_eq!((opened.render.out_dir, opened.render.overwrite), (None, false));
+    }
+
+    #[test]
+    fn a_project_from_another_folder_takes_pictures_only_from_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let here = dir.path().join("show");
+        std::fs::create_dir(&here).unwrap();
+        let private = dir.path().join("private.jpg");
+        std::fs::write(&private, b"x").unwrap();
+        std::fs::write(here.join("stage.jpg"), b"y").unwrap();
+        let mut p = Project::default();
+        p.show.cover = Some(private.clone());
+        p.show.photos = vec![private.clone(), here.join("stage.jpg")];
+        // Saved here: the person's own project keeps its pictures.
+        let mut same = p.clone();
+        same.base = Some(here.clone());
+        same.seal = same.seal();
+        same.relocate(Some(&here));
+        assert_eq!(same.show.cover.as_deref(), Some(private.as_path()));
+        // From elsewhere: a picture outside the folder is only looked for
+        // by name next to the project, never read where it was named.
+        let mut moved = p.clone();
+        moved.base = Some(dir.path().join("other"));
+        assert!(moved.relocate(Some(&here)));
+        assert_eq!(moved.show.cover, Some(here.join("private.jpg")));
+        assert_eq!(moved.show.photos, vec![here.join("private.jpg"), here.join("stage.jpg")]);
     }
 
     #[test]
