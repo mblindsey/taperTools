@@ -94,7 +94,6 @@ this with SPEC.md and CLAUDE.md. Details of each release are in CHANGELOG.md.
   from 0.1.26.
 
 ## In flight
-- None. Merged branches remain on the remote; delete them.
 - The full review Michael asked for after 0.1.23 began with #174; carry
   on with whatever it left open.
 
@@ -107,8 +106,6 @@ this with SPEC.md and CLAUDE.md. Details of each release are in CHANGELOG.md.
 ## Follow-ups from 0.1.10
 - Hand-test burning on each OS, and click repair on worn CD-Rs (Michael's
   friends with old drives).
-- Decide whether to remove the DAT lettering from the icon (possible
-  trademark; undecided).
 - From the naming work: a CLI batch rename, a check for archive.org
   identifier collisions, and BTAT taping policies.
 
@@ -121,8 +118,7 @@ There are no GitHub issues yet; the IDs below are from the review triage.
    mixed-DPI windows (P10), X11 resize read-back (P13).
 3. Shorten parity in CI: SPEC.md requires output byte-identical to the
    original `shorten`; add it to `reference.rs`.
-4. Library diagnostics channel so `taper-core` stops using `eprintln!` (L3).
-5. Smaller deferred items: VST3 threading, symlink reads, project version,
+4. Smaller deferred items: VST3 threading, symlink reads, project version,
    MSRV, `cargo audit` (FU-3..5); path canonicalization on Windows/macOS
    (L7); upload retry vs Stop (L9).
 
