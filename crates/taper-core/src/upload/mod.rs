@@ -313,12 +313,14 @@ pub fn copy_folder(
         refuse_links(&canon(dest), &Path::new(name).join(f))?;
         // Copied to a temporary file beside it, checked, then moved into
         // place: stopping, a failure or a panic leaves an earlier copy as
-        // it was and no temporary file.
-        let tmp = crate::util::reserve_temp(&dst)?;
-        let guard = crate::util::TempGuard::new(&tmp);
+        // it was and no temporary file. The folder is opened once, just
+        // after that check, and the file is made and moved through that
+        // handle (see `util::TempFile`).
+        let reserved = crate::util::reserve_temp(&dst)?;
+        let tmp = reserved.path();
         let copied = (|| -> Result<()> {
             let mut input = File::open(&src).at(&src)?;
-            let mut output = std::fs::OpenOptions::new().write(true).truncate(true).open(&tmp).at(&tmp)?;
+            let mut output = std::fs::OpenOptions::new().write(true).truncate(true).open(tmp).at(tmp)?;
             loop {
                 if !keep_going() {
                     return Err(Error::msg("stopped"));
@@ -327,20 +329,19 @@ pub fn copy_folder(
                 if n == 0 {
                     break;
                 }
-                output.write_all(&buf[..n]).at(&tmp)?;
+                output.write_all(&buf[..n]).at(tmp)?;
                 done += n as u64;
                 progress(done, total);
             }
-            output.sync_all().at(&tmp)?;
+            output.sync_all().at(tmp)?;
             drop(output);
-            if !same_contents(&src, &tmp)? {
+            if !same_contents(&src, tmp)? {
                 return Err(Error::msg(format!("{} doesn't match the original after copying", dst.display())));
             }
             Ok(())
         })();
         copied?;
-        crate::util::publish(&tmp, &dst, overwrite)?;
-        guard.keep();
+        crate::util::publish(reserved, &dst, overwrite)?;
     }
     Ok(target)
 }

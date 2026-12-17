@@ -1017,7 +1017,7 @@ pub fn fix(inputs: &[PathBuf], opts: &FixOptions, spec: &OutputSpec) -> Result<V
     let mut stream_pos = 0u64;
     let mut buf = vec![0u8; 1 << 16];
     let mut results = Vec::new();
-    let mut pending: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let mut pending: Vec<(crate::util::TempFile, PathBuf)> = Vec::new();
 
     let mut read_stream = |out: &mut [u8], cur: &mut Option<Box<dyn PcmRead>>| -> Result<usize> {
         loop {
@@ -1067,7 +1067,7 @@ pub fn fix(inputs: &[PathBuf], opts: &FixOptions, spec: &OutputSpec) -> Result<V
         // (Windows cannot replace a file that is still open for reading).
         let tmp = crate::util::reserve_temp(&dest)?;
         let res = (|| -> Result<()> {
-            let mut w = audio::create(&tmp, spec.format, PcmFormat::CD, Some(len + plan.padding), &spec.write)?;
+            let mut w = audio::create(tmp.path(), spec.format, PcmFormat::CD, Some(len + plan.padding), &spec.write)?;
             let mut left = len;
             while left > 0 {
                 let want = (left as usize).min(buf.len());
@@ -1083,20 +1083,15 @@ pub fn fix(inputs: &[PathBuf], opts: &FixOptions, spec: &OutputSpec) -> Result<V
             }
             w.finish()
         })();
-        if let Err(e) = res {
-            let _ = std::fs::remove_file(&tmp);
-            for (t, _) in &pending {
-                let _ = std::fs::remove_file(t);
-            }
-            return Err(e);
-        }
+        // On an error, the temporary files go as they're dropped.
+        res?;
         pending.push((tmp, dest.clone()));
         stream_pos += len;
         results.push((plan.clone(), Some(dest)));
     }
     drop(cur);
     for (tmp, dest) in pending {
-        std::fs::rename(&tmp, &dest).map_err(|e| Error::Io { path: dest.clone(), source: e })?;
+        crate::util::publish(tmp, &dest, true)?;
     }
     Ok(results)
 }

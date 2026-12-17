@@ -48,6 +48,19 @@
   every build. (The golden checksums for `shn/cd.shn` and `shn/mono.shn`
   change because of this.)
 
+### Writing to network shares
+- When existing files aren't to be replaced, a new file never replaces
+  one that another computer wrote to the same network share meanwhile.
+  On SMB shares on Linux, the system's "don't replace" move only checks
+  what this computer has cached, so a hard link is used instead (the
+  server checks it); on shares with neither (SMB shares on a Mac), the
+  file is copied into a placeholder created for it instead of moved over
+  it, which is slower but never replaces anything.
+- Temporary files are created, checked, moved into place and flushed
+  through one open handle on the output folder (on macOS and Linux), and
+  a file is not saved if its folder was moved or swapped for a link while
+  it was being written.
+
 ### Fixes found by the new damaged-file tests
 - A damaged JPEG or PNG claiming billions of pixels is refused when it
   would have to be shrunk (for Upload, album art or a case insert),

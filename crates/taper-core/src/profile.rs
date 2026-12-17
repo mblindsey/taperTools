@@ -373,7 +373,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let dest = tmp.path().join("profiles.toml");
         let t = crate::util::reserve_temp_private(&dest).unwrap();
-        assert_eq!(std::fs::metadata(&t).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(std::fs::metadata(t.path()).unwrap().permissions().mode() & 0o777, 0o600);
         crate::util::write_private_replacing(&dest, |p| {
             assert_eq!(std::fs::metadata(p).unwrap().permissions().mode() & 0o777, 0o600);
             std::fs::write(p, "x").at(p)
