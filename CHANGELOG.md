@@ -95,7 +95,8 @@
 
 ### Other
 - Dependencies updated to their latest compatible versions (egui 0.38.1
-  among them); THIRD_PARTY_LICENSES.html regenerated.
+  among them; mp3lame-sys stays at 0.2.0, whose next version breaks the
+  static Linux build); THIRD_PARTY_LICENSES.html regenerated.
 - Split by points: the warning about a split point that is not on a CD
   sector boundary now also shows in the app's results, not only on the
   command line's stderr.
