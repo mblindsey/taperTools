@@ -1,5 +1,10 @@
 // Test fixture: the gain example from the vst3 crate (https://github.com/coupler-rs/vst3-rs),
 // MIT OR Apache-2.0, Copyright (c) Micah Johnston. Used only by the plugin-hosting tests.
+// TaperBench's additions: the connection-point message, the crash switch and
+// a hidden "Lookahead" parameter (id 1) that adds LOOKAHEAD frames of latency
+// once the processor receives it, as lookahead limiters do, tells the host
+// through `restartComponent(kLatencyChanged)` and reports the new latency
+// once the host restarts it.
 
 #![allow(non_upper_case_globals)]
 #![allow(non_camel_case_types)]
@@ -57,8 +62,19 @@ unsafe fn len_wstring(string: *const TChar) -> usize {
 
 const PLUGIN_NAME: &'static str = "Gain (vst3-rs example plugin)";
 
+/// Latency, in frames, while the Lookahead parameter is on.
+const LOOKAHEAD: usize = 100;
+
 struct GainProcessor {
     gain: AtomicU64,
+    /// Lookahead on (parameter 1 at 0.5 or more): output LOOKAHEAD frames late.
+    lookahead: std::sync::atomic::AtomicBool,
+    /// The latency reported, fixed when the plugin is activated (as many
+    /// plugins do): after a lookahead change it is current only once the
+    /// host restarts the plugin.
+    reported: std::sync::atomic::AtomicU32,
+    /// Per channel, the last LOOKAHEAD input frames (while lookahead is on).
+    delay: std::sync::Mutex<[std::collections::VecDeque<f32>; 2]>,
     /// The host context from `initialize` (not add-ref'd: the host keeps it
     /// alive while the plugin is loaded).
     host: Cell<*mut FUnknown>,
@@ -113,6 +129,9 @@ impl GainProcessor {
     fn new() -> GainProcessor {
         GainProcessor {
             gain: AtomicU64::new(1.0f64.to_bits()),
+            lookahead: std::sync::atomic::AtomicBool::new(false),
+            reported: std::sync::atomic::AtomicU32::new(0),
+            delay: std::sync::Mutex::new(Default::default()),
             host: Cell::new(ptr::null_mut()),
         }
     }
@@ -219,7 +238,11 @@ impl IComponentTrait for GainProcessor {
         kResultOk
     }
 
-    unsafe fn setActive(&self, _state: TBool) -> tresult {
+    unsafe fn setActive(&self, state: TBool) -> tresult {
+        if state != 0 {
+            let latency = if self.lookahead.load(Ordering::Relaxed) { LOOKAHEAD as u32 } else { 0 };
+            self.reported.store(latency, Ordering::Relaxed);
+        }
         kResultOk
     }
 
@@ -287,7 +310,7 @@ impl IAudioProcessorTrait for GainProcessor {
     }
 
     unsafe fn getLatencySamples(&self) -> u32 {
-        0
+        self.reported.load(Ordering::Relaxed)
     }
 
     unsafe fn setupProcessing(&self, _setup: *mut ProcessSetup) -> tresult {
@@ -322,6 +345,21 @@ impl IAudioProcessorTrait for GainProcessor {
 
                             if result == kResultTrue {
                                 self.gain.store(value.to_bits(), Ordering::Relaxed);
+                            }
+                        }
+                        1 => {
+                            let mut sample_offset = 0;
+                            let mut value = 0.0;
+                            if param_queue.getPoint(point_count - 1, &mut sample_offset, &mut value)
+                                == kResultTrue
+                            {
+                                let on = value >= 0.5;
+                                if self.lookahead.swap(on, Ordering::Relaxed) != on {
+                                    let fill = if on { LOOKAHEAD } else { 0 };
+                                    for d in self.delay.lock().unwrap().iter_mut() {
+                                        *d = std::iter::repeat_n(0.0, fill).collect();
+                                    }
+                                }
                             }
                         }
                         _ => {}
@@ -361,6 +399,16 @@ impl IAudioProcessorTrait for GainProcessor {
         let output_l = slice::from_raw_parts_mut(output_channels[0], num_samples);
         let output_r = slice::from_raw_parts_mut(output_channels[1], num_samples);
 
+        if self.lookahead.load(Ordering::Relaxed) {
+            let mut d = self.delay.lock().unwrap();
+            for i in 0..num_samples {
+                d[0].push_back(input_l[i]);
+                d[1].push_back(input_r[i]);
+                output_l[i] = gain * d[0].pop_front().unwrap_or(0.0);
+                output_r[i] = gain * d[1].pop_front().unwrap_or(0.0);
+            }
+            return kResultOk;
+        }
         for i in 0..num_samples {
             output_l[i] = gain * input_l[i];
             output_r[i] = gain * input_r[i];
@@ -382,6 +430,9 @@ impl IProcessContextRequirementsTrait for GainProcessor {
 
 struct GainController {
     gain: Cell<f64>,
+    lookahead: Cell<f64>,
+    /// The host's handler, for `restartComponent`.
+    handler: std::cell::RefCell<Option<ComPtr<IComponentHandler>>>,
 }
 
 impl Class for GainController {
@@ -435,6 +486,8 @@ impl GainController {
     fn new() -> GainController {
         GainController {
             gain: Cell::new(1.0),
+            lookahead: Cell::new(0.0),
+            handler: std::cell::RefCell::new(None),
         }
     }
 }
@@ -463,7 +516,7 @@ impl IEditControllerTrait for GainController {
     }
 
     unsafe fn getParameterCount(&self) -> i32 {
-        1
+        2
     }
 
     unsafe fn getParameterInfo(&self, param_index: i32, info: *mut ParameterInfo) -> tresult {
@@ -480,6 +533,19 @@ impl IEditControllerTrait for GainController {
                 info.unitId = 0;
                 info.flags = ParameterInfo_::ParameterFlags_::kCanAutomate as i32;
 
+                kResultOk
+            }
+            // Hidden, so the GUI tests' FX chain pictures don't change.
+            1 => {
+                let info = &mut *info;
+                info.id = 1;
+                copy_wstring("Lookahead", &mut info.title);
+                copy_wstring("Lookahead", &mut info.shortTitle);
+                copy_wstring("", &mut info.units);
+                info.stepCount = 1;
+                info.defaultNormalizedValue = 0.0;
+                info.unitId = 0;
+                info.flags = ParameterInfo_::ParameterFlags_::kIsHidden as i32;
                 kResultOk
             }
             _ => kInvalidArgument,
@@ -544,6 +610,7 @@ impl IEditControllerTrait for GainController {
     unsafe fn getParamNormalized(&self, id: u32) -> f64 {
         match id {
             0 => self.gain.get(),
+            1 => self.lookahead.get(),
             _ => 0.0,
         }
     }
@@ -554,11 +621,20 @@ impl IEditControllerTrait for GainController {
                 self.gain.set(value);
                 kResultOk
             }
+            1 => {
+                if (self.lookahead.replace(value) >= 0.5) != (value >= 0.5) {
+                    if let Some(h) = self.handler.borrow().as_ref() {
+                        h.restartComponent(RestartFlags_::kLatencyChanged as i32);
+                    }
+                }
+                kResultOk
+            }
             _ => kInvalidArgument,
         }
     }
 
-    unsafe fn setComponentHandler(&self, _handler: *mut IComponentHandler) -> tresult {
+    unsafe fn setComponentHandler(&self, handler: *mut IComponentHandler) -> tresult {
+        *self.handler.borrow_mut() = ComRef::from_raw(handler).map(|h| h.to_com_ptr());
         kResultOk
     }
 

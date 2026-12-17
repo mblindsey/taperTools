@@ -109,8 +109,9 @@ fn scan_load_params_state_and_process() {
 
     let mut p = plugins::load(&info).unwrap();
     let params = p.params();
-    assert_eq!(params.len(), 1);
+    assert_eq!(params.len(), 2);
     assert_eq!(params[0].name, "Gain");
+    assert!(params[1].name == "Lookahead" && params[1].hidden);
     p.set_param(0, 0.25);
     assert_eq!(p.param(0), 0.25);
     let state = p.save_state().unwrap();
@@ -141,6 +142,58 @@ fn scan_load_params_state_and_process() {
             .unwrap();
     assert_eq!(read_float(&res[0].output), a);
     let _ = state;
+}
+
+/// A VST3 plugin whose latency depends on a parameter (a lookahead
+/// setting): the processor only gets the parameter with audio, so the host
+/// must deliver it and restart the plugin before reading the latency, or the
+/// output comes out late (review item P14).
+#[test]
+fn vst3_latency_set_by_a_parameter_is_made_up_for() {
+    let bundle = gain_plugin();
+    let (list, _) = plugins::scan_in_process(std::slice::from_ref(&bundle));
+    let info = list.iter().find(|p| p.path == bundle).expect("gain plugin listed").clone();
+
+    let mut p = plugins::load(&info).unwrap();
+    p.set_param(1, 1.0);
+    p.activate(48_000.0, 2, 1024).unwrap();
+    assert_eq!(p.latency(), 100, "the lookahead's latency, read after activation");
+    p.deactivate();
+    drop(p);
+
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("in.wav");
+    write_float(&f, 2, 10_000, |i, c| ((i % 100) as f32 / 100.0) * if c == 0 { 1.0 } else { -1.0 });
+    let mut slot = PluginSlot::new(info);
+    slot.params.push((1, 1.0));
+    let opts = ProcessOptions { plugins: vec![slot], ..Default::default() };
+    let spec = OutputSpec { dir: Some(dir.path().join("out")), overwrite: true, ..Default::default() };
+    let res =
+        effects::process(std::slice::from_ref(&f), &opts, |_| Ok(spec.clone()), |f, s| s.path_for(f, ""), |_| Ok(()))
+            .unwrap();
+    // Unity gain, 100 frames late inside the plugin, lined up again.
+    assert_eq!(read_float(&res[0].output), read_float(&f));
+
+    // Live playback: a plugin taken back from the pool with the setting
+    // changed reports its new latency too.
+    use taper_core::plugins::PluginPool;
+    use taper_core::preview::Preview;
+    let fmt = PcmFormat::float(48_000, 2, 32);
+    let mut pool = PluginPool::default();
+    let live = |slot: &PluginSlot, pool: &mut PluginPool| {
+        let opts = ProcessOptions { plugins: vec![slot.clone()], ..Default::default() };
+        Preview::new_live(fmt, &opts, 48_000, pool).unwrap()
+    };
+    let mut slot = opts.plugins[0].clone();
+    slot.params = vec![(1, 0.0)];
+    let mut p = live(&slot, &mut pool);
+    assert_eq!(p.latency(), 0);
+    p.release(&mut pool);
+    slot.params = vec![(1, 1.0)];
+    let mut p = live(&slot, &mut pool);
+    assert!(pool.is_empty(), "the plugin was reused");
+    assert_eq!(p.latency(), 100);
+    p.release(&mut pool);
 }
 
 #[test]

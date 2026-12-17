@@ -197,6 +197,19 @@ pub trait Plugin: Send {
     fn process(&mut self, input: &[Vec<f32>], output: &mut [Vec<f32>], frames: usize) -> Result<()>;
     /// Delay the plugin adds, in frames (valid after `activate`).
     fn latency(&self) -> u32;
+    /// While active and not processing: apply parameters set since the
+    /// last block now, and anything the plugin asks for because of them
+    /// (VST3: a restart when its latency changed), so `latency` is current.
+    /// Call on the main thread.
+    fn settle(&mut self) -> Result<()> {
+        Ok(())
+    }
+    /// Whether the plugin has asked for something [`Plugin::settle`] does
+    /// (VST3: a restart because its latency changed, which a plugin may ask
+    /// for at any time, from its own window say).
+    fn needs_settle(&self) -> bool {
+        false
+    }
     /// Stop processing; `activate` may be called again afterwards.
     fn deactivate(&mut self);
     /// The plugin's complete settings, as an opaque blob.
@@ -1394,10 +1407,22 @@ impl PluginPool {
             .or_else(|| self.items.iter().position(|(k, _)| fits(k)));
         if let Some(i) = found {
             let (mut key, mut p) = self.items.remove(i);
+            let mut changed = false;
             for &(id, v) in &slot.params {
                 if key.params.iter().find(|(i, _)| *i == id).map(|(_, old)| *old) != Some(v) {
                     p.set_param(id, v);
+                    changed = true;
                 }
+            }
+            if changed || p.needs_settle() {
+                // A changed setting can change the plugin's latency, which
+                // the chain reads next, and the plugin may have reported a
+                // latency change since it was last used.
+                let name = slot.plugin.name.clone();
+                p = on_main_thread(move || -> Result<Box<dyn Plugin>> {
+                    p.settle().map_err(|e| Error::msg(format!("{name}: {e}")))?;
+                    Ok(p)
+                })?;
             }
             key.params = slot.params.clone();
             key.place = place;
