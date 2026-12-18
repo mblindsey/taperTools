@@ -3,10 +3,17 @@
 TaperBench is free software under the GNU General Public License, version 3
 or (at your option) any later version. See [LICENSE](LICENSE). Its complete
 source code, including everything listed here, is at
-<https://github.com/mblindsey/taperbench>, tagged for every release.
+<https://github.com/mblindsey/taperbench>, tagged for every release, and
+each release on <https://github.com/mblindsey/taperbench/releases> comes
+with `taperbench-VERSION-source.tar.xz` beside its programs: that version's
+source together with the source of every Rust crate it is built from
+(LAME's C source included), which builds with no network, following the
+`BUILDING-FROM-THIS-ARCHIVE.md` inside it.
 
 The `taper` and `taperbench` programs contain code from the projects below.
-Their licenses all allow use in a GPL-3.0-or-later program. Every notice and
+Their licenses all allow use in TaperBench, whose source code is
+GPL-3.0-or-later; two LGPL-3.0-only crates (below, under LAME) make the
+programs themselves GPL-3.0-only. Every notice and
 license text that their licenses ask a binary distribution to carry is in this
 file, in the [licenses](licenses/) folder, or in
 [THIRD_PARTY_LICENSES.html](THIRD_PARTY_LICENSES.html) (every Rust crate,
@@ -28,11 +35,11 @@ generated from `Cargo.lock` with `cargo about`; see
 LAME is linked statically. Two sections of its license (the GNU Library
 General Public License, version 2) cover this. Section 3 lets a copy of the
 library be used under the ordinary GNU GPL instead, which TaperBench does:
-the programs are GPL-3.0-or-later, and their complete source, including the
-LAME source they are built from, is available at the address above. And
-section 6(a) asks that a user can change the library and relink the
-program: with that source you can change LAME and rebuild with
-`cargo build --release`.
+the programs are under the GNU GPL version 3 (see below), and their complete source, including the
+LAME source they are built from, is in each release's source archive
+(above). And section 6(a) asks that a user can change the library and
+relink the program: with that archive you can change LAME under
+`vendor/` and rebuild with `cargo build --release --frozen --offline`.
 
 LAME is reached through two Rust crates published by DoumanAsh,
 `mp3lame-sys` 0.2 (which builds the LAME C source it carries) and

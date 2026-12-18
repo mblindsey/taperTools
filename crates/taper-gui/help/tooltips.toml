@@ -1740,6 +1740,10 @@ doc = "show-info.md#my-sources"
 tip = "Add \" >\" after songs that run straight into the next one, as many tapers do (Scarlet Begonias >). The info file marks tracks named after these songs too."
 doc = "show-info.md#setlist"
 
+[show.setlist_credit]
+tip = "Where the songs came from. The site asks for this credit wherever its setlists are used: it's saved in the project and written in the info file. Click to open the show's page."
+doc = "show-info.md#setlist"
+
 [show.songs]
 tip = "The setlist, one song per line. Edit it freely; end a line with > for a segue, and start a set with a line such as Set 2: or Encore:."
 doc = "show-info.md#setlist"

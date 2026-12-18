@@ -238,8 +238,11 @@ headings and may list tuning or crowd tracks: tidy it up in the songs box.
 What it finds fills the **songs** box, one song per line under its set's
 heading (`Set 1:`, `Set 2:`, `Encore:`), and any empty
 Venue, City and Notes (with the show's notes and song notes: guests, teases,
-covers). The info file ends with a line naming the site and the show's
-page, as the sites ask. Every setlist found is **saved on this computer**
+covers). Below the lookup, **Setlist from** names the site with a link to
+the show's page. The sites, setlist.fm among them, ask for this credit
+wherever their setlists are used, so it's saved in your
+[project](projects.md) and the info file ends with the same line
+(`Setlist from setlist.fm: https://www.setlist.fm/setlist/...`). Every setlist found is **saved on this computer**
 and used again next time without asking the site, except that setlist.fm's
 terms allow keeping its data only for a short time: its answers are used
 for 7 days, then deleted and asked for again.
@@ -269,8 +272,9 @@ The Editor's split list names your tracks from these songs (its
 When nothing is found for the date, **Try nearby shows** looks up the same
 band's shows up to 3 days before and after it, nearest first, and puts the
 first one found in the songs box. It's another show's list, and the note
-says which: nothing else is filled in, and the info file doesn't credit
-it. Outside the jam band world most bands play the same set, or nearly,
+says which: nothing else is filled in. The songs are still the site's, so
+the credit names that show (`Setlist from setlist.fm (songs of
+2024-08-16, a nearby show): ...`). Outside the jam band world most bands play the same set, or nearly,
 night after night, so a show from the same tour tells you what to listen
 for: play your recording, match what you hear, and fix the list. For bands
 that never repeat a set (Phish, the Dead, Goose...) it's little help.
@@ -324,7 +328,8 @@ box, then press **Read pasted setlist**. It keeps:
   added to **Notes** for the info file;
 - the show's date, when Date is empty.
 
-Source, lineage, taper and checksum lines are left out. Check what it
+Source, lineage, taper and checksum lines are left out. Pasted songs are
+your own, so they replace any site's **Setlist from** credit. Check what it
 read, and add where it came from to Notes if you like.
 
 ### Setlist link {#setlist-link}

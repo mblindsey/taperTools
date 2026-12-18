@@ -485,6 +485,9 @@ jobs:
         with:
           path: src
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
       - name: Package
         run: |
           mkdir dist
@@ -503,6 +506,16 @@ jobs:
           cp taperbench-macos-universal/TaperBench-macos-universal.zip dist/
           cp taperbench-x86_64-pc-windows-msvc/taperbench.exe dist/taperbench-windows-x86_64.exe
           chmod +x dist/taper-linux-* dist/taper-macos-* dist/taperbench-linux-*
+      # The complete source beside the programs (GPLv3 section 6): the tagged
+      # repository plus every crate Cargo.lock pins, LAME's C source
+      # included. Checked to build offline from an empty Cargo home before
+      # anything is published (ci/source-archive.sh).
+      - name: Source archive
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          cd src
+          ci/source-archive.sh "${TAG#v}" ../dist
       - name: Release notes from the changelog
         env:
           TAG: ${{ inputs.tag || github.ref_name }}

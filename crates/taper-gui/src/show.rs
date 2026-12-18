@@ -168,6 +168,17 @@ fn recorder_note(m: &taper_core::bwf::RecorderMeta) -> Option<String> {
 }
 
 impl ShowState {
+    /// For tests: a lookup that answers with `found`, as a lookup of the
+    /// show's date (`nearby` false) or of nearby shows would.
+    #[cfg(test)]
+    pub(crate) fn answer_lookup(&mut self, found: Vec<Setlist>, nearby: bool) {
+        let (tx, rx) = channel();
+        tx.send(Lookup { found, ..Default::default() }).unwrap();
+        self.rx = Some(rx);
+        self.nearby = nearby;
+        self.poll_setlist();
+    }
+
     /// Fill empty fields from a recording's tags, or the date from a
     /// taper-style file or folder name or the date the recorder wrote.
     pub fn prefill(&mut self, path: &Path) {
@@ -416,15 +427,16 @@ impl ShowState {
         match (found.next(), answer.problem) {
             (Some(s), _) if nearby => {
                 // Another show's songs: a guide to listen with, not this
-                // show's setlist, so nothing else is filled in or credited.
+                // show's setlist, so nothing else is filled in. The songs
+                // are still the site's, so the credit names that show's page.
                 if self.setlist_text.trim().is_empty() || self.setlist_text == self.filled {
                     self.found = songs_of(&s);
                     self.setlist_text = self.songs_text();
                     self.filled = self.setlist_text.clone();
+                    self.setlist_site = nearby_credit(&s);
+                    self.setlist_page = s.url.clone();
                 }
                 self.take_abbr_from(&s);
-                self.setlist_site.clear();
-                self.setlist_page.clear();
                 self.setlist_note = format!(
                     "Nothing for this date, so these are the {} songs {} played on {}{} ({}): a nearby show, not \
                      yours. Many bands play much the same set night after night: listen for these in your \
@@ -495,6 +507,9 @@ impl ShowState {
         self.found.clear();
         self.setlist_text = p.to_text();
         self.filled.clear();
+        // The pasted songs are the user's own: no site's credit.
+        self.setlist_site.clear();
+        self.setlist_page.clear();
         let mut added = 0;
         for n in &p.notes {
             if !self.notes.lines().any(|l| l.trim() == n.trim()) {
@@ -883,6 +898,16 @@ impl App {
             });
             if !s.setlist_note.is_empty() {
                 ui.add(egui::Label::new(egui::RichText::new(&s.setlist_note).weak()).wrap());
+            }
+            // The credit the setlist's site asks for, wherever its songs are
+            // used: shown here, saved in the project and written in the info
+            // file as "Setlist from <site>: <page>".
+            if !s.setlist_page.trim().is_empty() {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Setlist from").help("show.setlist_credit");
+                    let site = if s.setlist_site.is_empty() { "setlist.fm" } else { &s.setlist_site };
+                    ui.hyperlink_to(site, s.setlist_page.trim()).help("show.setlist_credit");
+                });
             }
             if s.offer_nearby
                 && !s.looking()
@@ -1560,4 +1585,11 @@ pub(crate) fn reset_tip(to: Option<&str>) -> String {
         Some(set) => format!("Back to the setlist: {set}"),
         None => "Back to the setlist: no set".to_string(),
     }
+}
+
+/// The credit for another night's songs used as a guide: the site, and
+/// which show they are ("setlist.fm (songs of 2024-08-16, a nearby show)").
+fn nearby_credit(s: &Setlist) -> String {
+    let site = if s.source.is_empty() { "setlist.fm" } else { s.source.as_str() };
+    format!("{site} (songs of {}, a nearby show)", s.date)
 }
