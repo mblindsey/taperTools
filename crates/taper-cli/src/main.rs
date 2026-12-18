@@ -2411,6 +2411,7 @@ fn split_cmd(a: SplitArgs) -> Result<bool> {
         a.at.iter().map(|l| parse_split_point(l, fmt).map_err(|e| anyhow!(e))).collect::<Result<_>>()?
     } else if let Some(c) = &a.cue {
         let sheet = cue::read(c)?;
+        sheet.one_file().map_err(|e| anyhow!(e))?;
         names.titles = sheet.tracks.iter().map(|t| t.title.clone()).collect();
         names.performers =
             sheet.tracks.iter().map(|t| t.performer.clone().or_else(|| sheet.performer.clone())).collect();
@@ -3053,6 +3054,7 @@ fn render_project(a: &RenderArgs) -> Result<taper_core::project::Project> {
         let parse = |l: &str| parse_split_point(l, fmt).map(|b| b / block).map_err(|e| anyhow!(e));
         if let Some(c) = &a.cue {
             let sheet = cue::read(c)?;
+            sheet.one_file().map_err(|e| anyhow!(e))?;
             let starts: Vec<u64> = sheet.split_points_for(&fmt).iter().map(|b| b / block).collect();
             marks = sheet
                 .tracks

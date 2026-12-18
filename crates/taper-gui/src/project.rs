@@ -252,9 +252,12 @@ impl App {
 
     fn write_project(&mut self, path: &Path) {
         self.capture_plugin_states();
-        let text = self.project(path.parent()).to_text();
         // Through a temporary file: a failed save keeps the last good one.
-        match taper_core::util::write_file_replacing(path, text.as_bytes()) {
+        let written = self
+            .project(path.parent())
+            .to_text()
+            .and_then(|text| taper_core::util::write_file_replacing(path, text.as_bytes()).map_err(|e| e.to_string()));
+        match written {
             Ok(()) => {
                 self.status = format!("Saved the project {}", path.display());
                 self.project_path = Some(path.to_path_buf());
@@ -467,7 +470,7 @@ mod tests {
         let mut app = App::new();
         app.show.answer_lookup(vec![found_setlist("2024-08-17")], false);
         assert_eq!(app.show.setlist_site, "setlist.fm");
-        let text = app.project(Some(Path::new("/rec"))).to_text();
+        let text = app.project(Some(Path::new("/rec"))).to_text().unwrap();
         let mut back = App::new();
         back.apply_project(Project::parse(&text).unwrap());
         assert_eq!(back.show.setlist_page, "https://www.setlist.fm/setlist/fieldstone-2024-08-17.html");
@@ -548,7 +551,7 @@ mod tests {
         app.render.format = OutputFormat::Mp3;
         app.render.bits = "16".into();
         app.render.dither = Dither::Shaped;
-        let text = app.project(Some(Path::new("/rec"))).to_text();
+        let text = app.project(Some(Path::new("/rec"))).to_text().unwrap();
 
         let mut back = App::new();
         back.apply_project(Project::parse(&text).unwrap());

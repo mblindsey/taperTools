@@ -73,6 +73,32 @@ fn replaygain_tags_roundtrip() {
     assert_eq!(t.rg_album_peak.as_deref(), Some("0.750000"));
 }
 
+/// WAV, AIFF and MP3 keep ReplayGain in ID3 TXXX frames: measuring again
+/// replaces the values (a track-only gain drops the album's), and Replace
+/// keeps the ones it is given.
+#[test]
+fn replaygain_tags_update_in_id3_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let wav = dir.path().join("t.wav");
+    sine_wav(&wav, PcmFormat::CD, 0.2, 0.1);
+    let extra = TagSet { extra: vec![("VENUE".into(), "The Hall".into())], ..Default::default() };
+    tags::write(&wav, &extra, WriteMode::Merge).unwrap();
+    tags::write(&wav, &tags::replaygain_tags(-6.0, 0.9, Some((-5.0, 0.8))), WriteMode::Merge).unwrap();
+    tags::write(&wav, &tags::replaygain_tags(-3.0, 0.5, None), WriteMode::Merge).unwrap();
+    let t = tags::read(&wav).unwrap();
+    assert_eq!(t.rg_track_gain.as_deref(), Some("-3.00 dB"));
+    assert_eq!(t.rg_track_peak.as_deref(), Some("0.500000"));
+    assert_eq!(t.rg_album_gain, None);
+    assert_eq!(t.extra, vec![("VENUE".to_string(), "The Hall".to_string())]);
+
+    let set = TagSet { title: Some("Song".into()), rg_track_gain: Some("-6.00 dB".into()), ..Default::default() };
+    tags::write(&wav, &set, WriteMode::Replace).unwrap();
+    let t = tags::read(&wav).unwrap();
+    assert_eq!(t.title.as_deref(), Some("Song"));
+    assert_eq!(t.rg_track_gain.as_deref(), Some("-6.00 dB"));
+    assert!(t.extra.is_empty(), "{:?}", t.extra);
+}
+
 #[test]
 fn rename_uses_tags_swaps_safely_and_refuses_collisions() {
     let dir = tempfile::tempdir().unwrap();

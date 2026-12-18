@@ -52,7 +52,11 @@ folder and the fixed files would get the same names (same format): choose
 another folder. Then press **Fix**. Files that needed fixing are written to the
 output folder (as **FIXED** in the log); files that didn't are reported as
 unchanged. The fixed files use the [Convert](convert.md) section's format,
-or FLAC if that's set to a lossy format.
+or FLAC if that's set to a lossy format. Each fixed track keeps its
+original's tags (title, venue, cover art and the rest); a WAV or AIFF gets
+tags only from a file of its own kind that had them. Two files of the same
+name from different folders (`d1/t01.wav`, `d2/t01.wav`) can't both go to
+one output folder: Fix refuses to start, so fix each folder on its own.
 
 Tracks rendered as CD audio never have SBEs: [Render](render.md#cd-audio)
 puts every split on a sector boundary. Fix SBEs, on the

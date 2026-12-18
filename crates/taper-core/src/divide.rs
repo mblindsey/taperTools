@@ -246,7 +246,8 @@ pub fn divide(
         let first = files.first().cloned();
         let p = part_project(project, *span, part, files);
         let path = part.folder.join(project::file_name(&p.show, first.as_deref()));
-        crate::util::write_file_new_or_replacing(&path, false, p.to_text().as_bytes())?;
+        let text = p.to_text().map_err(|m| crate::Error::format(&path, m))?;
+        crate::util::write_file_new_or_replacing(&path, false, text.as_bytes())?;
         note(format!("wrote the project {}", path.display()));
         written.push(path);
     }

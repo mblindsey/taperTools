@@ -57,6 +57,19 @@ pub struct CueSheet {
 }
 
 impl CueSheet {
+    /// Split points, and the track titles that go with them, are for a
+    /// sheet of one recording: in a sheet naming several files, each file's
+    /// times start again at 0:00.
+    pub fn one_file(&self) -> std::result::Result<(), String> {
+        match self.files.len() {
+            0 | 1 => Ok(()),
+            n => Err(format!(
+                "the cue sheet names {n} files; splitting by cue sheet works on a sheet for one file \
+                 (open the recording in the Editor to use its own tracks)"
+            )),
+        }
+    }
+
     /// Byte offsets (CD quality) where tracks after the first start: the split
     /// points for a single-file cue sheet. Pregaps stay with the previous track,
     /// as shntool does.
@@ -341,5 +354,19 @@ FILE "show.wav" WAVE
         assert_eq!(c.split_points(), vec![2352 * 75 * 10]);
         let hires = crate::format::PcmFormat { sample_rate: 96000, channels: 2, bits_per_sample: 24, float: false };
         assert_eq!(c.split_points_for(&hires), vec![96000 * 6 * 10]);
+    }
+
+    #[test]
+    fn a_sheet_of_several_files_is_not_split_points() {
+        let one = parse(
+            "FILE \"a.wav\" WAVE\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n  TRACK 02 AUDIO\n    INDEX 01 05:00:00\n",
+        )
+        .unwrap();
+        assert!(one.one_file().is_ok());
+        let two = parse(
+            "FILE \"a.wav\" WAVE\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00\nFILE \"b.wav\" WAVE\n  TRACK 02 AUDIO\n    INDEX 01 00:00:00\n",
+        )
+        .unwrap();
+        assert!(two.one_file().unwrap_err().contains("2 files"));
     }
 }

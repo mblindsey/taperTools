@@ -208,6 +208,9 @@ pub struct TorrentFile {
     pub path: Vec<String>,
     /// Size in bytes.
     pub length: u64,
+    /// A padding file (BEP 47 `attr` holding `p`): zeros that line the next
+    /// file up with a piece, which clients don't keep on disk.
+    pub pad: bool,
 }
 
 /// What a `.torrent` file says.
@@ -249,14 +252,14 @@ impl Torrent {
     /// Files with paths relative to the folder that holds the torrent's data.
     pub fn files(&self) -> Vec<TorrentFile> {
         match self.single_file_length {
-            Some(l) => vec![TorrentFile { path: vec![self.name.clone()], length: l }],
+            Some(l) => vec![TorrentFile { path: vec![self.name.clone()], length: l, pad: false }],
             None => self
                 .files
                 .iter()
                 .map(|f| {
                     let mut p = vec![self.name.clone()];
                     p.extend(f.path.iter().cloned());
-                    TorrentFile { path: p, length: f.length }
+                    TorrentFile { path: p, length: f.length, pad: f.pad }
                 })
                 .collect(),
         }
@@ -343,7 +346,8 @@ pub fn parse(data: &[u8]) -> std::result::Result<Torrent, String> {
             if !seen.insert(path.clone()) {
                 return Err(format!("{} is listed twice", path.join("/")));
             }
-            files.push(TorrentFile { path, length });
+            let pad = f.get("attr").and_then(Value::as_bytes).is_some_and(|a| a.contains(&b'p'));
+            files.push(TorrentFile { path, length, pad });
         }
     }
     // One hash for every piece of the data, no more and no fewer: with
@@ -499,8 +503,11 @@ pub fn create(root: &Path, opts: &CreateOptions, mut progress: impl FnMut(u64, u
     let mut in_piece = 0u64;
     let mut done = 0u64;
     let mut buf = vec![0u8; 1 << 16];
-    for (_, p) in &files {
-        let mut f = File::open(p).at(p)?;
+    for ((_, p), &len) in files.iter().zip(&lengths) {
+        // Exactly the length the torrent will list: a file that grows or
+        // shrinks meanwhile would give lengths and pieces that disagree.
+        let mut f = File::open(p).at(p)?.take(len);
+        let mut got = 0u64;
         loop {
             let want = ((piece_length - in_piece) as usize).min(buf.len());
             let n = f.read(&mut buf[..want]).at(p)?;
@@ -508,6 +515,7 @@ pub fn create(root: &Path, opts: &CreateOptions, mut progress: impl FnMut(u64, u
                 break;
             }
             hasher.update(&buf[..n]);
+            got += n as u64;
             in_piece += n as u64;
             done += n as u64;
             if in_piece == piece_length {
@@ -519,6 +527,10 @@ pub fn create(root: &Path, opts: &CreateOptions, mut progress: impl FnMut(u64, u
             if done % (4 << 20) < n as u64 || done == total {
                 progress(done, total);
             }
+        }
+        let mut more = [0u8; 1];
+        if got != len || f.into_inner().read(&mut more).at(p)? != 0 {
+            return Err(Error::msg(format!("{} changed size while the torrent was made; try again", p.display())));
         }
     }
     if in_piece > 0 {
@@ -602,6 +614,11 @@ pub fn verify(t: &Torrent, data_dir: &Path, mut progress: impl FnMut(u64, u64)) 
     for f in &files {
         let name = f.path.join("/");
         let p = f.path.iter().fold(data_dir.to_path_buf(), |acc, c| acc.join(c));
+        if f.pad {
+            spans.push((offset, offset + f.length, name, None));
+            offset += f.length;
+            continue;
+        }
         match std::fs::metadata(&p) {
             Err(_) => problems.push((name.clone(), "missing".to_string())),
             Ok(m) if m.len() != f.length => {
@@ -609,7 +626,7 @@ pub fn verify(t: &Torrent, data_dir: &Path, mut progress: impl FnMut(u64, u64)) 
             }
             Ok(_) => {}
         }
-        spans.push((offset, offset + f.length, name, p));
+        spans.push((offset, offset + f.length, name, Some(p)));
         offset += f.length;
     }
     let total = offset;
@@ -645,6 +662,17 @@ pub fn verify(t: &Torrent, data_dir: &Path, mut progress: impl FnMut(u64, u64)) 
             let to = end.min(*fe) - fs;
             let res = (|| -> std::io::Result<()> {
                 use std::io::{Seek, SeekFrom};
+                // A padding file is zeros, whether or not it's on disk.
+                let Some(p) = p else {
+                    let mut left = to - from;
+                    buf.fill(0);
+                    while left > 0 {
+                        let n = (left as usize).min(buf.len());
+                        h.update(&buf[..n]);
+                        left -= n as u64;
+                    }
+                    return Ok(());
+                };
                 if open.as_ref().map(|(j, _)| *j) != Some(k) {
                     open = None;
                     open = Some((k, File::open(p)?));
@@ -848,5 +876,52 @@ mod tests {
         let names: Vec<String> = t.files.iter().filter(|f| f.length > 0).map(|f| f.path.join("/")).collect();
         assert_eq!(r.damaged_files.len(), 300);
         assert!(r.damaged_files.iter().zip(&names).all(|(d, n)| d == &format!("show/{n}")), "{:?}", r.damaged_files);
+    }
+
+    /// BEP 47 padding files are zeros that clients don't write to disk:
+    /// verify counts them as present.
+    #[test]
+    fn padding_files_need_not_be_on_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("show");
+        std::fs::create_dir_all(&root).unwrap();
+        let piece = 16_384u64;
+        let a = vec![7u8; 1000];
+        let b = vec![9u8; 500];
+        std::fs::write(root.join("a.flac"), &a).unwrap();
+        std::fs::write(root.join("b.flac"), &b).unwrap();
+        let mut data = a.clone();
+        data.resize(piece as usize, 0);
+        data.extend(&b);
+        let pieces: Vec<u8> = data.chunks(piece as usize).flat_map(|c| Sha1::digest(c).to_vec()).collect();
+        let file = |path: &[&str], len: usize, attr: Option<&str>| {
+            let mut d = BTreeMap::new();
+            d.insert(b"length".to_vec(), Value::Int(len as i64));
+            d.insert(b"path".to_vec(), Value::List(path.iter().map(|s| Value::str(s)).collect()));
+            if let Some(a) = attr {
+                d.insert(b"attr".to_vec(), Value::str(a));
+            }
+            Value::Dict(d)
+        };
+        let mut info = BTreeMap::new();
+        info.insert(b"name".to_vec(), Value::str("show"));
+        info.insert(b"piece length".to_vec(), Value::Int(piece as i64));
+        info.insert(b"pieces".to_vec(), Value::Bytes(pieces));
+        info.insert(
+            b"files".to_vec(),
+            Value::List(vec![
+                file(&["a.flac"], 1000, None),
+                file(&[".pad", "15384"], piece as usize - 1000, Some("p")),
+                file(&["b.flac"], 500, None),
+            ]),
+        );
+        let mut root_dict = BTreeMap::new();
+        root_dict.insert(b"info".to_vec(), Value::Dict(info));
+        let t = parse(&Value::Dict(root_dict).to_bytes()).unwrap();
+        let r = verify(&t, dir.path(), |_, _| {}).unwrap();
+        assert!(r.complete(), "{r:?}");
+        std::fs::write(root.join("b.flac"), vec![8u8; 500]).unwrap();
+        let r = verify(&t, dir.path(), |_, _| {}).unwrap();
+        assert_eq!(r.damaged_files, vec!["show/b.flac".to_string()]);
     }
 }

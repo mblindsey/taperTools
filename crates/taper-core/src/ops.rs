@@ -1079,7 +1079,8 @@ pub fn fix(inputs: &[PathBuf], opts: &FixOptions, spec: &OutputSpec) -> Result<V
     let mut stream_pos = 0u64;
     let mut buf = vec![0u8; 1 << 16];
     let mut results = Vec::new();
-    let mut pending: Vec<(crate::util::TempFile, PathBuf)> = Vec::new();
+    let mut pending: Vec<(crate::util::TempFile, PathBuf, Option<crate::tags::Saved>)> = Vec::new();
+    let mut untagged = Vec::new();
 
     let mut read_stream = |out: &mut [u8], cur: &mut Option<Box<dyn PcmRead>>| -> Result<usize> {
         loop {
@@ -1114,6 +1115,14 @@ pub fn fix(inputs: &[PathBuf], opts: &FixOptions, spec: &OutputSpec) -> Result<V
             continue;
         }
         let dest = spec.path_for(&plan.input, &opts.suffix);
+        // Two inputs of the same name (d1/t01.wav, d2/t01.wav) into one
+        // folder would silently leave only the last.
+        if pending.iter().any(|(_, d, _)| *d == dest) {
+            return Err(Error::msg(format!(
+                "two of the files would both be written to {}: use --suffix, or fix each folder on its own",
+                dest.display()
+            )));
+        }
         // Nothing already there is replaced, the originals included, unless
         // asked (`taper fix --force` fixes in place).
         if dest.exists() && !spec.overwrite {
@@ -1131,7 +1140,7 @@ pub fn fix(inputs: &[PathBuf], opts: &FixOptions, spec: &OutputSpec) -> Result<V
         // closed once written (`TempFile::close`), so a long show holds no
         // file per track.
         let mut tmp = match pending.last() {
-            Some((prev, _)) => prev.sibling(&dest)?,
+            Some((prev, _, _)) => prev.sibling(&dest)?,
             None => crate::util::reserve_temp(&dest)?,
         };
         let res = (|| -> Result<()> {
@@ -1154,13 +1163,40 @@ pub fn fix(inputs: &[PathBuf], opts: &FixOptions, spec: &OutputSpec) -> Result<V
         // On an error, the temporary files go as they're dropped.
         res.map_err(|e| tmp.relabel(e))?;
         tmp.close();
-        pending.push((tmp, dest.clone()));
+        // The track keeps its tags (title, VENUE, cover...). Read now: in
+        // place (--force), the original is gone once the fix is published.
+        // WAV and AIFF stay canonical for trading (as in convert): they get
+        // tags only from a file of their own kind, which had them already.
+        let same_kind = |p: &Path| p.extension().map(|e| e.to_ascii_lowercase());
+        let keep = spec.format.holds_tags()
+            && (!matches!(spec.format, OutputFormat::Wav | OutputFormat::Aiff)
+                || same_kind(&plan.input) == same_kind(&dest));
+        let saved = if keep {
+            crate::tags::Saved::read(&plan.input).unwrap_or_else(|e| {
+                untagged.push(format!("{}: {e}", dest.display()));
+                None
+            })
+        } else {
+            None
+        };
+        pending.push((tmp, dest.clone(), saved));
         stream_pos += len;
         results.push((plan.clone(), Some(dest)));
     }
     drop(cur);
-    for (tmp, dest) in pending {
-        crate::util::publish(tmp, &dest, true)?;
+    for (tmp, dest, saved) in pending {
+        crate::util::publish(tmp, &dest, spec.overwrite)?;
+        if let Some(saved) = saved {
+            if let Err(e) = saved.write(&dest) {
+                untagged.push(format!("{}: {e}", dest.display()));
+            }
+        }
+    }
+    if !untagged.is_empty() {
+        return Err(Error::msg(format!(
+            "the sector boundaries were fixed, but tags weren't copied to {}",
+            untagged.join("; ")
+        )));
     }
     Ok(results)
 }
