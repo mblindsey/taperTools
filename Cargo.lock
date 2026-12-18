@@ -4579,7 +4579,7 @@ dependencies = [
 
 [[package]]
 name = "taper-cli"
-version = "0.1.27"
+version = "0.1.28"
 dependencies = [
  "anyhow",
  "clap",
@@ -4590,7 +4590,7 @@ dependencies = [
 
 [[package]]
 name = "taper-core"
-version = "0.1.27"
+version = "0.1.28"
 dependencies = [
  "alac",
  "alac-encoder",
@@ -4632,7 +4632,7 @@ dependencies = [
 
 [[package]]
 name = "taper-gui"
-version = "0.1.27"
+version = "0.1.28"
 dependencies = [
  "cpal",
  "dbus",

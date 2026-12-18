@@ -1,6 +1,6 @@
 # TaperBench status
 
-Updated for the 0.1.27 release (December 2026); the sections below 0.1.11
+Updated for the 0.1.28 release (December 2026); the sections below 0.1.11
 were not rewritten in between. The next coordinator reads
 this with SPEC.md and CLAUDE.md. Details of each release are in CHANGELOG.md.
 
@@ -90,8 +90,15 @@ this with SPEC.md and CLAUDE.md. Details of each release are in CHANGELOG.md.
   recorder chunks can't be stored fails instead of losing them; MP3
   encoder license layers spelled out (LAME LGPL-2.0-or-later, its Rust
   crates LGPL-3.0-only); r-efi credited under MIT (about.toml now matches
-  deny.toml) (#181). Check that 0.1.27's Videos job copies most videos
-  from 0.1.26.
+  deny.toml) (#181). Its Videos job copied 23 of the 34 videos.
+- **0.1.28** (pre-release): polish and review round (#183-#188): damaged
+  newer formats and photos fuzzed and fixed; rust-version 1.95, checked in
+  CI; VST3 latency that follows a setting (P14); security pass since
+  0.1.10 plus a Fable review (project seal, VST2 state, UNC paths, cue
+  and CSV injection); Shorten byte parity with shorten 3.6.1 in CI;
+  network-share safety (K-1, K-2, reviewed twice); split warnings back to
+  callers (L3); dependency update with mp3lame-sys held at 0.2.0 (0.2.1
+  doesn't link in the musl build).
 
 ## In flight
 - The full review Michael asked for after 0.1.23 began with #174; carry

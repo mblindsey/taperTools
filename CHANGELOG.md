@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.1.28
 
 ### Security
 - VST2 plugins: parameter numbers and the program number from a project
