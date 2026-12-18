@@ -85,10 +85,22 @@ Fixes from an independent code review of 0.1.28 (finding IDs in brackets).
   computer. [TB-21]
 - Saved setlist.fm answers are deleted after 7 days, not just no longer
   used, including those an older TaperBench saved. [LIC-04]
+- Show info shows **Setlist from** with a link to the show's page under
+  the lookup, also when a project is reopened, as setlist.fm asks
+  wherever its setlists are used. Another night's songs used as a guide
+  (Try nearby shows) are credited to that show's page too, and pasted
+  songs no longer keep an earlier lookup's credit. [LIC-04]
 
 ### Releases and notices
 - A release is published only after the dependency license check passes
   and the shipped license list matches `Cargo.lock`. [LIC-03]
+- Each release comes with `taperbench-VERSION-source.tar.xz`: that
+  version's source with the source of every crate it's built from (LAME's
+  C source included), which builds with no network. [LIC-01]
+- The README, the About window, `taper --help`, the guide and the notices
+  all say the same thing: TaperBench's source code is GPL-3.0-or-later,
+  and the release programs, built with two LGPL-3.0-only crates (LAME's
+  Rust bindings), are GPL-3.0-only. [LIC-02]
 - The VST 3 SDK's copyright notice and MIT license are in
   `licenses/VST3-SDK-MIT.txt`. [LIC-05]
 - The guide says which commands take `--keep-meta` and where `taper

@@ -1398,6 +1398,23 @@ fn my_setlist_sources() {
     assert_eq!(h.state().show.sources.file.sources.len(), 3);
 }
 
+/// The Show info tab credits the setlist's site with a link to the show's
+/// page, as setlist.fm asks, also after a project is reopened.
+#[test]
+fn the_setlist_credit_links_to_the_shows_page() {
+    let mut h = app();
+    click(&mut h, "2 Show info");
+    assert!(h.query_by_label("Setlist from").is_none(), "a credit with no setlist");
+    let page = "https://www.setlist.fm/setlist/fieldstone-2024-08-17.html";
+    h.state_mut().show.setlist_site = "setlist.fm".into();
+    h.state_mut().show.setlist_page = page.into();
+    h.run();
+    h.get_by_label("Setlist from");
+    let link = h.get_by_label("setlist.fm");
+    link.scroll_to_me();
+    h.run();
+}
+
 /// A torrent's description pasted into the songs box is read into songs
 /// under their sets, with its footnotes added to Notes.
 #[test]

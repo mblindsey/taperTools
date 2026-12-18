@@ -36,8 +36,15 @@ which also says how to add someone.
 ## License {#license}
 
 TaperBench is free software: you can use, share and change it under the
-[GNU General Public License, version 3 or later](https://github.com/mblindsey/taperbench/blob/main/LICENSE).
-Its source code is at <https://github.com/mblindsey/taperbench>.
+[GNU General Public License](https://github.com/mblindsey/taperbench/blob/main/LICENSE).
+Its source code is under version 3 or later (GPL-3.0-or-later). The
+programs you download are built with two crates under the Lesser GPL
+version 3 only (the Rust bindings to the LAME MP3 encoder), so each
+release download as a whole is under version 3 only (GPL-3.0-only).
+Its source code is at <https://github.com/mblindsey/taperbench>, and
+each release comes with `taperbench-VERSION-source.tar.xz`: that version's
+source with the source of everything it's built from, ready to build
+without a network connection.
 Copyright © 2026 Michael B Lindsey.
 
 **TEAM KANSASOURI - ARCHIVING SINCE 1997**

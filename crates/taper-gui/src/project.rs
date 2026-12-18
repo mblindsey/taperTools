@@ -431,6 +431,71 @@ mod tests {
         assert_eq!(app.selected_profile.as_deref(), Some("A"), "the project's own");
     }
 
+    /// A made-up setlist as a setlist site would answer.
+    fn found_setlist(date: &str) -> taper_core::online::Setlist {
+        taper_core::online::Setlist {
+            source: "setlist.fm".into(),
+            artist: "The Fieldstone Ramblers".into(),
+            date: taper_core::naming::ShowDate::parse(date).unwrap(),
+            venue: Some("Grange Hall".into()),
+            city: None,
+            tour: None,
+            sets: vec![taper_core::online::Set {
+                name: "Set 1".into(),
+                songs: ["Lantern Road", "Night Ferry"]
+                    .map(|n| taper_core::online::Song {
+                        name: n.into(),
+                        segue: false,
+                        cover_of: None,
+                        guest: None,
+                        info: None,
+                    })
+                    .into(),
+            }],
+            info: None,
+            url: format!("https://www.setlist.fm/setlist/fieldstone-{date}.html"),
+            guessed: false,
+        }
+    }
+
+    /// setlist.fm asks for a credit wherever its setlists are used: a
+    /// looked-up setlist keeps "Setlist from setlist.fm" and its page in the
+    /// project and the info file, and so do another night's songs used as a
+    /// guide; songs pasted by the user carry no site's credit.
+    #[test]
+    fn a_looked_up_setlist_keeps_its_credit() {
+        let mut app = App::new();
+        app.show.answer_lookup(vec![found_setlist("2024-08-17")], false);
+        assert_eq!(app.show.setlist_site, "setlist.fm");
+        let text = app.project(Some(Path::new("/rec"))).to_text();
+        let mut back = App::new();
+        back.apply_project(Project::parse(&text).unwrap());
+        assert_eq!(back.show.setlist_page, "https://www.setlist.fm/setlist/fieldstone-2024-08-17.html");
+        assert!(
+            back.info_preview()
+                .contains("Setlist from setlist.fm: https://www.setlist.fm/setlist/fieldstone-2024-08-17.html"),
+            "{}",
+            back.info_preview()
+        );
+
+        let mut app = App::new();
+        app.show.answer_lookup(vec![found_setlist("2024-08-16")], true);
+        assert_eq!(app.show.songs(), ["Lantern Road", "Night Ferry"]);
+        assert!(
+            app.info_preview().contains(
+                "Setlist from setlist.fm (songs of 2024-08-16, a nearby show): \
+                 https://www.setlist.fm/setlist/fieldstone-2024-08-16.html"
+            ),
+            "{}",
+            app.info_preview()
+        );
+
+        app.show.setlist_text = "Set 1:\nd1t01 - Lantern Road\nd1t02 - Night Ferry\n".into();
+        app.show.read_pasted();
+        assert!(app.show.setlist_page.is_empty() && app.show.setlist_site.is_empty());
+        assert!(!app.info_preview().contains("Setlist from"), "{}", app.info_preview());
+    }
+
     #[test]
     fn an_auto_filled_abbreviation_stays_auto_in_a_project() {
         let mut app = App::new();

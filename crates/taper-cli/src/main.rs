@@ -33,8 +33,8 @@ use taper_core::{cue, torrent, OutputFormat, SECTOR_BYTES};
     about = "TaperBench: lossless audio utilities for live-music trading",
     long_about = "TaperBench combines the features of xACT, Trader's Little Helper and CD Wave in one \
                   cross-platform program (it is not affiliated with them). Folders given as inputs are expanded \
-                  to the audio files inside them. Free software under GPL-3.0-or-later: run `taper licenses` \
-                  for the notices of the code it includes."
+                  to the audio files inside them. Free software: this program is GPL-3.0-only (its source code is GPL-3.0-or-later; it \
+                  includes LGPL-3.0-only parts). Run `taper licenses` for the notices of the code it includes."
 )]
 struct Cli {
     #[command(subcommand)]

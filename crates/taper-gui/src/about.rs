@@ -252,8 +252,9 @@ fn contents(ui: &mut egui::Ui, state: &mut AboutState) {
     ui.label(egui::RichText::new(SLOGAN).small().strong());
     ui.label(
         "TaperBench is free software: you can share it and change it under the GNU General Public \
-         License, version 3 or (at your option) any later version. It comes with ABSOLUTELY NO \
-         WARRANTY.",
+         License, version 3. Its source code is under version 3 or (at your option) any later \
+         version; this program is built with parts under the Lesser GPL version 3 only, so it is \
+         under version 3 only. It comes with ABSOLUTELY NO WARRANTY.",
     );
     ui.horizontal(|ui| {
         let mut toggle = |ui: &mut egui::Ui, label: &str, key: &str, which: Showing| {

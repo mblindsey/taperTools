@@ -130,16 +130,14 @@ There are no GitHub issues yet; the IDs below are from the review triage.
    (`SetDefaultDllDirectories`). (Render replacing another show's
    `.ttproj` was fixed after 0.1.28, review TB-07.)
 4. From the independent review of 0.1.28 (fixed items are in CHANGELOG
-   under their IDs, with tests in `crates/taper-cli/tests/safety.rs`):
-   LIC-01, ship each release with a source archive holding every
-   dependency's source (`cargo vendor`), or reword the notices' "complete
-   source" claim; LIC-02, make the README, About, `taper --help` and the
-   notices agree on how the combined programs are licensed (GPL-3.0-only
-   through the LGPL-3.0-only mp3lame crates) and how LAME's LGPL-2.0 is
-   met; both are Michael's decisions. Also open: a relink step for
+   under their IDs, with tests in `crates/taper-cli/tests/safety.rs`;
+   LIC-01 source archive, LIC-02 license wording and LIC-04 setlist.fm
+   credit done as Michael chose). Still open: a relink step for
    projects whose recording is outside their folder (TB-10 now prefers
    the local copy and says so), and a per-file and total size limit for
-   downloads with no listed size.
+   downloads with no listed size. setlist.fm's terms allow only short
+   caching; setlists saved in projects and info files carry the credit
+   and link, which Michael approved; revisit if setlist.fm objects.
 5. Smaller deferred items: VST3 threading, symlink reads, project version,
    `cargo audit` (FU-3..5); path canonicalization on Windows/macOS (L7);
    upload retry vs Stop (L9); recapture `plugin-window-linux.png` by hand

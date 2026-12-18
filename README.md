@@ -38,7 +38,8 @@ Split, fix, tag, render and upload a show in one free program for Windows, macOS
   checks are first-class, not afterthoughts.
 - **Two programs, same engine:** `taperbench`, the desktop app, and
   `taper`, the command-line tool for scripts and batches.
-- **Free and private:** GPL-3.0-or-later, collects nothing about you, and
+- **Free and private:** free software (the source code GPL-3.0-or-later,
+  the release downloads GPL-3.0-only), collects nothing about you, and
   goes online only when you ask it to.
 - **Status:** `v0.x` pre-releases, changing quickly. See the
   [CHANGELOG](CHANGELOG.md) and [STATUS.md](STATUS.md).
@@ -72,6 +73,11 @@ Every `v0.x` version is a pre-release.
 | macOS 11+ (Apple Silicon and Intel) | `TaperBench-macos-universal.zip` (the app) | `taper-macos-universal` |
 | Linux x64 | `taperbench-linux-x86_64` (glibc, Ubuntu 22.04 or newer), with `taperbench.desktop` and `taperbench.png` for its launcher | `taper-linux-x86_64` (static, any distribution) |
 | Linux arm64 | | `taper-linux-arm64` (static, any distribution) |
+
+Each release also has `taperbench-VERSION-source.tar.xz`: that version's
+complete source with the source of every crate it's built from, which
+builds without a network connection (see `BUILDING-FROM-THIS-ARCHIVE.md`
+inside it).
 
 Every push to `main` builds the same files; builds of other commits are
 under the Actions tab, in each run's artifacts.
@@ -633,7 +639,9 @@ Releases are automatic. Open a PR that sets `version` under
 CHANGELOG's **Unreleased** heading into that version. When it merges,
 `.github/workflows/release.yml` sees that tag `v<version>` doesn't exist
 yet, tags the merged commit, and runs the CI build and release jobs, which
-publish every download on the Releases page. The release's notes are that
+publish every download on the Releases page, with the source archive
+`ci/source-archive.sh` makes (and checks to build offline, from an empty
+Cargo home, before anything is published). The release's notes are that
 version's CHANGELOG section, followed by GitHub's list of merged pull
 requests, so write the section for people downloading it, with full links
 rather than links to files in the repository. Then `videos.yml` builds the
@@ -658,9 +666,13 @@ from, and says how to add someone.
 
 ## License
 
-TaperBench is free software under the GNU General Public License, version 3
-or later (GPL-3.0-or-later). See [LICENSE](LICENSE). Copyright © 2026
-Michael B Lindsey.
+TaperBench is free software under the GNU General Public License. Its source
+code is under version 3 or later (GPL-3.0-or-later). The programs in each
+release are built with two LGPL-3.0-only crates (the Rust bindings to the
+LAME MP3 encoder), so the release downloads as a whole are under version 3
+only (GPL-3.0-only). See [LICENSE](LICENSE) and
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md#audio-codec-libraries-written-in-c). Copyright ©
+2026 Michael B Lindsey.
 
 **TEAM KANSASOURI - ARCHIVING SINCE 1997**
 
