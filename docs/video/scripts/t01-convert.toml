@@ -138,7 +138,8 @@ so players like foobar2000 can skip around.\
 show = ["to-shn"]
 say = """
 TaperBench adds one to every SHN it makes, byte for byte the same as shorten 3.6.1 writes, from its own code. \
-Tables never change the audio or its checksums, and players that don't know them just ignore them.\
+Tables never change the audio, so the .st5 still matches, but a table added to an old file does change that file's .md5. \
+Players that don't know tables just ignore them.\
 """
 
 [[beat]]

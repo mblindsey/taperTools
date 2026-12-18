@@ -64,7 +64,8 @@ This must work well before anything else:
   arm64 (static, any distribution).
 - Desktop app: Windows x64, macOS universal, Linux x64 (glibc, Ubuntu 22.04
   or newer).
-- Plugins: VST3 and CLAP on all three; Audio Units on macOS.
+- Plugins: VST3, CLAP and VST2 on all three; Audio Units on macOS. The
+  static Linux command-line build loads none.
 - Windows on Arm and Linux arm64 desktop builds are not planned for 1.0.
 
 ## What must stay exact

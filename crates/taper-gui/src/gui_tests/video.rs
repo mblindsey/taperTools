@@ -52,6 +52,72 @@ fn number(v: &toml::Value) -> f32 {
 /// Points to pixels.
 const PPP: f32 = 1.2;
 
+/// The step names [`Run::step`] knows (the table above).
+const STEPS: &[&str] = &[
+    "app", "fixture", "preset", "click", "click_at", "open", "press", "section", "type", "key", "size", "scroll",
+    "wait", "settle", "shot",
+];
+/// The themes `app = { theme = … }` takes ([`video_app`]).
+const THEMES: &[&str] = &["light", "dark", "silver-deck", "studio-console"];
+/// The file sets [`fixture`] makes.
+const FIXTURES: &[&str] = &[
+    "parts",
+    "show",
+    "w64",
+    "mp3",
+    "old-trade",
+    "numbered",
+    "polywav",
+    "shn",
+    "dsf",
+    "matrix",
+    "lean",
+    "clipped",
+    "download",
+    "sbe",
+    "untagged",
+    "messy",
+    "dat-transfer",
+    "two-discs",
+];
+/// The set-ups [`preset`] offers.
+const PRESETS: &[&str] = &[
+    "cedar-hollow",
+    "editor-show",
+    "trims",
+    "render-folder",
+    "upload-folder",
+    "render-format",
+    "pane",
+    "profile",
+    "photos",
+    "recorder",
+    "long-show",
+    "setlist",
+    "untitled",
+    "open-project",
+    "copy-dest",
+    "iso-folder",
+    "tick",
+    "tags-cover",
+    "info-folder",
+    "disc-folder",
+    "demo-drive",
+    "demo-burner",
+    "fix-folder",
+    "fixed-files",
+    "format",
+    "open-format-list",
+];
+
+/// The folder the capture writes its generated files in, under the
+/// system's temporary folder: `taperbench-video/<name>`. Only folders
+/// under `taperbench-video` are ever cleared, never another program's
+/// `Music` or `Shows`. The path shows on screen, so it's short and fixed.
+fn video_scratch(name: &str) -> PathBuf {
+    std::env::temp_dir().join("taperbench-video").join(name)
+}
+
 struct Run {
     out: PathBuf,
     /// Where the last shot's pointer rested, in points.
@@ -71,6 +137,7 @@ fn video_app(theme: Option<&str>) -> Harness<'static, App> {
         .build_eframe(|_cc| App::new());
     h.state_mut().settings.path = None;
     if let Some(t) = theme {
+        assert!(THEMES.contains(&t), "theme {t} isn't in THEMES");
         h.state_mut().appearance.choice = match t {
             "light" => crate::theme::Choice::Light,
             "dark" => crate::theme::Choice::Dark,
@@ -530,6 +597,7 @@ fn polywav(r: &Run) -> PathBuf {
 /// - `polywav`: a four-input recorder's take, with the recorder's
 ///   details (see [`polywav`]).
 fn fixture(r: &mut Run, name: &str) -> Vec<PathBuf> {
+    assert!(FIXTURES.contains(&name), "fixture {name} isn't in FIXTURES");
     match name {
         "parts" => {
             let card = r.path("SD card");
@@ -838,6 +906,7 @@ fn fixture(r: &mut Run, name: &str) -> Vec<PathBuf> {
 /// - `fixed-files`: the Files list replaced by what Fix SBEs wrote;
 /// - `open-format-list`: opens Convert's format list.
 fn preset(r: &mut Run, name: &str, step: &toml::Table) {
+    assert!(PRESETS.contains(&name), "preset {name} isn't in PRESETS");
     match name {
         "cedar-hollow" => {
             cedar_hollow(r.h().state_mut());
@@ -875,7 +944,7 @@ fn preset(r: &mut Run, name: &str, step: &toml::Table) {
         }
         "upload-folder" => {
             // A short path, as it shows on screen.
-            let shows = std::env::temp_dir().join("Shows");
+            let shows = video_scratch("Shows");
             let _ = std::fs::remove_dir_all(&shows);
             let folder = shows.join("chb2026-06-14.aud.okafor.flac16");
             std::fs::create_dir_all(&folder).unwrap();
@@ -1167,7 +1236,7 @@ fn video_frames() {
     let text = std::fs::read_to_string(&script).unwrap();
     let doc: toml::Table = toml::from_str(&text).unwrap_or_else(|e| panic!("{}: {e}", script.display()));
     let steps = doc.get("capture").and_then(|v| v.as_array()).expect("the script has a capture list");
-    let music = std::env::temp_dir().join("Music");
+    let music = video_scratch("Music");
     let _ = std::fs::remove_dir_all(&music);
     std::fs::create_dir_all(&music).unwrap();
     let mut r = Run { out: out.clone(), last: None, shots: String::new(), dir: music, h: None };
@@ -1175,4 +1244,98 @@ fn video_frames() {
         r.step(step.as_table().expect("each capture step is a table"));
     }
     std::fs::write(out.join("shots.txt"), &r.shots).unwrap();
+}
+
+#[test]
+fn scratch_folders_are_taperbench_own() {
+    for name in ["Music", "Shows"] {
+        let p = video_scratch(name);
+        assert!(p.starts_with(std::env::temp_dir().join("taperbench-video")), "{}", p.display());
+        assert!(p.ends_with(name));
+    }
+}
+
+/// Every video script is checked without starting the app, on every pull
+/// request (docs-only ones too): it parses, has its cards' words, uses
+/// only steps, fixtures, presets and themes the driver knows, and each
+/// beat says something and shows only pictures the script makes. Renamed
+/// labels are found only by running `video_frames` (make_video.py).
+#[test]
+fn video_scripts_are_well_formed() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut scripts: Vec<_> = std::fs::read_dir(root.join("docs/video/scripts"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "toml"))
+        .collect();
+    scripts.sort();
+    assert!(scripts.len() >= 30, "found only {} scripts", scripts.len());
+    for path in &scripts {
+        let at = path.file_name().unwrap().to_string_lossy().into_owned();
+        let text = std::fs::read_to_string(path).unwrap();
+        let doc: toml::Table = toml::from_str(&text).unwrap_or_else(|e| panic!("{at}: {e}"));
+        for k in ["title", "subtitle", "next", "guide"] {
+            assert!(doc.get(k).and_then(|v| v.as_str()).is_some_and(|v| !v.trim().is_empty()), "{at}: no {k}");
+        }
+        let mut pictures = vec!["title".to_string(), "end".to_string()];
+        let steps = doc.get("capture").and_then(|v| v.as_array()).unwrap_or_else(|| panic!("{at}: no capture"));
+        for step in steps {
+            let step = step.as_table().unwrap_or_else(|| panic!("{at}: a capture step isn't a table: {step}"));
+            assert!(STEPS.iter().any(|k| step.contains_key(*k)), "{at}: a step the driver doesn't know: {step:?}");
+            let s = |k: &str| step.get(k).and_then(|v| v.as_str());
+            if let Some(f) = s("fixture") {
+                assert!(FIXTURES.contains(&f), "{at}: no fixture {f}");
+            }
+            if let Some(p) = s("preset") {
+                assert!(PRESETS.contains(&p), "{at}: no preset {p}");
+            }
+            if let Some(app) = step.get("app") {
+                let theme = app.as_table().and_then(|t| t.get("theme")).and_then(|v| v.as_str());
+                assert!(theme.is_none_or(|t| THEMES.contains(&t)), "{at}: no theme {theme:?}");
+                if let Some(t) = s("theme") {
+                    assert!(THEMES.contains(&t), "{at}: no theme {t}");
+                }
+            }
+            if let Some(name) = s("shot") {
+                pictures.push(name.to_string());
+            }
+        }
+        for page in doc.get("page").and_then(|v| v.as_array()).into_iter().flatten() {
+            let page = page.as_table().unwrap_or_else(|| panic!("{at}: a [[page]] isn't a table"));
+            let name = page.get("name").and_then(|v| v.as_str()).unwrap_or_else(|| panic!("{at}: a page has no name"));
+            let source =
+                page.get("source").and_then(|v| v.as_str()).unwrap_or_else(|| panic!("{at}: {name} has no source"));
+            let file = match source.strip_suffix(".html") {
+                Some(stem) => root.join("docs/src").join(format!("{stem}.md")),
+                None => root.join(source),
+            };
+            assert!(file.is_file(), "{at}: page {name}'s source {source} isn't there ({})", file.display());
+            pictures.push(name.to_string());
+        }
+        let beats = doc.get("beat").and_then(|v| v.as_array()).unwrap_or_else(|| panic!("{at}: no [[beat]]s"));
+        let mut chapters = 0;
+        for (i, beat) in beats.iter().enumerate() {
+            let n = i + 1;
+            let say = beat.get("say").and_then(|v| v.as_str()).unwrap_or_default();
+            assert!(!say.trim().is_empty(), "{at}: beat {n} says nothing");
+            // The captions are WebVTT too, where these would need escaping.
+            for bad in ["&", "<", ">", "-->"] {
+                assert!(!say.contains(bad), "{at}: beat {n} says {bad:?}");
+            }
+            let show =
+                beat.get("show").and_then(|v| v.as_array()).unwrap_or_else(|| panic!("{at}: beat {n} shows nothing"));
+            assert!(!show.is_empty(), "{at}: beat {n} shows nothing");
+            for pic in show {
+                let pic = pic.as_str().unwrap_or_else(|| panic!("{at}: beat {n}: {pic} isn't a name"));
+                let pic = pic.trim_end_matches('!');
+                assert!(pictures.iter().any(|p| p == pic), "{at}: beat {n} shows {pic}, which the script doesn't make");
+            }
+            if beat.get("chapter").is_some() {
+                chapters += 1;
+            } else {
+                assert!(i > 0, "{at}: the first beat has no chapter (YouTube needs one at 0:00)");
+            }
+        }
+        assert!(chapters >= 3, "{at}: {chapters} chapters; YouTube needs at least three");
+    }
 }

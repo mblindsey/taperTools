@@ -494,19 +494,21 @@ impl App {
     }
 
     /// What to look for other recordings of: once the band is looked up and
-    /// the show has a date.
+    /// the show has a date. A band changed since its lookup gives nothing
+    /// until it is looked up again, so the search always follows a lookup
+    /// of the band shown, never an edit alone.
     pub(crate) fn same_show_key(&self) -> Option<SameShowKey> {
         let band = self.show.artist.trim().to_string();
-        if band.is_empty() {
+        let (checked_for, check) = &self.upload.lma_check;
+        if band.is_empty() || *checked_for != band {
             return None;
         }
-        let (checked_for, check) = &self.upload.lma_check;
         let date = self.show.info(self.current_profile(), &[], Default::default()).date?;
         // The Taper's Section doesn't depend on the band's LMA collection:
         // its recordings are looked for by band and date.
         let collection = match (self.upload.destination, check) {
-            (Destination::TapersSection, _) => String::new(),
-            (Destination::Lma, LmaCheck::OnLma(c)) if *c == self.upload.collection && *checked_for == band => c.clone(),
+            (Destination::TapersSection, LmaCheck::NotOnLma) => String::new(),
+            (Destination::Lma, LmaCheck::OnLma(c)) if *c == self.upload.collection => c.clone(),
             _ => return None,
         };
         Some((self.upload.destination, collection, band, date.long()))

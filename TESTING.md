@@ -254,10 +254,34 @@ damaged file fails with a MISMATCH. Mounting needs administrator rights,
 which GitHub's runners have. To run it on your computer:
 
 ```sh
-pip install pycdlib
+pip install --require-hashes -r ci/requirements-disc-test.txt
 cargo build -p taper-cli
 python3 ci/disc-image-test.py target/debug/taper
 ```
+
+### Demo video scripts and tools {#video}
+
+`video_scripts_are_well_formed` (in the desktop app's tests) checks every
+script in `docs/video/scripts` without starting the app, and
+`docs/video/test_make_video.py` tests the video tools with none of their
+packages installed; the Linux test job runs both on every pull request
+(see `docs/video/README.md`):
+
+```sh
+python3 -m unittest discover -s docs/video -p 'test_*.py'
+```
+
+### Oldest supported Rust {#msrv}
+
+Full CI runs (main, tags, build or CI changes) also build the workspace
+with the Rust that `rust-version` in `Cargo.toml` names, so the README's
+"oldest Rust that builds TaperBench" stays true.
+
+### Release downloads {#downloads}
+
+Each release attaches `SHA256SUMS.txt` and GitHub build provenance for
+every download. After a release, check one by hand:
+`gh attestation verify taper-linux-x86_64 --repo mblindsey/taperbench`.
 
 ## What still needs a person {#manual}
 

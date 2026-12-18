@@ -42,14 +42,14 @@ import tomllib
 import urllib.request
 from pathlib import Path
 
-import numpy as np
-import soundfile as sf
-from PIL import Image, ImageDraw, ImageFont
-
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 sys.path.insert(0, str(HERE))
-from lexicon import speak  # noqa: E402
+from lexicon import shn_cycle, speak  # noqa: E402
+
+# numpy, soundfile and Pillow are imported where they're used, so the
+# tests (test_make_video.py, run by CI with no packages installed) can
+# import this file.
 
 W, H, FPS = 1920, 1080, 30
 VOICE, SPEED = "bm_lewis", 0.9
@@ -168,6 +168,8 @@ def photograph_pages(pages: list, out: Path, work: Path):
 
 def font(size: int):
     """The app's own font (Ubuntu Light, from egui), else a common one."""
+    from PIL import ImageFont
+
     cargo = os.environ.get("CARGO_HOME", os.path.expanduser("~/.cargo"))
     for f in sorted(glob.glob(f"{cargo}/registry/src/*/epaint_default_fonts-*/fonts/Ubuntu-Light.ttf")):
         return ImageFont.truetype(f, size)
@@ -180,6 +182,8 @@ def font(size: int):
 
 def card(lines: list, out: Path):
     """A title or end card: the icon and a few lines, on the app's dark grey."""
+    from PIL import Image, ImageDraw
+
     img = Image.new("RGB", (W, H), (27, 27, 27))
     icon = Image.open(ROOT / "crates/taper-gui/assets/icon/taperbench-256.png").convert("RGBA")
     img.paste(icon, ((W - 256) // 2, 230), icon)
@@ -251,16 +255,21 @@ def narrate(beats: list):
     Returns the samples, the sample rate, each beat's (start, length) in
     seconds and the captions as (start, end, text). A sentence already
     spoken is taken from the cache, so changing one line doesn't
-    regenerate the rest.
+    regenerate the rest. Each video starts "SHN" afresh (see lexicon.py),
+    so how a line is said depends only on its own script.
     """
+    import numpy as np
+    import soundfile as sf
+
     k, cache = kokoro()
+    shn = shn_cycle()
     audio, spans, captions = [], [], []
     t = 0.0
     for beat in beats:
         start = t
         for s in sentences(beat["say"]):
-            said = speak(s)
-            key = hashlib.sha256(f"{VOICE}|{SPEED}|{said}".encode()).hexdigest()[:20]
+            said = speak(s, shn)
+            key = clip_key(said)
             clip = cache / f"{key}.wav"
             # A clip kept from a Kokoro that spoke at another rate is
             # spoken again: every clip must be at RATE.
@@ -285,6 +294,13 @@ def narrate(beats: list):
     return np.concatenate(audio), RATE, spans, captions
 
 
+def clip_key(said: str) -> str:
+    """The name a spoken sentence is kept under: its words, the voice, the
+    speed and the model, so a new model speaks every sentence again."""
+    model = MODEL_FILES["kokoro-v1.0.onnx"][:16]
+    return hashlib.sha256(f"{VOICE}|{SPEED}|{model}|{said}".encode()).hexdigest()[:20]
+
+
 def srt_time(t: float) -> str:
     ms = int(round(t * 1000))
     return f"{ms // 3600000:02}:{ms // 60000 % 60:02}:{ms // 1000 % 60:02},{ms % 1000:03}"
@@ -293,8 +309,10 @@ def srt_time(t: float) -> str:
 # ---------------------------------------------------------------- the edit
 
 
-def pointer_sprite(scale: float = 1.2) -> Image.Image:
+def pointer_sprite(scale: float = 1.2):
     """An arrow pointer like the systems' own, white with a black edge."""
+    from PIL import Image, ImageDraw
+
     pts = [(0, 0), (0, 17), (4, 13), (7, 20), (10, 19), (7, 12), (12, 12)]
     big = 8
     img = Image.new("RGBA", (int(16 * scale * big), int(24 * scale * big)))
@@ -324,6 +342,8 @@ def timeline(beats, spans, shots):
 
 
 def compose(slots, pictures: dict, duration: float, audio: Path, out: Path):
+    from PIL import Image, ImageDraw
+
     sprite = pointer_sprite()
     ffmpeg = subprocess.Popen(
         ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}",
@@ -398,6 +418,8 @@ def fingerprint(path: Path, pictures: dict, frames: Path) -> str:
     picture's pixels and where the pointer goes. Pixels rather than the
     PNG files, so a picture saved differently but looking the same still
     counts as the same."""
+    from PIL import Image
+
     h = hashlib.sha256()
     for f in [path, HERE / "make_video.py", HERE / "lexicon.py", HERE / "requirements.txt",
               frames / "shots.txt"]:
@@ -471,7 +493,11 @@ def main():
 
 def make(path: Path, no_capture: bool, previous: dict, reuse: Path | None):
     """Makes one video; returns its inputs' hash and whether it was copied
-    unchanged from `reuse`."""
+    unchanged from `reuse`.
+
+    Its four outputs are written to a partial/ folder and moved into place
+    only once all of them are made, so a video that fails partway leaves
+    none of them behind (and videos.yml attaches only whole videos)."""
     script = tomllib.loads(path.read_text())
     name = path.stem
     # Refused here, with why, rather than failing later in compose().
@@ -485,6 +511,9 @@ def make(path: Path, no_capture: bool, previous: dict, reuse: Path | None):
             sys.exit(f"beat {i} says nothing")
     work = ROOT / "target/video" / name
     frames, pages = work / "frames", work / "pages"
+    # An earlier run's outputs mustn't pass for this run's.
+    for f in outputs(name):
+        (work / f).unlink(missing_ok=True)
     # Fresh pages each time: a page a script no longer names mustn't count
     # among its inputs.
     if pages.exists():
@@ -511,11 +540,39 @@ def make(path: Path, no_capture: bool, previous: dict, reuse: Path | None):
         print(f"\n{work / (name + '.mp4')}: unchanged, copied from {reuse}", flush=True)
         return digest, True
 
+    import soundfile as sf
+
     audio, rate, spans, captions = narrate(beats)
     narration = work / "narration.wav"
     sf.write(narration, audio, rate)
     duration = len(audio) / rate
 
+    def write(into: Path):
+        write_texts(into, name, beats, spans, captions)
+        compose(timeline(beats, spans, shots), pictures, duration, narration, into / f"{name}.mp4")
+
+    write_outputs(work, name, write)
+    print(f"\n{work / (name + '.mp4')}: {duration:.0f} s")
+    print((work / f"{name}.chapters.txt").read_text())
+    return digest, False
+
+
+def write_outputs(work: Path, name: str, write):
+    """Runs write(folder) to make a video's outputs in work/partial, then
+    moves them into work. If write fails, none of them is left behind."""
+    partial = work / "partial"
+    shutil.rmtree(partial, ignore_errors=True)
+    partial.mkdir()
+    try:
+        write(partial)
+        for f in outputs(name):
+            (partial / f).replace(work / f)
+    finally:
+        shutil.rmtree(partial, ignore_errors=True)
+
+
+def write_texts(work: Path, name: str, beats: list, spans: list, captions: list):
+    """The captions (.srt, .vtt) and the chapter list."""
     with open(work / f"{name}.srt", "w") as f:
         for i, (a, b, text) in enumerate(captions, 1):
             f.write(f"{i}\n{srt_time(a)} --> {srt_time(b)}\n{text}\n\n")
@@ -529,11 +586,6 @@ def make(path: Path, no_capture: bool, previous: dict, reuse: Path | None):
             if "chapter" in beat:
                 s = int(start)
                 f.write(f"{s // 60}:{s % 60:02} {beat['chapter']}\n")
-
-    compose(timeline(beats, spans, shots), pictures, duration, narration, work / f"{name}.mp4")
-    print(f"\n{work / (name + '.mp4')}: {duration:.0f} s")
-    print((work / f"{name}.chapters.txt").read_text())
-    return digest, False
 
 
 if __name__ == "__main__":

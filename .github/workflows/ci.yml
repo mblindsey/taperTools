@@ -104,7 +104,7 @@ jobs:
             case "$f" in
               # Build and CI files, and the license files the release
               # packages carry (THIRD_PARTY_NOTICES.md is also built into
-              # `taper --licenses`): build every target, so a change that would
+              # `taper licenses`): build every target, so a change that would
               # break a release fails on its pull request.
               Cargo.toml|*/Cargo.toml|Cargo.lock|build.rs|*/build.rs|ci/*|.github/*|\
               rust-toolchain*|.cargo/*|LICENSE|THIRD_PARTY_*|licenses/*)
@@ -160,6 +160,31 @@ jobs:
       - name: rust-version covers the dependencies
         run: python3 ci/check-rust-version.py
 
+  # The README says rust-version (1.95) is the oldest Rust that builds
+  # TaperBench: this builds it with that Rust, so code that needs a newer
+  # one is caught. Full runs only (main, tags, build or CI changes), to
+  # keep pull requests quick; not a required check.
+  msrv:
+    name: Oldest supported Rust
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code == 'true' && needs.changes.outputs.full == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Read rust-version
+        id: msrv
+        run: echo "version=$(python3 -c "import tomllib; print(tomllib.load(open('Cargo.toml','rb'))['workspace']['package']['rust-version'])")" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: ${{ steps.msrv.outputs.version }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Install ALSA headers (audio playback)
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+      - name: Build with rust-version
+        run: cargo check --workspace --all-targets --locked
+
   # One job per platform rather than a matrix: a matrix job skipped by `if:`
   # reports under its unexpanded name, so the required "Test (macos-latest)"
   # and "Test (windows-latest)" checks would never report and a docs-only
@@ -198,15 +223,26 @@ jobs:
       - name: Format
         if: runner.os == 'Linux'
         run: cargo fmt --all --check
+      # --locked: test exactly the dependencies the releases are built with.
       - name: Clippy
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --all-targets --locked -- -D warnings
       # Includes the end-to-end feature tests (crates/taper-cli/tests/
       # features.rs), the same-bytes-on-every-platform check (golden.rs),
       # the reference-tool parity checks (reference.rs) and the desktop
       # app's headless GUI tests (crates/taper-gui/src/gui_tests.rs). See
       # TESTING.md.
       - name: Tests
-        run: cargo test --all
+        run: cargo test --all --locked
+      # The video tools' own tests (docs/video/test_make_video.py), which
+      # need none of their packages: they run on every pull request, docs
+      # only ones included, so a broken make_video.py is found before a
+      # release runs videos.yml. The scripts themselves are checked by
+      # video_scripts_are_well_formed in the tests above.
+      - name: Video tool tests
+        if: runner.os == 'Linux'
+        run: |
+          python3 -m py_compile docs/video/make_video.py docs/video/lexicon.py
+          python3 -m unittest discover -s docs/video -p 'test_*.py'
       # When a GUI screenshot differs, keep the new picture and the
       # difference for a person to look at.
       - name: Keep differing GUI screenshots
@@ -226,7 +262,9 @@ jobs:
           PY: ${{ runner.os == 'Windows' && 'python' || 'python3' }}
           EXE: ${{ runner.os == 'Windows' && '.exe' || '' }}
         run: |
-          "$PY" -m pip install --quiet --break-system-packages pycdlib 2>/dev/null || "$PY" -m pip install --quiet pycdlib
+          req=ci/requirements-disc-test.txt
+          "$PY" -m pip install --quiet --require-hashes --break-system-packages -r $req 2>/dev/null \
+            || "$PY" -m pip install --quiet --require-hashes -r $req
           "$PY" ci/disc-image-test.py "target/debug/taper$EXE"
 
   test-macos:
@@ -480,6 +518,11 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      # Signed build provenance for each download (see "Attest" below).
+      # release.yml's call grants these too: a caller's permissions cap
+      # the called workflow's.
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -516,6 +559,20 @@ jobs:
         run: |
           cd src
           ci/source-archive.sh "${TAG#v}" ../dist
+      # Every download's SHA-256, and GitHub's signed record that this
+      # workflow built it from this commit, so a download can be checked
+      # (README › Opening it the first time): `sha256sum -c SHA256SUMS.txt`
+      # and `gh attestation verify FILE --repo mblindsey/taperbench`.
+      - name: Checksums
+        run: |
+          cd dist
+          sha256sum -- * > ../SHA256SUMS.txt
+          mv ../SHA256SUMS.txt .
+          cat SHA256SUMS.txt
+      - name: Attest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*
       - name: Release notes from the changelog
         env:
           TAG: ${{ inputs.tag || github.ref_name }}

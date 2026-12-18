@@ -77,7 +77,9 @@ chapter = "The first-launch warning"
 show = ["readme-first-time"]
 say = """
 The downloads aren't signed with a paid developer certificate yet, so each system warns you once. That's expected. \
-On a Mac, unzip the download, then right-click TaperBench and choose Open, and Open again. \
+On a Mac, unzip the download and move TaperBench to Applications. Double-click it, and click Done on the warning. \
+Then open System Settings, Privacy and Security, scroll down to TaperBench, and click Open Anyway. \
+On macOS 14 and older, right-clicking it and choosing Open still works. \
 On Windows, SmartScreen says Windows protected your PC: click More info, then Run anyway. \
 On Linux, make the file executable. The README shows how to add a launcher with its icon.\
 """

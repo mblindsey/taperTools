@@ -157,8 +157,11 @@ A Shorten file TaperBench writes, table included, is byte for byte the one
 code, not `shorten`'s. A table can
 also sit in a separate `.skt` file beside the `.shn`, which is how older
 circulations often carry them. Players that don't know about tables just
-ignore them, and they never change the audio or its checksums (`.st5`,
-`.md5` of the audio).
+ignore them, and they never change the audio, so a `.st5` (the checksum of
+the audio) still matches. A `.md5` of the whole file, the kind usually
+passed around with SHN shows, does change when a table is added to or
+removed from a file: keep the show's files as they came, or write a
+separate `.skt` (`taper skt add --skt`), which leaves the `.shn` untouched.
 
 On the command line:
 

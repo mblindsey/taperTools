@@ -10,6 +10,7 @@ app changes, run the script again and the video follows.
 | `make_video.py` | Builds a video from a script (below) |
 | `lexicon.py` | How the narrator says tapers' jargon (WAV is "wave", FLAC "flack", shntool "shin tool") |
 | `requirements.in` | The Python packages `make_video.py` needs, each pinned to one version |
+| `test_make_video.py` | Tests of `make_video.py` and `lexicon.py` that need none of their packages (below) |
 | `requirements.txt` | Made from `requirements.in`: those packages and every package they need, each with its files' SHA-256 hashes (below) |
 
 The app's frames come from one test, `video_frames` in
@@ -19,6 +20,10 @@ the set-ups it offers). It drives the real app headlessly, with
 egui_kittest, on a made-up show it
 generates (the Cedar Hollow Band, 2026-06-14, Grange Hall): no real band,
 recording or person appears in a video, and no keys are ever on screen.
+It writes those files under `taperbench-video/` in the system's temporary
+folder (`/tmp/taperbench-video` on Linux, under `$TMPDIR` on macOS and
+`%TEMP%` on Windows), whose path shows on screen, and empties only that folder's
+`Music` and `Shows` folders before each run.
 
 ## Making a video
 
@@ -46,14 +51,20 @@ It also writes `target/video/video-inputs.txt`: for each video made, a
 hash of everything it's made from (below).
 
 A video that won't build (say a label it clicks was renamed) is reported
-and the others still build. A script with no beats, or a beat that shows
+and the others still build. Its outputs are written to
+`target/video/<name>/partial/` and moved into place only once all four are
+made, so a video that fails partway leaves none of them behind, and an
+earlier run's are deleted first. A script with no beats, or a beat that shows
 or says nothing, is refused with a message saying which.
 
 ## Publishing
 
-Each release makes its videos: `release.yml` calls `videos.yml`, which
-attaches the videos, their captions, chapters and `video-inputs.txt` to
-the release, then starts `docs.yml`. That publishes the guide with the newest release's videos in
+Each release makes its videos: `release.yml` calls `videos.yml`. Its
+`build` job, with a read-only token, makes them and keeps the videos
+`video-inputs.txt` lists (only whole ones, made or copied); its `publish`
+job, which runs no code from the repository or any package, attaches
+those videos, their captions, chapters and `video-inputs.txt` to the
+release, then starts `docs.yml`. That publishes the guide with the newest release's videos in
 `videos/`, where the guide's Videos page (`docs/src/videos.md`) plays
 them, with captions; each matching guide page links to its video. Nothing
 is committed: the videos live in the releases. `videos.yml` can also be run
@@ -91,13 +102,15 @@ model is run, so its two files are checked against the SHA-256 hashes in
 file that doesn't match is deleted and no video is made. A new model
 version needs new hashes, taken from files fetched and checked by hand.
 Kept sentences: changing one line of a script speaks only that line
-again. `--no-capture` reuses the last run's app frames, for a change that
+again. A kept sentence is named by its words, the voice, the speed and
+the model's hash, so a new model speaks them all again. `--no-capture` reuses the last run's app frames, for a change that
 touches only the narration.
 
 ## Packages and what CI trusts
 
-`videos.yml` runs `make_video.py` in a job whose token can attach files
-to releases and start workflows, so nothing it installs floats:
+`videos.yml` runs `make_video.py` in a job with a read-only token (only a
+separate job, which runs nothing but `gh`, can change the release), and
+still nothing it installs floats:
 `requirements.txt` pins every package, and every package those need, to
 one version and the SHA-256 of its files, and CI installs it with
 `pip install --require-hashes`. pip refuses a file that doesn't match, so
@@ -105,7 +118,24 @@ a package replaced or newly released on PyPI never runs there. To move to
 newer packages, edit the versions in `requirements.in` and make
 `requirements.txt` again with the `uv pip compile` line at its top; the
 next release then makes every video again (`requirements.txt` is among
-their inputs).
+their inputs). Dependabot proposes newer versions once a month.
+
+## Tests
+
+Every pull request, docs-only ones included, checks the scripts and the
+tools without making a video:
+
+- `video_scripts_are_well_formed` (in `video.rs`, part of `cargo test`)
+  reads every script: its title, subtitle, next and guide; capture steps,
+  fixtures, presets and themes the driver knows; pages whose source
+  exists; each beat saying something WebVTT can carry and showing only
+  pictures the script makes; a chapter at the start and at least three.
+- `test_make_video.py` tests `make_video.py` and `lexicon.py` (the
+  pronunciations, captions, timeline, `video-inputs.txt` and that a failed
+  video leaves nothing behind) with none of their packages installed:
+  `python3 -m unittest discover -s docs/video -p 'test_*.py'`.
+
+A renamed label is found only by running the capture.
 
 ## The voice
 
@@ -121,9 +151,13 @@ TaperBench: it's only used to make the videos.
    the videos that changed).
 2. If a label a script clicks or points at was renamed, its capture fails
    and says which: update the script.
-3. Watch the videos whose pictures changed, and fix any narration that no
+3. Read the narration of `g2-install` against the README's "Opening it the
+   first time" (and any other script that describes a page the change
+   touched): nothing checks that what a video says still matches the
+   README or the guide.
+4. Watch the videos whose pictures changed, and fix any narration that no
    longer matches the screen.
-4. Upload the new videos in place of the old ones (same playlist position),
+5. Upload the new videos in place of the old ones (same playlist position),
    with the new captions and chapters.
 
 ## Writing a script

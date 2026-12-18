@@ -37,20 +37,23 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Runs the build, Python packages, Chromium, the voice model and ffmpeg,
+  # so it gets only a read-only token: nothing it runs can change a release.
   build:
     name: Build the videos
     runs-on: ubuntu-latest
     timeout-minutes: 300
     permissions:
-      contents: write # attach the videos to the release
-      actions: write # start docs.yml to republish the guide
+      contents: read
+    outputs:
+      made: ${{ steps.collect.outputs.made }}
     env:
-      GH_TOKEN: ${{ github.token }}
       TAG: ${{ inputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.tag }}
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: stable
@@ -68,11 +71,10 @@ jobs:
           sudo apt-get install -y libasound2-dev mesa-vulkan-drivers ffmpeg
       - name: Install the Python packages and Chromium
         # Every package pinned and checked against its hash
-        # (docs/video/requirements.txt), since this job's token can change
-        # releases. --ignore-installed: the runner's own Python packages
-        # are other versions, and pip mustn't try to remove them. A tag
-        # from before the hashes (0.1.25 or older) installs its packages
-        # unchecked, with a warning.
+        # (docs/video/requirements.txt). --ignore-installed: the runner's
+        # own Python packages are other versions, and pip mustn't try to
+        # remove them. A tag from before the hashes (0.1.25 or older)
+        # installs its packages unchecked, with a warning.
         run: |
           if grep -q -- '--hash=sha256:' docs/video/requirements.txt; then
             python3 -m pip install --require-hashes --ignore-installed -r docs/video/requirements.txt
@@ -82,9 +84,12 @@ jobs:
           fi
           python3 -m playwright install --with-deps chromium
       # The newest other release with a video-inputs.txt: its videos are
-      # reused where nothing they're made from has changed.
+      # reused where nothing they're made from has changed. The job's
+      # read-only token is enough to read the public releases.
       - name: Fetch the last release's videos
         if: ${{ !inputs.everything }}
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           last=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" --jq \
             '.[] | select(.tag_name != env.TAG) | select(any(.assets[]; .name == "video-inputs.txt")) | .tag_name' \
@@ -92,8 +97,9 @@ jobs:
           mkdir -p target/video-last
           if [ -n "$last" ]; then
             echo "Reusing unchanged videos from $last"
-            gh release download "$last" --dir target/video-last --pattern video-inputs.txt \
-              --pattern '*.mp4' --pattern '*.srt' --pattern '*.vtt' --pattern '*.chapters.txt'
+            gh release download "$last" --repo "$GITHUB_REPOSITORY" --dir target/video-last \
+              --pattern video-inputs.txt --pattern '*.mp4' --pattern '*.srt' --pattern '*.vtt' \
+              --pattern '*.chapters.txt'
           else
             echo "No earlier release lists its videos' inputs: making them all"
           fi
@@ -106,14 +112,52 @@ jobs:
           else
             python3 docs/video/make_video.py
           fi
-      # Whatever was made, even if one video failed (the run still fails).
-      - name: Attach them to the release
+      # Only whole videos, even if one failed (the run still fails): those
+      # video-inputs.txt lists, which make_video.py writes for each video
+      # made or copied. A video that failed partway isn't listed, so its
+      # files are never attached in place of a good copy.
+      - name: Collect the finished videos
+        id: collect
         if: ${{ !cancelled() }}
         run: |
-          shopt -s nullglob
-          files=(target/video/*/*.mp4 target/video/*/*.srt target/video/*/*.vtt target/video/*/*.chapters.txt
-                 target/video/video-inputs.txt)
-          gh release upload "$TAG" "${files[@]}" --clobber
+          set -euo pipefail
+          list=target/video/video-inputs.txt
+          [ -s "$list" ] || { echo "made=false" >> "$GITHUB_OUTPUT"; echo "No video was made"; exit 0; }
+          mkdir -p target/video-out
+          cp "$list" target/video-out/
+          while read -r _ name; do
+            for ext in mp4 srt vtt chapters.txt; do
+              cp "target/video/$name/$name.$ext" target/video-out/
+            done
+          done < "$list"
+          echo "made=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && steps.collect.outputs.made == 'true' }}
+        with:
+          name: videos
+          path: target/video-out/
+          retention-days: 3
+          if-no-files-found: error
+
+  # The only job with a token that can change the release: it runs no code
+  # from the repository or any package, only gh.
+  publish:
+    name: Attach the videos and republish the guide
+    needs: build
+    if: ${{ !cancelled() && needs.build.outputs.made == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # attach the videos to the release
+      actions: write # start docs.yml to republish the guide
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: videos
+          path: videos
+      - name: Attach them to the release
+        run: gh release upload "$TAG" videos/* --repo "$GITHUB_REPOSITORY" --clobber
       - name: Republish the guide with them
-        if: ${{ !cancelled() }}
-        run: gh workflow run docs.yml --ref main
+        run: gh workflow run docs.yml --repo "$GITHUB_REPOSITORY" --ref main

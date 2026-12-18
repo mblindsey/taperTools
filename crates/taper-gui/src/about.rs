@@ -171,8 +171,9 @@ It goes online only when you ask it to: to check for a newer TaperBench on GitHu
 turn on Check for updates automatically in Settings (once a day at most) or press Check now; \
 to look up a setlist (setlist.fm, phish.net and \
 other fan sites), to look up a band's abbreviation (the etree wiki and archive.org), to \
-find a band on archive.org or upload a show there, or to open a link like the ones above \
-in your web browser. Each request carries only what that lookup or \
+find a band on archive.org and other recordings of the same show there (when you open \
+Upload's archive.org section or click Find the band), to upload a show there, or to open a \
+link like the ones above in your web browser. Each request carries only what that lookup or \
 upload needs, and that site's own privacy policy covers it.\n\n\
 Your settings, taper profiles and projects stay on this computer. archive.org keys are kept \
 in the system's keychain; setlist site API keys are kept with your taper profiles. Plugins \
