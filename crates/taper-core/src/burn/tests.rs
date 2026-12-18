@@ -355,6 +355,13 @@ fn burns_that_cant_work_are_refused() {
     let mut b = mem(0, 0);
     b.capacity = Some(1000);
     assert!(run(&mut b, &BurnOptions::default()).contains("split it over two discs"));
+    // A used CD-RW the show can't fit isn't blanked for nothing.
+    let mut b = mem(0, 0);
+    b.capacity = Some(1000);
+    b.kind = MediaKind::CdRw;
+    b.blank = false;
+    assert!(run(&mut b, &o).contains("split it over two discs"));
+    assert!(!b.blank, "the CD-RW was blanked before the show was found too long");
     let mut b = mem(0, 0);
     b.kind = MediaKind::None;
     assert!(run(&mut b, &BurnOptions::default()).contains("no disc"));
@@ -366,6 +373,21 @@ fn burns_that_cant_work_are_refused() {
     wav(&d2.path().join("03.wav"), &noise(500 * S, 3));
     let p = super::plan(&[d2.path().to_path_buf()]).unwrap();
     assert!(p.problems().iter().any(|x| x.contains("track 2 is 0:01.25")), "{:?}", p.problems());
+
+    // 4 seconds to the next track's index 01, but under 4 seconds to its
+    // gap (index 00): a burner would pad it with silence.
+    let d4 = tempfile::tempdir().unwrap();
+    wav(&d4.path().join("show.wav"), &noise(1000 * S, 4));
+    let cue = "FILE \"show.wav\" WAVE\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n\
+               TRACK 02 AUDIO\n    INDEX 00 00:02:50\n    INDEX 01 00:04:50\n";
+    std::fs::write(d4.path().join("show.cue"), cue).unwrap();
+    let p = plan_cue(&d4.path().join("show.cue")).unwrap();
+    assert_eq!((p.layout.tracks[0].length, p.layout.tracks[1].pregap), (200, 150));
+    assert!(
+        p.problems().iter().any(|x| x.contains("track 1 is 0:02.50 without the gap after it")),
+        "{:?}",
+        p.problems()
+    );
     let d3 = tempfile::tempdir().unwrap();
     let spec = OutputSpec { format: OutputFormat::Wav, ..Default::default() };
     let hi = PcmFormat { sample_rate: 48000, ..PcmFormat::CD };

@@ -73,6 +73,16 @@ it.
 | AAC | What Apple Music, iPhones and most phones and cars play best, in an `.m4a` file. **Mac and Windows only** (greyed out elsewhere, with the reason): it's made by the computer's own AAC encoder, Core Audio on a Mac and Media Foundation on Windows, so TaperBench ships none. |
 | Opus | The most efficient: sounds good at the smallest sizes. |
 
+Files with more than two channels keep each channel in its place, in
+TaperBench and in other players: Apple Lossless and Ogg Vorbis store
+channels in their own order (centre first, or left, centre, right), and
+TaperBench puts them in that order when it writes and back in WAV order
+when it reads. A 6-channel file is taken as 5.1 surround, so in a
+6-channel Ogg Vorbis file the fourth channel is the LFE (subwoofer)
+channel, which the encoder keeps only the lowest frequencies of. For six
+separate microphone tracks, make a lossless copy instead. MP3, AAC and
+Opus hold at most two channels.
+
 ## DSD {#dsd}
 
 DSD is the 1-bit format of SACDs and of recorders such as the Korg MR-1,

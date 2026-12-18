@@ -463,11 +463,15 @@ impl WavpackWriter {
             sample_rate: format.sample_rate as i32,
             // Float audio normalised to +/-1.0, as WAV float files are.
             float_norm_exp: if format.float { 127 } else { 0 },
+            // Speaker positions. Other counts get the first N WAV speaker
+            // positions, as the `wavpack` program gives a plain WAV: with a
+            // mask of 0 (no positions), FFmpeg-based players refuse the file.
             channel_mask: match format.channels {
                 1 => 0x4,
                 2 => 0x3,
                 6 => 0x3F,
                 8 => 0x63F,
+                n @ 3..=18 => (1 << n) - 1,
                 _ => 0,
             },
             flags: CONFIG_MD5_CHECKSUM

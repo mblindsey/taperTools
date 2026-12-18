@@ -756,7 +756,20 @@ impl ShnEncoder {
             unsigned8,
             planes: vec![Vec::new(); ch],
             carries: (0..ch).map(|_| oxideav_shorten::ChannelCarry::new(carry_len)).collect(),
-            means: (0..ch).map(|_| oxideav_shorten::MeanEstimator::new(header.meanblocks)).collect(),
+            means: (0..ch)
+                .map(|_| {
+                    // Unsigned 8-bit audio's running mean starts at its zero
+                    // level, 0x80, as decoders expect (see shorten.rs). The
+                    // estimator starts at 0, so fill its window with 0x80.
+                    let mut m = oxideav_shorten::MeanEstimator::new(header.meanblocks);
+                    if unsigned8 {
+                        for _ in 0..header.meanblocks {
+                            m.record_block(&[0x80]);
+                        }
+                    }
+                    m
+                })
+                .collect(),
             last: vec![[0; 3]; ch],
             body: oxideav_shorten::BitWriter::new(),
         }

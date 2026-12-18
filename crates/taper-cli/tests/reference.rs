@@ -449,3 +449,99 @@ fn shntool_split_by_cue_is_byte_identical() {
         assert_eq!(md5_file(s), md5_file(t), "{} vs {}", s.display(), t.display());
     }
 }
+
+/// Which of `freqs` is strongest in `samples`.
+fn strongest(samples: &[f64], rate: f64, freqs: &[f64]) -> usize {
+    let energy = |f: f64| {
+        let (mut re, mut im) = (0.0, 0.0);
+        for (k, &x) in samples.iter().enumerate() {
+            let w = std::f64::consts::TAU * f * k as f64 / rate;
+            re += x * w.cos();
+            im += x * w.sin();
+        }
+        re * re + im * im
+    };
+    (0..freqs.len()).max_by(|&a, &b| energy(freqs[a]).total_cmp(&energy(freqs[b]))).unwrap()
+}
+
+/// Files with 3 or more channels keep each channel in its place in ffmpeg
+/// (and so in the players built on it), and 8-bit Shorten decodes the same
+/// there. ALAC and Vorbis store channels in their own orders (centre first
+/// for ALAC; L C R for Vorbis), WavPack needs speaker positions for ffmpeg
+/// to open a file, and 8-bit Shorten's running mean starts at 0x80.
+#[test]
+fn ffmpeg_agrees_on_multichannel_and_8_bit() {
+    if !tool("ffmpeg", "-version") {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    for ch in 3u16..=8 {
+        let shape = Shape::new(44100, ch, 16);
+        let name = format!("c{ch}");
+        let pcm = recording(&d.join(format!("{name}.wav")), shape, &[Part::Music(9000)], 20 + ch as u32, false);
+        // taper's ALAC (and WavPack) in ffmpeg.
+        ok(&["convert", "-f", "alac", "-d", "alac", &format!("{name}.wav")], d);
+        let decoded = ffmpeg_pcm(&d.join(format!("alac/{name}.m4a")), 16, d);
+        assert!(decoded == pcm, "ffmpeg reads taper's {ch}-channel ALAC in another channel order");
+        ok(&["convert", "-f", "wv", "-d", "wv", &format!("{name}.wav")], d);
+        let decoded = ffmpeg_pcm(&d.join(format!("wv/{name}.wv")), 16, d);
+        assert!(decoded == pcm, "ffmpeg reads taper's {ch}-channel WavPack differently");
+        // ffmpeg's ALAC in taper: the same channels as ffmpeg reads from it
+        // (ffmpeg mixes some layouts down when it writes them).
+        let file = format!("{name}.ff.m4a");
+        run("ffmpeg", &["-v", "error", "-y", "-i", &format!("{name}.wav"), "-c:a", "alac", &file], d);
+        let theirs = ffmpeg_pcm(&d.join(&file), 16, d);
+        ok(&["decode", "-d", "back", &file], d);
+        let back = d.join("back").join(Path::new(&file).with_extension("wav"));
+        assert!(wav_pcm(&back) == theirs, "taper reads ffmpeg's {ch}-channel ALAC in another channel order");
+    }
+
+    // Vorbis is lossy: give each channel its own tone and check that each
+    // comes back on its own channel. (In 6 channels the fourth is the LFE,
+    // which the encoder low-passes, so 6 is left out.)
+    let freqs = [300.0, 500.0, 700.0, 900.0, 1100.0, 1300.0, 1700.0, 1900.0];
+    for ch in [3usize, 5, 7, 8] {
+        let mut pcm = Vec::new();
+        for i in 0..44100 {
+            for f in &freqs[..ch] {
+                let v = (std::f64::consts::TAU * f * i as f64 / 44100.0).sin() * 8000.0;
+                pcm.extend_from_slice(&(v as i16).to_le_bytes());
+            }
+        }
+        let name = format!("v{ch}");
+        write_wav(&d.join(format!("{name}.wav")), Shape::new(44100, ch as u16, 16), &pcm, false);
+        ok(&["convert", "-f", "ogg", "-d", "ogg", &format!("{name}.wav")], d);
+        let decoded = ffmpeg_pcm(&d.join(format!("ogg/{name}.ogg")), 16, d);
+        for c in 0..ch {
+            let x: Vec<f64> = (4000..8000)
+                .map(|k| {
+                    let at = (k * ch + c) * 2;
+                    i16::from_le_bytes([decoded[at], decoded[at + 1]]) as f64
+                })
+                .collect();
+            assert_eq!(strongest(&x, 44100.0, &freqs[..ch]), c, "Vorbis, {ch} channels: channel {c} moved");
+        }
+    }
+
+    // 8-bit Shorten (unsigned samples, as in WAV).
+    for ch in [1u16, 2] {
+        let shape = Shape::new(44100, ch, 8);
+        let name = format!("u{ch}");
+        let pcm = recording(&d.join(format!("{name}.wav")), shape, &[Part::Music(6000)], 40 + ch as u32, false);
+        ok(&["convert", "-f", "shn", "-d", "shn", &format!("{name}.wav")], d);
+        let out = d.join(format!("shn/{name}.ffmpeg.wav"));
+        let shn = d.join(format!("shn/{name}.shn"));
+        run(
+            "ffmpeg",
+            &["-v", "error", "-y", "-i", &shn.to_string_lossy(), "-c:a", "pcm_u8", &out.to_string_lossy()],
+            d,
+        );
+        assert!(wav_pcm(&out) == pcm, "ffmpeg decodes taper's {ch}-channel 8-bit Shorten differently");
+        ok(&["decode", "-d", "back8", &shn.to_string_lossy()], d);
+        assert!(
+            wav_pcm(&d.join(format!("back8/{name}.wav"))) == pcm,
+            "taper decodes its own 8-bit Shorten differently"
+        );
+    }
+}

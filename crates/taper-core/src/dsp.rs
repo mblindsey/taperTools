@@ -349,10 +349,20 @@ impl Quantizer {
         for &s in samples {
             let c = self.pos;
             self.pos = if c + 1 == self.channels { 0 } else { c + 1 };
-            let mut v = s as f64 * scale;
+            // A NaN (never a real sample) is written as silence and kept out
+            // of the noise shaper's history, where it would stay forever.
+            let mut v = if s.is_nan() { 0.0 } else { s as f64 * scale };
             // Samples already on the output grid (untouched audio at the same
-            // bit depth) pass through bit-exact instead of getting noise.
-            if v.fract() == 0.0 && (!self.shape || self.err[c] == [0.0; 5]) {
+            // bit depth) pass through bit-exact instead of getting noise. With
+            // noise shaping, an untouched sample adds no error to the history,
+            // so after a processed stretch (a fade, say) the history clears
+            // within five samples and nothing after it is re-dithered.
+            if v.fract() == 0.0 {
+                if self.shape {
+                    let h = &mut self.err[c];
+                    h.copy_within(0..4, 1);
+                    h[0] = 0.0;
+                }
                 let q = v.clamp(lo, hi) as i64;
                 match self.bits {
                     8 => out.push((q + 128) as u8),
@@ -593,5 +603,24 @@ mod tests {
             let v = i16::from_le_bytes([c[0], c[1]]) as i32;
             assert!((v - (i as i32 - 100)).abs() <= 1);
         }
+    }
+
+    #[test]
+    fn untouched_samples_after_shaped_dither_stay_bit_exact() {
+        // A faded head (off the grid) then untouched 16-bit audio: once the
+        // noise shaper's history has cleared, every sample comes out as it went in.
+        let fmt = PcmFormat { sample_rate: 44100, channels: 2, bits_per_sample: 16, float: false };
+        let grid: Vec<i16> = (0..20_000).map(|i| ((i * 37) % 20_001 - 10_000) as i16).collect();
+        let mut input: Vec<f32> = grid.iter().map(|&v| v as f32 / 32768.0).collect();
+        for (i, s) in input[..200].iter_mut().enumerate() {
+            *s *= i as f32 / 200.0;
+        }
+        input[300] = f32::NAN;
+        let mut out = Vec::new();
+        Quantizer::with_dither(fmt, Dither::Shaped).quantize(&input, &mut out);
+        let got: Vec<i16> = out.chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]])).collect();
+        assert_eq!(got[300], 0);
+        assert_eq!(got[200..300], grid[200..300]);
+        assert_eq!(got[301..], grid[301..]);
     }
 }

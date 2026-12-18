@@ -56,7 +56,8 @@ this:
   licenses), LAME (LGPL-2.0-or-later, through the `mp3lame-sys` and
   `mp3lame-encoder` crates, LGPL-3.0-only), and Rust decoders and encoders for Monkey's Audio,
   Shorten, TTA and Apple Lossless (MIT and Apache-2.0; the Apple Lossless
-  encoder is derived from Apple's own, © 2011 Apple Inc.).
+  encoder is derived from Apple's own, © 2011 Apple Inc.; TaperBench keeps
+  lightly changed copies of the Apple Lossless encoder and decoder).
 - **Loudness:** the K-weighting filter constants of libebur128 (MIT), for
   ReplayGain.
 - **Plugins:** VST 3 hosting through the `vst3` crate, made from Steinberg's

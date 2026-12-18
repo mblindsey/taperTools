@@ -5,12 +5,15 @@
 //! be played on an iPhone. TaperBench reads and writes it like any other
 //! lossless format.
 //!
-//! The codec work is done by two crates: `alac` (Ralph Giles and others,
-//! MIT/Apache-2.0) decodes, and `alac-encoder` (a Rust port of Apple's
-//! open-source encoder, vendored in `crates/alac-encoder` so it can take
-//! 24- and 32-bit input) encodes. This module does the container: it reads
-//! the MPEG-4 atoms that say where each compressed packet is, and writes a
-//! plain `.m4a` with one audio track.
+//! The codec work is done by two crates: `alac` (Edward Barnard,
+//! MIT/Apache-2.0, vendored in `crates/alac-decoder` with a fix to its bit
+//! reader) decodes, and `alac-encoder` (a Rust port of Apple's open-source
+//! encoder, vendored in `crates/alac-encoder` so it can take 24- and 32-bit
+//! input) encodes. This module does the container: it reads the MPEG-4
+//! atoms that say where each compressed packet is, and writes a plain
+//! `.m4a` with one audio track. It also puts 3 or more channels into
+//! ALAC's channel order on the way in and back into WAV order on the way
+//! out (see `WAV_FROM_ALAC`).
 //!
 //! # The file layout written here
 //!
@@ -64,6 +67,30 @@ const MAX_PACKETS: u64 = 1 << 24;
 /// `moov`, `mdat`, perhaps `free`, `wide`, `uuid`); a file of millions of
 /// tiny atoms would otherwise cost a seek and read for each.
 const MAX_TOP_LEVEL_ATOMS: usize = 10_000;
+
+/// For each channel count, the WAV channel each ALAC channel carries, in the
+/// order ALAC stores them. ALAC's channel layouts (the ones the magic
+/// cookie's `chan` atom names) put the centre first: 3 channels are
+/// C L R, 5.1 is C L R Ls Rs LFE, and so on, while WAV puts left and right
+/// first (L R C LFE ...). Mono and stereo need no change. The tables match
+/// how FFmpeg (and so most players) maps ALAC channels to its own order,
+/// checked by `ffmpeg_agrees_on_multichannel_and_8_bit` in
+/// `taper-cli/tests/reference.rs`.
+const WAV_FROM_ALAC: [&[usize]; 8] = [
+    &[0],
+    &[0, 1],
+    &[2, 0, 1],
+    &[2, 0, 1, 3],
+    &[2, 0, 1, 3, 4],
+    &[2, 0, 1, 4, 5, 3],
+    &[2, 0, 1, 4, 5, 6, 3],
+    &[2, 6, 7, 0, 1, 4, 5, 3],
+];
+
+/// [`WAV_FROM_ALAC`] for `channels` (1 to 8).
+fn wav_from_alac(channels: u16) -> &'static [usize] {
+    WAV_FROM_ALAC[(channels as usize).clamp(1, 8) - 1]
+}
 
 // ---------------------------------------------------------------- atoms
 
@@ -564,9 +591,14 @@ impl AlacReader {
         let bps = self.ix.format.bytes_per_sample() as usize;
         self.pending.clear();
         self.pending_pos = 0;
-        self.pending.reserve(got * bps);
-        for &v in &self.samples[..got] {
-            self.pending.extend_from_slice(&v.to_le_bytes()[4 - bps..]);
+        self.pending.resize(got * bps, 0);
+        // Put the channels back in WAV order.
+        let map = wav_from_alac(self.ix.format.channels);
+        for (f, frame) in self.samples[..got].chunks_exact(ch).enumerate() {
+            for (&v, &to) in frame.iter().zip(map) {
+                let at = (f * ch + to) * bps;
+                self.pending[at..at + bps].copy_from_slice(&v.to_le_bytes()[4 - bps..]);
+            }
         }
         Ok(())
     }
@@ -610,6 +642,8 @@ pub struct AlacWriter {
     input: alac_encoder::FormatDescription,
     /// PCM waiting to fill a packet.
     buf: Vec<u8>,
+    /// One packet of PCM in ALAC's channel order (3 or more channels).
+    reorder: Vec<u8>,
     packet: Vec<u8>,
     /// Size and sample frames of every packet written.
     sizes: Vec<u32>,
@@ -651,6 +685,7 @@ impl AlacWriter {
             encoder,
             input,
             buf: Vec::new(),
+            reorder: Vec::new(),
             packet,
             sizes: Vec::new(),
             last_frames: FRAMES_PER_PACKET,
@@ -662,7 +697,22 @@ impl AlacWriter {
     /// Encode `self.buf[from..from + len]` (at most one packet's worth of
     /// PCM) and write it.
     fn encode(&mut self, from: usize, len: usize) -> Result<()> {
-        let n = self.encoder.encode(&self.input, &self.buf[from..from + len], &mut self.packet);
+        let pcm = &self.buf[from..from + len];
+        let ch = self.format.channels as usize;
+        let n = if ch <= 2 {
+            self.encoder.encode(&self.input, pcm, &mut self.packet)
+        } else {
+            // From WAV channel order to ALAC's (see WAV_FROM_ALAC).
+            let bps = self.format.bytes_per_sample() as usize;
+            let map = wav_from_alac(self.format.channels);
+            self.reorder.clear();
+            for frame in pcm.chunks_exact(ch * bps) {
+                for &from in map {
+                    self.reorder.extend_from_slice(&frame[from * bps..(from + 1) * bps]);
+                }
+            }
+            self.encoder.encode(&self.input, &self.reorder, &mut self.packet)
+        };
         self.out.write_all(&self.packet[..n]).at(&self.path)?;
         self.sizes.push(n as u32);
         self.last_frames = (len / self.format.block_align() as usize) as u32;
@@ -1089,6 +1139,39 @@ mod tests {
             let mut buf = vec![0u8; data.len() + 8];
             let n = crate::audio::read_full(&mut r, &mut buf).unwrap();
             assert_eq!(&buf[..n], &data[..], "{channels} ch, {bits} bits");
+        }
+    }
+
+    /// The partial last packet carries a 32-bit sample count. In an element
+    /// after the first it can start on a 32-bit word boundary, where the
+    /// `alac` crate's bit reader once shifted by 32 (a panic in debug
+    /// builds, a wrong count in release ones). Only 3 or more channels
+    /// have a later element that can land there, so try many lengths.
+    #[test]
+    fn multichannel_files_with_any_last_packet_length_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut x: u32 = 0x2545_F491;
+        let mut next = move || {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            x
+        };
+        for channels in 3u16..=8 {
+            for bits in [16u16, 24, 32] {
+                let format = PcmFormat::int(44100, channels, bits);
+                for i in 0..12 {
+                    let frames = 1 + (next() % (2 * FRAMES_PER_PACKET)) as usize;
+                    let data = pcm(format, frames);
+                    let path = dir.path().join(format!("m-{channels}-{bits}-{i}.m4a"));
+                    write(&path, format, &data);
+                    let mut r = AlacReader::open(&path).unwrap();
+                    let mut buf = vec![0u8; data.len() + 8];
+                    let n = crate::audio::read_full(&mut r, &mut buf)
+                        .unwrap_or_else(|e| panic!("{channels} ch, {bits} bits, {frames} frames: {e}"));
+                    assert_eq!(&buf[..n], &data[..], "{channels} ch, {bits} bits, {frames} frames");
+                }
+            }
         }
     }
 

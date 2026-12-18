@@ -76,6 +76,46 @@ fn fades_touch_only_first_and_last_files() {
 }
 
 #[test]
+fn a_set_runs_through_one_chain_across_the_joins() {
+    // One recording cut mid-note into two tracks comes out of `process` as
+    // the whole recording would: EQ and resampler state carry across the
+    // join (no click there) and the stretches add up to the whole.
+    let dir = tempfile::tempdir().unwrap();
+    let rate = 44_100;
+    let tone = |i: usize, c: usize| {
+        let t = i as f64 / rate as f64;
+        (0.25 * (2.0 * std::f64::consts::PI * 60.0 * t).sin() + 0.1 * (2.0 * std::f64::consts::PI * 1000.0 * t).sin())
+            as f32
+            * if c == 0 { 1.0 } else { -0.5 }
+    };
+    let cut = 70_001;
+    let whole = dir.path().join("whole.wav");
+    write_float(&whole, rate, 2, 2 * rate as usize, tone);
+    let parts = [dir.path().join("t1.wav"), dir.path().join("t2.wav")];
+    write_float(&parts[0], rate, 2, cut, tone);
+    write_float(&parts[1], rate, 2, 2 * rate as usize - cut, |i, c| tone(i + cut, c));
+    for opts in [
+        ProcessOptions { eq: vec!["highpass:40".parse().unwrap()], ..Default::default() },
+        ProcessOptions { rate: Some(48_000), eq: vec!["peak:1000:+3".parse().unwrap()], ..Default::default() },
+    ] {
+        let (_, want) = read_float(&run(std::slice::from_ref(&whole), &opts, dir.path())[0].output);
+        let res = run(&parts, &opts, dir.path());
+        let mut got = read_float(&res[0].output).1;
+        got.extend(read_float(&res[1].output).1);
+        assert_eq!(got.len(), want.len());
+        assert!(got.iter().zip(&want).all(|(a, b)| (a - b).abs() < 1e-6), "{opts:?}");
+    }
+    // Per track, each file still runs alone.
+    let opts = ProcessOptions {
+        eq: vec!["highpass:40".parse().unwrap()],
+        per_track: true,
+        normalize: Some(Normalize::Peak(-1.0)),
+        ..Default::default()
+    };
+    assert_eq!(run(&parts, &opts, dir.path()).len(), 2);
+}
+
+#[test]
 fn single_file_gets_both_fades() {
     let dir = tempfile::tempdir().unwrap();
     let f = dir.path().join("one.wav");
