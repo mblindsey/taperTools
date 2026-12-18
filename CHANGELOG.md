@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.1.28
 
 ### Security
 - VST2 plugins: parameter numbers and the program number from a project
@@ -94,6 +94,9 @@
   HEIC): each must give a result or an error, never a crash or a hang.
 
 ### Other
+- README: the steps for opening the Mac app the first time now go
+  through System Settings › Privacy & Security › Open Anyway, as macOS 15
+  and later require (right-click › Open no longer works there).
 - Dependencies updated to their latest compatible versions (egui 0.38.1
   among them; mp3lame-sys stays at 0.2.0, whose next version breaks the
   static Linux build); THIRD_PARTY_LICENSES.html regenerated.
