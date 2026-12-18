@@ -205,13 +205,18 @@ pub fn parse_lines(kind: ChecksumKind, text: &str) -> (Vec<Entry>, Vec<usize>) {
             continue;
         }
         let parsed = match kind {
-            ChecksumKind::Md5 | ChecksumKind::St5 => parse_hash_first(line),
+            ChecksumKind::Md5 | ChecksumKind::St5 => parse_hash_first(line, kind == ChecksumKind::St5),
+            // Names are kept as written, spaces at either end included
+            // (` lead.flac` is a file name too); `find_entry` falls back to
+            // the trimmed name for lists other tools padded.
             ChecksumKind::Ffp => line.rsplit_once(':').and_then(|(n, h)| {
                 let h = h.trim();
-                is_hex(h, 32).then(|| Entry { name: n.trim().to_string(), expected: h.to_ascii_lowercase() })
+                (is_hex(h, 32) && !n.trim().is_empty())
+                    .then(|| Entry { name: n.to_string(), expected: h.to_ascii_lowercase() })
             }),
-            ChecksumKind::Sfv => line.trim().rsplit_once(char::is_whitespace).and_then(|(n, h)| {
-                is_hex(h, 8).then(|| Entry { name: n.trim().to_string(), expected: h.to_ascii_uppercase() })
+            ChecksumKind::Sfv => line.rsplit_once(char::is_whitespace).and_then(|(n, h)| {
+                (is_hex(h, 8) && !n.trim().is_empty())
+                    .then(|| Entry { name: n.to_string(), expected: h.to_ascii_uppercase() })
             }),
         };
         match parsed {
@@ -238,7 +243,7 @@ pub fn merge_existing(kind: ChecksumKind, out: &Path, new_text: &str) -> String 
     let mut all: Vec<Entry> = parse(kind, &old)
         .into_iter()
         .filter(|e| !new.iter().any(|n| key(&n.name) == key(&e.name)))
-        .filter(|e| find_listed(&base, &e.name).is_some_and(|p| p.is_file()))
+        .filter(|e| find_entry(&base, &e.name).is_some_and(|p| p.is_file()))
         .collect();
     if all.is_empty() {
         return new_text.to_string();
@@ -256,12 +261,27 @@ pub fn merge_existing(kind: ChecksumKind, out: &Path, new_text: &str) -> String 
     text
 }
 
+/// The file a checksum line names: [`find_listed`] for the name as
+/// written, then, when nothing has that name and it starts or ends with
+/// spaces, for the name without them (some tools pad the name column).
+fn find_entry(base: &Path, name: &str) -> Option<PathBuf> {
+    let exact = find_listed(base, name)?;
+    let trimmed = name.trim();
+    if exact.exists() || trimmed == name {
+        return Some(exact);
+    }
+    match find_listed(base, trimmed) {
+        Some(p) if p.exists() => Some(p),
+        _ => Some(exact),
+    }
+}
+
 fn is_hex(s: &str, len: usize) -> bool {
     s.len() == len && s.chars().all(|c| c.is_ascii_hexdigit())
 }
 
 /// `hash  name`, `hash *name`, `hash  [shntool]  name`, and the BSD `MD5 (name) = hash`.
-fn parse_hash_first(line: &str) -> Option<Entry> {
+fn parse_hash_first(line: &str, st5: bool) -> Option<Entry> {
     if let Some(rest) = line.strip_prefix("MD5 (") {
         let (name, hash) = rest.rsplit_once(") = ")?;
         return is_hex(hash.trim(), 32)
@@ -271,15 +291,24 @@ fn parse_hash_first(line: &str) -> Option<Entry> {
     if !is_hex(hash, 32) {
         return None;
     }
-    let mut rest = rest.trim_start();
-    if let Some(r) = rest.strip_prefix("[shntool]") {
-        rest = r.trim_start();
-    }
-    let rest = rest.strip_prefix('*').unwrap_or(rest);
-    if rest.is_empty() {
+    // The layouts the tools write are read exactly, so a name that starts
+    // with a space or a `*` keeps it; anything else more loosely.
+    let name = match rest.trim_start().strip_prefix("[shntool]") {
+        // shntool: two spaces either side of the tag.
+        Some(r) if st5 => r.strip_prefix("  ").unwrap_or_else(|| r.trim_start()),
+        // md5sum: one space, then `*` (binary) or a space (text).
+        _ => match rest.strip_prefix(" *").or_else(|| rest.strip_prefix("  ")) {
+            Some(r) => r,
+            None => {
+                let r = rest.trim_start();
+                r.strip_prefix('*').unwrap_or(r)
+            }
+        },
+    };
+    if name.trim().is_empty() {
         return None;
     }
-    Some(Entry { name: rest.to_string(), expected: hash.to_ascii_lowercase() })
+    Some(Entry { name: name.to_string(), expected: hash.to_ascii_lowercase() })
 }
 
 /// What verifying one entry found.
@@ -348,7 +377,7 @@ pub fn verify(path: &Path, mut progress: impl FnMut(&VerifyLine)) -> Result<Vec<
         out.push(line);
     }
     for e in entries {
-        let Some(file) = find_listed(&base, &e.name) else {
+        let Some(file) = find_entry(&base, &e.name) else {
             // A name like `../../x`: refuse it rather than read outside the folder.
             let line = VerifyLine {
                 name: e.name,

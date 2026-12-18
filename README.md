@@ -212,9 +212,9 @@ in scripts and batches.
 | Test files | `taper test FILES` | Full decode with MD5 check (FLAC, WavPack, APE); a SHN's seek table is checked against its audio |
 | Checksum files | `taper checksum create -t md5\|ffp\|st5\|sfv FILES` | `.st5` matches `shntool hash -m` |
 | Verify checksum files | `taper checksum verify FILES` | In the app, Tools › Checksums and checks lists each file as OK or FAILED with a summary; pick checksum files or a show folder, or drop checksum files on the window |
-| Fix sector boundary errors | `taper fix FILES -d OUTDIR` | Output is byte-identical to `shntool fix`, from TaperBench's own code, not shntool's (`--forward` = `-f`, `--nearest` = `-u`, `--no-pad` = `-n`) |
+| Fix sector boundary errors | `taper fix FILES -d OUTDIR` | Output is byte-identical to `shntool fix`, from TaperBench's own code, not shntool's (`--forward` = `-f`, `--nearest` = `-u`, `--no-pad` = `-n`). Without `-d` the fixed files go beside the originals as `NAME-fixed.wav`, as shntool names them; the originals are never replaced, even with `--force` |
 | Check for SBEs | `taper fix --check FILES` | |
-| Join | `taper join FILES -o show.flac` | Pads CD audio to a sector boundary like `shntool join` |
+| Join | `taper join FILES -o show.flac` | Pads CD audio to a sector boundary like `shntool join`. The joined file is never one of the files joined, even with `--force` |
 | Split | `taper split FILE --cue show.cue` | Also `--points FILE`, `--at 3:12.37 ...`, `--every 10` (minutes); names with `-n "%n %t"` |
 | Suggest splits | `taper gaps FILE -o points.txt` | One per gap between songs, applause and crowd noise included; check them, then `taper split FILE --points points.txt`. `--sensitivity 1-10`, `--songs N` |
 | Cue sheet | `taper cue FILES [--per-file]` | |
@@ -400,7 +400,9 @@ taper render show.wav --at 4:12 9:30.500 --start 0:21.400 --end 118:02
 ```
 
 Files are joined end to end (`--side-by-side` puts each on its own track
-instead, for separate mic files). Tracks are named the etree way,
+instead, for separate mic files). `--titles` reads one song per line;
+blank lines (between sets) are skipped, and a line of just `-` leaves a
+track untitled. Tracks are named the etree way,
 `goose2026-11-04t01.flac` (`d1t01` with discs, `s1t01` with
 `--set-numbers`), and go into a folder named the same way
 (`goose2026-11-04`), next to the recording (`-d` names the exact folder).
@@ -408,8 +410,8 @@ instead, for separate mic files). Tracks are named the etree way,
 `{abbr}{date}{extra}{disc}{set}t{track}`, `--abbr` and `--extra` set the
 abbreviation and the Name extra, and song titles stay out of file names
 unless the pattern has `{title}` (see [File names](docs/src/render.md#file-names)).
-Each comes with tags, an `.ffp` and a
-project file to open in the app; `--md5`, `--write-cue`, `--no-info`,
+Each comes with tags, an `.ffp`, an info file (once `--artist` and
+`--date` say whose show it is) and a project file to open in the app; `--md5`, `--write-cue`, `--no-info`,
 `--no-tags` and `--no-project` change what goes with them, and `--force`
 replaces tracks already there. `--start` and `--end` trim the head and tail
 off the show, and `--cut FROM-TO` cuts out a set break in the middle. `--tracks 3,7` writes only those tracks, exactly as a whole

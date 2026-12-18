@@ -17,6 +17,15 @@ lto = true
 codegen-units = 1
 strip = true
 
+# The ALAC decoder's arithmetic overflows on some damaged files. With
+# overflow checks (as in debug builds and the tests) that panics, which
+# `legacy::guard` reports as a damaged file; without them it would wrap
+# and could hand back wrong audio with no error, and ALAC stores no
+# checksum to catch it. So released builds keep the checks for this one
+# crate, at a small cost in decoding speed.
+[profile.release.package.alac]
+overflow-checks = true
+
 # `as_chunks` (Rust 1.88) would replace `chunks_exact(N)` throughout the
 # codec and DSP code. Those loops are byte-for-byte checked by the golden
 # tests and gain nothing from the change, so the lint stays off.

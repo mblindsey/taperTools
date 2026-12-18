@@ -61,9 +61,9 @@ fn encode_checksum_fix_workflow() {
     let (ok, out) = taper(&["torrent", "verify", "flac.torrent"], d);
     assert!(ok && out.contains("All files are complete"), "{out}");
 
-    // Refuses to overwrite originals without --force.
-    let (ok, out) = taper(&["fix", "."], d);
-    assert!(!ok && out.contains("--force"), "{out}");
+    // Never overwrites the originals, even with --force.
+    let (ok, out) = taper(&["fix", ".", "--suffix", "", "--force"], d);
+    assert!(!ok && out.contains("also being read"), "{out}");
 }
 
 #[test]
@@ -628,7 +628,8 @@ fn render_files_and_then_the_project() {
     let d = dir.path();
     write_cd_wav(&d.join("ZOOM0001.WAV"), 176400 * 3, 1);
     write_cd_wav(&d.join("ZOOM0001_002.WAV"), 176400 * 2, 2);
-    std::fs::write(d.join("songs.txt"), "Intro\nScarlet Begonias >\n").unwrap();
+    // A blank line (between sets, as pasted from a setlist) isn't a track.
+    std::fs::write(d.join("songs.txt"), "\u{feff}Intro\n\n  \nScarlet Begonias >\n").unwrap();
     let args = [
         "render",
         "ZOOM0001.WAV",
@@ -647,6 +648,8 @@ fn render_files_and_then_the_project() {
     assert!(out.contains("0:00.00    0:02.00  band2024-05-04t01.flac"), "{out}");
     assert!(out.contains("0:02.00    0:03.00  band2024-05-04t02.flac"), "{out}");
     assert!(!d.join("band2024-05-04").exists(), "a dry run writes nothing");
+    assert!(out.contains("info file"), "with a band and a date, an info file is written: {out}");
+    assert!(!out.contains("more names") && !out.contains("names for"), "{out}");
 
     let (ok, out) = taper_env(&args, d, &cfg);
     assert!(ok, "{out}");
@@ -656,6 +659,16 @@ fn render_files_and_then_the_project() {
     }
     let (ok, out) = taper_env(&["tags", "show", "band2024-05-04/band2024-05-04t02.flac"], d, &cfg);
     assert!(ok && out.contains("Scarlet Begonias >") && out.contains("The Band"), "{out}");
+    let (ok, out) = taper_env(&["tags", "show", "band2024-05-04/band2024-05-04t01.flac"], d, &cfg);
+    assert!(ok && out.contains("Intro") && !out.contains('\u{feff}'), "{out}");
+    let info: Vec<_> = std::fs::read_dir(&folder)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|x| x == "txt"))
+        .collect();
+    assert_eq!(info.len(), 1, "one info file: {info:?}");
+    let text = std::fs::read_to_string(&info[0]).unwrap();
+    assert!(text.contains("The Band") && text.contains("Scarlet Begonias"), "{text}");
 
     // The saved project renders again: not over the tracks without --force.
     let project = "band2024-05-04/2024-05-04 The Band.ttproj";
@@ -977,4 +990,26 @@ fn fixing_many_tracks_keeps_few_files_open() {
     let text = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{text}");
     assert_eq!(std::fs::read_dir(d.join("out")).unwrap().count(), 60, "{text}");
+}
+
+/// Third review, RUN-7: messages name what was typed and what clashed, and
+/// `taper test` explains only the marks it printed.
+#[test]
+fn messages_name_what_was_typed() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    write_cd_wav(&d.join("a.wav"), 2352 * 75 * 3, 1);
+    let (ok, out) = taper(&["split", "a.wav", "--at", "99999999999"], d);
+    assert!(!ok && out.contains("split point 99999999999 is beyond the end"), "{out}");
+    let (ok, out) = taper(&["split", "a.wav", "--at", "9:00.000"], d);
+    assert!(!ok && out.contains("split point 9:00.000 is beyond"), "{out}");
+    std::fs::write(d.join("same.txt"), "Jam\nJam\n").unwrap();
+    let (ok, out) = taper(&["split", "a.wav", "--at", "0:01", "--titles", "same.txt", "-n", "%t", "-d", "out"], d);
+    assert!(!ok && out.contains("track 1 and track 2 would both be written to"), "{out}");
+    let (ok, out) = taper(&["test", "a.wav"], d);
+    assert!(ok && !out.contains("OK* =") && !out.contains("LOSSY ="), "{out}");
+    let (ok, out) = taper(&["convert", "a.wav", "-f", "tta"], d);
+    assert!(ok, "{out}");
+    let (ok, out) = taper(&["test", "a.tta"], d);
+    assert!(ok && out.contains("OK* =") && !out.contains("LOSSY ="), "{out}");
 }

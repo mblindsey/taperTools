@@ -168,6 +168,47 @@ fn checksum_files_check_names_that_look_like_comments() {
     assert!(matches!(res[0].status, Status::Mismatch { .. }), "{res:?}");
 }
 
+/// Third review, RUN-5 and "awkward names": every checksum type either
+/// checks a track with an unusual name or refuses to list it when made;
+/// none skips it, or loses spaces at either end of its name.
+#[test]
+fn checksum_files_keep_awkward_names() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut names = vec![" lead.flac", "trail .flac", "[shntool] x.flac", "MD5 (x) = y.flac", "two  spaces.flac"];
+    if !cfg!(windows) {
+        names.extend(["name with: colon.flac", "*star.flac"]);
+    }
+    let mut files = vec![];
+    for (i, name) in names.iter().enumerate() {
+        let w = dir.path().join(format!("t{i}.wav"));
+        write_wav(&w, PcmFormat::CD, &pcm(SECTOR_BYTES as usize * 10, i as u32));
+        let f = dir.path().join(name);
+        ops::convert(&w, &f, &spec(dir.path(), OutputFormat::Flac)).unwrap();
+        std::fs::remove_file(&w).unwrap();
+        files.push(f);
+    }
+    for kind in [ChecksumKind::Md5, ChecksumKind::Ffp, ChecksumKind::St5, ChecksumKind::Sfv] {
+        let out = dir.path().join(format!("show.{}", kind.extension()));
+        let text = match checksum::create(kind, &files, &out, |_| {}) {
+            Ok(t) => t,
+            Err(e) => panic!("{kind:?} refused: {e}"),
+        };
+        std::fs::write(&out, &text).unwrap();
+        let res = checksum::verify(&out, |_| {}).unwrap();
+        assert_eq!(res.len(), files.len(), "{kind:?}: {res:?}\n{text}");
+        assert!(res.iter().all(|l| l.status == Status::Ok), "{kind:?}: {res:?}\n{text}");
+        // A second batch keeps every entry.
+        let merged = checksum::merge_existing(kind, &out, &checksum::create(kind, &files[..1], &out, |_| {}).unwrap());
+        assert_eq!(checksum::parse(kind, &merged).len(), files.len(), "{kind:?}: {merged}");
+    }
+    // Lists from tools that pad the name column still find the files.
+    let h = "0".repeat(32);
+    let padded = dir.path().join("padded.ffp");
+    std::fs::write(&padded, format!("  trail .flac :{h}\n")).unwrap();
+    let res = checksum::verify(&padded, |_| {}).unwrap();
+    assert!(matches!(res[0].status, Status::Mismatch { .. }), "found, and compared: {res:?}");
+}
+
 #[test]
 fn join_split_cmp() {
     let dir = tempfile::tempdir().unwrap();

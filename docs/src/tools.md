@@ -205,7 +205,9 @@ details, extra chunks and problems.
 
 Joins the files, in list order, into one file (they must share a format).
 CD-quality audio is padded with silence to fill the last sector, at the
-end by default; choose **beginning** or **don't pad** instead.
+end by default; choose **beginning** or **don't pad** instead. The joined
+file can never be one of the files joined, even with Replace existing
+files.
 
 ### split {#shntool-split}
 

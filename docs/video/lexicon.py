@@ -33,12 +33,25 @@ LEX = [
     # the voice pause between letters. Most need nothing: it spells
     # capitals it can't say as a word (TTA, BWF, LMA, PCM, DSD, FFP, AAC, CAF).
     (r"\bSBEs\b", "S-B-Es"),
-    (r"\.ffp\b", "FFP"),
-    (r"\.md5\b", "MD5"),
-    (r"\.st5\b", "ST5"),
-    (r"\.sfv\b", "SFV"),
+    (r"\bSBE\b", "S-B-E"),
+    # A checksum file's extension is said on its own: "show.ffp" is
+    # "show FFP", never "showFFP".
+    (r"(\w?)\.ffp\b", lambda m: f"{m[1]} FFP" if m[1] else "FFP"),
+    (r"(\w?)\.md5\b", lambda m: f"{m[1]} MD5" if m[1] else "MD5"),
+    (r"(\w?)\.st5\b", lambda m: f"{m[1]} ST5" if m[1] else "ST5"),
+    (r"(\w?)\.sfv\b", lambda m: f"{m[1]} SFV" if m[1] else "SFV"),
     (r"\bkHz\b", "kilohertz"),
+    (r"\bdBFS\b", "decibels full scale"),
+    (r"\bdBTP\b", "decibels true peak"),
+    (r"\bDATs\b", "dats"),
     (r"\bDAT\b", "dat"),
+    (r"\bMP3s\b", "M-P-threes"),
+    (r"\bSACDs\b", "S-A-C-Ds"),
+    (r"\bSACD\b", "S-A-C-D"),
+    (r"\bDSDIFF\b", "D-S-D-I-F-F"),
+    (r"\biXML\b", "i-X-M-L"),
+    (r"\bNoSBD\b", "no S-B-D"),
+    (r"\bEQs\b", "E-Qs"),
     (r"\bAPE\b", "ape"),
     (r"\bAU\b", "A-U"),
     (r"\bEQ\b", "E-Q"),
@@ -75,7 +88,8 @@ if __name__ == "__main__":
     from make_video import kokoro
 
     k, _ = kokoro()
-    words = [p.strip("\\b").replace("\\.", ".") for p, _ in LEX] + ["TTA", "BWF", "LMA", "PCM", "DSD", "AAC", "CAF", "SHN"]
+    words = [p.replace("(\\w?)", "").strip("\\b").replace("\\.", ".") for p, _ in LEX]
+    words += ["TTA", "BWF", "LMA", "PCM", "DSD", "AAC", "CAF", "SHN"]
     for w in words:
         line = f"Here is {w} again."
         print(f"{w:12} {k.tokenizer.phonemize(speak(line), 'en-gb')}")
