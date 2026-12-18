@@ -83,9 +83,14 @@ system warns you once:
 
 - **Windows**: SmartScreen says "Windows protected your PC". Click
   **More info**, then **Run anyway**.
-- **macOS**: unzip `TaperBench-macos-universal.zip`, then right-click
-  (or Control-click) TaperBench and choose **Open**, then **Open** again.
-  Double-clicking the first time only offers to move it to the Trash.
+- **macOS**: unzip `TaperBench-macos-universal.zip` and move TaperBench to
+  Applications. Double-click it: macOS says it can't check it for
+  malicious software; click **Done** (not Move to Trash). Then open
+  **System Settings › Privacy & Security**, scroll down to the line
+  about TaperBench and click **Open Anyway**, confirm with your password,
+  and click **Open**. Since macOS 15 (Sequoia), right-clicking and
+  choosing Open no longer gets past this warning; on older macOS it still
+  does.
 - **Linux**: make the file executable (`chmod +x taperbench-linux-x86_64`).
   To give it a launcher with its icon, rename it `taperbench` and put it on
   your `PATH` (`~/.local/bin`, say), then copy `taperbench.desktop` to
