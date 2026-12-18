@@ -167,6 +167,113 @@ brackets, prefixed R2).
 - Every video is made again at the next release (the video tools and the
   on-screen file paths changed).
 
+Fixes from a fourth review, of the code no earlier review had read:
+codecs, DSP and render, plugin hosts, CD rip and burn, projects, tags,
+cue sheets and torrents (finding IDs in brackets).
+
+### Fourth review: tags, projects and shntool jobs
+- Measuring ReplayGain again on a WAV, AIFF or MP3 replaces the old
+  values (a track-only gain drops the old album gain); before, the old
+  values were put back, and Replace dropped them. [R4 J-1]
+- A project that can't be saved (a file name that isn't valid Unicode)
+  fails with a message instead of writing an empty file over the last
+  good one. [R4 J-2]
+- Fix SBEs refuses two files of the same name from different folders
+  going to one output folder (before, one silently replaced the other),
+  and never replaces a file that appears meanwhile without `--force`.
+  [R4 J-3]
+- Fix SBEs keeps each track's tags, also when fixing in place with
+  `--force` (before, the fixed files had none). [R4 J-4]
+- A project saved on Windows finds its `C:\...` files when opened on a
+  Mac or Linux computer. [R4 J-5]
+- Split by cue sheet refuses a sheet naming several files, whose times
+  start again at each file, instead of cutting at the wrong places with
+  the wrong titles. [R4 J-6]
+- Torrent verify counts BEP 47 padding files as present instead of
+  reporting a complete download as damaged; making a torrent stops if a
+  file changes size meanwhile. [R4 J-7]
+
+### Fourth review: codecs
+- Apple Lossless files with 3 or more channels read back reliably: about
+  one in ten failed with "damaged packet" or, rarely, read back wrong, from
+  a bug in the ALAC decoder TaperBench uses (now kept as a fixed copy).
+  [R4 C-1]
+- Apple Lossless with 3 or more channels keeps each channel in its place
+  in other players (ALAC stores the centre first), and ALAC files made
+  elsewhere read with their channels in WAV order. [R4 C-2]
+- 8-bit Shorten files decode as FFmpeg and `shorten` decode them, and the
+  8-bit Shorten files TaperBench writes now decode correctly elsewhere
+  (8-bit files written by 0.1.28 or earlier are off in other programs and
+  now in TaperBench too). [R4 C-3]
+- WavPack files with 3, 4, 5, 7 or more channels open in FFmpeg-based
+  players (VLC, mpv): they now carry speaker positions. [R4 C-4]
+- Ogg Vorbis files with 3 or more channels are written in Vorbis's own
+  channel order, so each channel plays from the right place. [R4 C-5]
+- A DSDIFF (.dff) file with a damaged chunk size near 2^64 is read up to
+  that chunk instead of being refused (or crashing a debug build). [R4 C-6]
+
+### Fourth review: processing and render
+- Rendering with no processing no longer shifts later parts onto the
+  wrong channels when an earlier part was cut off partway through a
+  frame. [R4 D-1]
+- `taper process` treats files of one format as one recording cut into
+  tracks: EQ, resampling and plugins run across the track changes, so
+  split tracks no longer click where they join, and resampled tracks add
+  up to the whole. `--per-track` processes each file on its own. [R4 D-2]
+- With shaped dither, audio after a fade or other processed stretch stays
+  bit-exact again instead of being dithered to the end. [R4 D-4]
+- An EQ gain, normalize target, track gain or pan, gain, ceiling, width or
+  fade that isn't a number (NaN, inf) is refused instead of writing
+  silence or full scale. [R4 D-5]
+- A NaN or infinite sample in a float recording no longer silences the
+  rest of a processed render; it's read as silence. [R4 D-6]
+- The Editor's player stops with a warning instead of crashing when a
+  recording's sample rate can't be played on the output device. [R4 D-7]
+
+### Fourth review: plugins
+- A VST3 plugin's settings changed in its own window while nothing is
+  playing are no longer lost when the window closes. [R4 P-1]
+- Live playback no longer reuses a running plugin that has a parameter
+  set which its new place leaves alone, so playback sounds as the render
+  does. [R4 P-2]
+- Parameter changes for running VST3 plugins are sent from the main
+  thread, as VST3 requires. [R4 P-3]
+- VST3 plugins with side-chain inputs or extra outputs get buffers for
+  every bus, as the VST3 SDK specifies. [R4 P-4]
+- On Linux, VST3 plugins get their library handle at load, so VSTGUI
+  plugins find their resources. [R4 P-5]
+- The test run each plugin gets in a separate copy before its first use
+  no longer runs on the app's main thread, so a plugin that hangs there
+  can't freeze TaperBench. [R4 P-6]
+- A plugin's own output can no longer hide the plugin finder's or the
+  test copy's result. [R4 P-7]
+- Removing or moving a plugin keeps the settings made in the chain's
+  other open plugin windows. [R4 P-8]
+
+### Fourth review: CD rip, burn and import
+- A rip no longer calls a track "Verified" when some of its samples,
+  moved by the read offset correction, came from an unreadable or
+  suspicious sector outside it (or in the lead-out); that sector is now
+  listed for every track whose audio it holds. [R4 R-1]
+- Ripping with de-emphasis no longer ticks at each track change: the
+  filter runs on across tracks that follow each other. [R4 D-3]
+- Burning on Windows no longer leaves its temporary track files (up to
+  about 800 MB) in the temp folder. [R4 R-2]
+- Import from disc › CD image refuses a cue sheet for a WAV, FLAC or
+  other audio file instead of cutting it as raw sectors (header and all);
+  split such a file by its cue sheet instead. [R4 R-3]
+- A show too long for a used CD-RW is refused before the disc is
+  blanked. [R4 R-4]
+- A track under 4 seconds from its own gap to the next track's gap is
+  refused before burning; libburn would have padded it with silence and
+  moved every later track. [R4 R-5]
+- Import from disc reports a folder whose list of files can't all be
+  read, instead of skipping the files after the bad spot. [R4 R-6]
+- A CD-Text pack with a bad checksum no longer moves the later track
+  titles onto the wrong tracks. [R4 R-7]
+- CD-RW discs are recognized on Windows (the ATIP request was refused).
+  [R4 R-8]
+
 ## 0.1.28
 
 ### Security
