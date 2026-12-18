@@ -2921,8 +2921,10 @@ mod tests {
     #[test]
     fn a_project_that_cant_be_written_fails_instead_of_saving_nothing() {
         use std::os::unix::ffi::OsStrExt;
-        let mut p = Project::default();
-        p.files = vec![PathBuf::from(std::ffi::OsStr::from_bytes(b"/shows/caf\xe9.wav"))];
+        let mut p = Project {
+            files: vec![PathBuf::from(std::ffi::OsStr::from_bytes(b"/shows/caf\xe9.wav"))],
+            ..Default::default()
+        };
         assert!(p.to_text().is_err());
         p.files = vec![PathBuf::from("/shows/cafe.wav")];
         let text = p.to_text().unwrap();
