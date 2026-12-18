@@ -312,8 +312,10 @@ fn sbe_fix_moves_breaks_to_sector_boundaries() {
     assert!(again.iter().all(|p| !p.changed));
 }
 
+/// Fixing never replaces the originals, not even when asked to replace
+/// files (second review, RUN-1): the result goes under other names.
 #[test]
-fn sbe_fix_in_place() {
+fn sbe_fix_never_in_place() {
     let dir = tempfile::tempdir().unwrap();
     let mut inputs = vec![];
     let mut all = vec![];
@@ -324,18 +326,23 @@ fn sbe_fix_in_place() {
         write_wav(&p, PcmFormat::CD, &d);
         inputs.push(p);
     }
-    // The originals are only replaced when asked.
+    let fwd = FixOptions { shift: BreakShift::Forward, ..Default::default() };
+    for overwrite in [false, true] {
+        let s = OutputSpec { format: OutputFormat::Wav, dir: None, overwrite, ..Default::default() };
+        let e = ops::fix(&inputs, &fwd, &s).unwrap_err();
+        assert!(e.to_string().contains("also being read"), "{e}");
+        assert_eq!(read_all(&inputs[0]).len() as u64, SECTOR_BYTES * 10 + 4, "untouched");
+    }
     let s = OutputSpec { format: OutputFormat::Wav, dir: None, ..Default::default() };
-    let e = ops::fix(&inputs, &FixOptions { shift: BreakShift::Forward, ..Default::default() }, &s).unwrap_err();
-    assert!(e.to_string().contains("one of the originals"), "{e}");
-    assert_eq!(read_all(&inputs[0]).len() as u64, SECTOR_BYTES * 10 + 4, "untouched");
-    let s = OutputSpec { overwrite: true, ..s };
-    ops::fix(&inputs, &FixOptions { shift: BreakShift::Forward, ..Default::default() }, &s).unwrap();
-    let a = read_all(&inputs[0]);
+    let done = ops::fix(&inputs, &FixOptions { suffix: "-fixed".into(), ..fwd }, &s).unwrap();
+    let outs: Vec<PathBuf> = done.iter().filter_map(|(_, o)| o.clone()).collect();
+    assert_eq!(outs, [dir.path().join("t0-fixed.wav"), dir.path().join("t1-fixed.wav")]);
+    let a = read_all(&outs[0]);
     assert_eq!(a.len() as u64, SECTOR_BYTES * 11);
-    let b = read_all(&inputs[1]);
+    let b = read_all(&outs[1]);
     let joined: Vec<u8> = a.iter().chain(&b).copied().collect();
     assert_eq!(&joined[..all.len()], &all[..]);
+    assert_eq!(read_all(&inputs[0]).len() as u64, SECTOR_BYTES * 10 + 4, "untouched");
 }
 
 #[test]
