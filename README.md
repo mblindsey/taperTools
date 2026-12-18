@@ -691,7 +691,8 @@ LAME (LGPL), Rust codecs for Monkey's Audio, Shorten, TTA and Apple Lossless
 (MIT / Apache-2.0; the Monkey's Audio decoder is based on Matthew T. Ashland's
 BSD-licensed SDK; the ALAC encoder is a lightly changed copy of the
 `alac-encoder` crate, a port of Apple's Apache-licensed encoder, © 2011
-Apple Inc.), VST 3
+Apple Inc., and the ALAC decoder a lightly changed copy of the `alac`
+crate), VST 3
 bindings made from Steinberg's MIT-licensed VST 3 SDK, CLAP bindings made
 from the MIT-licensed CLAP headers (VST2 hosting is TaperBench's own, with
 no SDK or other project's code), the repair method of Audacity's Repair

@@ -220,7 +220,8 @@ fn parse_dff(path: &Path, f: &mut File, file_size: u64) -> Result<DsdLayout> {
     let mut rate = None;
     let mut channels = None;
     let mut data = None;
-    while pos + 12 <= file_size {
+    // `checked_add`: a damaged chunk size can push `pos` to u64::MAX.
+    while pos.checked_add(12).is_some_and(|end| end <= file_size) {
         r.seek(SeekFrom::Start(pos)).at(path)?;
         let mut ch = [0u8; 12];
         if r.read_exact(&mut ch).is_err() {
