@@ -2626,6 +2626,23 @@ fn recordings_already_there_are_listed_and_confirmed() {
     assert!(update_enabled(&h));
 }
 
+/// A band look-up that answers after the artist changed is dropped: it
+/// says nothing about the band now on Show info (review TB-13).
+#[test]
+fn a_late_band_lookup_for_another_artist_is_dropped() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = app();
+    h.state_mut().store.upload_rules_read = taper_core::upload::policy::RULES_VERSION;
+    upload_show(&mut h, dir.path(), "hp2024-09-20.aud.rivers.flac16");
+    let (tx, rx) = std::sync::mpsc::channel();
+    tx.send(("Band A".to_string(), Ok(None))).unwrap();
+    h.state_mut().upload.band_rx = Some(rx);
+    h.run();
+    assert_ne!(h.state().show.artist.trim(), "Band A");
+    assert_eq!(h.state().upload.lma_check.1, LmaCheck::NotChecked, "another band's answer was used");
+    assert_ne!(h.state().upload.destination, Destination::TapersSection, "chosen on another band's answer");
+}
+
 /// Only a collection named like the band is used; the closest one needs
 /// the person's word. The look-up decides where the show goes.
 #[test]
@@ -2635,12 +2652,16 @@ fn find_the_band_uses_only_the_bands_own_collection() {
     h.state_mut().store.upload_rules_read = taper_core::upload::policy::RULES_VERSION;
     upload_show(&mut h, dir.path(), "hp2024-09-20.aud.rivers.flac16");
     let (tx, rx) = std::sync::mpsc::channel();
-    tx.send(Ok(Some(taper_core::online::LmaBand {
-        collection: "HollowPinesTrio".into(),
-        title: "Hollow Pines Trio".into(),
-        abbreviation: Some("hpt".into()),
-        rights: "Limited Flag: LimUp".into(),
-    })))
+    let artist = h.state().show.artist.trim().to_string();
+    tx.send((
+        artist,
+        Ok(Some(taper_core::online::LmaBand {
+            collection: "HollowPinesTrio".into(),
+            title: "Hollow Pines Trio".into(),
+            abbreviation: Some("hpt".into()),
+            rights: "Limited Flag: LimUp".into(),
+        })),
+    ))
     .unwrap();
     h.state_mut().upload.band_rx = Some(rx);
     h.run();

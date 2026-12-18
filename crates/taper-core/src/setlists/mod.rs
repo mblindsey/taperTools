@@ -497,6 +497,7 @@ fn ask(opts: &Options, c: &Candidate, artist: &str, date: ShowDate, report: &mut
         Candidate::User(u) => (u.id(), u.name.clone(), None),
     };
     let key = cache::lookup_key(&id, artist, date);
+    cache::purge_setlistfm();
     if !opts.no_cache && !opts.refresh {
         if let Some(v) = cache::load_fresh(&key, age).filter(|v| !v.is_empty()) {
             report.lines.push(format!("{name}: using the copy saved on this computer"));
@@ -705,6 +706,7 @@ fn from_url_raw(opts: &Options, url: &str) -> Result<(Setlist, Report)> {
     }
     let mut report = Report::default();
     let key = cache::url_key(url);
+    cache::purge_setlistfm();
     let mine = opts.user_sources();
     let site = sources().iter().find(|s| s.handles_url(url));
     let theirs = user_source_for(&mine, site, url);

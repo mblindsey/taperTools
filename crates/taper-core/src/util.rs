@@ -1086,6 +1086,18 @@ fn write_file_through_temp(dest: &Path, replace: bool, private: bool, bytes: &[u
 /// Paths are compared as the file system sees them: through links, and
 /// ignoring letter case where the volume does (see `ignores_case`).
 pub fn check_batch_outputs(pairs: &[(&[PathBuf], PathBuf)]) -> Result<()> {
+    check_outputs(pairs, true)
+}
+
+/// [`check_batch_outputs`] for jobs that may never write over what they
+/// read, not even their own input: Split's tracks (all made from one
+/// file), and anything else that has no reason to replace its source.
+/// "Replace existing files" doesn't change this.
+pub fn check_new_outputs(pairs: &[(&[PathBuf], PathBuf)]) -> Result<()> {
+    check_outputs(pairs, false)
+}
+
+fn check_outputs(pairs: &[(&[PathBuf], PathBuf)], own_input_ok: bool) -> Result<()> {
     use std::collections::HashMap;
     // Files of a batch share folders, so each folder is looked up once: what
     // a path resolves to (through links), and whether its volume ignores
@@ -1152,8 +1164,9 @@ pub fn check_batch_outputs(pairs: &[(&[PathBuf], PathBuf)]) -> Result<()> {
                 pairs[i].1.display()
             )));
         }
-        // An output that is its own job's input is left to the operation.
-        if let Some((_, input)) = readers.get(out).and_then(|r| r.iter().find(|(j, _)| *j != i)) {
+        // An output that is its own job's input is left to the operation,
+        // when it allows that.
+        if let Some((_, input)) = readers.get(out).and_then(|r| r.iter().find(|(j, _)| !own_input_ok || *j != i)) {
             return Err(Error::msg(format!(
                 "{} would be written over {}, which is also being read: use another output folder or format",
                 pairs[i].1.display(),
@@ -1410,6 +1423,18 @@ mod tests {
         // Distinct outputs, and in place, are fine.
         check_batch_outputs(&[(&a, d.join("out/a.flac")), (&b, d.join("out/b.flac")), (&f, d.join("out/song.flac"))])
             .unwrap();
+    }
+
+    #[test]
+    fn new_outputs_never_replace_their_own_input() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        std::fs::write(d.join("01.wav"), b"1").unwrap();
+        let a = [d.join("01.wav")];
+        check_batch_outputs(&[(&a, d.join("01.wav"))]).unwrap();
+        let e = check_new_outputs(&[(&a, d.join("./01.wav"))]).unwrap_err();
+        assert!(e.to_string().contains("also being read"), "{e}");
+        check_new_outputs(&[(&a, d.join("02.wav"))]).unwrap();
     }
 
     /// A big batch (a box set's worth of files in deep folders) is checked

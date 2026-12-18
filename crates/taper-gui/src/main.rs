@@ -1647,8 +1647,7 @@ impl App {
                     written.push(dest.clone());
                     Ok(format!("-> {}", dest.display()))
                 });
-                write_folder_checksums(&r, &written, ffp, md5);
-                ok
+                write_folder_checksums(&r, &written, ffp, md5) && ok
             });
         }
     }
@@ -2393,6 +2392,14 @@ fn by_folder(files: &[PathBuf]) -> Vec<(PathBuf, Vec<PathBuf>)> {
 }
 
 fn write_folder_checksums_kind(r: &Reporter, files: &[PathBuf], kind: ChecksumKind) -> bool {
+    folder_checksums(r, files, kind, false)
+}
+
+/// One checksum file of `kind` per folder of `files`. With `merge`, a list
+/// already there keeps its entries for the folder's other files (see
+/// `checksum::merge_existing`): converting a second batch into a folder
+/// adds to its list. False when any list couldn't be written.
+fn folder_checksums(r: &Reporter, files: &[PathBuf], kind: ChecksumKind, merge: bool) -> bool {
     let mut ok = true;
     for (dir, group) in by_folder(files) {
         let group: Vec<PathBuf> = group.into_iter().filter(|p| checksum::applies_to(kind, p)).collect();
@@ -2408,6 +2415,7 @@ fn write_folder_checksums_kind(r: &Reporter, files: &[PathBuf], kind: ChecksumKi
         let out = dir.join(format!("{name}.{ext}"));
         match checksum::create(kind, &group, &out, |_| {}) {
             Ok(text) => {
+                let text = if merge { checksum::merge_existing(kind, &out, &text) } else { text };
                 if let Err(e) = taper_core::util::write_file_replacing(&out, text.as_bytes()) {
                     ok = false;
                     r.line(format!("FAILED  {}: {e}", out.display()));
@@ -2424,13 +2432,13 @@ fn write_folder_checksums_kind(r: &Reporter, files: &[PathBuf], kind: ChecksumKi
     ok
 }
 
-fn write_folder_checksums(r: &Reporter, files: &[PathBuf], ffp: bool, md5: bool) {
-    if ffp {
-        write_folder_checksums_kind(r, files, ChecksumKind::Ffp);
-    }
-    if md5 {
-        write_folder_checksums_kind(r, files, ChecksumKind::Md5);
-    }
+/// The checksum files a conversion asked for, added to any lists already
+/// in the folders. False when one couldn't be written, so the job doesn't
+/// end as done.
+fn write_folder_checksums(r: &Reporter, files: &[PathBuf], ffp: bool, md5: bool) -> bool {
+    let a = !ffp || folder_checksums(r, files, ChecksumKind::Ffp, true);
+    let b = !md5 || folder_checksums(r, files, ChecksumKind::Md5, true);
+    a && b
 }
 
 fn replaygain(r: &Reporter, files: &[PathBuf]) -> bool {

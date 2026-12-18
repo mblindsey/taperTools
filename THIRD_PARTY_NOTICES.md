@@ -99,7 +99,10 @@ VST 3 SDK 3.8.0 (the bindings report `VST 3.8.0`). Since version 3.8.0 the
 VST 3 SDK is published by Steinberg under the MIT license
 (<https://github.com/steinbergmedia/vst3sdk/blob/v3.8.0_build_66/LICENSE.txt>);
 versions 3.7.x and earlier were offered under GPL-3.0 or Steinberg's own
-license instead, and TaperBench uses none of them.
+license instead, and TaperBench uses none of them. The SDK's copyright
+notice and MIT license, as Steinberg publishes them, are in
+[licenses/VST3-SDK-MIT.txt](licenses/VST3-SDK-MIT.txt), in case the
+generated bindings count as a copy of part of the SDK.
 
 VST® is a registered trademark of Steinberg Media Technologies GmbH.
 TaperBench uses the word only to say which plugin format it loads, and does
@@ -220,8 +223,8 @@ TaperBench contains no API keys. Lookups run only when you ask for one.
   [setlist.fm API terms](https://www.setlist.fm/help/api-terms) (for
   non-commercial use, with a link back to the setlist on setlist.fm, which
   TaperBench writes into info files). Its terms allow keeping its data only
-  for short periods, so TaperBench uses a saved setlist.fm answer for 7 days
-  and then asks again. setlist.fm is a trademark of its owner.
+  for short periods, so TaperBench uses a saved setlist.fm answer for 7 days,
+  then deletes it and asks again. setlist.fm is a trademark of its owner.
 - **phish.net**: you use your own free key from
   <https://phish.net/api/keys>. Info files credit phish.net and link to the show.
 - **Band and fan sites** (jerrybase.com, allthings.umphreys.com and

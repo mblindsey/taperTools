@@ -132,8 +132,8 @@ pub enum Outcome {
 
 /// Download `files` of item `identifier` into `dest/<identifier>`. A file
 /// already there with the right MD5 (or size, when no MD5 is listed) is kept; the rest are written to a
-/// `.part` file, checked against archive.org's MD5 (and size), and only
-/// then given their name. A file that arrives damaged, or whose connection
+/// new hidden temporary file of their own, checked against archive.org's
+/// MD5 (and size), and only then given their name. A file that arrives damaged, or whose connection
 /// stalls for [`STALL`], is tried again twice; one archive.org doesn't
 /// have or won't give out isn't. `progress(done, total)` is in bytes.
 /// Returns the show folder and each file's outcome.
@@ -295,11 +295,14 @@ fn fetch(
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).at(parent)?;
     }
-    let mut part = path.as_os_str().to_os_string();
-    part.push(".part");
-    let part = PathBuf::from(part);
+    // Fetched into a new, hidden temporary file of its own beside `path`
+    // (see `util::reserve_temp`): never a name another file of the item,
+    // or a file already in the folder, could have (`notes.txt.part`), and
+    // removed again if the download fails.
+    let tmp = crate::util::reserve_temp(path)?;
+    let part = tmp.location().to_path_buf();
     let result = (|| {
-        let mut w = std::io::BufWriter::new(File::create(&part).at(&part)?);
+        let mut w = std::io::BufWriter::new(tmp.file());
         let mut r = resp.body_mut().with_config().limit(u64::MAX).reader();
         let mut h = Md5::new();
         let mut buf = vec![0u8; 1 << 16];
@@ -329,18 +332,17 @@ fn fetch(
         if !f.md5.is_empty() && md5 != f.md5 {
             return Err(Error::msg("its MD5 doesn't match archive.org's"));
         }
-        fs::rename(&part, path).at(path)
+        Ok(())
     })();
-    if result.is_err() {
-        let _ = fs::remove_file(&part);
-    }
-    Ok(result?)
+    // On an error the temporary file goes when `tmp` is dropped.
+    result?;
+    Ok(crate::util::publish(tmp, path, true)?)
 }
 
 /// Whether `f` is already in the folder, so it isn't fetched again: the same
 /// MD5 as archive.org lists, or, for a file archive.org lists no MD5 for,
 /// the same size. A file only ever gets its real name once it has fully
-/// arrived (it is fetched as `.part`), so a file of the listed size is a
+/// arrived (it is fetched under a temporary name), so a file of the listed size is a
 /// finished download. With neither an MD5 nor a size listed, there's
 /// nothing to compare, and it is fetched again.
 fn already_here(path: &Path, f: &RemoteFile) -> bool {
@@ -351,6 +353,34 @@ fn already_here(path: &Path, f: &RemoteFile) -> bool {
         return file_md5(path).ok().as_deref() == Some(f.md5.as_str());
     }
     f.size > 0 && fs::metadata(path).is_ok_and(|m| m.len() == f.size)
+}
+
+/// How a download's files were checked, for its summary line: by
+/// archive.org's MD5, by size only (archive.org lists no MD5 for them),
+/// with nothing to check against (neither), and how many failed. Each
+/// file's own line says the same.
+pub fn checked_by(files: &[RemoteFile], outcomes: &[(String, Outcome)]) -> String {
+    let (mut md5, mut size, mut none, mut failed) = (0, 0, 0, 0);
+    for (name, o) in outcomes {
+        let f = files.iter().find(|f| &f.name == name);
+        match (o, f) {
+            (Outcome::Failed(_), _) => failed += 1,
+            (_, Some(f)) if !f.md5.is_empty() => md5 += 1,
+            (_, Some(f)) if f.size > 0 => size += 1,
+            _ => none += 1,
+        }
+    }
+    let mut parts = vec![format!("{md5} match archive.org's MD5")];
+    if size > 0 {
+        parts.push(format!("{size} checked by size only (no MD5 listed)"));
+    }
+    if none > 0 {
+        parts.push(format!("{none} with nothing listed to check against"));
+    }
+    if failed > 0 {
+        parts.push(format!("{failed} failed"));
+    }
+    format!("{} files: {}", outcomes.len(), parts.join(", "))
 }
 
 /// Why a file [already here](Outcome::AlreadyHere) was kept, for the log:
@@ -493,10 +523,35 @@ mod tests {
         );
         assert_eq!(fs::read(folder.join("d1").join("t 01.shn")).unwrap(), b"audio!");
         assert_eq!(fs::read(folder.join("t02.shn")).unwrap(), b"good");
-        assert!(!folder.join("t02.shn.part").exists());
+        // No temporary file is left behind.
+        let left: Vec<_> = fs::read_dir(&folder).unwrap().flatten().map(|e| e.file_name()).collect();
+        assert!(left.iter().all(|n| !n.to_string_lossy().ends_with(".taper-tmp")), "{left:?}");
         let requests = server.join().unwrap();
         assert!(requests[0].starts_with(&format!("GET /download/{id}/d1/t%2001.shn ")), "{requests:?}");
         assert_eq!(requests.len(), 3);
+    }
+
+    /// An item with both `notes.txt.part` and `notes.txt` gets both: one
+    /// download's temporary file is never another file's name.
+    #[test]
+    fn a_file_named_like_a_temporary_file_survives() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = |name: &str, body: &[u8]| RemoteFile {
+            name: name.into(),
+            size: body.len() as u64,
+            md5: crate::util::hex(&Md5::digest(body)),
+            original: true,
+            format: String::new(),
+        };
+        let id = "ph1997-11-22.shnf";
+        let files = vec![file("notes.txt.part", b"first"), file("notes.txt", b"second")];
+        let (base, server) = fake(vec![ok(b"first"), ok(b"second")]);
+        let (folder, outcomes) =
+            download_from(&base, id, &files, tmp.path(), STALL, &mut |_, _| {}, &mut |_, _| {}, &|| false).unwrap();
+        server.join().unwrap();
+        assert!(outcomes.iter().all(|(_, o)| *o == Outcome::Downloaded), "{outcomes:?}");
+        assert_eq!(fs::read(folder.join("notes.txt.part")).unwrap(), b"first");
+        assert_eq!(fs::read(folder.join("notes.txt")).unwrap(), b"second");
     }
 
     /// A fake archive.org that sends one answer slowly, a piece at a time.

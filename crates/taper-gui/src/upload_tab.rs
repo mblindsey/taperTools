@@ -24,7 +24,9 @@ use taper_core::online::{LmaBand, Recording};
 use taper_core::upload::lma::{Destination, LmaCheck};
 use taper_core::upload::{self, lma, photos, policy, CloudFolder};
 
-type BandLookup = Result<Option<LmaBand>, String>;
+/// A band look-up's answer, with the band it was for: the artist may have
+/// changed (or another project opened) while it was out.
+type BandLookup = (String, Result<Option<LmaBand>, String>);
 /// What a look for other recordings of the show was for: destination,
 /// collection, band and date.
 type SameShowKey = (Destination, String, String, String);
@@ -95,6 +97,9 @@ pub(crate) struct UploadState {
     photos_rescan: bool,
     /// Open the Show photos section (photos were just added).
     open_photos: bool,
+    /// The upload folder's files as the last look found them (name, size,
+    /// time changed), to tell at upload time that they changed since.
+    snapshot: Vec<(PathBuf, u64, Option<std::time::SystemTime>)>,
     /// Where the **Upload** button sends the show folder.
     pub(crate) send_to: SendTo,
     /// Whether the chosen destination has all it needs, as its section
@@ -134,6 +139,41 @@ impl SendTo {
             SendTo::Torrent => "Makes a .torrent of the show folder, next to it",
         }
     }
+}
+
+impl UploadState {
+    /// Forget everything about the show uploaded before: its folder, band
+    /// look-up, identifier, confirmations and photos. Kept: the keys, and
+    /// where and how files are sent. Called when another project opens,
+    /// so nothing of one show (a band's collection, an identifier, ticked
+    /// confirmations) carries over to the next.
+    pub(crate) fn new_show(&mut self) {
+        let old = std::mem::take(self);
+        *self = UploadState {
+            keys: old.keys,
+            keys_loaded: old.keys_loaded,
+            remember: old.remember,
+            keys_note: old.keys_note,
+            send_to: old.send_to,
+            dest: old.dest,
+            clouds: old.clouds,
+            keep_location: old.keep_location,
+            full_size: old.full_size,
+            ..Default::default()
+        };
+    }
+}
+
+/// A folder's files with their size and time changed (see
+/// `UploadState::snapshot`).
+fn snapshot(folder: &Path, files: &[PathBuf]) -> Vec<(PathBuf, u64, Option<std::time::SystemTime>)> {
+    files
+        .iter()
+        .map(|f| {
+            let m = std::fs::metadata(folder.join(f)).ok();
+            (f.clone(), m.as_ref().map_or(0, |m| m.len()), m.and_then(|m| m.modified().ok()))
+        })
+        .collect()
 }
 
 impl App {
@@ -228,6 +268,7 @@ impl App {
             return;
         }
         let files = lma::files(folder, dest).map_err(|e| e.to_string());
+        self.upload.snapshot = files.as_ref().map(|f| snapshot(folder, &f.upload)).unwrap_or_default();
         let (runtime, format) = match &files {
             Ok(f) => (lma::runtime(folder, &f.upload), format_tag(folder, &f.upload)),
             Err(_) => (String::new(), String::new()),
@@ -319,16 +360,24 @@ impl App {
         self.upload.band_note = "Looking on archive.org…".into();
         let ctx = ctx.clone();
         std::thread::spawn(move || {
-            let _ = tx.send(taper_core::online::lookup_lma_band(&band).map_err(|e| e.to_string()));
+            let found = taper_core::online::lookup_lma_band(&band).map_err(|e| e.to_string());
+            let _ = tx.send((band, found));
             ctx.request_repaint();
         });
     }
 
     fn poll_band(&mut self) {
         let Some(rx) = &self.upload.band_rx else { return };
-        let Ok(res) = rx.try_recv() else { return };
+        let Ok((asked, res)) = rx.try_recv() else { return };
         self.upload.band_rx = None;
         let band = self.show.artist.trim().to_string();
+        if asked != band {
+            // For a band no longer on Show info: dropped, and the band
+            // there now is looked up afresh.
+            self.upload.band_note.clear();
+            self.upload.auto_looked.clear();
+            return;
+        }
         // A new look-up: confirm everything again.
         self.upload.confirmed.clear();
         self.upload.closest = None;
@@ -867,8 +916,30 @@ impl App {
         }
     }
 
+    /// Look at the upload folder again just before sending it: if its
+    /// files or info file changed since the look the confirmations were
+    /// given on (a file added, removed or replaced, the description
+    /// edited), nothing is sent, and they are asked for again. True when
+    /// nothing changed.
+    fn folder_unchanged_since_confirmed(&mut self, folder: &Path) -> bool {
+        let before = (self.upload.snapshot.clone(), self.upload.info_txt.clone());
+        self.scan_upload_folder(folder, true);
+        if before == (self.upload.snapshot.clone(), self.upload.info_txt.clone()) {
+            return true;
+        }
+        self.upload.confirmed.clear();
+        self.status = "The show folder changed since you looked at it (its files or info file): check it again on \
+                       Upload and confirm, then upload."
+            .into();
+        false
+    }
+
     fn start_lma_upload(&mut self, ctx: &egui::Context) {
-        let (Some(folder), Some((_, _, Ok(files), ..))) = (self.upload_folder(), &self.upload.scan) else { return };
+        let Some(folder) = self.upload_folder() else { return };
+        if !self.folder_unchanged_since_confirmed(&folder) {
+            return;
+        }
+        let (Some(folder), Some((_, _, Ok(files), ..))) = (Some(folder), &self.upload.scan) else { return };
         let files = files.upload.clone();
         let keys = self.upload.keys.clone();
         if self.upload.remember {

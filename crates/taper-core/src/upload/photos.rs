@@ -439,7 +439,29 @@ pub fn prepare(path: &Path, options: Options) -> Result<Prepared> {
                 });
             }
             let (width, height) = upright(w, h, orientation);
-            let data = if options.remove_location { jpeg_without_location(&data) } else { data };
+            let data = match options.remove_location {
+                false => data,
+                true => match jpeg_without_location(&data) {
+                    Some(d) => d,
+                    // Its metadata can't be read: made again from the
+                    // picture alone (upright, at full size), without any.
+                    None => {
+                        check_decode_size(path, w, h)?;
+                        let icc = dec.icc_profile().ok().flatten();
+                        let mut img = DynamicImage::from_decoder(dec).map_err(|e| bad(&e))?;
+                        img.apply_orientation(orientation);
+                        let (data, width, height) = encode_jpeg(img, None, icc, Options { shrink: false, ..options })?;
+                        return Ok(Prepared {
+                            data,
+                            ext: "jpg",
+                            width,
+                            height,
+                            location_removed: had,
+                            location_kept: false,
+                        });
+                    }
+                },
+            };
             Ok(Prepared {
                 data,
                 ext: "jpg",
@@ -468,7 +490,22 @@ pub fn prepare(path: &Path, options: Options) -> Result<Prepared> {
                 });
             }
             let had = png_has_location(&data);
-            let data = if options.remove_location { png_without_metadata(&data) } else { data };
+            let data = match options.remove_location {
+                false => data,
+                true => match png_without_metadata(&data) {
+                    Some(d) => d,
+                    // Its chunks can't be read: made again from the
+                    // picture alone, without any metadata.
+                    None => {
+                        check_decode_size(path, w, h)?;
+                        let img = DynamicImage::from_decoder(dec).map_err(|e| bad(&e))?;
+                        let mut out = Vec::new();
+                        img.write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+                            .map_err(|e| bad(&e))?;
+                        out
+                    }
+                },
+            };
             Ok(Prepared {
                 data,
                 ext: "png",
@@ -628,10 +665,11 @@ fn encode_jpeg(
     if let Some(mut exif) = exif {
         // The pixels are upright now.
         let _ = image::metadata::Orientation::remove_from_exif_chunk(&mut exif);
-        if options.remove_location {
-            exif_remove_location(&mut exif);
+        // EXIF whose location can't be taken out for sure is left out.
+        let exif = if options.remove_location { exif_without_location(exif) } else { Some(exif) };
+        if let Some(exif) = exif {
+            let _ = enc.set_exif_metadata(exif);
         }
-        let _ = enc.set_exif_metadata(exif);
     }
     if let Some(icc) = icc {
         let _ = enc.set_icc_profile(icc);
@@ -719,6 +757,20 @@ pub fn exif_has_location(exif: &[u8]) -> bool {
     t.entries(gps).is_some_and(|es| es.iter().any(|e| GPS_POSITION_TAGS.contains(&e.1)))
 }
 
+/// `exif` without its location, when that can be made sure of: its GPS
+/// part removed, or EXIF TaperBench can read that has none. `None` when
+/// it can't be read: then it may hold a position another program finds,
+/// so it is left out entirely.
+fn exif_without_location(mut exif: Vec<u8>) -> Option<Vec<u8>> {
+    let start = if exif.starts_with(b"Exif\0\0") { 6 } else { 0 };
+    let t = Tiff::new(&exif[start..])?;
+    t.ifd0()?;
+    if t.gps().is_none() {
+        return Some(exif);
+    }
+    exif_remove_location(&mut exif).then_some(exif)
+}
+
 /// Remove the GPS part of EXIF data, in place (its length stays the same):
 /// the GPS IFD and the values it points to are zeroed, and IFD0's pointer
 /// to it is taken out. Returns `false` if the data isn't EXIF TaperBench
@@ -796,9 +848,11 @@ fn jpeg_segments(d: &[u8]) -> Option<Vec<(u8, usize, usize)>> {
 
 /// A JPEG without where it was taken: the GPS part of its EXIF removed,
 /// and its XMP (which can repeat the position) left out. The picture itself
-/// is untouched. If its metadata can't be read, all of it is left out.
-pub fn jpeg_without_location(d: &[u8]) -> Vec<u8> {
-    let Some(segments) = jpeg_segments(d) else { return d.to_vec() };
+/// is untouched. `None` if its metadata can't be read: then the location
+/// can't be found to take out, and the caller makes the picture again
+/// without any metadata.
+pub fn jpeg_without_location(d: &[u8]) -> Option<Vec<u8>> {
+    let segments = jpeg_segments(d)?;
     let mut out = Vec::with_capacity(d.len());
     out.extend_from_slice(&d[..2]);
     let mut last = 2;
@@ -806,13 +860,13 @@ pub fn jpeg_without_location(d: &[u8]) -> Vec<u8> {
         let body = &d[start + 4..end];
         let keep: Option<Vec<u8>> = match marker {
             0xE1 if body.starts_with(b"Exif\0\0") => {
-                let mut seg = d[start..end].to_vec();
-                if exif_has_location(body) && !exif_remove_location(&mut seg[4..]) {
-                    // Can't take the location out alone: leave out the EXIF.
-                    None
-                } else {
-                    Some(seg)
-                }
+                // Can't take the location out alone, or can't read the
+                // EXIF to know: leave out the EXIF.
+                exif_without_location(body.to_vec()).map(|exif| {
+                    let mut seg = d[start..start + 4].to_vec();
+                    seg.extend_from_slice(&exif);
+                    seg
+                })
             }
             0xE1 if body.starts_with(XMP_SIG) || body.starts_with(XMP_EXT_SIG) => None,
             _ => Some(d[start..end].to_vec()),
@@ -824,7 +878,7 @@ pub fn jpeg_without_location(d: &[u8]) -> Vec<u8> {
         last = end;
     }
     out.extend_from_slice(&d[last..]);
-    out
+    Some(out)
 }
 
 /// Whether the JPEG at `path` holds where it was taken.
@@ -880,16 +934,17 @@ fn png_has_location(d: &[u8]) -> bool {
     })
 }
 
-/// A PNG without its EXIF and XMP chunks.
-fn png_without_metadata(d: &[u8]) -> Vec<u8> {
-    let Some(chunks) = png_chunks(d) else { return d.to_vec() };
+/// A PNG without its EXIF and XMP chunks; `None` if its chunks can't be
+/// read (see [`jpeg_without_location`]).
+fn png_without_metadata(d: &[u8]) -> Option<Vec<u8>> {
+    let chunks = png_chunks(d)?;
     let mut out = d[..8].to_vec();
     for (ty, s, e) in chunks {
         if !png_metadata_chunk(d, &ty, s) {
             out.extend_from_slice(&d[s..e]);
         }
     }
-    out
+    Some(out)
 }
 
 /// Whether the picture file at `path` holds where it was taken (JPEG and

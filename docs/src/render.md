@@ -297,7 +297,10 @@ them into the show folder with the tracks, named like the info file
 ([without the format](#folder-name)): the cover as
 `wgb2026-12-09_cover.jpg`, the picture archive.org shows next to its player,
 and the others as `wgb2026-12-09_photo01.jpg` and on. Your original photos
-aren't changed. Each photo is:
+aren't changed: a photo already in the show folder under the name Render
+would give it (or another photo's) stops the render before anything is
+written, even with **Replace files already there**, so rename it or move it
+out of the folder. Each photo is:
 
 - **converted** if it's HEIC (archive.org shows only JPEG, PNG and GIF),
   and **turned upright** the way your phone shows it;
@@ -355,7 +358,10 @@ gaps between tracks.
 (`.ttproj`) in the output folder: the recording's files, your splits and
 names, the processing and plugin settings, the show details and these
 render settings. Open it later to fix a split, an EQ setting or a typo in a
-tag, and render again.
+tag, and render again. A project file of the same show already there (from
+an earlier render) is brought up to date; another show's project of the
+same name stops the render before anything is written, unless **Replace
+files already there** is ticked.
 
 ## Recorder metadata {#recorder-metadata}
 

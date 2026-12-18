@@ -118,6 +118,20 @@ pub fn write_audio_meta(
     meta: Option<&RecorderMeta>,
     f: impl FnOnce(&mut dyn PcmWrite) -> Result<()>,
 ) -> Result<()> {
+    write_audio_then(dest, spec, format, hint, meta, f, |_| Ok(()))
+}
+
+/// [`write_audio_meta`], then `then` on the finished temporary file,
+/// before it is published under `dest`'s name.
+fn write_audio_then(
+    dest: &Path,
+    spec: &OutputSpec,
+    format: PcmFormat,
+    hint: Option<u64>,
+    meta: Option<&RecorderMeta>,
+    f: impl FnOnce(&mut dyn PcmWrite) -> Result<()>,
+    then: impl FnOnce(&Path) -> Result<()>,
+) -> Result<()> {
     let meta = meta.filter(|m| spec.carries_meta() && !m.is_empty());
     if dest.exists() && !spec.overwrite {
         return Err(Error::msg(format!("{} already exists (use --force to replace it)", dest.display())));
@@ -132,7 +146,8 @@ pub fn write_audio_meta(
     crate::util::write_new_or_replacing(dest, spec.overwrite, |tmp| {
         let mut w = audio::create_with(tmp, spec.format, format, hint, &spec.write, meta)?;
         f(w.as_mut())?;
-        w.finish()
+        w.finish()?;
+        then(tmp)
     })
 }
 
@@ -453,7 +468,20 @@ pub fn format_info(path: &Path, i: &AudioInfo) -> String {
 /// file's own rate, and is marked inside as decoded from lossy (see
 /// [`crate::wav::mark_lossy_origin`]) so that nothing but Convert opens it;
 /// [`OutputSpec::convert_path`] also puts the lossy format in its name.
+///
+/// `dest` may never be `input` itself (or another name for it), even with
+/// "Replace existing files": a converted copy replacing its original would
+/// lose the original's tags and anything else only it holds.
 pub fn convert(input: &Path, dest: &Path, spec: &OutputSpec) -> Result<()> {
+    if dest.exists() && crate::util::same_file(input, dest) {
+        return Err(Error::format(
+            input,
+            format!(
+                "the converted file would replace this file itself ({}): choose another output folder or format",
+                dest.display()
+            ),
+        ));
+    }
     let src = audio::source(input)?;
     if let Some(why) = src.conversion_problem(spec.format) {
         return Err(Error::format(input, why));
@@ -469,11 +497,20 @@ pub fn convert(input: &Path, dest: &Path, spec: &OutputSpec) -> Result<()> {
         let fmt = q.format();
         let len = q.data_len();
         let plain = OutputSpec { keep_meta: crate::bwf::KeepMeta::Drop, ..spec.clone() };
-        write_audio_meta(dest, &plain, fmt, Some(len), None, |w| {
-            audio::copy_pcm(&mut q, w, None)?;
-            Ok(())
-        })?;
-        return crate::wav::mark_lossy_origin(dest, &origin);
+        // The mark goes on before the WAV gets its name, so a listening
+        // copy is never found without it (by a failed write, say).
+        return write_audio_then(
+            dest,
+            &plain,
+            fmt,
+            Some(len),
+            None,
+            |w| {
+                audio::copy_pcm(&mut q, w, None)?;
+                Ok(())
+            },
+            |tmp| crate::wav::mark_lossy_origin(tmp, &origin),
+        );
     }
     let fmt = r.format();
     let len = r.data_len();
@@ -726,10 +763,18 @@ pub fn split_checked(input: &Path, points: &[u64], names: &SplitNames, spec: &Ou
     let dir = spec.dir.clone().unwrap_or_else(|| input.parent().map(Path::to_path_buf).unwrap_or_default());
     let meta = spec.source_meta(input);
     let align = fmt.block_align() as u64;
+    // Every track's name is worked out, and checked, before any is
+    // written: no track may land on the file being split (even with
+    // "Replace existing files"), and no two on one file (titles that are
+    // the same, or become the same once cleaned up for a file name).
+    let dests: Vec<PathBuf> =
+        (0..bounds.len() - 1).map(|i| dir.join(format!("{}.{}", names.name(i), spec.format.extension()))).collect();
+    let inputs = [input.to_path_buf()];
+    let pairs: Vec<(&[PathBuf], PathBuf)> = dests.iter().map(|d| (&inputs[..], d.clone())).collect();
+    crate::util::check_new_outputs(&pairs)?;
     let mut written = Vec::new();
-    for i in 0..bounds.len() - 1 {
+    for (i, dest) in dests.into_iter().enumerate() {
         let len = bounds[i + 1] - bounds[i];
-        let dest = dir.join(format!("{}.{}", names.name(i), spec.format.extension()));
         // Each track's own time reference (where it starts) and markers.
         let seg = Segment { start: (bounds[i] / align) as i64, ..Segment::whole(fmt, len / align) };
         let meta = meta.as_ref().map(|m| m.for_output(&seg));

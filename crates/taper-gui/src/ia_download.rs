@@ -91,8 +91,8 @@ impl App {
                         let failed = outcomes.iter().filter(|(_, o)| matches!(o, Outcome::Failed(_))).count();
                         if failed == 0 {
                             r.line(format!(
-                                "OK      {} files in {}, every one matching archive.org's MD5",
-                                outcomes.len(),
+                                "OK      {} in {}",
+                                iadownload::checked_by(&files, &outcomes),
                                 folder.display()
                             ));
                             true

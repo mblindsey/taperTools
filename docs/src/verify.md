@@ -26,7 +26,10 @@ that makes it lossless again. With the `.wvc` beside it (same name), the
 pair is tested like any lossless file. Without it, the file is reported as
 **lossy** (`LOSSY` from `taper test`) rather than damaged: only the lossy
 part is there, and the stored MD5 is of the lossless audio, so it can't be
-checked.
+checked. Convert, Render, the Editor and the other tools refuse such a
+file, so it never becomes a FLAC that looks lossless: put its `.wvc`
+beside it first. A `.wvc` that belongs to another file, or a damaged
+block, stops them with an error too.
 
 ## Check for lossy source {#check-for-lossy-source}
 
@@ -93,11 +96,16 @@ file it names:
   was made.
 - **FAILED, doesn't match**: the file is damaged, or was changed after the
   checksum file was made. Get it again from the source. With an `.md5`
-  (or `.sfv`), editing a file's tags also changes it, so a FLAC that fails
-  the `.md5` but passes the `.ffp` has only had its tags changed: its audio
-  is fine.
+  (or `.sfv`), editing a file's tags also changes it. An `.ffp` match means
+  only that the fingerprint saved in the FLAC's header matches the list,
+  so a FLAC that fails the `.md5` but passes the `.ffp` may have had only
+  its tags changed, or may be damaged: run **Test files (decode + MD5)**
+  before accepting its audio or throwing away the original.
+  ([Import from disc](import.md) decodes every FLAC it checks by `.ffp`.)
 - **FAILED, missing**: the checksum file names a file that isn't in the
   folder.
+- **FAILED, line N isn't a checksum line**: a line of the checksum file
+  is cut short or damaged, so the file it was for wasn't checked.
 
 A checksum file that can't be read at all (empty, or not a checksum file)
 is listed as "couldn't be read". The same results go to the log too, with

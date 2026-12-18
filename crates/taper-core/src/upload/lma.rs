@@ -781,15 +781,29 @@ pub fn identifier_taken(identifier: &str) -> Result<bool> {
     }
     let url = format!("https://archive.org/metadata/{identifier}");
     let body = crate::online::archive_get(&url, |a, url| a.get(url).call())?;
-    Ok(taken_from_metadata(&body))
+    taken_from_metadata(&body)
 }
 
-/// A missing item's metadata is `{}` (or an `error`); an existing one has
-/// `metadata` or `created`.
-fn taken_from_metadata(json: &str) -> bool {
-    serde_json::from_str::<serde_json::Value>(json)
-        .ok()
-        .is_some_and(|v| v.get("metadata").is_some() || v.get("created").is_some())
+/// A missing item's metadata is `{}` (or the error "Couldn't locate
+/// item"); an existing one has `metadata` or `created`. Anything else (not
+/// JSON, another error, a reply of some other shape) says neither, and is
+/// an error: taking it for "no such item" could start a new upload, or
+/// send every file again.
+fn taken_from_metadata(json: &str) -> Result<bool> {
+    let unexpected = || Error::msg("archive.org gave an answer TaperBench doesn't understand: try again later");
+    let v: serde_json::Value = serde_json::from_str(json).map_err(|_| unexpected())?;
+    let obj = v.as_object().ok_or_else(unexpected)?;
+    if obj.contains_key("metadata") || obj.contains_key("created") {
+        return Ok(true);
+    }
+    if obj.is_empty() {
+        return Ok(false);
+    }
+    match obj.get("error").and_then(|e| e.as_str()) {
+        Some(e) if e.to_ascii_lowercase().contains("locate item") => Ok(false),
+        Some(e) => Err(Error::msg(format!("archive.org answered: {e}"))),
+        None => Err(unexpected()),
+    }
 }
 
 /// A file already in an archive.org item: its name (`/` between folders)
@@ -809,16 +823,20 @@ pub fn item_files(identifier: &str) -> Result<Option<Vec<ArchivedFile>>> {
     }
     let url = format!("https://archive.org/metadata/{identifier}");
     let body = crate::online::archive_get(&url, |a, url| a.get(url).call())?;
-    Ok(originals_from_metadata(&body))
+    originals_from_metadata(&body)
 }
 
-fn originals_from_metadata(json: &str) -> Option<Vec<ArchivedFile>> {
-    if !taken_from_metadata(json) {
-        return None;
+/// An existing item's answer always lists its files: one without the list
+/// can't say what the item holds, so it is an error, not an empty item.
+fn originals_from_metadata(json: &str) -> Result<Option<Vec<ArchivedFile>>> {
+    if !taken_from_metadata(json)? {
+        return Ok(None);
     }
-    let v: serde_json::Value = serde_json::from_str(json).ok()?;
-    let files = v["files"].as_array().map(Vec::as_slice).unwrap_or_default();
-    Some(
+    let v: serde_json::Value = serde_json::from_str(json).map_err(|e| net_err("archive.org answer", e))?;
+    let files = v["files"]
+        .as_array()
+        .ok_or_else(|| Error::msg("archive.org's answer for this item has no file list: try again later"))?;
+    Ok(Some(
         files
             .iter()
             .filter(|f| f["source"].as_str() == Some("original"))
@@ -829,7 +847,7 @@ fn originals_from_metadata(json: &str) -> Option<Vec<ArchivedFile>> {
                 })
             })
             .collect(),
-    )
+    ))
 }
 
 /// How many files archive.org is still taking into the item (its
@@ -841,11 +859,11 @@ pub fn files_in_progress(keys: &Keys, identifier: &str) -> Result<usize> {
     }
     let url = format!("https://archive.org/services/tasks.php?identifier={identifier}&catalog=1&summary=0");
     let body = crate::online::archive_get(&url, |a, url| a.get(url).header("authorization", keys.header()).call())?;
-    Ok(ingest_tasks(&body))
+    ingest_tasks(&body)
 }
 
-fn ingest_tasks(json: &str) -> usize {
-    parse_tasks(json).iter().filter(|t| t.cmd == "archive.php" && t.state != TaskState::Done).count()
+fn ingest_tasks(json: &str) -> Result<usize> {
+    Ok(parse_tasks(json)?.iter().filter(|t| t.cmd == "archive.php" && t.state != TaskState::Done).count())
 }
 
 /// What finishing an earlier upload does with the folder's files.
@@ -949,11 +967,20 @@ pub fn item_tasks(keys: &Keys, identifier: &str) -> Result<Vec<Task>> {
         "https://archive.org/services/tasks.php?identifier={identifier}&catalog=1&history=1&summary=0&limit=50"
     );
     let body = crate::online::archive_get(&url, |a, url| a.get(url).header("authorization", keys.header()).call())?;
-    Ok(parse_tasks(&body))
+    parse_tasks(&body)
 }
 
-fn parse_tasks(json: &str) -> Vec<Task> {
-    let v: serde_json::Value = serde_json::from_str(json).unwrap_or_default();
+/// The Tasks API's answer: `{"success": true, "value": {...}}`. Anything
+/// else (not JSON, `success` false, no `value`) is an error, never "no
+/// tasks": an upload is only finished once archive.org says it has
+/// nothing left to take in.
+fn parse_tasks(json: &str) -> Result<Vec<Task>> {
+    let v: serde_json::Value = serde_json::from_str(json)
+        .map_err(|_| Error::msg("archive.org's task list couldn't be read: try again later"))?;
+    if v.get("success").and_then(|s| s.as_bool()) == Some(false) || !v["value"].is_object() {
+        let why = v["error"].as_str().unwrap_or("its answer has no task list");
+        return Err(Error::msg(format!("archive.org's task list couldn't be read ({why}): try again later")));
+    }
     let row = |t: &serde_json::Value, history: bool| {
         let id = t["task_id"].as_u64().or_else(|| t["task_id"].as_str()?.parse().ok()).unwrap_or(0);
         let state = if t["color"].as_str() == Some("red") || t["status"].as_str() == Some("error") {
@@ -974,7 +1001,7 @@ fn parse_tasks(json: &str) -> Vec<Task> {
     };
     let mut tasks = list("catalog", false);
     tasks.extend(list("history", true));
-    tasks
+    Ok(tasks)
 }
 
 /// How often an item has been viewed or downloaded, from archive.org's
@@ -1094,7 +1121,7 @@ pub fn item_metadata(identifier: &str) -> Result<Option<serde_json::Map<String, 
     }
     let url = format!("https://archive.org/metadata/{identifier}");
     let body = crate::online::archive_get(&url, |a, url| a.get(url).call())?;
-    if !taken_from_metadata(&body) {
+    if !taken_from_metadata(&body)? {
         return Ok(None);
     }
     let v: serde_json::Value = serde_json::from_str(&body).map_err(|e| net_err("archive.org answer", e))?;
@@ -2155,7 +2182,7 @@ mod tests {
                        {"task_id":"12","cmd":"derive.php","status":"queued"},
                        {"task_id":13,"cmd":"derive.php","status":"error","color":"red"}],
             "history":[{"task_id":9,"cmd":"archive.php","status":null}]}}"#;
-        let tasks = parse_tasks(json);
+        let tasks = parse_tasks(json).unwrap();
         let states: Vec<_> = tasks.iter().map(|t| (t.id, t.state)).collect();
         assert_eq!(
             states,
@@ -2165,9 +2192,9 @@ mod tests {
         let check = ItemCheck { tasks, ..Default::default() };
         assert!(check.busy() && !check.derived());
         assert_eq!(check.failed().len(), 1);
-        assert_eq!(ingest_tasks(json), 1);
+        assert_eq!(ingest_tasks(json).unwrap(), 1);
         let done = ItemCheck {
-            tasks: parse_tasks(r#"{"value":{"history":[{"task_id":1,"cmd":"derive.php"}]}}"#),
+            tasks: parse_tasks(r#"{"value":{"history":[{"task_id":1,"cmd":"derive.php"}]}}"#).unwrap(),
             ..Default::default()
         };
         assert!(done.derived() && !done.busy());
@@ -2243,12 +2270,12 @@ mod tests {
 
     #[test]
     fn reads_an_items_files_and_tasks() {
-        assert_eq!(originals_from_metadata("{}"), None);
+        assert_eq!(originals_from_metadata("{}").unwrap(), None);
         let json = r#"{"created":1,"metadata":{},"files":[
             {"name":"gd77t01.flac","source":"original","md5":"ABC"},
             {"name":"gd77t01.mp3","source":"derivative","md5":"def"},
             {"name":"art/cover.jpg","source":"original","md5":"123"}]}"#;
-        let files = originals_from_metadata(json).unwrap();
+        let files = originals_from_metadata(json).unwrap().unwrap();
         assert_eq!(
             files,
             [
@@ -2257,8 +2284,15 @@ mod tests {
             ]
         );
         let tasks = r#"{"success":true,"value":{"catalog":[{"cmd":"archive.php"},{"cmd":"derive.php"},{"cmd":"archive.php"}]}}"#;
-        assert_eq!(ingest_tasks(tasks), 2);
-        assert_eq!(ingest_tasks("not json"), 0);
+        assert_eq!(ingest_tasks(tasks).unwrap(), 2);
+        assert_eq!(ingest_tasks(r#"{"success":true,"value":{}}"#).unwrap(), 0, "a valid empty queue");
+        // An answer that can't be read is never taken for an empty queue.
+        for bad in ["not json", "{}", r#"{"success":false,"error":"busy"}"#, r#"{"success":true}"#] {
+            assert!(ingest_tasks(bad).is_err(), "{bad}");
+        }
+        // An item whose answer has no file list isn't taken as empty.
+        assert!(originals_from_metadata(r#"{"created":1,"metadata":{}}"#).is_err());
+        assert!(originals_from_metadata("<html>busy</html>").is_err());
     }
 
     #[test]
@@ -2287,9 +2321,15 @@ mod tests {
 
     #[test]
     fn reads_archive_answers() {
-        assert!(!taken_from_metadata("{}"));
-        assert!(!taken_from_metadata(r#"{"error":"Couldn't locate item"}"#));
-        assert!(taken_from_metadata(r#"{"created":1,"metadata":{"identifier":"x"}}"#));
+        assert!(!taken_from_metadata("{}").unwrap());
+        assert!(!taken_from_metadata(r#"{"error":"Couldn't locate item"}"#).unwrap());
+        assert!(taken_from_metadata(r#"{"created":1,"metadata":{"identifier":"x"}}"#).unwrap());
+        // Neither: never taken for a free identifier.
+        for bad in
+            ["", "<html>Service unavailable</html>", r#"{"error":"temporarily unavailable"}"#, r#"{"x":1}"#, "[]"]
+        {
+            assert!(taken_from_metadata(bad).is_err(), "{bad}");
+        }
         let body = "<Error><Code>InvalidAccessKeyId</Code><Message>bad key</Message></Error>";
         let e = explain(403, body, Path::new("t01.flac"));
         assert!(e.contains("S3 keys") && e.contains("bad key"), "{e}");
