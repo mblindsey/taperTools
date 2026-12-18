@@ -231,6 +231,7 @@ fn fix_never_replaces_the_originals() {
     std::fs::create_dir(d.join("sub")).unwrap();
     #[cfg(unix)]
     std::os::unix::fs::symlink(d, d.join("here")).unwrap();
+    #[cfg_attr(not(unix), allow(unused_mut))] // links are added on Unix only
     let mut spellings: Vec<Vec<&str>> =
         vec![vec!["--suffix", ""], vec!["-d", "."], vec!["-d", "sub/.."], vec!["-d", d.to_str().unwrap()]];
     #[cfg(unix)]
@@ -274,6 +275,7 @@ fn join_never_replaces_an_input() {
     let b = six_seconds(&d.join("b.wav"), 2);
     let (ma_file, mb_file) = (md5_file(&d.join("a.wav")), md5_file(&d.join("b.wav")));
     std::fs::create_dir(d.join("sub")).unwrap();
+    #[cfg_attr(not(unix), allow(unused_mut))] // links are added on Unix only
     let mut outs = vec!["a.wav", "./b.wav", "sub/../a.wav"];
     #[cfg(unix)]
     {
