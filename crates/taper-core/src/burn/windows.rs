@@ -247,13 +247,18 @@ impl IDispatch_Impl for Sink_Impl {
     }
 }
 
-/// Temporary track files, removed when dropped.
+/// Temporary track files, removed when dropped (after every stream on
+/// them is released: see `WinBurner::write`).
 struct TempFiles(Vec<PathBuf>);
 
 impl Drop for TempFiles {
     fn drop(&mut self) {
         for p in &self.0 {
-            let _ = std::fs::remove_file(p);
+            // A drop can't fail; at least say which file (up to the size
+            // of a track) was left behind, rather than say nothing.
+            if let Err(e) = std::fs::remove_file(p) {
+                eprintln!("TaperBench: couldn't remove the temporary file {}: {e}", p.display());
+            }
         }
     }
 }
@@ -359,10 +364,12 @@ impl Burner for WinBurner {
                 "Windows can't test write (laser off) an audio CD; burn for real, or test on Linux or macOS",
             ));
         }
+        // Declared first, so dropped last: the image creator holds a stream
+        // on each file (which doesn't let them be deleted) until it goes.
+        let mut files = TempFiles(Vec::new());
         let rec = self.recorder()?;
         let raw: IDiscFormat2RawCD = create(&MsftDiscFormat2RawCD)?;
         let image: IRawCDImageCreator = create(&MsftRawCDImageCreator)?;
-        let mut files = TempFiles(Vec::new());
         let fail = |e| err("the burn failed", e);
 
         // SAFETY: COM calls on live objects from this thread; the streams

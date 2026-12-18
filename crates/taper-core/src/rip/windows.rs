@@ -198,9 +198,11 @@ impl Drive for WinDrive {
     }
 
     fn read_atip(&mut self) -> Result<Option<Vec<u8>>> {
-        // CDROM_READ_TOC_EX: Format 4 (ATIP); pressed discs answer with an error.
+        // CDROM_READ_TOC_EX: Format 4 (ATIP) with Msf set (bit 7), which
+        // Windows requires for ATIP as for the full TOC (LBA isn't defined
+        // for it); pressed discs answer with an error.
         let mut buf = vec![0u8; 28];
-        Ok(self.ioctl(IOCTL_CDROM_READ_TOC_EX, &[0x04, 0, 0, 0], &mut buf).ok().map(|_| buf))
+        Ok(self.ioctl(IOCTL_CDROM_READ_TOC_EX, &[0x84, 0, 0, 0], &mut buf).ok().map(|_| buf))
     }
 
     fn set_speed(&mut self, kbps: u16) -> Result<()> {

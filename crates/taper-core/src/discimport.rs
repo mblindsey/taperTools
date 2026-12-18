@@ -181,7 +181,16 @@ fn walk(dir: &Path, rel: &Path, depth: usize, out: &mut Vec<(PathBuf, PathBuf)>,
             return;
         }
     };
-    let mut list: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+    // An entry that fails to read (a bad sector in the folder's listing)
+    // is reported, not skipped: the files after it may be missing from the
+    // listing, and the import must not look complete.
+    let mut list: Vec<PathBuf> = Vec::new();
+    for e in entries {
+        match e {
+            Ok(e) => list.push(e.path()),
+            Err(e) => scan.unreadable.push((dir.to_path_buf(), format!("its list of files can't all be read: {e}"))),
+        }
+    }
     natural_sort_paths(&mut list);
     for p in list {
         let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();

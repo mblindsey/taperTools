@@ -139,8 +139,30 @@ pub fn parse_cd_text(buf: &[u8]) -> Option<CdText> {
         let mut track = (first[1] & 0x7F) as usize;
         let mut text: Vec<u8> = Vec::new();
         let mut strings: Vec<Option<String>> = Vec::new();
+        let mut last_seq: Option<u8> = None;
+        // Inside a string whose start was in a skipped pack.
+        let mut skipping = false;
         for p in &mine {
+            // Packs are numbered in order, so a gap is a pack skipped for a
+            // bad CRC: its text is lost. Start again from this pack's own
+            // track number, leaving out the strings cut short on either
+            // side, rather than run the strings on and shift every later
+            // one onto the wrong track.
+            if last_seq.is_some_and(|q| p[2] != q.wrapping_add(1)) {
+                text.clear();
+                track = (p[1] & 0x7F) as usize;
+                // Characters of its first string in earlier packs.
+                skipping = p[3] & 0x0F != 0;
+            }
+            last_seq = Some(p[2]);
             for &b in &p[4..16] {
+                if skipping {
+                    if b == 0 {
+                        skipping = false;
+                        track += 1;
+                    }
+                    continue;
+                }
                 if b != 0 {
                     text.push(b);
                     continue;
@@ -481,6 +503,27 @@ mod tests {
         assert_eq!(info.artist, "The Example Band");
         assert_eq!(info.tracks[0].artist, None);
         assert_eq!(info.tracks[2].artist.as_deref(), Some("Guest Singer"));
+    }
+
+    #[test]
+    fn a_lost_cd_text_pack_doesnt_shift_later_titles() {
+        let titles: Vec<Option<String>> =
+            (0..8).map(|i| Some(if i == 0 { "The Show".into() } else { format!("Song number {i}") })).collect();
+        let mut buf = encode_cd_text(&titles, &[]);
+        // Break the CRC of the 4th pack (in the middle of track 3's title).
+        let at = 4 + 3 * 18;
+        assert_eq!(buf[at], 0x80);
+        buf[at + 16] ^= 0xFF;
+        let t = parse_cd_text(&buf).unwrap();
+        assert_eq!(t.album(), Some("The Show"));
+        for n in 1..8 {
+            // Each title is either its own or missing, never another's.
+            match t.title(n) {
+                Some(got) => assert_eq!(got, format!("Song number {n}")),
+                None => assert!((2..=4).contains(&n), "title {n} lost"),
+            }
+        }
+        assert_eq!(t.title(7), Some("Song number 7"));
     }
 
     #[test]

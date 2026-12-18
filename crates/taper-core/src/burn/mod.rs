@@ -224,11 +224,18 @@ impl Plan {
         for (i, t) in self.layout.tracks.iter().enumerate() {
             // A track's own length on the disc runs to the next index 01.
             let own = t.length + self.layout.tracks.get(i + 1).map_or(0, |n| n.pregap);
-            if own < MIN_TRACK && !(i + 1 == n && n == 1 && own == 0) {
+            // Burners also count a track from its own gap (index 00) to the
+            // next one's, and libburn pads one shorter than 4 seconds there
+            // with silence, shifting every track after it: so that must be
+            // 4 seconds too.
+            let from_gap = t.pregap + t.length;
+            let short = own.min(from_gap);
+            if short < MIN_TRACK && !(i + 1 == n && n == 1 && own == 0) {
                 v.push(format!(
-                    "track {} is {}: a CD track must be at least 4 seconds (join it to the one before or after)",
+                    "track {} is {}{}: a CD track must be at least 4 seconds (join it to the one before or after)",
                     t.number,
-                    rip::position(own)
+                    rip::position(short),
+                    if from_gap < own { " without the gap after it" } else { "" }
                 ));
             }
         }
@@ -923,6 +930,19 @@ pub fn burn(
         return Err(Error::msg(problems.join("; ")));
     }
     let media = burner.media()?;
+    // Both counted from track 1's start, after the 2-second gap.
+    let need = plan.layout.total_sectors();
+    let fits = |media: &Media| {
+        let room = media.capacity.unwrap_or(CAPACITY_80);
+        if need > room {
+            return Err(Error::msg(format!(
+                "the show is {} but the disc holds {}: split it over two discs",
+                rip::position(need),
+                rip::position(room)
+            )));
+        }
+        Ok(())
+    };
     match media.kind {
         MediaKind::None => return Err(Error::msg("there is no disc in the burner")),
         MediaKind::Other => return Err(Error::msg("the disc in the burner isn't a CD-R or CD-RW")),
@@ -931,23 +951,21 @@ pub fn burn(
         }
         MediaKind::CdRw if !media.blank => match opts.blank {
             Some(fast) => {
+                // Checked before blanking, so a show that can't fit doesn't
+                // cost the disc's contents; and again after, as some drives
+                // only tell a blank disc's size.
+                fits(&media)?;
                 progress(Progress::Stage("Blanking the CD-RW".into()));
                 burner.blank(fast, progress)?;
+                if let Ok(m) = burner.media() {
+                    fits(&m)?;
+                }
             }
             None => return Err(Error::msg("the CD-RW isn't blank: blank it first (--blank)")),
         },
         _ => {}
     }
-    // Both counted from track 1's start, after the 2-second gap.
-    let need = plan.layout.total_sectors();
-    let room = media.capacity.unwrap_or(CAPACITY_80);
-    if need > room {
-        return Err(Error::msg(format!(
-            "the show is {} but the disc holds {}: split it over two discs",
-            rip::position(need),
-            rip::position(room)
-        )));
-    }
+    fits(&media)?;
     let name = burner.name();
     let mut opts = opts.clone();
     opts.write.cd_text &= burner.writes_cd_text();
