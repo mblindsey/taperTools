@@ -387,7 +387,9 @@ impl std::str::FromStr for Chans {
 
 #[derive(Args)]
 #[command(after_help = "The files are treated as one set in order: the fade in goes on the first file, \
-the fade out on the last, and normalization uses one gain for the set unless --per-track.\n\n\
+the fade out on the last, and normalization uses one gain for the set unless --per-track. Files of one \
+format are processed as one recording cut into tracks (EQ, resampling and plugins run across the joins); \
+--per-track processes each file on its own.\n\n\
 Examples:\n  taper process d1t*.flac --fade-in 3 --fade-out 8 --normalize lufs:-16 --true-peak -1\n  \
 taper process show.wav --eq highpass:40 --eq low-shelf:120:-2 --eq peak:3k:-1.5:1.4 -b 16 --dither shaped\n  \
 taper process SD_0001.wav --channels 7,8 -f flac -b 24\n  \

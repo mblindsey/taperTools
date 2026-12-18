@@ -317,26 +317,38 @@ fn build<T: SizedSample + FromSample<f32> + Send + 'static>(
         .map_err(|e| e.to_string())
 }
 
-/// A preview chain for `opts`, with its plugins from `pool`.
+/// A preview chain for `opts`, with its plugins from `pool`; the recording
+/// as it is when `opts` can't be applied. `None` when even that can't be
+/// played at `out_rate` (a sample rate the resampler refuses): playback is
+/// stopped with a warning.
 fn make_preview(
     src: &SeekSource,
     opts: &ProcessOptions,
     out_rate: u32,
     shared: &Shared,
     pool: &mut PluginPool,
-) -> Preview {
+) -> Option<Preview> {
+    let warn = |w: Option<String>| *shared.warning.lock().unwrap_or_else(|e| e.into_inner()) = w;
     let p = match Preview::new_live(src.format, opts, out_rate, pool) {
         Ok(p) => {
-            *shared.warning.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            warn(None);
             p
         }
-        Err(e) => {
-            *shared.warning.lock().unwrap_or_else(|e| e.into_inner()) = Some(format!("playing as recorded: {e}"));
-            Preview::new(src.format, &ProcessOptions::default(), out_rate).expect("plain preview")
-        }
+        Err(e) => match Preview::new(src.format, &ProcessOptions::default(), out_rate) {
+            Ok(p) => {
+                warn(Some(format!("playing as recorded: {e}")));
+                p
+            }
+            Err(plain) => {
+                warn(Some(format!("can't play this recording on this output: {plain}")));
+                shared.playing.store(false, Ordering::Relaxed);
+                shared.ended.store(true, Ordering::Relaxed);
+                return None;
+            }
+        },
     };
     shared.latency.store(p.latency(), Ordering::Relaxed);
-    p
+    Some(p)
 }
 
 /// Replace `preview` with one for `opts`, handing its plugins over.
@@ -347,10 +359,11 @@ fn rebuild(
     out_rate: u32,
     shared: &Shared,
     pool: &mut PluginPool,
-) {
+) -> Option<()> {
     preview.release(pool);
-    let old = std::mem::replace(preview, make_preview(src, opts, out_rate, shared, pool));
+    let old = std::mem::replace(preview, make_preview(src, opts, out_rate, shared, pool)?);
     preview.continue_from(&old);
+    Some(())
 }
 
 /// Ask the callback to empty the ring, and wait (briefly) until it has.
@@ -382,7 +395,7 @@ fn decode(
     let ring = prod.buffer().capacity();
     let mut scrub: Option<Scrubber> = None;
     let mut pool = PluginPool::default();
-    let mut preview = make_preview(&src, &opts, out_rate, &shared, &mut pool);
+    let Some(mut preview) = make_preview(&src, &opts, out_rate, &shared, &mut pool) else { return };
     let mut input = Vec::new();
     let mut out = Vec::new();
     // Output not yet pushed (the ring was full).
@@ -411,7 +424,9 @@ fn decode(
                     shared.base.store(frame, Ordering::Relaxed);
                     shared.played.store(0, Ordering::Relaxed);
                     shared.ended.store(false, Ordering::Relaxed);
-                    rebuild(&mut preview, &src, &opts, out_rate, &shared, &mut pool);
+                    if rebuild(&mut preview, &src, &opts, out_rate, &shared, &mut pool).is_none() {
+                        return;
+                    }
                 }
                 Ok(Cmd::Scrub(at)) => {
                     flush(&shared);
@@ -419,11 +434,15 @@ fn decode(
                     shared.channel_peaks.lock().unwrap_or_else(|e| e.into_inner()).clear();
                     scrub = at.map(|f| Scrubber::new(f as f64, src.format.sample_rate, ch));
                     // Start from a clean chain: nothing from before the grab.
-                    rebuild(&mut preview, &src, &opts, out_rate, &shared, &mut pool);
+                    if rebuild(&mut preview, &src, &opts, out_rate, &shared, &mut pool).is_none() {
+                        return;
+                    }
                 }
                 Ok(Cmd::Options(o)) => {
                     opts = *o;
-                    rebuild(&mut preview, &src, &opts, out_rate, &shared, &mut pool);
+                    if rebuild(&mut preview, &src, &opts, out_rate, &shared, &mut pool).is_none() {
+                        return;
+                    }
                     *shared.recenter.lock().unwrap_or_else(|e| e.into_inner()) = preview.recenter_status();
                     ctx.request_repaint();
                 }

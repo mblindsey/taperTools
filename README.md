@@ -283,7 +283,10 @@ RF64. See [the guide](https://taperbench.com/recorder-metadata.html).
 
 TaperBench isn't a full audio workstation, but `taper process` (and the
 desktop app's Editor tab) does the common finishing steps. The files given are
-one set, in order:
+one set, in order. When they share a format they are treated as one recording
+cut into tracks: EQ, resampling and plugins run straight across the track
+changes, so music that carries on over a split comes out without a click
+(`--per-track` processes each file on its own):
 
 - **Fades**: `--fade-in S` on the start of the first file and `--fade-out S` on
   the end of the last, in seconds; `--fade-curve linear|sine|log`.

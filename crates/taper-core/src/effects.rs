@@ -172,7 +172,7 @@ impl EqBand {
         if !(self.q > 0.01 && self.q <= 40.0) {
             return Err(format!("EQ Q {} is out of range (0.01-40)", self.q));
         }
-        if self.gain_db.abs() > 24.0 {
+        if !self.gain_db.is_finite() || self.gain_db.abs() > 24.0 {
             return Err(format!("EQ gain {} dB is out of range (±24)", self.gain_db));
         }
         Ok(())
@@ -322,7 +322,7 @@ impl std::str::FromStr for Normalize {
     fn from_str(s: &str) -> std::result::Result<Self, String> {
         let (kind, v) = s.split_once(':').unwrap_or(("lufs", s));
         let v: f64 = v.trim().parse().map_err(|_| format!("bad normalize level {v:?}"))?;
-        if v > 0.0 {
+        if !v.is_finite() || v > 0.0 {
             return Err(format!("normalize level {v} must be 0 or below"));
         }
         match kind.trim().to_ascii_lowercase().as_str() {
@@ -516,7 +516,9 @@ impl std::str::FromStr for Track {
                         .trim_end_matches("dB")
                         .trim_start_matches('+')
                         .parse()
-                        .map_err(|_| format!("bad gain {v:?}"))?
+                        .ok()
+                        .filter(|g: &f64| g.is_finite())
+                        .ok_or_else(|| format!("bad gain {v:?}"))?
                 }
                 ("eq", v) => t.eq.push(v.parse()?),
                 ("name", v) => t.name = v.to_string(),
@@ -658,6 +660,9 @@ impl MixState {
             }
             for b in &t.eq {
                 b.check(rate).map_err(Error::msg)?;
+            }
+            if !t.gain_db.is_finite() || t.pan.is_some_and(|p| !p.is_finite()) {
+                return Err(Error::msg("a track's gain or pan isn't a number"));
             }
             if t.mute || (any_solo && !t.solo) {
                 continue;
@@ -1099,6 +1104,14 @@ impl Stage {
         for b in &opts.eq {
             b.check(rate).map_err(Error::msg)?;
         }
+        // A NaN or infinite level would silently write silence or full scale.
+        let levels = [Some(opts.gain_db), opts.true_peak_ceiling, opts.width, Some(opts.fade_in), Some(opts.fade_out)];
+        let target = opts.normalize.map(|n| match n {
+            Normalize::Lufs(v) | Normalize::Peak(v) | Normalize::TruePeak(v) => v,
+        });
+        if levels.into_iter().chain([target]).flatten().any(|v| !v.is_finite()) {
+            return Err(Error::msg("a gain, level, width or fade isn't a number"));
+        }
         let eq = opts.eq.iter().map(|b| vec![b.biquad(rate); channels]).collect();
         let secs = |s: f64| ((s.max(0.0) * rate as f64).round() as u64).min(total);
         let plugins = if let Some(pool) = live {
@@ -1353,13 +1366,32 @@ pub fn process_items(
         pairs.push((&item[..], dest(&item[0], &spec_for(&item[0])?)));
     }
     crate::util::check_batch_outputs(&pairs)?;
+    // Files of one format processed as a set are one continuous recording
+    // cut into tracks: the chain (EQ, resampler, plugins...) runs across the
+    // joins instead of starting afresh in each file, so music that runs on
+    // over a track change comes out without a click. `--per-track` keeps
+    // each file on its own.
+    let joined = if items.len() > 1 && !opts.per_track && items.iter().all(|i| i.len() == 1) {
+        let files: Vec<PathBuf> = items.iter().map(|i| i[0].clone()).collect();
+        Joined::plan(&files, opts)?
+    } else {
+        None
+    };
     let measure = opts.normalize.is_some() || opts.true_peak_ceiling.is_some();
     // Pass 1: measure.
     let mut analyses = Vec::new();
     if measure {
-        for (i, item) in items.iter().enumerate() {
-            progress(&format!("measuring {}", name(item)))?;
-            analyses.push(analyze(item, opts, i == 0, i == last)?);
+        if let Some(j) = &joined {
+            progress(&format!(
+                "measuring {}",
+                j.files.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(", ")
+            ))?;
+            analyses = j.analyze(opts)?;
+        } else {
+            for (i, item) in items.iter().enumerate() {
+                progress(&format!("measuring {}", name(item)))?;
+                analyses.push(analyze(item, opts, i == 0, i == last)?);
+            }
         }
     }
     let gains: Vec<f64> = if !measure {
@@ -1377,6 +1409,15 @@ pub fn process_items(
     };
     // Pass 2: write.
     let mut results = Vec::new();
+    // The joined set's one chain and quantizer, shared by every output.
+    let mut shared = match &joined {
+        Some(j) => {
+            let (feed, staged) = crate::render::Feed::open(std::slice::from_ref(&j.files), opts)?;
+            let out = feed.stage.out_format(staged, opts);
+            Some((feed, Quantizer::with_dither(out, opts.dither), out))
+        }
+        None => None,
+    };
     for (i, item) in items.iter().enumerate() {
         progress(&format!("processing {}", name(item)))?;
         let f = &item[0];
@@ -1389,14 +1430,23 @@ pub fn process_items(
         if item.iter().any(|p| real(p) == out_real) {
             return Err(Error::msg(format!("{} would overwrite an input", out_path.display())));
         }
-        let mut src = Source::open(item, opts)?;
-        let mut st = Stage::new(src.fmt, src.frames, opts, i == 0, i == last)?;
-        let out = st.out_format(src.fmt, opts);
-        out.validate().map_err(|m| Error::format(f, m))?;
         let gain = 10f64.powf(gains[i] / 20.0);
-        let mut q = Quantizer::with_dither(out, opts.dither);
-        let total = st.total;
-        let (faded_in, faded_out) = (st.fade_in > 0, st.fade_out > 0);
+        // This file's own chain, or its stretch of the joined set's.
+        let mut own = None;
+        let (out, total, faded_in, faded_out) = match (&joined, &shared) {
+            (Some(j), Some((feed, _, out))) => {
+                (*out, j.out_frames[i], i == 0 && feed.stage.fade_in > 0, i == last && feed.stage.fade_out > 0)
+            }
+            _ => {
+                let src = Source::open(item, opts)?;
+                let st = Stage::new(src.fmt, src.frames, opts, i == 0, i == last)?;
+                let out = st.out_format(src.fmt, opts);
+                let r = (out, st.total, st.fade_in > 0, st.fade_out > 0);
+                own = Some((src, st, Quantizer::with_dither(out, opts.dither)));
+                r
+            }
+        };
+        out.validate().map_err(|m| Error::format(f, m))?;
         // The recorder's metadata (timecode, markers...) of the first input,
         // with a coding history line for the processing.
         let one = item.len() == 1 && opts.mixer.is_none();
@@ -1411,7 +1461,7 @@ pub fn process_items(
         });
         ops::write_audio_meta(&out_path, &spec, out, Some(total * out.block_align() as u64), meta.as_ref(), |w| {
             let (mut chunk, mut work, mut bytes) = (Vec::new(), Vec::new(), Vec::new());
-            let mut emit = |work: &mut Vec<f32>, w: &mut dyn audio::PcmWrite| -> Result<()> {
+            let mut emit = |q: &mut Quantizer, work: &mut Vec<f32>, w: &mut dyn audio::PcmWrite| -> Result<()> {
                 if gain != 1.0 {
                     work.iter_mut().for_each(|s| *s = (*s as f64 * gain) as f32);
                 }
@@ -1419,16 +1469,29 @@ pub fn process_items(
                 q.quantize(work, &mut bytes);
                 w.write(&bytes)
             };
-            loop {
-                src.next(&mut chunk)?;
-                if chunk.is_empty() {
+            if let Some((src, st, q)) = &mut own {
+                loop {
+                    src.next(&mut chunk)?;
+                    if chunk.is_empty() {
+                        break;
+                    }
+                    st.run(&chunk, &mut work)?;
+                    emit(q, &mut work, w)?;
+                }
+                st.finish(&mut work)?;
+                return emit(q, &mut work, w);
+            }
+            let (feed, q, _) = shared.as_mut().expect("a joined set has its chain");
+            let mut left = total;
+            while left > 0 {
+                let got = feed.take((CHUNK_FRAMES as u64).min(left) as usize, &mut work)?;
+                if got == 0 {
                     break;
                 }
-                st.run(&chunk, &mut work)?;
-                emit(&mut work, w)?;
+                left -= got as u64;
+                emit(q, &mut work, w)?;
             }
-            st.finish(&mut work)?;
-            emit(&mut work, w)
+            Ok(())
         })?;
         let (lufs_before, true_peak_before) = match analyses.get(i) {
             Some(a) => (dsp::integrated([&a.loudness]), Some(dsp::to_db(a.true_peak))),
@@ -1445,6 +1508,71 @@ pub fn process_items(
         });
     }
     Ok(results)
+}
+
+/// Files of one format processed as one continuous recording (see
+/// [`process_items`]).
+struct Joined {
+    files: Vec<PathBuf>,
+    /// Output frames of each file's stretch.
+    out_frames: Vec<u64>,
+}
+
+impl Joined {
+    /// `None` when the files' formats differ: each is then processed alone.
+    fn plan(files: &[PathBuf], opts: &ProcessOptions) -> Result<Option<Joined>> {
+        let mut fmt = None;
+        let mut ends = Vec::new();
+        let mut at = 0u64;
+        for f in files {
+            let r = audio::open(f)?;
+            if *fmt.get_or_insert(r.format()) != r.format() {
+                return Ok(None);
+            }
+            // Counted in whole frames, as the joined reader reads them.
+            at += r.data_len().div_ceil(r.format().block_align() as u64);
+            ends.push(at);
+        }
+        let Some(fmt) = fmt else { return Ok(None) };
+        // A file's stretch ends where its last input frame lands in the
+        // output, so the stretches add up to the whole and none drifts.
+        let (from, to) = (fmt.sample_rate as u128, opts.rate.unwrap_or(fmt.sample_rate) as u128);
+        let mut prev = 0;
+        let out_frames = ends
+            .iter()
+            .map(|&e| {
+                let end = (e as u128 * to).div_ceil(from) as u64;
+                let n = end - prev;
+                prev = end;
+                n
+            })
+            .collect();
+        Ok(Some(Joined { files: files.to_vec(), out_frames }))
+    }
+
+    /// Loudness and true peak of each file's stretch of the joined chain.
+    fn analyze(&self, opts: &ProcessOptions) -> Result<Vec<Analysis>> {
+        let (mut feed, staged) = crate::render::Feed::open(std::slice::from_ref(&self.files), opts)?;
+        let mfmt = feed.stage.out_format(staged, opts);
+        let mut work = Vec::new();
+        let mut out = Vec::new();
+        for &n in &self.out_frames {
+            let mut lm = LoudnessMeter::new(mfmt);
+            let mut tp = TruePeakMeter::new(mfmt);
+            let mut left = n;
+            while left > 0 {
+                let got = feed.take((CHUNK_FRAMES as u64).min(left) as usize, &mut work)?;
+                if got == 0 {
+                    break;
+                }
+                left -= got as u64;
+                lm.process(&work);
+                tp.process(&work);
+            }
+            out.push(Analysis { loudness: lm.finish(), true_peak: tp.peak() });
+        }
+        Ok(out)
+    }
 }
 
 /// Measure loudness, sample peak and true peak of each file and the set.
