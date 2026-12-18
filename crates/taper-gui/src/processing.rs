@@ -836,12 +836,16 @@ fn chain_ui(
         settings.header_response.help("process.plugin_settings");
     }
     if remove.is_some() || swap.is_some() {
-        // Positions change: close this chain's plugin windows.
+        // Positions change: close this chain's plugin windows, keeping what
+        // was set in them first, as closing a window does.
         windows.retain(|w| {
             if w.place != place {
                 return true;
             }
             if let Some(u) = w.ui.upgrade() {
+                if let Some(slot) = slots.get_mut(w.index).filter(|s| s.plugin.id == w.plugin) {
+                    keep_window_settings(slot, u.as_ref(), w.playing);
+                }
                 u.close();
             }
             false
@@ -1056,6 +1060,28 @@ pub(crate) struct PluginWindow {
     ui: std::sync::Weak<dyn plug::PluginUi>,
 }
 
+/// Carry what was set in a plugin's own window into its slot: the parameter
+/// changes not picked up yet, then the plugin's whole state (settings that
+/// aren't parameters, such as curves and modes, too).
+///
+/// The parameters are folded into the state only when the window was on the
+/// instance that plays. The GUI's copy never processes audio, and a VST3
+/// plugin with a separate controller only passes a window's changes to its
+/// processor (whose state is saved) while processing, so the copy's state
+/// can miss them: they stay in the slot, applied on top of the state.
+fn keep_window_settings(slot: &mut PluginSlot, ui: &dyn plug::PluginUi, playing: bool) {
+    for (id, v) in ui.take_edits() {
+        slot.params.retain(|(i, _)| *i != id);
+        slot.params.push((id, v));
+    }
+    if let Ok(st) = ui.save_state() {
+        slot.state = Some(st);
+        if playing {
+            slot.params.clear();
+        }
+    }
+}
+
 /// Where a chain's plugins run in live playback. A group's run once for
 /// each of its tracks; its plugins' windows show the first track's.
 fn place_of(target: FxTarget, tracks: &[Track]) -> String {
@@ -1145,17 +1171,13 @@ impl App {
                 return false;
             }
             let Some(open) = ui.poll() else { return false };
+            if !open {
+                keep_window_settings(slot, ui.as_ref(), w.playing);
+                return false;
+            }
             for (id, v) in ui.take_edits() {
                 slot.params.retain(|(i, _)| *i != id);
                 slot.params.push((id, v));
-            }
-            if !open {
-                // Settings that aren't parameters (curves, modes...) too.
-                if let Ok(st) = ui.save_state() {
-                    slot.state = Some(st);
-                    slot.params.clear();
-                }
-                return false;
             }
             if !w.playing {
                 // Playback has picked the plugin up: move the window to the

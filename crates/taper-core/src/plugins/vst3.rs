@@ -156,15 +156,20 @@ impl Module {
         unsafe {
             let lib = libloading::Library::new(&bin).map_err(|e| fail(&format!("can't load ({e})")))?;
             super::LOADED.store(true, std::sync::atomic::Ordering::Relaxed);
+            // ModuleEntry takes the library's dlopen handle, which VSTGUI
+            // plugins use to find their bundle's resources.
             #[cfg(target_os = "linux")]
-            {
+            let lib = {
+                let handle = libloading::os::unix::Library::from(lib).into_raw();
+                let lib = libloading::Library::from(libloading::os::unix::Library::from_raw(handle));
                 type Entry = unsafe extern "system" fn(*mut c_void) -> bool;
                 if let Ok(entry) = lib.get::<Entry>(b"ModuleEntry\0") {
-                    if !entry(std::ptr::null_mut()) {
+                    if !entry(handle) {
                         return Err(fail("ModuleEntry failed"));
                     }
                 }
-            }
+                lib
+            };
             #[cfg(windows)]
             {
                 type Entry = unsafe extern "system" fn() -> bool;
@@ -193,15 +198,20 @@ impl Module {
                 }
                 b
             };
-            type GetFactory = unsafe extern "system" fn() -> *mut IPluginFactory;
-            let get = lib.get::<GetFactory>(b"GetPluginFactory\0").map_err(|_| fail("not a VST3 plugin"))?;
-            let factory = ComPtr::from_raw(get()).ok_or_else(|| fail("no plugin factory"))?;
-            Ok(Arc::new(Module {
-                factory: Some(factory),
+            // From here the module has been entered: a failure drops it as a
+            // `Module`, which exits it and keeps the code mapped.
+            let mut module = Module {
+                factory: None,
                 lib: Some(lib),
                 #[cfg(target_os = "macos")]
                 bundle: bundle_ref,
-            }))
+            };
+            type GetFactory = unsafe extern "system" fn() -> *mut IPluginFactory;
+            let lib = module.lib.as_ref().expect("set above");
+            let get = lib.get::<GetFactory>(b"GetPluginFactory\0").map_err(|_| fail("not a VST3 plugin"))?;
+            let factory = ComPtr::from_raw(get()).ok_or_else(|| fail("no plugin factory"))?;
+            module.factory = Some(factory);
+            Ok(Arc::new(module))
         }
     }
 }
@@ -810,11 +820,19 @@ pub struct Vst3Plugin {
     active: bool,
     in_ch: usize,
     out_ch: usize,
+    /// How many audio input buses the plugin has.
+    in_buses: usize,
     channels: usize,
     rate: f64,
     pos: i64,
     in_bufs: Vec<Vec<f32>>,
     out_bufs: Vec<Vec<f32>>,
+    /// Buffers for the audio buses after the first (side-chain inputs,
+    /// extra outputs), one list of channels per bus. They carry silence and
+    /// their output is ignored, but VST3 wants buffers for every bus,
+    /// active or not, in each process call.
+    in_extra: Vec<Vec<Vec<f32>>>,
+    out_extra: Vec<Vec<Vec<f32>>>,
     /// Each parameter's unit, read once: `param_text` runs for every slider
     /// on every frame the settings are shown.
     units: std::cell::OnceCell<std::collections::HashMap<u32, String>>,
@@ -906,11 +924,14 @@ impl Vst3Plugin {
                 active: false,
                 in_ch: 0,
                 out_ch: 0,
+                in_buses: 0,
                 channels: 0,
                 rate: 48_000.0,
                 pos: 0,
                 in_bufs: Vec::new(),
                 out_bufs: Vec::new(),
+                in_extra: Vec::new(),
+                out_extra: Vec::new(),
                 units: std::cell::OnceCell::new(),
                 _module: module,
             })
@@ -1046,6 +1067,25 @@ impl Plugin for Vst3Plugin {
             }
             self.in_ch = self.bus_channels(dirs_in);
             self.out_ch = self.bus_channels(dirs_out);
+            let extra = |dir: i32, n: i32| -> Vec<Vec<Vec<f32>>> {
+                (1..n)
+                    .map(|i| {
+                        let mut bi = std::mem::zeroed::<BusInfo>();
+                        let ch = if self.component.getBusInfo(MediaTypes_::kAudio as i32, dir, i, &mut bi) == kResultOk
+                        {
+                            bi.channelCount.max(0) as usize
+                        } else {
+                            0
+                        };
+                        vec![vec![0.0; max_block]; ch]
+                    })
+                    .collect()
+            };
+            let (in_extra, out_extra) = (extra(dirs_in, n_in), extra(dirs_out, n_out));
+            self.in_extra = in_extra;
+            self.out_extra = out_extra;
+            // Bus 0 counts even with no input channels when there are more.
+            self.in_buses = n_in.max(0) as usize;
             if self.out_ch == 0 {
                 return Err(fail("has no audio output channels"));
             }
@@ -1116,6 +1156,38 @@ impl Plugin for Vst3Plugin {
                 queues: self.pending.drain(..).map(|(id, value)| ComWrapper::new(ValueQueue { id, value })).collect(),
             })
         });
+        // Every bus gets buffers, as VST3 asks (the extra ones silence).
+        let extra_ptrs = |buses: &mut Vec<Vec<Vec<f32>>>| -> Vec<Vec<*mut f32>> {
+            buses
+                .iter_mut()
+                .map(|bus| {
+                    bus.iter_mut()
+                        .map(|b| {
+                            b[..frames].fill(0.0);
+                            b.as_mut_ptr()
+                        })
+                        .collect()
+                })
+                .collect()
+        };
+        let mut in_extra_ptrs = extra_ptrs(&mut self.in_extra);
+        let mut out_extra_ptrs = extra_ptrs(&mut self.out_extra);
+        let bus = |ptrs: &mut Vec<*mut f32>| {
+            let mut b = AudioBusBuffers {
+                numChannels: ptrs.len() as i32,
+                silenceFlags: 0,
+                __field0: unsafe { std::mem::zeroed() },
+            };
+            b.__field0.channelBuffers32 = ptrs.as_mut_ptr();
+            b
+        };
+        let mut ins: Vec<AudioBusBuffers> = Vec::new();
+        if self.in_buses > 0 {
+            ins.push(in_bus);
+            ins.extend(in_extra_ptrs.iter_mut().map(bus));
+        }
+        let mut outs: Vec<AudioBusBuffers> = vec![out_bus];
+        outs.extend(out_extra_ptrs.iter_mut().map(bus));
         let mut ctx: ProcessContext = unsafe { std::mem::zeroed() };
         ctx.sampleRate = self.rate;
         ctx.projectTimeSamples = self.pos;
@@ -1129,10 +1201,10 @@ impl Plugin for Vst3Plugin {
             processMode: self.mode(),
             symbolicSampleSize: SymbolicSampleSizes_::kSample32 as i32,
             numSamples: frames as i32,
-            numInputs: if self.in_ch > 0 { 1 } else { 0 },
-            numOutputs: 1,
-            inputs: &mut in_bus,
-            outputs: &mut out_bus,
+            numInputs: ins.len() as i32,
+            numOutputs: outs.len() as i32,
+            inputs: if ins.is_empty() { std::ptr::null_mut() } else { ins.as_mut_ptr() },
+            outputs: outs.as_mut_ptr(),
             inputParameterChanges: changes
                 .as_ref()
                 .and_then(|c| c.as_com_ref::<IParameterChanges>())

@@ -313,7 +313,8 @@ just as it does in other recording programs. **Open plugin window** shows it
 again after you close it. The window can go anywhere on the screen, and the
 plugin may open more windows of its own. What you change there is heard as
 the Editor plays, and is kept with the plugin (all its settings are saved
-when you close its window, and when you save the [project](projects.md)).
+when you close its window, when removing or moving a plugin in the chain
+closes the chain's windows, and when you save the [project](projects.md)).
 The FX chain window can be moved outside TaperBench's window too.
 
 A plugin without a window of its own has **Settings** instead: its
