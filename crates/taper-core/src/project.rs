@@ -959,6 +959,16 @@ impl Default for Project {
 /// sign-in, which a project from someone else mustn't be able to make
 /// TaperBench do.
 pub fn relocate(p: &Path, old: Option<&Path>, new: Option<&Path>, trusted: bool) -> PathBuf {
+    relocate_as(p, old, new, trusted, false)
+}
+
+/// [`relocate`], for a project that was `moved` (opened from another
+/// folder than it was saved in, see [`Project::relocate`]): then a copy in
+/// the project's new folder (where it was under the old one, or by name
+/// next to the project file) comes first, even when the file is still at
+/// its old path. A show folder copied with its project then uses its own
+/// recording, not the one it was copied from.
+fn relocate_as(p: &Path, old: Option<&Path>, new: Option<&Path>, trusted: bool, moved: bool) -> PathBuf {
     let inside = |rest: &Path| rest.components().all(|c| matches!(c, Component::Normal(_) | Component::CurDir));
     // Relative: inside the project's folder. Rooted paths (`/x`, `C:\x`,
     // `\\server\x`, and `\x` on Windows) are followed below.
@@ -974,25 +984,27 @@ pub fn relocate(p: &Path, old: Option<&Path>, new: Option<&Path>, trusted: bool)
         let Some(new) = new else { return p.to_path_buf() };
         return p.file_name().map_or_else(|| new.to_path_buf(), |n| new.join(n));
     }
-    if p.exists() {
-        return p.to_path_buf();
-    }
-    if let Some(new) = new {
+    let local = || {
+        let new = new?;
         if let Some(rest) = old.and_then(|old| p.strip_prefix(old).ok()).filter(|rest| inside(rest)) {
             let q = new.join(rest);
             if q.exists() {
-                return q;
+                return Some(q);
             }
         }
         // Next to the project file, by name.
-        if let Some(name) = p.file_name() {
-            let q = new.join(name);
-            if q.exists() {
-                return q;
-            }
+        let q = new.join(p.file_name()?);
+        q.exists().then_some(q)
+    };
+    if moved {
+        if let Some(q) = local() {
+            return q;
         }
     }
-    p.to_path_buf()
+    if p.exists() {
+        return p.to_path_buf();
+    }
+    local().unwrap_or_else(|| p.to_path_buf())
 }
 
 /// A Windows path on a server (`\\server\share`, `\\?\UNC\...`) or
@@ -1024,6 +1036,17 @@ fn same_folder(base: Option<&Path>, here: Option<&Path>) -> bool {
     }
 }
 
+/// Whether the project file at `path` is `p`'s own, saved by an earlier
+/// render of it: the same recording (its first file is the same file).
+/// Anything else (another show's project, a file that isn't a project) is not.
+fn same_show_project(path: &Path, p: &Project) -> bool {
+    let Ok(old) = Project::open(path) else { return false };
+    match (old.recording.first(), p.recording.first()) {
+        (Some(a), Some(b)) => a == b || crate::util::same_file(a, b),
+        _ => false,
+    }
+}
+
 /// This computer's random key for [`Project::seal`], made the first time
 /// it's wanted and kept in the settings folder.
 fn install_key() -> Option<[u8; 32]> {
@@ -1035,14 +1058,28 @@ fn install_key() -> Option<[u8; 32]> {
         let path = crate::profile::config_dir().ok()?.join("install-key");
         let read = |p: &Path| std::fs::read(p).ok().and_then(|b| <[u8; 32]>::try_from(b.as_slice()).ok());
         if let Some(k) = read(&path) {
+            // A key made by an older TaperBench was readable by others: made
+            // private now.
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                if std::fs::metadata(&path).is_ok_and(|m| m.permissions().mode() & 0o077 != 0) {
+                    let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+                }
+            }
             return Some(k);
         }
         let mut k = [0u8; 32];
         getrandom::fill(&mut k).ok()?;
         std::fs::create_dir_all(path.parent()?).ok()?;
         // Another TaperBench may make one at the same time: the first
-        // written wins, and both use it.
-        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&path);
+        // written wins, and both use it. Readable by this user only (on
+        // Windows the per-user settings folder is private already).
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
+        let mut f = opts.open(&path);
         match &mut f {
             Ok(f) => std::io::Write::write_all(f, &k).ok()?,
             Err(_) => return read(&path),
@@ -1199,10 +1236,16 @@ impl Project {
 
     /// Read a project file, following its files if its folder was moved.
     pub fn open(path: &Path) -> Result<Project> {
+        Self::open_moved(path).map(|(p, _)| p)
+    }
+
+    /// [`Project::open`], and whether the project was moved (see
+    /// [`Project::relocate`]).
+    pub fn open_moved(path: &Path) -> Result<(Project, bool)> {
         let text = crate::util::read_text_capped(path, 64 << 20)?;
         let mut p = Project::parse(&text).map_err(|m| Error::format(path, m))?;
-        p.relocate(path.parent());
-        Ok(p)
+        let moved = p.relocate(path.parent());
+        Ok((p, moved))
     }
 
     /// The project as text (pretty JSON), sealed (see [`Project::seal`]).
@@ -1251,8 +1294,14 @@ impl Project {
             self.render.save_in = None;
             self.render.overwrite = false;
         }
+        // An output folder saved relative (by an older `taper render -d`)
+        // lands wherever the project is rendered from: Replace files
+        // already there can't hold for that.
+        if self.render.out_dir.as_ref().is_some_and(|d| !d.is_absolute()) {
+            self.render.overwrite = false;
+        }
         let old = self.base.clone();
-        let fix = |p: &mut PathBuf| *p = relocate(p, old.as_deref(), here, trusted);
+        let fix = |p: &mut PathBuf| *p = relocate_as(p, old.as_deref(), here, trusted, moved);
         self.files.iter_mut().for_each(fix);
         self.recording.layout.iter_mut().flatten().for_each(fix);
         // Pictures go into the show folder and on to archive.org, so a
@@ -1278,6 +1327,24 @@ impl Project {
         }
         self.show.photos.iter_mut().for_each(picture);
         moved
+    }
+
+    /// The recording's files that aren't in `here` (the project file's
+    /// folder) or a folder inside it: shown when a moved project opens, so
+    /// audio from elsewhere on this computer never goes into a show
+    /// unnoticed.
+    pub fn files_outside(&self, here: Option<&Path>) -> Vec<PathBuf> {
+        let canon = |q: &Path| std::fs::canonicalize(q).ok();
+        let Some(here) = here.map(|h| if h.as_os_str().is_empty() { Path::new(".") } else { h }).and_then(canon) else {
+            return Vec::new();
+        };
+        let mut out: Vec<PathBuf> = Vec::new();
+        for f in self.recording.layout.iter().flatten() {
+            if canon(f).is_some_and(|c| !c.starts_with(&here)) && !out.contains(f) {
+                out.push(f.clone());
+            }
+        }
+        out
     }
 
     /// The splits, always starting with one at the very beginning. A set
@@ -1676,6 +1743,36 @@ pub fn render_tracks(
     } else {
         Vec::new()
     };
+    // A photo is never written over the original of it, or of another
+    // photo of the show (a cover picked from the show folder under the
+    // name Render gives it), even with "Replace files already there".
+    let sources: Vec<&PathBuf> = photo_plan.iter().map(|(from, _)| from).collect();
+    for (_, dest) in &photo_plan {
+        if let Ok(d) = dest {
+            if let Some(from) = sources.iter().find(|s| d.exists() && crate::util::same_file(s, d)) {
+                return Err(Error::msg(format!(
+                    "the show photo {} would be written over the original {}: rename the original, or move it out \
+                     of the show folder",
+                    d.display(),
+                    from.display()
+                )));
+            }
+        }
+    }
+    let project_path =
+        p.render.save_project.then(|| folder.join(file_name(&p.show, p.recording.first().map(PathBuf::as_path))));
+    if let Some(path) = project_path.as_ref().filter(|path| path.exists() && !spec.overwrite) {
+        // A project already there is brought up to date when it is this
+        // show's (rendered before); another show's is never replaced
+        // without "Replace files already there".
+        if !same_show_project(path, p) {
+            return Err(Error::msg(format!(
+                "{} already exists, and is another show's project (use another output folder, or \
+                 \"Replace files already there\")",
+                path.display()
+            )));
+        }
+    }
     if !spec.overwrite {
         // Every file this render writes, checked before anything is written,
         // so a folder's earlier tracks and side files are never replaced
@@ -1904,11 +2001,11 @@ pub fn render_tracks(
             failed(&mut note, format!("photo {}: {e}", from.display()));
         }
     }
-    if p.render.save_project {
-        // Always brought up to date: it's how this render is done again.
+    if let Some(path) = project_path {
+        // Brought up to date (checked above that it's this show's, unless
+        // replacing): it's how this render is done again.
         let mut saved = p.clone();
         saved.base = Some(std::path::absolute(&folder).unwrap_or_else(|_| folder.clone()));
-        let path = folder.join(file_name(&p.show, p.recording.first().map(PathBuf::as_path)));
         match crate::util::write_file_replacing(&path, saved.to_text().as_bytes()) {
             Ok(()) => note(Note::Done(format!("saved the project {}", path.display()))),
             Err(e) => failed(&mut note, format!("project: {e}")),

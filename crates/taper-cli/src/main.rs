@@ -363,7 +363,8 @@ enum Cmd {
     /// tracks of an audio CD image (BIN/CUE)
     Import(ImportArgs),
     /// Download a show from archive.org (an identifier or its link), checking every file against
-    /// archive.org's MD5; files already there and matching are kept
+    /// archive.org's MD5 (or its size, for a file archive.org lists no MD5 for); files already
+    /// there and matching are kept
     Download(DownloadArgs),
     /// Make printable case inserts for a show as a PDF: CD front insert and tray card, DVD case
     /// wrap, cassette and DAT J-cards, with the band, date, venue and setlist from an info file and
@@ -1978,10 +1979,9 @@ fn download_cmd(a: DownloadArgs) -> Result<bool> {
     let (folder, outcomes) = res?;
     let failed = outcomes.iter().filter(|(_, o)| matches!(o, Outcome::Failed(_))).count();
     println!(
-        "{}: {} of {} files match archive.org's MD5s in {}",
+        "{}: {} in {}",
         if failed == 0 { "OK" } else { "FAILED" },
-        outcomes.len() - failed,
-        outcomes.len(),
+        iadownload::checked_by(&files, &outcomes),
         folder.display()
     );
     Ok(failed == 0)
@@ -2180,26 +2180,33 @@ fn convert(a: ConvertArgs, forced: Option<OutputFormat>) -> Result<bool> {
         files.iter().map(|f| (std::slice::from_ref(f), spec.convert_path(f))).collect();
     taper_core::util::check_batch_outputs(&pairs)?;
     let written: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+    // Sources to delete (--delete-source), once everything asked for is
+    // written: never before the checksum files, so a failed one leaves
+    // the originals.
+    let deletable: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
     let ok = parallel(
         &files,
         a.jobs,
         |f| {
             let dest = spec.convert_path(f);
-            if same_file(&dest, f) {
-                bail!("output would replace the input; choose another --dir or --format");
-            }
             ops::convert(f, &dest, &spec)?;
+            let mut keep = None;
             // WAV and AIFF stay canonical (no tag chunks) for trading;
             // Wave64, AU and CAF have no tags TaperBench writes.
             if !a.no_tags && spec.format.holds_tags() && !matches!(spec.format, OutputFormat::Wav | OutputFormat::Aiff)
             {
-                // The audio is fine either way; a tag problem is only a warning.
+                // The audio is fine either way; a tag problem is only a
+                // warning, but the source keeps the tags, so it stays.
                 if let Err(e) = tags::copy(f, &dest) {
                     eprintln!("warning: tags not copied to {}: {e}", dest.display());
+                    keep = Some("its tags weren't copied".to_string());
                 }
             }
             if a.delete_source {
-                std::fs::remove_file(f).with_context(|| format!("could not delete {}", f.display()))?;
+                match keep.map_or_else(|| safe_to_delete(f, &dest, spec.format), Err) {
+                    Ok(()) => deletable.lock().unwrap_or_else(|e| e.into_inner()).push(f.clone()),
+                    Err(why) => eprintln!("warning: kept {}: {why}", f.display()),
+                }
             }
             written.lock().unwrap_or_else(|e| e.into_inner()).push(dest.clone());
             Ok(format!("OK      {} -> {}", f.display(), dest.display()))
@@ -2214,17 +2221,44 @@ fn convert(a: ConvertArgs, forced: Option<OutputFormat>) -> Result<bool> {
     if a.md5 {
         write_checksums_per_folder(ChecksumKind::Md5, &written)?;
     }
+    let mut ok = ok;
+    for f in deletable.into_inner().unwrap() {
+        match std::fs::remove_file(&f) {
+            Ok(()) => println!("Deleted {}", f.display()),
+            Err(e) => {
+                ok = false;
+                println!("FAILED  could not delete {}: {e}", f.display());
+            }
+        }
+    }
     Ok(ok)
 }
 
-fn same_file(a: &Path, b: &Path) -> bool {
-    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
-        (Ok(x), Ok(y)) => x == y,
-        _ => false,
+/// Whether `--delete-source` may delete `src` now that `dest` is written
+/// from it: `src` must be complete (`taper test` passes: a truncated WAV
+/// converts, as much of it as there is, but the original is kept as the
+/// evidence), and a lossless copy must hold exactly the same audio.
+fn safe_to_delete(src: &Path, dest: &Path, out: OutputFormat) -> std::result::Result<(), String> {
+    match audio::test_file(src) {
+        Ok(VerifyOutcome::Ok | VerifyOutcome::NoMd5) => {}
+        Ok(VerifyOutcome::Lossy) => return Err("it is a hybrid WavPack without its .wvc".into()),
+        Ok(VerifyOutcome::Md5Mismatch) => return Err("its audio doesn't match the MD5 stored in it".into()),
+        Err(e) => return Err(format!("it didn't pass `taper test` ({e})")),
     }
+    // DSD and lossy sources become other audio, so only their decode is checked.
+    if !out.is_lossy() && matches!(audio::source(src), Ok(audio::Source::Pcm(_))) {
+        match ops::cmp(src, dest) {
+            Ok(ops::CmpResult::Identical) => {}
+            Ok(_) => return Err(format!("{} doesn't hold exactly the same audio", dest.display())),
+            Err(e) => return Err(format!("couldn't compare it with {} ({e})", dest.display())),
+        }
+    }
+    Ok(())
 }
 
 /// One checksum file per folder, named after the folder (etree convention).
+/// A list already there keeps its entries for the folder's other files
+/// (see `checksum::merge_existing`).
 fn write_checksums_per_folder(kind: ChecksumKind, files: &[PathBuf]) -> Result<()> {
     let mut by_dir: Vec<(PathBuf, Vec<PathBuf>)> = Vec::new();
     for f in files {
@@ -2237,6 +2271,7 @@ fn write_checksums_per_folder(kind: ChecksumKind, files: &[PathBuf]) -> Result<(
     for (dir, list) in by_dir {
         let out = default_checksum_path(&dir, kind);
         let text = checksum::create(kind, &list, &out, |_| {})?;
+        let text = checksum::merge_existing(kind, &out, &text);
         taper_core::util::write_file_replacing(&out, text.as_bytes())?;
         println!("Wrote {}", out.display());
     }
@@ -2986,7 +3021,16 @@ fn render_project(a: &RenderArgs) -> Result<taper_core::project::Project> {
         if let Some((_, what)) = only_files.iter().find(|(on, _)| *on) {
             bail!("{what} are for audio files; a project keeps its own (change them in the app)");
         }
-        Project::open(&a.inputs[0])?
+        let (p, moved) = Project::open_moved(&a.inputs[0])?;
+        let outside = p.files_outside(a.inputs[0].parent());
+        if moved && !outside.is_empty() {
+            // Saved in another folder: say which audio from elsewhere it uses.
+            eprintln!(
+                "warning: this project was saved in another folder, and its recording isn't in this one; using {}",
+                outside.iter().map(|f| f.display().to_string()).collect::<Vec<_>>().join(", ")
+            );
+        }
+        p
     } else {
         // Absolute, so the project saved with the tracks finds them from anywhere.
         let files: Vec<PathBuf> =
@@ -3133,7 +3177,9 @@ fn render_project(a: &RenderArgs) -> Result<taper_core::project::Project> {
     }
     let r = &mut p.render;
     if let Some(d) = &a.dir {
-        r.out_dir = Some(d.clone());
+        // Saved absolute, so rendering the project again from another
+        // folder writes to the same place.
+        r.out_dir = Some(std::path::absolute(d).unwrap_or_else(|_| d.clone()));
     }
     if let Some(f) = a.format {
         if !taper_core::project::FORMATS.contains(&f) {
@@ -3175,7 +3221,9 @@ fn render_project(a: &RenderArgs) -> Result<taper_core::project::Project> {
     r.photos &= !a.no_photos;
     r.photos_full_size |= a.photos_full_size;
     r.photos_keep_location |= a.photos_keep_location;
-    r.overwrite |= a.force;
+    // Replacing files is asked for each time, with --force: a project
+    // saved with it doesn't replace files on its next render.
+    r.overwrite = a.force;
     if let Some(name) = &a.profile {
         p.profile = Some(name.clone());
     }
@@ -3245,6 +3293,15 @@ fn render_cmd(a: RenderArgs) -> Result<bool> {
             println!("names:     {w}");
         }
         let marks = p.marks();
+        // What the render itself would refuse, the dry run refuses too.
+        if let Some(t) = &a.tracks {
+            if let Some(bad) = t.0.iter().find(|&&i| i >= marks.len()) {
+                bail!("there's no track {}: the show has {}", bad + 1, marks.len());
+            }
+            if t.0.is_empty() {
+                bail!("no tracks picked to render");
+            }
+        }
         let show_end = p.trim.end_in(rec_frames);
         if p.trim.is_set(rec_frames) {
             println!("trimmed:   the show runs {} to {}", len(p.trim.start), len(show_end));
@@ -3303,6 +3360,9 @@ fn render_cmd(a: RenderArgs) -> Result<bool> {
         }
         if let Some(pr) = &profile {
             println!("profile:   {}", pr.name);
+        }
+        if let Some(e) = errors.first() {
+            bail!("{e}");
         }
         return Ok(true);
     }

@@ -240,7 +240,9 @@ heading (`Set 1:`, `Set 2:`, `Encore:`), and any empty
 Venue, City and Notes (with the show's notes and song notes: guests, teases,
 covers). The info file ends with a line naming the site and the show's
 page, as the sites ask. Every setlist found is **saved on this computer**
-and used again next time without asking the site.
+and used again next time without asking the site, except that setlist.fm's
+terms allow keeping its data only for a short time: its answers are used
+for 7 days, then deleted and asked for again.
 
 **Not every show is online**, and what is found isn't always right. The
 songs box is yours to edit: fix a song, add one, or type the whole setlist

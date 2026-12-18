@@ -71,10 +71,11 @@ and `.sfv` file in each show (in any subfolder) is checked, as in
 
 | In the log | Meaning |
 | --- | --- |
-| **OK** | The copy matches the checksum the show came with. |
+| **OK** | The copy matches the checksum the show came with. A FLAC checked by an `.ffp` is also decoded in full: the `.ffp` matches the fingerprint in the file's header, which a FLAC cut short on the disc keeps, so only decoding shows the audio is all there. |
 | **MISMATCH** | The copy doesn't match: the file was already damaged on the disc, or is a different version. |
 | **MISSING** | The checksum file lists it, but it isn't on the disc. |
 | **DAMAGED** | Only a `.damaged` copy could be saved. |
+| **FAILED** | The copy couldn't be checked, or a FLAC matched its `.ffp` but its audio is damaged. The copy is kept, for what can be saved from it. |
 | **NOT LISTED** | An audio file no checksum file lists. It's decoded in full instead, which checks the MD5 that FLAC, WavPack and APE files store; a SHN has none, so it's only checked to play through. |
 
 Text and picture files no checksum file lists aren't reported: most
@@ -157,7 +158,7 @@ or share it again:
 
 Only the uploader's files are fetched: the audio, info file, checksum
 files and pictures. Tick **Also the MP3s and other copies archive.org
-made** for those too. Each file is written under a temporary `.part` name,
+made** for those too. Each file is written under a hidden temporary name of its own,
 checked against the MD5 (and size) archive.org keeps for it, and only then
 given its name. A file that arrives damaged, or whose connection goes two
 minutes without a byte, is fetched again, up to three tries in all; a
@@ -167,7 +168,9 @@ archive.org no longer has, or won't give out, isn't asked for again, and
 Files already in the folder with the right MD5 are kept (or, for a file
 archive.org lists no MD5 for, the right size: a file only gets its name
 once it has fully arrived), so a download that stopped or failed can
-simply be run again. The progress bar counts only files that arrived or
+simply be run again. The summary line says how many files matched
+archive.org's MD5, how many could be checked only by size, and how many
+had nothing listed to check against. The progress bar counts only files that arrived or
 were already there: a file that fails is taken out of the total. archive.org's own
 bookkeeping files (`_meta.xml`, `_files.xml`, its torrent) are left
 behind, and a file whose name would land outside the show folder is

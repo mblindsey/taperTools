@@ -473,7 +473,10 @@ jobs:
     # A pushed v* tag, or a tag release.yml just made and passed in. Never
     # a manual run, even one started on a tag.
     if: (startsWith(github.ref, 'refs/tags/v') || inputs.tag) && github.event_name != 'workflow_dispatch'
-    needs: [build, build-full, macos-universal, build-gui]
+    # Nothing is published unless the dependency licenses passed and the
+    # shipped license list matches Cargo.lock: with either failed or
+    # skipped, this job is skipped too.
+    needs: [build, build-full, macos-universal, build-gui, licenses, license-list]
     runs-on: ubuntu-latest
     permissions:
       contents: write

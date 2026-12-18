@@ -32,7 +32,15 @@ Render made** goes back.
 
 Under the folder's name you'll see how many files it holds, their size and
 the show's running time. If you add or remove files afterwards, click
-**Check folder again**.
+**Check folder again**. Uploading to archive.org looks at the folder again
+first, too: if a file was added, removed or replaced, or the info file
+changed, since you looked, nothing is sent; the status line says so, and
+you tick the confirmations again before uploading.
+
+Opening another project starts the tab afresh for that show: its folder,
+the band's look-up, the identifier and the ticked confirmations aren't
+carried over from the show before. Your keys and where you copy shows to
+are kept.
 
 ## Send to {#send-to}
 
@@ -529,7 +537,10 @@ new item shows none at first).
 With **Send to** on **A folder, drive or cloud folder**, pick a folder
 with **Choose…** and click **Upload**. The
 show folder is copied inside it under its own name, and every copied file
-is read back and checked against the original. If files with the same
+is read back and checked against the original. The show's project file
+(`.ttproj`) stays behind, as it does when uploading to archive.org or
+making a torrent: it isn't part of the show, and it names folders on your
+computer. If files with the same
 names are already there, the copy stops, unless you tick **Replace files
 already there**. With it unticked, a file another computer puts on a
 shared drive while the copy runs is never replaced either (see

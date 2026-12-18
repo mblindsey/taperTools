@@ -12,7 +12,10 @@ TaperBench, come back, fix something and render again without starting over:
   trimmed head and tail, and the [set breaks cut out](editor.md#set-breaks);
 - the processing: fades, the track mixer, EQ, plugins (with all their
   settings), recentering, stereo width and level;
-- the Show info details and setlist, and which profile is used;
+- the Show info details and setlist, and which profile is used (a
+  project saved without one uses your default profile; if its profile
+  isn't on this computer, the status line says so and your default is
+  used, never the profile of the show you had open before);
 - the Render settings: format, bit depth, sample rate, dither, folder, file
   names and the tick boxes.
 
@@ -63,7 +66,11 @@ recording is never touched, so you can do this as often as you like.
 
 If the show's folder has moved (to another disk, or another computer),
 TaperBench looks for the files in the same place relative to the project
-file, then next to it. If a file still can't be found, the status line at
+file, then next to it. A copy found there comes first even when the file
+is still at its old place, so a show folder copied with its project uses
+its own recording, not the one it was copied from. If the recording comes
+from outside the project's folder all the same, `taper render` names the
+files it uses. If a file still can't be found, the status line at
 the bottom says which; put it back, or add it again on the Files tab.
 It never looks outside the project's folder for a file that moved, so a
 project from someone else can't pull a file from elsewhere on your
@@ -107,7 +114,13 @@ folder, `-n` and `--folder` the [file and folder name
 patterns](render.md#file-names), `--abbr` and `--extra` the abbreviation
 and [Name extra](show-info.md#name-extra), `--set-numbers` set numbers in
 track names, `-b` and `-r` the bit depth and sample rate, `--start` and
-`--end` the trims, `--cut` adds a set break to cut out, `--force` replaces tracks already there. Everything else (the splits and
+`--end` the trims, `--cut` adds a set break to cut out, `--force` replaces tracks already there. `--force` counts for that one
+run only: a project saved with it (or with **Replace files already
+there** ticked in the app) replaces nothing on the command line without
+`--force` again. `-d` is saved as a full path, so rendering the project
+again from another folder writes to the same place. `--dry-run` writes
+nothing, and fails where the render would (a `--tracks` number the show
+doesn't have, file names that clash). Everything else (the splits and
 their fades, the processing, the show details) comes from the project;
 change those in the app.
 

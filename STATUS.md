@@ -124,11 +124,23 @@ There are no GitHub issues yet; the IDs below are from the review triage.
    /proc, encoders still write their temp file by path (a folder swapped
    mid-write can redirect the write before publish refuses it); Windows
    checks only the folder path and moves by path.
-3. Security leftovers (`/mnt/project-files/security-review/`):
-   archive.org downloads with no size and no MD5 have no size limit, and
-   files whose MD5 differs are replaced; Render always replaces its own
-   `.ttproj`; Windows DLL search order (`SetDefaultDllDirectories`).
-4. Smaller deferred items: VST3 threading, symlink reads, project version,
+3. Security leftovers from the 0.1.10 security review: archive.org
+   downloads with no size and no MD5 have no size limit, and files whose
+   MD5 differs are replaced; Windows DLL search order
+   (`SetDefaultDllDirectories`). (Render replacing another show's
+   `.ttproj` was fixed after 0.1.28, review TB-07.)
+4. From the independent review of 0.1.28 (fixed items are in CHANGELOG
+   under their IDs, with tests in `crates/taper-cli/tests/safety.rs`):
+   LIC-01, ship each release with a source archive holding every
+   dependency's source (`cargo vendor`), or reword the notices' "complete
+   source" claim; LIC-02, make the README, About, `taper --help` and the
+   notices agree on how the combined programs are licensed (GPL-3.0-only
+   through the LGPL-3.0-only mp3lame crates) and how LAME's LGPL-2.0 is
+   met; both are Michael's decisions. Also open: a relink step for
+   projects whose recording is outside their folder (TB-10 now prefers
+   the local copy and says so), and a per-file and total size limit for
+   downloads with no listed size.
+5. Smaller deferred items: VST3 threading, symlink reads, project version,
    `cargo audit` (FU-3..5); path canonicalization on Windows/macOS (L7);
    upload retry vs Stop (L9); recapture `plugin-window-linux.png` by hand
    (no test makes it).

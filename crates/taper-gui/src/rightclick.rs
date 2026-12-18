@@ -161,8 +161,7 @@ impl App {
                             written.push(dest.clone());
                             Ok(format!("-> {}", dest.display()))
                         });
-                        write_folder_checksums(&r, &written, true, false);
-                        ok
+                        write_folder_checksums(&r, &written, true, false) && ok
                     }),
                     _ => self.start(ctx, action.label, move |r| {
                         let a = write_folder_checksums_kind(&r, &files, ChecksumKind::Ffp);

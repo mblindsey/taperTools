@@ -107,7 +107,18 @@ out exactly as it went in wherever that is the promise:
   caught;
 - a 24/96 master resampled and dithered to CD, processed, de-emphasized,
   and made into MP3, Ogg Vorbis and Opus;
-- `taper render` of a field recording into tagged, checksummed tracks.
+- `taper render` of a field recording into tagged, checksummed tracks;
+- what happens to your files when something goes wrong
+  (`crates/taper-cli/tests/safety.rs`, each test naming the finding of the
+  independent review of 0.1.28 it covers): Split never writes over the
+  file it splits or two tracks to one file; `--delete-source` keeps a
+  truncated source, and any source until the checksum files are written;
+  a second batch encoded into a folder adds to its `.ffp` and `.md5`; a
+  checksum file is never made where its names wouldn't find the files,
+  and a damaged line in one fails the check; `taper render` asks for
+  `--force` on every run, never replaces another show's project, never
+  resizes the original photo, uses a copied show folder's own recording,
+  and its `--dry-run` refuses what the render would.
 
 The generated recordings use integer arithmetic only, so they are the same
 bytes on every platform.

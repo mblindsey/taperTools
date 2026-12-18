@@ -168,6 +168,9 @@ pub struct WavpackReader {
     out: Vec<u8>,
     out_pos: usize,
     md5: Option<Md5>,
+    /// Opened by [`WavpackReader::open_lossless`]: a damaged or lossy block
+    /// met while decoding is an error, not something to report later.
+    strict: bool,
 }
 
 unsafe impl Send for WavpackReader {}
@@ -193,6 +196,7 @@ impl WavpackReader {
             out: Vec::new(),
             out_pos: 0,
             md5: None,
+            strict: false,
         };
         unsafe {
             // Float samples come back as their raw 32-bit IEEE bits, already
@@ -221,6 +225,29 @@ impl WavpackReader {
             r.total_samples = n as u64;
         }
         r.format.validate().map_err(|m| Error::format(path, m))?;
+        Ok(r)
+    }
+
+    /// [`open`](Self::open) for work that needs the lossless audio
+    /// (converting, editing, rendering, archiving): a hybrid file without
+    /// its `.wvc` correction file is refused, and decoding stops with an
+    /// error at a damaged block, or a block the `.wvc` beside it doesn't
+    /// correct (one that belongs to another file).
+    pub fn open_lossless(path: &Path) -> Result<Self> {
+        let mut r = Self::open(path)?;
+        if !r.is_lossless() {
+            let mut wvc = path.as_os_str().to_os_string();
+            wvc.push("c");
+            return Err(Error::format(
+                path,
+                format!(
+                    "this is a hybrid (lossy) WavPack file and its correction file {} isn't next to it, so only \
+                     the lossy part could be decoded. Put the .wvc beside it, or make listening copies another way",
+                    Path::new(&wvc).file_name().unwrap_or_default().to_string_lossy()
+                ),
+            ));
+        }
+        r.strict = true;
         Ok(r)
     }
 
@@ -268,6 +295,19 @@ impl crate::audio::PcmRead for WavpackReader {
             let got = unsafe { WavpackUnpackSamples(self.wpc, self.ibuf.as_mut_ptr(), frames) } as usize;
             if got == 0 {
                 return Err(Error::format(&self.path, "WavPack file ended early"));
+            }
+            if self.strict {
+                let errors = unsafe { WavpackGetNumErrors(self.wpc) };
+                if errors > 0 {
+                    return Err(Error::format(&self.path, format!("{errors} damaged WavPack block(s)")));
+                }
+                if !self.is_lossless() {
+                    return Err(Error::format(
+                        &self.path,
+                        "a block of this WavPack file decoded only lossily: its .wvc correction file doesn't \
+                         match it",
+                    ));
+                }
             }
             self.samples_done += got as u64;
             let bps = self.format.bytes_per_sample() as usize;
@@ -599,5 +639,28 @@ mod tests {
         let lossless = dir.path().join("lossless.wv");
         write(&lossless, None);
         assert_eq!(test_file(&lossless).unwrap(), VerifyOutcome::Ok);
+    }
+
+    /// Only the lossy part of a hybrid file is never taken for the
+    /// recording (review TB-05): opening it to convert, edit or render is
+    /// refused, so it can't become a FLAC that looks lossless.
+    #[test]
+    fn a_hybrid_file_without_its_wvc_is_never_converted() {
+        let dir = tempfile::tempdir().unwrap();
+        let lossy = dir.path().join("lossy.wv");
+        write(&lossy, Some(3.0));
+        let e = crate::audio::open(&lossy).err().expect("refused");
+        assert!(e.to_string().contains("lossy.wvc"), "{e}");
+        let flac = dir.path().join("lossy.flac");
+        let spec = crate::ops::OutputSpec { format: crate::OutputFormat::Flac, ..Default::default() };
+        assert!(crate::ops::convert(&lossy, &flac, &spec).is_err());
+        assert!(!flac.exists());
+        // Its length still shows.
+        assert_eq!(crate::audio::info(&lossy).unwrap().data_len, noise().len() as u64);
+        // A lossless file converts.
+        let lossless = dir.path().join("lossless.wv");
+        write(&lossless, None);
+        crate::ops::convert(&lossless, &flac, &spec).unwrap();
+        assert_eq!(crate::ops::cmp(&lossless, &flac).unwrap(), crate::ops::CmpResult::Identical);
     }
 }

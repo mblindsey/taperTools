@@ -308,6 +308,8 @@ impl App {
         // A project saved in another folder (moved, copied or from someone
         // else) doesn't keep the output folder or Replace files.
         let moved = p.relocate(path.parent());
+        let outside = if moved { p.files_outside(path.parent()) } else { Vec::new() };
+        let wanted_profile = p.profile.clone();
         self.apply_project(p);
         self.project_path = Some(path.to_path_buf());
         let missing: Vec<String> =
@@ -320,6 +322,23 @@ impl App {
         if moved && had_output {
             self.status += ". It was saved in another folder, so its output folder and Replace files already \
                             there weren't kept: check them on Render";
+        }
+        if !outside.is_empty() {
+            // A copied show folder's project could still name the recording
+            // it was copied from: say which, so it's never used unnoticed.
+            self.status += &format!(
+                ". It was saved in another folder, and uses a recording from outside this one: {}",
+                outside.iter().map(|f| f.display().to_string()).collect::<Vec<_>>().join(", ")
+            );
+        }
+        if let Some(name) = wanted_profile.filter(|n| self.store.get(n).is_none()) {
+            self.status += &format!(
+                ". Its taper profile \"{name}\" isn't on this computer, so {}",
+                match &self.selected_profile {
+                    Some(d) => format!("your default profile \"{d}\" is used"),
+                    None => "no profile is used".to_string(),
+                }
+            );
         }
         self.tab = Tab::Editor;
     }
@@ -350,11 +369,16 @@ impl App {
         // makes new ones only when they don't (say, an older project).
         self.show = p.show.into();
         self.render = p.render.into();
-        if let Some(name) = p.profile {
-            if self.store.get(&name).is_some() {
-                self.selected_profile = Some(name);
-            }
-        }
+        // The project's own profile, or else the default one (as the command
+        // line does), never the profile the last show happened to use: its
+        // name and email would go into this show's info file and tags.
+        self.selected_profile = p
+            .profile
+            .filter(|name| self.store.get(name).is_some())
+            .or_else(|| self.store.default.clone().filter(|d| self.store.get(d).is_some()));
+        // Nor anything of the last show's upload (its folder, band, identifier
+        // or confirmations).
+        self.upload.new_show();
     }
 }
 
@@ -382,6 +406,29 @@ mod tests {
         assert_eq!(app.selected_profile.as_deref(), Some("rig"));
         assert_eq!(app.render.naming, naming);
         assert_eq!(app.show.style, style);
+    }
+
+    /// Opening a project never keeps the last show's taper or upload
+    /// (review TB-11): its own profile, else the default, else none.
+    #[test]
+    fn a_project_never_inherits_the_last_shows_taper_or_upload() {
+        let profile = |name: &str| taper_core::profile::Profile { name: name.into(), ..Default::default() };
+        let store = taper_core::profile::Store { profiles: vec![profile("A"), profile("B")], ..Default::default() };
+        let mut app = App::with_store(store);
+        app.selected_profile = Some("A".into());
+        app.upload.folder = Some("/shows/show-A".into());
+        app.upload.confirmed.insert("I may upload this".into());
+        app.apply_project(Project::default());
+        assert_eq!(app.selected_profile, None, "no profile and no default");
+        assert_eq!(app.upload.folder, None);
+        assert!(app.upload.confirmed.is_empty());
+
+        app.selected_profile = Some("A".into());
+        app.store.default = Some("B".into());
+        app.apply_project(Project { profile: Some("Gone".into()), ..Default::default() });
+        assert_eq!(app.selected_profile.as_deref(), Some("B"), "the default, for a profile not here");
+        app.apply_project(Project { profile: Some("A".into()), ..Default::default() });
+        assert_eq!(app.selected_profile.as_deref(), Some("A"), "the project's own");
     }
 
     #[test]

@@ -31,6 +31,7 @@ files, or all of them). Open a section by clicking its name:
   also writes out the tracks of an audio CD image (BIN/CUE)
 - [Download from archive.org](import.md#download-archive): bring a show
   down from archive.org, every file checked against archive.org's MD5
+  (or its size, where archive.org lists no MD5)
 - [Print case inserts](inserts.md): CD jewel case inserts, a DVD case
   wrap and cassette and DAT J-cards with the band, date, venue, setlist
   and pictures, as a PDF to print on plain paper and cut out

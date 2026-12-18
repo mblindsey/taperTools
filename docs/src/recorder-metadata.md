@@ -98,9 +98,13 @@ What changes on the way:
 
 ## On the command line {#command-line}
 
-Every command that writes audio takes `--keep-meta drop|flac|all`:
-`flac` (the default) keeps it in FLAC output only, `all` in WAV output too,
-`drop` nowhere. `taper strip` always drops it.
+`convert`, `encode`, `decode`, `join`, `split`, `trim`, `pad`, `resample`,
+`deemph`, `dc`, `repair`, `process`, `fix` and `rip` take
+`--keep-meta drop|flac|all`: `flac` (the default) keeps it in FLAC output
+only, `all` in WAV output too, `drop` nowhere. `taper strip` always drops
+it. `taper render` takes it from the project: FLAC tracks always keep it,
+and WAV tracks are Broadcast WAVs when the project has **Keep recorder
+metadata (BWF)** ticked on [Render](render.md#recorder-metadata).
 
 ```sh
 taper info take007.wav                         # what the recorder wrote

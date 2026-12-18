@@ -204,6 +204,26 @@ fn a_pngs_exif_and_xmp_come_out() {
     assert_eq!(decode(&p.data).to_rgb8(), decode(&enc_out).to_rgb8());
 }
 
+/// When TaperBench can't walk a picture's metadata (here, bytes after a
+/// PNG's end that its own reader trips on, though the picture decodes),
+/// the location still never gets through: the picture is made again
+/// without any metadata, rather than passed on as it was.
+#[test]
+fn a_location_that_cant_be_found_never_gets_through() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("p.png");
+    let mut png = Vec::new();
+    let mut enc = image::codecs::png::PngEncoder::new(&mut png);
+    enc.set_exif_metadata(exif(true, 1)).unwrap();
+    enc.write_image(&[9u8; 4 * 4 * 3], 4, 4, image::ExtendedColorType::Rgb8).unwrap();
+    png.extend_from_slice(&[0xFF, 0xFF, 0xFF, 0xFF, b'j', b'u', b'n', b'k']);
+    std::fs::write(&path, &png).unwrap();
+    assert!(holds_position(&png));
+    let p = photos::prepare(&path, Options::default()).unwrap();
+    assert!(!holds_position(&p.data), "the position was passed on");
+    assert_eq!(decode(&p.data).to_rgb8(), decode(&png).to_rgb8());
+}
+
 #[test]
 fn broken_exif_never_panics() {
     let e = exif(true, 6);
@@ -309,6 +329,7 @@ fn the_upload_checks_look_at_pictures() {
     std::fs::copy(HEIC, show.join("crowd.heic")).unwrap();
     std::fs::copy(HEIC, show.join("ticket.JPG")).unwrap();
     let big: Vec<u8> = photos::jpeg_without_location(&jpeg(40, 30, None))
+        .unwrap()
         .into_iter()
         .chain(std::iter::repeat_n(0u8, 600_000))
         .collect();

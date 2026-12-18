@@ -1,5 +1,101 @@
 # Changes
 
+## Unreleased
+
+Fixes from an independent code review of 0.1.28 (finding IDs in brackets).
+
+### Your files are safer
+- Split checks every track's name before writing any: no track can land
+  on the file being split (even with `--force`), and no two tracks on
+  one file (the same title twice, or titles that clean up to one name).
+  Before, splitting `01.wav` with `-n %n --force` replaced the master
+  with its first track. [TB-01]
+- Converting never replaces the file it reads, even with Replace existing
+  files: Tools › Convert in the app could turn a FLAC into itself and
+  lose its tags. [TB-03]
+- `--delete-source` deletes a source only once its copy is complete and
+  every checksum file asked for is written: a source that fails `taper
+  test` (a truncated WAV), whose tags didn't copy, or whose lossless copy
+  doesn't hold exactly the same audio is kept, with a warning. [TB-04]
+- Render never replaces another show's project file of the same name
+  without Replace files already there; its own (from an earlier render)
+  is still brought up to date. [TB-07]
+- Render never writes a show photo over its own original (a cover
+  already in the show folder under the name Render gives it): it stops
+  before writing anything. [TB-08]
+- Encoding a second batch into a folder adds to its `.ffp` and `.md5`
+  instead of replacing them with the second batch alone; in the app a
+  checksum file that can't be written now fails the job instead of
+  ending it as done. [TB-09]
+- A listening WAV made from an MP3 (or another lossy file) gets its
+  "decoded from lossy" mark before it gets its name, so it can never be
+  left without one. [TB-20]
+- `taper render` asks for `--force` on every run: a project saved with it
+  (or with Replace files ticked) replaces nothing without it, and `-d` is
+  saved as a full path, so rendering the project from another folder
+  writes to the same place. [TB-02]
+- A show folder copied with its project uses its own recording, not the
+  one it was copied from that's still at the old place; the app and
+  `taper render` say when a moved project's recording comes from outside
+  its folder. [TB-10]
+
+### Checks you can trust
+- A hybrid WavPack file without its `.wvc` correction file is refused by
+  Convert, Render and the Editor instead of becoming a FLAC that looks
+  lossless; a `.wvc` that belongs to another file, or a damaged block,
+  stops them too. `taper test` still reports such a file as LOSSY. [TB-05]
+- Import from disc decodes every FLAC it checks by an `.ffp`: a FLAC cut
+  short on the disc keeps its header, so its `.ffp` line still matched.
+  [TB-06]
+- Verifying a checksum file reports a line it can't read (cut short,
+  damaged) instead of skipping it, and `taper checksum create -o` refuses
+  a checksum file outside the files' folder, whose names wouldn't find
+  them. [TB-19]
+- `taper render --dry-run` fails where the render would (a `--tracks`
+  number the show doesn't have, file names that clash). [TB-18]
+- Downloads from archive.org say how many files matched its MD5, how many
+  were checked by size only and how many had nothing listed to check
+  against, instead of counting them all as MD5 matches. [DOC-01]
+
+### Sharing and privacy
+- Opening a project resets the Upload tab (the band look-up, identifier,
+  confirmations, folder and photos) and picks the project's own taper
+  profile or your default, never the profile the last show used, so one
+  show can't get another taper's name and email. [TB-11]
+- Uploading looks at the show folder again first: if a file was added,
+  removed or replaced, or the info file changed, since you confirmed,
+  nothing is sent and you're asked to confirm again. [TB-12]
+- A band look-up that answers after the artist was changed is dropped,
+  so it can't set the wrong band's collection or the Taper's Section.
+  [TB-13]
+- An archive.org answer TaperBench can't read (an error page, an unknown
+  error, an item with no file list, a task list that isn't one) stops the
+  upload or check with an error, instead of passing for "no such item" or
+  "nothing left to take in". [TB-14]
+- Downloads are written to a new hidden temporary file of their own, so
+  an item holding both `notes.txt.part` and `notes.txt` gets both, and a
+  file already in the folder is never used as scratch space. [TB-15]
+- The settings folder's `install-key` (which seals projects) is readable
+  by you only on macOS and Linux, and an older one is made so. [TB-16]
+- When a photo's location can't be found to take out (metadata
+  TaperBench can't read), the photo is made again without any metadata,
+  instead of passed on as it was. [TB-17]
+- Copying a show to a folder, drive or cloud folder leaves its project
+  file behind, as uploading and torrents do: it names folders on your
+  computer. [TB-21]
+- Saved setlist.fm answers are deleted after 7 days, not just no longer
+  used, including those an older TaperBench saved. [LIC-04]
+
+### Releases and notices
+- A release is published only after the dependency license check passes
+  and the shipped license list matches `Cargo.lock`. [LIC-03]
+- The VST 3 SDK's copyright notice and MIT license are in
+  `licenses/VST3-SDK-MIT.txt`. [LIC-05]
+- The guide says which commands take `--keep-meta` and where `taper
+  render` gets it [DOC-02], where every license text is and what `taper
+  licenses` prints [DOC-03], and the README which Rust Clippy is checked
+  with [TOOL-01].
+
 ## 0.1.28
 
 ### Security

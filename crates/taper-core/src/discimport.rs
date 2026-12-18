@@ -732,6 +732,22 @@ impl ShowCheck {
     }
 }
 
+/// An `.ffp` entry that matches says only that the fingerprint in the
+/// FLAC's header is the listed one: a FLAC cut short on the disc keeps
+/// its header and still matches. So a FLAC checked only by its `.ffp` is
+/// decoded too, which checks every frame and the audio's MD5 against that
+/// fingerprint. `None` when that finds nothing wrong (or doesn't apply).
+fn audio_check(kind: ChecksumKind, path: &Path) -> Option<Check> {
+    if kind != ChecksumKind::Ffp {
+        return None;
+    }
+    match crate::flac::test_file(path) {
+        Ok(crate::flac::VerifyOutcome::Ok | crate::flac::VerifyOutcome::NoMd5) => None,
+        Ok(_) => Some(Check::Error("its header matches the .ffp, but its audio doesn't".into())),
+        Err(e) => Some(Check::Error(format!("its header matches the .ffp, but its audio is damaged: {e}"))),
+    }
+}
+
 /// A path as a key for "is this file listed": on Windows and macOS, whose
 /// file systems normally ignore case, `A.FLAC` and `a.flac` are one file.
 fn key(p: &Path) -> String {
@@ -814,7 +830,7 @@ pub fn verify_show(folder: &Path, restore_names: bool, cancel: &dyn Fn() -> bool
                         return out;
                     }
                     let check = match &line.status {
-                        Status::Ok => Check::Ok,
+                        Status::Ok => audio_check(kind, &line.path).unwrap_or(Check::Ok),
                         Status::Mismatch { .. } => Check::Mismatch,
                         Status::Error(e) => Check::Error(e.clone()),
                         Status::Missing => {
@@ -826,7 +842,7 @@ pub fn verify_show(folder: &Path, restore_names: bool, cancel: &dyn Fn() -> bool
                             let restored = resolve_listed(&base, &line.name).filter(|p| p.is_file());
                             if let (Some(p), Some(want)) = (&restored, &expected) {
                                 let check = match checksum::compute(kind, p) {
-                                    Ok(s) if s.eq_ignore_ascii_case(want) => Check::Ok,
+                                    Ok(s) if s.eq_ignore_ascii_case(want) => audio_check(kind, p).unwrap_or(Check::Ok),
                                     Ok(_) => Check::Mismatch,
                                     Err(e) => Check::Error(e.to_string()),
                                 };
@@ -876,7 +892,12 @@ pub fn verify_show(folder: &Path, restore_names: bool, cancel: &dyn Fn() -> bool
                                             }
                                         }
                                     }
-                                    Check::OkAs { found: f, renamed }
+                                    let at = if renamed { resolve_listed(&base, &line.name) } else { None };
+                                    let at = at.unwrap_or_else(|| f.clone());
+                                    match audio_check(kind, &at) {
+                                        Some(bad) => bad,
+                                        None => Check::OkAs { found: f, renamed },
+                                    }
                                 }
                                 None if with_suffix(&line.path, DAMAGED).exists() => Check::Damaged,
                                 None => Check::Missing,
@@ -1267,6 +1288,38 @@ mod tests {
 
     fn run(disc: &dyn Disc, root: &Path, o: &ImportOptions) -> ImportReport {
         import(disc, root, o, &mut |_| {}, &|| false).unwrap()
+    }
+
+    /// A FLAC cut short keeps its header, so its `.ffp` line still matches:
+    /// the check decodes it too, and finds the damage (review TB-06). A
+    /// FLAC whose tags alone changed still passes.
+    #[test]
+    fn a_flac_cut_short_fails_though_its_ffp_matches() {
+        use crate::audio::PcmWrite;
+        let t = tempfile::tempdir().unwrap();
+        let show = t.path().join("show");
+        fs::create_dir_all(&show).unwrap();
+        let wav = t.path().join("src.wav");
+        let mut w = crate::wav::WavWriter::create(&wav, crate::PcmFormat::CD).unwrap();
+        w.write(&data(2352 * 300, 9)).unwrap();
+        Box::new(w).finish().unwrap();
+        let spec = crate::ops::OutputSpec { format: crate::OutputFormat::Flac, ..Default::default() };
+        for name in ["t01.flac", "t02.flac"] {
+            crate::ops::convert(&wav, &show.join(name), &spec).unwrap();
+        }
+        let files = [show.join("t01.flac"), show.join("t02.flac")];
+        let ffp = show.join("show.ffp");
+        fs::write(&ffp, checksum::create(ChecksumKind::Ffp, &files, &ffp, |_| {}).unwrap()).unwrap();
+        // t01 loses its last 512 bytes; t02 gets a new title.
+        let len = fs::metadata(&files[0]).unwrap().len();
+        fs::OpenOptions::new().write(true).open(&files[0]).unwrap().set_len(len - 512).unwrap();
+        let tags = crate::tags::TagSet { title: Some("New title".into()), ..Default::default() };
+        crate::tags::write(&files[1], &tags, crate::tags::WriteMode::Merge).unwrap();
+        let c = verify_show(&show, false, &|| false);
+        assert!(!c.ok());
+        let lines = c.lists[0].lines.as_ref().unwrap();
+        assert!(matches!(&lines[0], (n, Check::Error(e)) if n == "t01.flac" && e.contains("damaged")), "{lines:?}");
+        assert_eq!(lines[1], ("t02.flac".to_string(), Check::Ok));
     }
 
     #[test]

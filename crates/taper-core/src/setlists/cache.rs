@@ -7,8 +7,9 @@
 //! links. Delete the folder to forget them all.
 //!
 //! setlist.fm's API terms allow keeping its data only for short periods, so
-//! its saved answers are used for [`SETLISTFM_MAX_AGE`] and then fetched
-//! again. Fan sites' and phish.net's are kept until deleted.
+//! its saved answers are used for [`SETLISTFM_MAX_AGE`], then deleted
+//! (see [`purge_setlistfm`]) and fetched again. Fan sites' and phish.net's
+//! are kept until deleted.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -69,6 +70,8 @@ pub fn load_fresh(key: &Path, max_age: Option<Duration>) -> Option<Vec<Setlist>>
     if let Some(max) = max_age {
         let saved = std::fs::metadata(&path).and_then(|m| m.modified()).ok()?;
         if !is_fresh(saved, SystemTime::now(), max) {
+            // Too old to keep, not just to use.
+            let _ = std::fs::remove_file(&path);
             return None;
         }
     }
@@ -80,6 +83,47 @@ pub fn load_fresh(key: &Path, max_age: Option<Duration>) -> Option<Vec<Setlist>>
 /// the future (a clock that was changed) counts as fresh.
 fn is_fresh(saved: SystemTime, now: SystemTime, max_age: Duration) -> bool {
     now.duration_since(saved).map_or(true, |age| age <= max_age)
+}
+
+/// Delete every saved setlist.fm answer older than [`SETLISTFM_MAX_AGE`]:
+/// its lookups, and the links that were setlist.fm pages. Run once a
+/// session, before the first lookup, so answers saved by an older
+/// TaperBench (which only stopped using them) go too.
+pub fn purge_setlistfm() {
+    static DONE: std::sync::Once = std::sync::Once::new();
+    DONE.call_once(|| {
+        if let Ok(d) = dir() {
+            purge_in(&d, SystemTime::now());
+        }
+    });
+}
+
+fn purge_in(d: &Path, now: SystemTime) {
+    let stale =
+        |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).is_ok_and(|t| !is_fresh(t, now, SETLISTFM_MAX_AGE));
+    fn files(dir: &Path, out: &mut Vec<PathBuf>, depth: usize) {
+        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        for e in rd.flatten() {
+            match e.file_type() {
+                Ok(t) if t.is_dir() && depth < 3 => files(&e.path(), out, depth + 1),
+                Ok(t) if t.is_file() => out.push(e.path()),
+                _ => {}
+            }
+        }
+    }
+    let mut lookups = Vec::new();
+    files(&d.join("lookups").join("setlistfm"), &mut lookups, 0);
+    for p in lookups.into_iter().filter(|p| stale(p)) {
+        let _ = std::fs::remove_file(p);
+    }
+    let mut links = Vec::new();
+    files(&d.join("links"), &mut links, 0);
+    for p in links.into_iter().filter(|p| stale(p)) {
+        let from_setlistfm = std::fs::read_to_string(&p).is_ok_and(|t| t.contains("setlist.fm/"));
+        if from_setlistfm {
+            let _ = std::fs::remove_file(p);
+        }
+    }
 }
 
 /// Save an answer.
@@ -104,6 +148,28 @@ mod tests {
         let u = url_key("https://example.com/show?id=1");
         assert!(u.starts_with("links") && u.to_string_lossy().ends_with(".json"));
         assert_eq!(u, url_key(" https://example.com/show?id=1 "));
+    }
+
+    #[test]
+    fn old_setlistfm_answers_are_deleted() {
+        let t = tempfile::tempdir().unwrap();
+        let d = t.path();
+        let put = |rel: &str, text: &str| {
+            let p = d.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, text).unwrap();
+            p
+        };
+        let old = put("lookups/setlistfm/goose/2023-12-31.json", "[]");
+        let fan = put("lookups/elgoose/goose/2023-12-31.json", "[]");
+        let link = put("links/a.json", r#"[{"url":"https://www.setlist.fm/setlist/x.html"}]"#);
+        let other_link = put("links/b.json", r#"[{"url":"https://elgoose.net/setlists/x"}]"#);
+        let later = SystemTime::now() + Duration::from_secs(8 * 24 * 60 * 60);
+        purge_in(d, SystemTime::now());
+        assert!(old.exists() && link.exists(), "fresh ones stay");
+        purge_in(d, later);
+        assert!(!old.exists() && !link.exists(), "setlist.fm's go after 7 days");
+        assert!(fan.exists() && other_link.exists(), "other sites' stay");
     }
 
     #[test]

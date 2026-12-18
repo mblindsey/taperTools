@@ -394,3 +394,22 @@ fn split_reports_off_sector_points_to_the_caller() {
         .unwrap();
     assert!(r.warnings.is_empty());
 }
+
+/// Converting a file to the same format in its own folder, with "Replace
+/// existing files", would replace the original with its copy and lose its
+/// tags: refused, and the original is left as it was (review TB-03).
+#[test]
+fn convert_never_replaces_its_own_input() {
+    let dir = tempfile::tempdir().unwrap();
+    let wav = dir.path().join("src.wav");
+    write_wav(&wav, PcmFormat::CD, &pcm(2352 * 10, 3));
+    let flac = dir.path().join("song.flac");
+    ops::convert(&wav, &flac, &OutputSpec { format: OutputFormat::Flac, ..Default::default() }).unwrap();
+    let tags = taper_core::tags::TagSet { title: Some("Keep title".into()), ..Default::default() };
+    taper_core::tags::write(&flac, &tags, taper_core::tags::WriteMode::Merge).unwrap();
+    let before = std::fs::read(&flac).unwrap();
+    let spec = OutputSpec { format: OutputFormat::Flac, overwrite: true, ..Default::default() };
+    let e = ops::convert(&flac, &dir.path().join("./song.flac"), &spec).unwrap_err();
+    assert!(e.to_string().contains("replace this file itself"), "{e}");
+    assert_eq!(std::fs::read(&flac).unwrap(), before);
+}

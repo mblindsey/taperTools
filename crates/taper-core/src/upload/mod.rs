@@ -266,7 +266,8 @@ fn app_label(app: &str) -> String {
 }
 
 /// Copy the show folder `folder` into `dest`, as `dest/<folder's name>`, and
-/// return that new folder. Each file is checked after copying (its size, and
+/// return that new folder. Its project file (`.ttproj`) isn't copied: it
+/// isn't part of the show, and holds paths on this computer. Each file is checked after copying (its size, and
 /// its bytes read back). Files already there are refused unless `overwrite`.
 /// `progress(done, total)` is in bytes; returning `false` from `keep_going`
 /// stops between blocks.
@@ -286,7 +287,10 @@ pub fn copy_folder(
             "The destination is inside the show folder (or the other way round): pick another one.",
         ));
     }
-    let files = folder_files(folder)?;
+    // The project file isn't part of the show, and names folders on this
+    // computer: it stays behind, as it does from archive.org and torrents.
+    let files: Vec<PathBuf> =
+        folder_files(folder)?.into_iter().filter(|f| !crate::util::has_ext(f, &[crate::project::EXT])).collect();
     if !overwrite {
         if let Some(f) = files.iter().find(|f| target.join(f).exists()) {
             return Err(Error::msg(format!(
@@ -420,12 +424,15 @@ mod tests {
 
         let dest = tmp.path().join("nas");
         std::fs::create_dir(&dest).unwrap();
+        // The project (with this computer's paths in it) stays behind.
+        std::fs::write(show.join("1977-05-08 Grateful Dead.ttproj"), b"{}").unwrap();
         let mut last = (0, 0);
         let out = copy_folder(&show, &dest, false, |d, t| last = (d, t), || true).unwrap();
         assert_eq!(out, dest.canonicalize().unwrap().join("gd1977-05-08.sbd.flac16"));
         assert_eq!(last.0, last.1);
         assert_eq!(std::fs::read(out.join("artwork/cover.jpg")).unwrap(), b"jpg");
         assert!(!out.join(".DS_Store").exists());
+        assert!(!out.join("1977-05-08 Grateful Dead.ttproj").exists());
         // A second copy is refused unless replacing is allowed.
         assert!(copy_folder(&show, &dest, false, |_, _| {}, || true).is_err());
         copy_folder(&show, &dest, true, |_, _| {}, || true).unwrap();

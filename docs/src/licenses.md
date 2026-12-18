@@ -65,9 +65,19 @@ this:
   Windows.
 - **The app's look:** egui, with the Hack, Ubuntu Light and Noto Emoji fonts.
 
-The full list, with every license text, is in
-[THIRD_PARTY_NOTICES.md](https://github.com/mblindsey/taperbench/blob/main/THIRD_PARTY_NOTICES.md)
-and comes with each release. On the command line, `taper licenses` prints it.
+The notices are in
+[THIRD_PARTY_NOTICES.md](https://github.com/mblindsey/taperbench/blob/main/THIRD_PARTY_NOTICES.md).
+The license texts are in
+[THIRD_PARTY_LICENSES.html](https://github.com/mblindsey/taperbench/blob/main/THIRD_PARTY_LICENSES.html)
+(every Rust crate's), the
+[licenses](https://github.com/mblindsey/taperbench/tree/main/licenses)
+folder (the C libraries', fonts' and SDKs') and
+[LICENSE](https://github.com/mblindsey/taperbench/blob/main/LICENSE)
+(TaperBench's own). Each release comes with all of them: `LICENSE.txt`,
+`THIRD_PARTY_NOTICES.md`, `THIRD_PARTY_LICENSES.html` and
+`third-party-license-texts.zip` (the licenses folder) beside the
+downloads, and inside the Mac app's Resources folder. On the command line,
+`taper licenses` prints the notices and says where the texts are.
 
 ### Acknowledgments {#acknowledgments}
 
@@ -107,7 +117,9 @@ It goes online only when you ask it to:
 
 Each request carries only what that lookup or upload needs, and that site's
 own privacy policy covers it. Your settings, [taper profiles](profiles.md)
-and [projects](projects.md) stay on your computer. archive.org keys are kept
+and [projects](projects.md) stay on your computer (uploading, making a
+torrent and copying a show folder to another folder leave its project file
+behind). archive.org keys are kept
 in the system's keychain (the macOS Keychain, the Windows Credential Manager,
 or GNOME Keyring or KWallet on Linux); setlist site API keys are kept with
 your taper profiles. Plugins you load are other people's programs, with

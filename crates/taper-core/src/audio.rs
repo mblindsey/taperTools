@@ -313,7 +313,8 @@ pub fn open(path: &Path) -> Result<Box<dyn PcmRead>> {
         }
         AudioKind::Aiff => Box::new(aiff::AiffReader::open(path)?),
         AudioKind::Flac => Box::new(FlacReader::open(path)?),
-        AudioKind::WavPack => Box::new(crate::wavpack::WavpackReader::open(path)?),
+        // A hybrid file without its .wvc is lossy: never taken for the original.
+        AudioKind::WavPack => Box::new(crate::wavpack::WavpackReader::open_lossless(path)?),
         AudioKind::Ape => Box::new(legacy::ApeReader::open(path)?),
         AudioKind::Shn => Box::new(legacy::open_shn(path)?),
         AudioKind::Tta => Box::new(legacy::open_tta(path)?),
@@ -583,6 +584,11 @@ pub fn info(path: &Path) -> Result<AudioInfo> {
                     (r.format(), r.data_len())
                 }
                 AudioKind::Alac => crate::alac::header(path)?,
+                // A hybrid file without its .wvc still has a length to show.
+                AudioKind::WavPack => {
+                    let r = crate::wavpack::WavpackReader::open(path)?;
+                    (r.format(), r.data_len())
+                }
                 _ => {
                     let r = open(path)?;
                     (r.format(), r.data_len())
