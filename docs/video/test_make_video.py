@@ -29,6 +29,17 @@ class Lexicon(unittest.TestCase):
             "waves, flacks, FFP, 48 kilohertz, shin tool, Taper Bench",
         )
 
+    def test_extensions_after_a_name(self):
+        self.assertEqual(speak("Open show.ffp and gd77.flac16.md5."), "Open show FFP and gd77.flac16 MD5.")
+        self.assertEqual(speak("An .st5 or .sfv file."), "An ST5 or SFV file.")
+
+    def test_forms_the_scripts_use(self):
+        self.assertEqual(
+            speak("One SBE, SBEs, DATs, EQs, MP3s, SACDs, an SACD, DSDIFF, iXML, NoSBD."),
+            "One S-B-E, S-B-Es, dats, E-Qs, M-P-threes, S-A-C-Ds, an S-A-C-D, D-S-D-I-F-F, i-X-M-L, no S-B-D.",
+        )
+        self.assertEqual(speak("-1 dBTP, -14 dBFS"), "-1 decibels true peak, -14 decibels full scale")
+
 
 class Captions(unittest.TestCase):
     def test_sentences(self):

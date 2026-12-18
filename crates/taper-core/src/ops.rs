@@ -597,6 +597,10 @@ pub fn join(inputs: &[PathBuf], dest: &Path, pad: JoinPad, spec: &OutputSpec) ->
     if inputs.is_empty() {
         return Err(Error::msg("nothing to join"));
     }
+    // The joined file may never be one of the files joined, even with
+    // "Replace existing files": it is written through a temporary file, so
+    // the audio would come out right, but the original would be gone.
+    crate::util::check_new_outputs(&[(inputs, dest.to_path_buf())])?;
     let mut readers = Vec::new();
     let mut total = 0;
     for p in inputs {
@@ -769,9 +773,7 @@ pub fn split_checked(input: &Path, points: &[u64], names: &SplitNames, spec: &Ou
     // the same, or become the same once cleaned up for a file name).
     let dests: Vec<PathBuf> =
         (0..bounds.len() - 1).map(|i| dir.join(format!("{}.{}", names.name(i), spec.format.extension()))).collect();
-    let inputs = [input.to_path_buf()];
-    let pairs: Vec<(&[PathBuf], PathBuf)> = dests.iter().map(|d| (&inputs[..], d.clone())).collect();
-    crate::util::check_new_outputs(&pairs)?;
+    crate::util::check_track_outputs(input, &dests)?;
     let mut written = Vec::new();
     for (i, dest) in dests.into_iter().enumerate() {
         let len = bounds[i + 1] - bounds[i];
@@ -1001,7 +1003,7 @@ impl Default for FixOptions {
 /// What [`fix`] will write for one input.
 #[derive(Clone, Debug)]
 pub struct FixPlan {
-    /// The input file this output replaces.
+    /// The input file this output stands for (the fix never replaces it).
     pub input: PathBuf,
     /// Range of the joined audio this output will hold.
     pub start: u64,
@@ -1073,6 +1075,18 @@ pub fn plan_fix(inputs: &[PathBuf], opts: &FixOptions) -> Result<Vec<FixPlan>> {
 /// Run the fix. Returns (plan, output written) per input.
 pub fn fix(inputs: &[PathBuf], opts: &FixOptions, spec: &OutputSpec) -> Result<Vec<(FixPlan, Option<PathBuf>)>> {
     let plans = plan_fix(inputs, opts)?;
+    // Every output is checked before anything is written. Fixing moves
+    // audio across track breaks and pads the last track, so the originals
+    // could not be rebuilt from the result: no output may land on any of
+    // the files read, even with "Replace existing files" (`--force`), and
+    // however the folder is spelled (`.`, `sub/..`, through a link, in
+    // other case).
+    let writes: Vec<(&[PathBuf], PathBuf)> = plans
+        .iter()
+        .filter(|p| p.changed || opts.write_unchanged)
+        .map(|p| (std::slice::from_ref(&p.input), spec.path_for(&p.input, &opts.suffix)))
+        .collect();
+    crate::util::check_stream_outputs(inputs, &writes)?;
     // A virtual stream over all inputs in order.
     let mut readers = inputs.iter();
     let mut cur: Option<Box<dyn PcmRead>> = None;
@@ -1114,11 +1128,10 @@ pub fn fix(inputs: &[PathBuf], opts: &FixOptions, spec: &OutputSpec) -> Result<V
             continue;
         }
         let dest = spec.path_for(&plan.input, &opts.suffix);
-        // Nothing already there is replaced, the originals included, unless
-        // asked (`taper fix --force` fixes in place).
+        // A file already there (never an original, checked above) is
+        // replaced only when asked.
         if dest.exists() && !spec.overwrite {
-            let what = if inputs.contains(&dest) { "is one of the originals" } else { "already exists" };
-            return Err(Error::msg(format!("{} {what} (use --force to replace it)", dest.display())));
+            return Err(Error::msg(format!("{} already exists (use --force to replace it)", dest.display())));
         }
         if let Some(parent) = dest.parent() {
             if !parent.as_os_str().is_empty() {
