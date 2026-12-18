@@ -49,9 +49,36 @@ use crate::format::PcmFormat;
 /// hostile file can make them hit an out-of-range index or an arithmetic
 /// overflow. Reading one bad file must report that file, not take the whole
 /// program down (in the GUI that would lose the user's other work).
+///
+/// The panic's own message (`thread '…' panicked at …/dec.rs`) is kept
+/// off stderr while the call runs, where it would read like a crash on the
+/// command line: the error returned says what happened.
 pub(crate) fn guard<T>(path: &Path, codec: &str, f: impl FnOnce() -> T) -> Result<T> {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f))
-        .map_err(|_| Error::format(path, format!("{codec}: the file is damaged (the decoder gave up)")))
+    quiet_panics_in_guard();
+    IN_GUARD.with(|g| g.set(g.get() + 1));
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+    IN_GUARD.with(|g| g.set(g.get() - 1));
+    r.map_err(|_| Error::format(path, format!("{codec}: the file is damaged (the decoder gave up)")))
+}
+
+thread_local! {
+    /// How many [`guard`] calls this thread is inside.
+    static IN_GUARD: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// Install, once, a panic hook that stays silent for panics inside
+/// [`guard`] on the same thread and hands every other panic to the hook
+/// that was there before (Rust's default message, or the app's own).
+fn quiet_panics_in_guard() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let earlier = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            if IN_GUARD.with(|g| g.get()) == 0 {
+                earlier(info);
+            }
+        }));
+    });
 }
 
 /// Interleaved i32 samples (right-justified) to WAV-layout bytes.

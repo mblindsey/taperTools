@@ -177,7 +177,12 @@ had nothing listed to check against. The progress bar counts only files that arr
 were already there: a file that fails is taken out of the total. archive.org's own
 bookkeeping files (`_meta.xml`, `_files.xml`, its torrent) are left
 behind, and a file whose name would land outside the show folder is
-refused.
+refused. So is a file whose name Windows can't hold (a device name such
+as `CON` or `aux.txt`, a name ending in a dot or a space, or one with
+`* ? " < > |`), and a second file whose name differs from another's only
+in letter case, on every computer: the show folder can then always be
+copied to Windows, a Mac or an exFAT card whole. Each is listed as failed,
+with the reason.
 
 From the command line:
 `taper download gd1977-05-08.sbd.miller.flac16 --to ~/Music/Shows`

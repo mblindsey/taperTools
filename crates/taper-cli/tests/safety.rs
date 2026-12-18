@@ -206,3 +206,89 @@ fn render_never_resizes_the_original_photo() {
     }
     assert_eq!(md5_file(&cover), before, "the original photo changed: {out}");
 }
+
+/// Three CD tracks with sector boundary errors, as `taper fix` gets them.
+fn tracks_with_sbes(d: &Path) -> Vec<(String, String)> {
+    ["a.wav", "b.wav", "c.wav"]
+        .iter()
+        .enumerate()
+        .map(|(i, name)| {
+            let p = d.join(name);
+            recording(&p, Shape::CD, &[Part::Music(44100 + 100 * (i as u32 + 1))], i as u32 + 7, false);
+            (name.to_string(), md5_file(&p))
+        })
+        .collect()
+}
+
+/// Third review, RUN-1: `taper fix` never writes over the files it fixes,
+/// however the output folder is spelled and even with --force. Beside the
+/// originals the fixed files get shntool's `-fixed` names.
+#[test]
+fn fix_never_replaces_the_originals() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    let originals = tracks_with_sbes(d);
+    std::fs::create_dir(d.join("sub")).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(d, d.join("here")).unwrap();
+    #[cfg_attr(not(unix), allow(unused_mut))] // links are added on Unix only
+    let mut spellings: Vec<Vec<&str>> =
+        vec![vec!["--suffix", ""], vec!["-d", "."], vec!["-d", "sub/.."], vec!["-d", d.to_str().unwrap()]];
+    #[cfg(unix)]
+    spellings.push(vec!["-d", "here"]);
+    for extra in &spellings {
+        for force in [false, true] {
+            let mut args = vec!["fix", "a.wav", "b.wav", "c.wav"];
+            args.extend(extra);
+            if force {
+                args.push("--force");
+            }
+            let (good, out) = taper(&args, d);
+            assert!(!good, "{args:?} fixed in place: {out}");
+            assert!(out.contains("also being read"), "{args:?}: {out}");
+            for (name, md5) in &originals {
+                assert_eq!(&md5_file(&d.join(name)), md5, "{args:?} changed {name}");
+            }
+        }
+    }
+    // With no options, the fixed files go beside the originals.
+    ok(&["fix", "a.wav", "b.wav", "c.wav"], d);
+    assert!(d.join("a-fixed.wav").exists() && d.join("c-fixed.wav").exists());
+    for (name, md5) in &originals {
+        assert_eq!(&md5_file(&d.join(name)), md5, "{name} changed");
+    }
+    let (good, out) = taper(&["fix", "--check", "a-fixed.wav", "b-fixed.wav", "c-fixed.wav"], d);
+    assert!(good, "{out}");
+    // And they are replaced only with --force.
+    let (good, out) = taper(&["fix", "a.wav", "b.wav", "c.wav"], d);
+    assert!(!good && out.contains("--force"), "{out}");
+    ok(&["fix", "a.wav", "b.wav", "c.wav", "--force"], d);
+}
+
+/// Third review, RUN-2: `taper join` never writes over one of the files it
+/// joins, even with --force; an unrelated file is still replaced with it.
+#[test]
+fn join_never_replaces_an_input() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    let a = six_seconds(&d.join("a.wav"), 1);
+    let b = six_seconds(&d.join("b.wav"), 2);
+    let (ma_file, mb_file) = (md5_file(&d.join("a.wav")), md5_file(&d.join("b.wav")));
+    std::fs::create_dir(d.join("sub")).unwrap();
+    #[cfg_attr(not(unix), allow(unused_mut))] // links are added on Unix only
+    let mut outs = vec!["a.wav", "./b.wav", "sub/../a.wav"];
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(d.join("a.wav"), d.join("link.wav")).unwrap();
+        outs.push("link.wav");
+    }
+    for o in outs {
+        let (good, out) = taper(&["join", "a.wav", "b.wav", "-o", o, "--force"], d);
+        assert!(!good, "-o {o}: {out}");
+        assert_eq!(md5_file(&d.join("a.wav")), ma_file, "-o {o} changed a.wav");
+        assert_eq!(md5_file(&d.join("b.wav")), mb_file, "-o {o} changed b.wav");
+    }
+    std::fs::write(d.join("old.wav"), b"old").unwrap();
+    ok(&["join", "a.wav", "b.wav", "-o", "old.wav", "--force"], d);
+    assert_eq!(wav_pcm(&d.join("old.wav")), [a, b].concat());
+}

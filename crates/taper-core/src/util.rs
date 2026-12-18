@@ -1091,7 +1091,7 @@ fn write_file_through_temp(dest: &Path, replace: bool, private: bool, bytes: &[u
 /// Paths are compared as the file system sees them: through links, and
 /// ignoring letter case where the volume does (see `ignores_case`).
 pub fn check_batch_outputs(pairs: &[(&[PathBuf], PathBuf)]) -> Result<()> {
-    check_outputs(pairs, true)
+    check_outputs(pairs, true, &[], &first_input(pairs))
 }
 
 /// [`check_batch_outputs`] for jobs that may never write over what they
@@ -1099,10 +1099,38 @@ pub fn check_batch_outputs(pairs: &[(&[PathBuf], PathBuf)]) -> Result<()> {
 /// file), and anything else that has no reason to replace its source.
 /// "Replace existing files" doesn't change this.
 pub fn check_new_outputs(pairs: &[(&[PathBuf], PathBuf)]) -> Result<()> {
-    check_outputs(pairs, false)
+    check_outputs(pairs, false, &[], &first_input(pairs))
 }
 
-fn check_outputs(pairs: &[(&[PathBuf], PathBuf)], own_input_ok: bool) -> Result<()> {
+/// [`check_new_outputs`] for the tracks cut from one file (Split): a clash
+/// names the two tracks by number ("tracks 2 and 3"), since they all come
+/// from the same input.
+pub fn check_track_outputs(input: &Path, dests: &[PathBuf]) -> Result<()> {
+    let inputs = [input.to_path_buf()];
+    let pairs: Vec<(&[PathBuf], PathBuf)> = dests.iter().map(|d| (&inputs[..], d.clone())).collect();
+    check_outputs(&pairs, false, &[], &|i| format!("track {}", i + 1))
+}
+
+/// [`check_new_outputs`] for jobs that read all of `stream` as one, such
+/// as Fix SBEs, where a track's audio comes partly from its neighbours: no
+/// output may be any of the files read, whichever output it is. Each pair
+/// names the input its output is made from.
+pub fn check_stream_outputs(stream: &[PathBuf], pairs: &[(&[PathBuf], PathBuf)]) -> Result<()> {
+    check_outputs(pairs, false, stream, &first_input(pairs))
+}
+
+fn first_input<'a>(pairs: &'a [(&[PathBuf], PathBuf)]) -> impl Fn(usize) -> String + 'a {
+    move |i| pairs[i].0.first().map(|p| p.display().to_string()).unwrap_or_default()
+}
+
+/// `also_read` are files read by the batch as a whole, besides each job's
+/// own inputs; `label` names job `i` in a message.
+fn check_outputs(
+    pairs: &[(&[PathBuf], PathBuf)],
+    own_input_ok: bool,
+    also_read: &[PathBuf],
+    label: &dyn Fn(usize) -> String,
+) -> Result<()> {
     use std::collections::HashMap;
     // Files of a batch share folders, so each folder is looked up once: what
     // a path resolves to (through links), and whether its volume ignores
@@ -1160,12 +1188,16 @@ fn check_outputs(pairs: &[(&[PathBuf], PathBuf)], own_input_ok: bool) -> Result<
             readers.entry(key(input)).or_default().push((j, input));
         }
     }
+    // Read by the batch as a whole: no job's own input.
+    for input in also_read {
+        readers.entry(key(input)).or_default().push((usize::MAX, input));
+    }
     for (i, out) in outs.iter().enumerate() {
         if let Some(&j) = first_out.get(out.as_path()).filter(|&&j| j < i) {
+            let (a, b) = (label(j), label(i));
+            let both = if a == b { format!("two outputs of {a}") } else { format!("{a} and {b}") };
             return Err(Error::msg(format!(
-                "{} and {} would both be written to {}: rename one, or use another output folder",
-                pairs[j].0.first().map(|p| p.display().to_string()).unwrap_or_default(),
-                pairs[i].0.first().map(|p| p.display().to_string()).unwrap_or_default(),
+                "{both} would both be written to {}: rename one, or use another output folder",
                 pairs[i].1.display()
             )));
         }
@@ -1331,6 +1363,20 @@ pub fn find_listed(base: &Path, listed: &str) -> Option<PathBuf> {
 ///   the 255-byte limit of most file systems.
 ///
 /// The result can be empty; callers decide what to do about that.
+/// Whether Windows reserves `name` for a device (`CON`, `nul.txt`,
+/// `COM1.flac`, `LPT²`): such a file can't be made there under that name.
+/// Device names are reserved whatever follows the first dot.
+pub fn is_windows_device_name(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
+    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
+        || (stem.len() == 4
+            && (stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.as_bytes()[3].is_ascii_digit())
+        // Windows also treats superscript digits as port numbers (COM¹).
+        || ((stem.starts_with("COM") || stem.starts_with("LPT"))
+            && matches!(stem.get(3..), Some("¹" | "²" | "³")))
+}
+
 pub fn safe_file_name(s: &str, bad: char) -> String {
     let cleaned: String = s
         .chars()
@@ -1341,16 +1387,7 @@ pub fn safe_file_name(s: &str, bad: char) -> String {
         })
         .collect();
     let mut out = cleaned.trim().trim_end_matches(['.', ' ']).trim_start_matches(['.', ' ']).to_string();
-    // Device names are reserved whatever follows the first dot.
-    let stem = out.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
-    let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
-        || (stem.len() == 4
-            && (stem.starts_with("COM") || stem.starts_with("LPT"))
-            && stem.as_bytes()[3].is_ascii_digit())
-        // Windows also treats superscript digits as port numbers (COM¹).
-        || ((stem.starts_with("COM") || stem.starts_with("LPT"))
-            && matches!(stem.get(3..), Some("¹" | "²" | "³")));
-    if reserved {
+    if is_windows_device_name(&out) {
         out.insert(0, '_');
     }
     if out.len() > 200 {

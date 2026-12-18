@@ -490,7 +490,8 @@ end to end (sample for sample, as a recorder split them at its file size limit),
 tracks at the splits and writes them, then their tags, checksum files, info file and a project file to open \
 in the app later. The recording's own files are only read.\n\n\
 With a project file, everything comes from the project as the app saved it; the options here change \
-only what they name. With audio files, give the splits with --at, --points or --cue (none makes one track). \
+only what they name. With audio files, give the splits with --at, --points or --cue (none makes one track); \
+the info file is written once --artist and --date are given. \
 --start and --end trim the head and tail off the show (with a project, they replace its trims).\n\n\
 Examples:\n  taper render \"1977-05-08 Grateful Dead.ttproj\"\n  \
 taper render show.ttproj -f mp3 -d ~/Music/mp3s --no-project\n  \
@@ -530,7 +531,8 @@ struct RenderArgs {
     /// next starts at TO (a split is added there). Repeat for more than one
     #[arg(long, value_name = "FROM-TO")]
     cut: Vec<String>,
-    /// A text file with one track name per line (end a name with > for a segue)
+    /// A text file with one track name per line (end a name with > for a segue); blank lines are
+    /// skipped, and a line of just - leaves a track untitled
     #[arg(long)]
     titles: Option<PathBuf>,
     /// Track file names, as wildcards: {abbr} {date} {extra} {disc} {set} {track} {title} {artist}
@@ -612,7 +614,7 @@ struct RenderArgs {
     /// Also write a cue sheet for the tracks
     #[arg(long)]
     write_cue: bool,
-    /// Don't write the info file
+    /// Don't write the info file (from audio files, one is written only with --artist and --date)
     #[arg(long)]
     no_info: bool,
     /// Don't write tags
@@ -836,11 +838,13 @@ struct ConvertArgs {
 
 #[derive(Args)]
 struct SplitArgs {
+    /// The audio file to split
     file: PathBuf,
     /// Text file with one split point per line (bytes, m:ss, m:ss.ff or m:ss.nnn)
     #[arg(short = 'p', long, group = "how")]
     points: Option<PathBuf>,
-    /// Split points on the command line
+    /// Split points on the command line: m:ss.nnn (milliseconds, 0:10.500 is 10.5 s), m:ss.ff (CD
+    /// frames of 1/75 s, CD audio only: 0:10.50 is 10 s and 50 frames), or a bare number of bytes
     #[arg(long, group = "how", num_args = 1..)]
     at: Vec<String>,
     /// Split by a cue sheet (track titles are used for names with %t)
@@ -852,7 +856,8 @@ struct SplitArgs {
     /// Output name pattern: %n number, %t title, %p performer
     #[arg(short = 'n', long)]
     names: Option<String>,
-    /// Text file with one track name per line (used for %t)
+    /// Text file with one track name per line (used for %t); blank lines are skipped, and a line of
+    /// just - leaves a track untitled
     #[arg(long)]
     titles: Option<PathBuf>,
     #[command(flatten)]
@@ -899,9 +904,11 @@ struct FixArgs {
     /// Do not pad the last track with silence
     #[arg(long)]
     no_pad: bool,
-    /// Suffix for output names (shntool uses -fixed)
-    #[arg(long, default_value = "", allow_hyphen_values = true)]
-    suffix: String,
+    /// Suffix for output names (default: -fixed, as shntool names them,
+    /// unless --dir is given). The originals are never replaced, even
+    /// with --force.
+    #[arg(long, allow_hyphen_values = true)]
+    suffix: Option<String>,
     /// Also write tracks that need no change
     #[arg(long)]
     all: bool,
@@ -1194,6 +1201,7 @@ enum TorrentCmd {
     Info { file: PathBuf },
     /// Hash-check local files against a .torrent
     Verify {
+        /// The .torrent file
         file: PathBuf,
         /// Folder that contains the torrent's data (default: the .torrent's folder)
         #[arg(long)]
@@ -1477,6 +1485,34 @@ fn burn_cmd(a: BurnArgs) -> Result<bool> {
     Ok(report.ok)
 }
 
+/// A `--titles` file, as `render`, `split` and `tags` all read it: one
+/// name per line, in track order. Blank lines are skipped (setlists pasted
+/// from a page or an info file often have one between sets), so a lone
+/// `-` stands for a track with no title. A byte-order mark is dropped.
+fn read_titles(path: &Path) -> Result<Vec<String>> {
+    let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+    Ok(titles_from(&text))
+}
+
+fn titles_from(text: &str) -> Vec<String> {
+    text.trim_start_matches('\u{feff}')
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(|l| if l == "-" { String::new() } else { l.to_string() })
+        .collect()
+}
+
+/// The warning for a `--titles` file with more names than tracks.
+fn extra_titles_warning(path: &Path, names: usize, tracks: usize) -> String {
+    format!(
+        "warning: {} has {names} names for {tracks} track{}; the last {} not used",
+        path.display(),
+        if tracks == 1 { "" } else { "s" },
+        if names - tracks == 1 { "one is".to_string() } else { format!("{} are", names - tracks) }
+    )
+}
+
 fn audio_inputs(files: &[PathBuf]) -> Result<Vec<PathBuf>> {
     let v = expand_inputs(files, AUDIO_EXTENSIONS, false)?;
     if v.is_empty() {
@@ -1557,15 +1593,28 @@ fn run(cmd: Cmd) -> Result<bool> {
         Cmd::Decode(a) => convert(a, Some(OutputFormat::Wav)),
         Cmd::Test { files, jobs } => {
             let files = audio_inputs(&files)?;
+            use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+            let (unchecked, lossy) = (AtomicBool::new(false), AtomicBool::new(false));
             let ok = parallel(
                 &files,
                 jobs,
-                |f| test_one(f).map(|m| format!("{m:<8}{}", f.display())),
+                |f| {
+                    test_one(f).map(|m| {
+                        unchecked.fetch_or(m == "OK*", Relaxed);
+                        lossy.fetch_or(m.starts_with("LOSSY"), Relaxed);
+                        format!("{m:<8}{}", f.display())
+                    })
+                },
                 |f| f.display().to_string(),
             );
             println!("{}", if ok { "All files passed." } else { "Some files FAILED." });
-            println!("(OK* = decoded without errors; the file stores no checksum to compare against.)");
-            println!("(LOSSY = a hybrid WavPack without its .wvc correction file: only the lossy part is there.)");
+            // The legend only for marks that were printed.
+            if unchecked.into_inner() {
+                println!("(OK* = decoded without errors; the file stores no checksum to compare against.)");
+            }
+            if lossy.into_inner() {
+                println!("(LOSSY = a hybrid WavPack without its .wvc correction file: only the lossy part is there.)");
+            }
             Ok(ok)
         }
         Cmd::Checksum(c) => checksum_cmd(c),
@@ -2402,15 +2451,27 @@ fn split_cmd(a: SplitArgs) -> Result<bool> {
     let info = audio::info(&a.file)?;
     let fmt = info.format;
     let mut names = SplitNames::default();
+    // A point past the end is reported as it was typed, not as the byte
+    // offset it was rounded to.
+    let typed = |l: &str| -> Result<u64> {
+        let b = parse_split_point(l, fmt).map_err(|e| anyhow!(e))?;
+        if b > info.data_len {
+            bail!(
+                "split point {l} is beyond the end of the audio ({})",
+                taper_core::timefmt::format_length(info.data_len, fmt)
+            );
+        }
+        Ok(b)
+    };
     let points: Vec<u64> = if let Some(p) = &a.points {
         let text = std::fs::read_to_string(p).with_context(|| p.display().to_string())?;
         text.lines()
             .map(str::trim)
             .filter(|l| !l.is_empty() && !l.starts_with('#'))
-            .map(|l| parse_split_point(l, fmt).map_err(|e| anyhow!(e)))
+            .map(typed)
             .collect::<Result<_>>()?
     } else if !a.at.is_empty() {
-        a.at.iter().map(|l| parse_split_point(l, fmt).map_err(|e| anyhow!(e))).collect::<Result<_>>()?
+        a.at.iter().map(|l| typed(l)).collect::<Result<_>>()?
     } else if let Some(c) = &a.cue {
         let sheet = cue::read(c)?;
         sheet.one_file().map_err(|e| anyhow!(e))?;
@@ -2440,8 +2501,11 @@ fn split_cmd(a: SplitArgs) -> Result<bool> {
         bail!("give split points with --points, --at, --cue or --every");
     };
     if let Some(t) = &a.titles {
-        let text = std::fs::read_to_string(t).with_context(|| t.display().to_string())?;
-        names.titles = text.lines().map(|l| Some(l.trim().to_string()).filter(|s| !s.is_empty())).collect();
+        let titles = read_titles(t)?;
+        if titles.len() > points.len() + 1 {
+            eprintln!("{}", extra_titles_warning(t, titles.len(), points.len() + 1));
+        }
+        names.titles = titles.into_iter().map(|n| Some(n).filter(|s| !s.is_empty())).collect();
         if a.names.is_none() {
             names.pattern = "%n %t".into();
         }
@@ -2538,12 +2602,17 @@ fn fix_cmd(a: FixArgs) -> Result<bool> {
     } else {
         BreakShift::Backward
     };
-    let opts = FixOptions { shift, no_pad_last: a.no_pad, suffix: a.suffix, write_unchanged: a.all };
     let spec = a.out.spec(OutputFormat::Wav);
-    if !spec.overwrite && files.iter().any(|f| spec.path_for(f, &opts.suffix) == *f) {
-        bail!("this would replace the original files; add --force to fix them in place, or use --dir or --suffix");
-    }
-    let res = ops::fix(&files, &opts, &spec)?;
+    // Beside the originals, fixed files get shntool's `-fixed` names; in
+    // another folder they keep their own.
+    let suffix = a.suffix.unwrap_or_else(|| if spec.dir.is_some() { String::new() } else { "-fixed".into() });
+    let opts = FixOptions { shift, no_pad_last: a.no_pad, suffix, write_unchanged: a.all };
+    // `ops::fix` refuses any output that is one of the files read, however
+    // it is spelled and whatever --force says.
+    let res = ops::fix(&files, &opts, &spec).map_err(|e| match e.to_string() {
+        m if m.contains("also being read") => anyhow!("{m}, or give the fixed files a --suffix"),
+        m => anyhow!(m),
+    })?;
     for (plan, out) in res {
         match out {
             Some(o) => println!(
@@ -2726,7 +2795,8 @@ struct TagSetArgs {
     /// Take titles, performers and album from a cue sheet, in track order
     #[arg(long, conflicts_with = "titles")]
     from_cue: Option<PathBuf>,
-    /// Text file with one title per line, in track order
+    /// Text file with one title per line, in track order; blank lines are skipped, and a line of
+    /// just - leaves that file's title as it is
     #[arg(long)]
     titles: Option<PathBuf>,
     /// Remove fields that aren't given (and album art, unless --cover)
@@ -2833,8 +2903,7 @@ fn tags_set(a: TagSetArgs) -> Result<bool> {
     }
     let titles: Option<Vec<String>> = match &a.titles {
         Some(p) => {
-            let text = std::fs::read_to_string(p).with_context(|| format!("reading {}", p.display()))?;
-            let v: Vec<String> = text.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect();
+            let v = read_titles(p)?;
             if v.len() != files.len() {
                 bail!("{} has {} titles but {} files were given", p.display(), v.len(), files.len());
             }
@@ -2858,7 +2927,10 @@ fn tags_set(a: TagSetArgs) -> Result<bool> {
             t.track_total = t.track_total.or(c.track_total);
         }
         if let Some(v) = &titles {
-            t.title = Some(v[i].clone());
+            // `-` in the file leaves this track's title as it is.
+            if !v[i].is_empty() {
+                t.title = Some(v[i].clone());
+            }
         }
         if a.number {
             t.track = Some(i as u32 + 1);
@@ -3012,7 +3084,8 @@ fn process_cmd(a: ProcessArgs) -> Result<bool> {
 fn render_project(a: &RenderArgs) -> Result<taper_core::project::Project> {
     use taper_core::project::{Mark, Project, Recording, EXT};
     let is_project = |p: &PathBuf| taper_core::util::has_ext(p, &[EXT]);
-    let mut p = if a.inputs.iter().any(is_project) {
+    let from_files = !a.inputs.iter().any(is_project);
+    let mut p = if !from_files {
         if a.inputs.len() > 1 {
             bail!("give one project file, or audio files, not both");
         }
@@ -3051,7 +3124,6 @@ fn render_project(a: &RenderArgs) -> Result<taper_core::project::Project> {
             ..Default::default()
         };
         p.recording.channels = a.channels.clone().map(|c| c.0);
-        p.render.info = false;
         let mut marks = vec![Mark::at(0)];
         let parse = |l: &str| parse_split_point(l, fmt).map(|b| b / block).map_err(|e| anyhow!(e));
         if let Some(c) = &a.cue {
@@ -3134,17 +3206,13 @@ fn render_project(a: &RenderArgs) -> Result<taper_core::project::Project> {
         p.splits = marks;
     }
     if let Some(t) = &a.titles {
-        let text = std::fs::read_to_string(t).with_context(|| t.display().to_string())?;
-        let mut names = text.lines().map(str::trim);
+        let names = read_titles(t)?;
         let mut marks = p.marks();
-        for m in &mut marks {
-            match names.next() {
-                Some(n) => m.title = n.to_string(),
-                None => break,
-            }
+        for (m, n) in marks.iter_mut().zip(&names) {
+            m.title = n.clone();
         }
-        if names.any(|n| !n.is_empty()) {
-            eprintln!("warning: more names in {} than tracks ({})", t.display(), marks.len());
+        if names.len() > marks.len() {
+            eprintln!("{}", extra_titles_warning(t, names.len(), marks.len()));
         }
         p.splits = marks;
     }
@@ -3178,6 +3246,12 @@ fn render_project(a: &RenderArgs) -> Result<taper_core::project::Project> {
                 show.abbr = x;
             }
         }
+    }
+    // From audio files, an info file is written once the show has a band
+    // and a date (with --artist and --date), as the app's Render writes
+    // one; without them it would say little.
+    if from_files && (p.show.artist.trim().is_empty() || p.show.date.trim().is_empty()) {
+        p.render.info = false;
     }
     let r = &mut p.render;
     if let Some(d) = &a.dir {
@@ -4257,4 +4331,22 @@ fn name_cmd(a: NameArgs) -> Result<bool> {
         std::fs::rename(&a.folder, &new_folder).with_context(|| format!("renaming {}", a.folder.display()))?;
     }
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Third review, RUN-4: `render`, `split` and `tags` read a titles file
+    /// the same way.
+    #[test]
+    fn titles_files_skip_blank_lines() {
+        assert_eq!(titles_from("\u{feff}Intro\r\n\r\n  Song >  \n-\n\nLast\n\n"), ["Intro", "Song >", "", "Last"]);
+        assert_eq!(titles_from(""), Vec::<String>::new());
+        assert_eq!(
+            extra_titles_warning(Path::new("songs.txt"), 4, 3),
+            "warning: songs.txt has 4 names for 3 tracks; the last one is not used"
+        );
+        assert!(extra_titles_warning(Path::new("s"), 5, 1).ends_with("1 track; the last 4 are not used"));
+    }
 }

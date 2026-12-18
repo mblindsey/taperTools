@@ -167,6 +167,41 @@ brackets, prefixed R2).
 - Every video is made again at the next release (the video tools and the
   on-screen file paths changed).
 
+### Second review: from running the commands
+- `taper fix` never writes over the files it fixes, even with `--force`
+  and however the folder is spelled (`-d .`, `sub/..`, a link to it):
+  fixing moves audio across track breaks, so the originals couldn't be
+  rebuilt from the result. Without `-d`, the fixed files now go beside
+  the originals as `NAME-fixed.wav`, as shntool names them. [R2 RUN-1]
+- `taper join` (and Tools › Join) never writes the joined file over one
+  of the files it joins, even with `--force`. [R2 RUN-2]
+- `taper render` from audio files writes the info file, as its help and
+  the README said, once `--artist` and `--date` say whose show it is.
+  [R2 RUN-3]
+- A `--titles` file reads the same in `render`, `split` and `tags`: blank
+  lines (between sets) are skipped instead of taking a track each, a
+  line of just `-` leaves a track untitled, and a byte-order mark is
+  dropped. The warning for extra names gives both counts. [R2 RUN-4]
+- Checksum files keep spaces at either end of a file name (` lead.flac`)
+  and read `.st5` and `.md5` names that start with `*` as written; a
+  round trip of awkward names through all four types now checks every
+  file. [R2 RUN-5]
+- A damaged ALAC file is reported as damaged without the decoder's own
+  panic text on the screen, and released builds catch the same damage
+  the tests do (the ALAC decoder keeps its overflow checks). [R2 RUN-6]
+- `taper split` names the two tracks that would share a file, reports a
+  split point past the end as typed, and its help explains `m:ss.nnn`,
+  `m:ss.ff` and bytes; `taper test` explains `OK*` and `LOSSY` only when
+  it printed them. [R2 RUN-7]
+- Downloads from archive.org refuse, with a reason, a file whose name
+  Windows can't hold (`CON`, `aux.txt`, a trailing dot or space,
+  `* ? " < > |`) and a second file whose name differs from another's only
+  in case, so a show folder always copies to Windows, a Mac or exFAT
+  whole.
+- The videos say `.ffp`, `.md5`, `.st5` and `.sfv` apart from a name
+  before them, and the lexicon covers SBE, DATs, EQs, MP3s, SACD(s),
+  dBFS, dBTP, iXML, NoSBD and DSDIFF.
+
 Fixes from a fourth review, of the code no earlier review had read:
 codecs, DSP and render, plugin hosts, CD rip and burn, projects, tags,
 cue sheets and torrents (finding IDs in brackets).
@@ -182,8 +217,8 @@ cue sheets and torrents (finding IDs in brackets).
   going to one output folder (before, one silently replaced the other),
   and never replaces a file that appears meanwhile without `--force`.
   [R4 J-3]
-- Fix SBEs keeps each track's tags, also when fixing in place with
-  `--force` (before, the fixed files had none). [R4 J-4]
+- Fix SBEs keeps each track's tags (before, the fixed files had none).
+  [R4 J-4]
 - A project saved on Windows finds its `C:\...` files when opened on a
   Mac or Linux computer. [R4 J-5]
 - Split by cue sheet refuses a sheet naming several files, whose times

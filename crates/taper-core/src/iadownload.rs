@@ -118,6 +118,28 @@ pub fn safe_path(name: &str) -> Option<PathBuf> {
     (!out.as_os_str().is_empty()).then_some(out)
 }
 
+/// Why a file of the item can't be saved under its own name on every
+/// computer, though it stays inside the show folder: a Windows device name
+/// (`CON`, `aux.flac`), a part ending in a dot or a space, or a character
+/// Windows doesn't allow. Refused everywhere, not just on Windows, so a
+/// show downloaded on a Mac or Linux can still be copied to a Windows
+/// computer or an exFAT card whole.
+pub fn name_problem(rel: &Path) -> Option<String> {
+    for part in rel.iter() {
+        let part = part.to_string_lossy();
+        if crate::util::is_windows_device_name(&part) {
+            return Some(format!("{part} is a name Windows keeps for a device"));
+        }
+        if part.ends_with(['.', ' ']) {
+            return Some(format!("\"{part}\" ends in a dot or a space, which Windows drops"));
+        }
+        if part.contains(['*', '?', '"', '<', '>', '|']) || part.chars().any(char::is_control) {
+            return Some(format!("{part} has a character Windows doesn't allow in names"));
+        }
+    }
+    None
+}
+
 /// What happened to one file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
@@ -208,12 +230,24 @@ fn download_from(
     // is really in the folder.
     let (mut done, mut total) = (0u64, total);
     let mut out = Vec::new();
+    // Names already taken, in lower case: two files whose names differ only
+    // in case would be one file on Windows and macOS, so the second isn't
+    // written over the first.
+    let mut taken = std::collections::HashSet::new();
     for f in files {
         if cancel() {
             return Err(Error::msg("stopped"));
         }
         let outcome = match safe_path(&f.name) {
             None => Outcome::Failed("its name would put it outside the show folder".into()),
+            Some(rel) if name_problem(&rel).is_some() => {
+                Outcome::Failed(format!("not saved: {}", name_problem(&rel).unwrap_or_default()))
+            }
+            Some(rel) if !taken.insert(rel.to_string_lossy().to_lowercase()) => Outcome::Failed(
+                "not saved: another file of this item has the same name in other letter case, \
+                 and Windows and macOS would keep only one"
+                    .into(),
+            ),
             Some(rel) => {
                 let path = folder.join(&rel);
                 if already_here(&path, f) {
@@ -434,6 +468,30 @@ mod tests {
         }
     }
 
+    /// Third review: names Windows can't hold are refused on every
+    /// computer, with a reason; ordinary names pass.
+    #[test]
+    fn refuses_names_windows_cant_hold() {
+        for bad in [
+            "CON",
+            "NUL.txt",
+            "aux.flac",
+            "d1/com1.flac",
+            "lpt9",
+            "t01.flac.",
+            "t01.flac ",
+            "d1 /t01.flac",
+            "a?.flac",
+            "a|b",
+        ] {
+            let rel = safe_path(bad).unwrap();
+            assert!(name_problem(&rel).is_some(), "{bad}");
+        }
+        for good in ["d1/t01.flac", "console.flac", "com.flac", "com10.flac", "info.txt", "nul-set.flac"] {
+            assert_eq!(name_problem(&safe_path(good).unwrap()), None, "{good}");
+        }
+    }
+
     #[test]
     fn picks_the_uploaders_files() {
         let json = r#"{"created":1,"metadata":{},"files":[
@@ -501,7 +559,15 @@ mod tests {
         // Already here: not fetched again.
         fs::create_dir_all(tmp.path().join(id)).unwrap();
         fs::write(tmp.path().join(id).join("info.txt"), b"setlist").unwrap();
-        let files = vec![file("d1/t 01.shn", b"audio!"), file("info.txt", b"setlist"), file("t02.shn", b"good")];
+        // A name Windows can't hold, and one that differs from another
+        // only in case, are refused without asking the server.
+        let files = vec![
+            file("d1/t 01.shn", b"audio!"),
+            file("info.txt", b"setlist"),
+            file("t02.shn", b"good"),
+            file("aux.txt", b"x"),
+            file("T02.SHN", b"other"),
+        ];
         // t02 arrives damaged the first time, then right.
         let (base, server) = fake(vec![ok(b"audio!"), ok(b"gxod"), ok(b"good")]);
         let mut seen = Vec::new();
@@ -518,9 +584,11 @@ mod tests {
         .unwrap();
         assert_eq!(folder, tmp.path().join(id));
         assert_eq!(
-            outcomes.iter().map(|(_, o)| o.clone()).collect::<Vec<_>>(),
+            outcomes[..3].iter().map(|(_, o)| o.clone()).collect::<Vec<_>>(),
             [Outcome::Downloaded, Outcome::AlreadyHere, Outcome::Downloaded]
         );
+        assert!(matches!(&outcomes[3].1, Outcome::Failed(m) if m.contains("device")), "{outcomes:?}");
+        assert!(matches!(&outcomes[4].1, Outcome::Failed(m) if m.contains("letter case")), "{outcomes:?}");
         assert_eq!(fs::read(folder.join("d1").join("t 01.shn")).unwrap(), b"audio!");
         assert_eq!(fs::read(folder.join("t02.shn")).unwrap(), b"good");
         // No temporary file is left behind.
