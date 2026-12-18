@@ -1,6 +1,9 @@
 # Editing this guide and the tooltips {#contributing}
 
-This page is for anyone improving TaperBench's help.
+This page is for anyone improving TaperBench's help. For reporting
+problems, building, testing and sending changes to the code, see
+[CONTRIBUTING.md](https://github.com/mblindsey/taperbench/blob/main/CONTRIBUTING.md)
+in the repository.
 
 ## Where things live {#where-things-live}
 
