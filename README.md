@@ -14,7 +14,7 @@ Split, fix, tag, render and upload a show in one free program for Windows, macOS
 [![Windows | macOS | Linux](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-informational)](#download)
 [![User guide](https://img.shields.io/badge/user%20guide-online-brightgreen)](https://taperbench.com/)
 
-**[Download](#download)** · **[Quick start](#quick-start)** · **[Features](#features)** · **[User guide](https://taperbench.com/)** · **[Command line](#command-line)** · **[Build from source](#building-from-source)**
+**[Download](#download)** · **[Quick start](#quick-start)** · **[Features](#features)** · **[User guide](https://taperbench.com/)** · **[Command line](#command-line)** · **[Build from source](#building-from-source)** · **[Contributing](CONTRIBUTING.md)**
 
 ![The TaperBench editor: a four-channel show with track lanes, the mixer along the bottom and the split list on the right](docs/src/images/taperbench-editor.png)
 
@@ -605,8 +605,9 @@ failed jobs by itself (only when every failed job got no runner, never
 after a real failure, and at most 6 attempts in all), for pull requests,
 `main` and releases alike; see [TESTING.md](TESTING.md).
 
-Contributors (and Claude) should follow the project rules in
-[CLAUDE.md](CLAUDE.md). [SPEC.md](SPEC.md) says what TaperBench does, what's
+To report a problem or send a change, see
+[CONTRIBUTING.md](CONTRIBUTING.md). Contributors (and Claude) should
+follow the project rules in [CLAUDE.md](CLAUDE.md). [SPEC.md](SPEC.md) says what TaperBench does, what's
 out of scope and what 1.0 means; [STATUS.md](STATUS.md) says where things
 stand and what's next.
 
