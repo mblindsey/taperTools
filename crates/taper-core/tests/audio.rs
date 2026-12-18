@@ -127,6 +127,47 @@ fn checksum_files_create_and_verify() {
     assert_eq!(res[2].status, Status::Missing);
 }
 
+/// Tracks whose names start with `#` or `;` are checked like any other,
+/// not skipped as comments; a `.sfv`, where `;` always starts a comment,
+/// refuses to list one.
+#[test]
+fn checksum_files_check_names_that_look_like_comments() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut files = vec![];
+    for (i, name) in ["#1 a.flac", ";b.flac"].iter().enumerate() {
+        let w = dir.path().join(format!("t{i}.wav"));
+        write_wav(&w, PcmFormat::CD, &pcm(SECTOR_BYTES as usize * 20, i as u32));
+        let f = dir.path().join(name);
+        ops::convert(&w, &f, &spec(dir.path(), OutputFormat::Flac)).unwrap();
+        std::fs::remove_file(&w).unwrap();
+        files.push(f);
+    }
+    for kind in [ChecksumKind::Md5, ChecksumKind::Ffp, ChecksumKind::St5] {
+        let out = dir.path().join(format!("show.{}", kind.extension()));
+        std::fs::write(&out, checksum::create(kind, &files, &out, |_| {}).unwrap()).unwrap();
+        let res = checksum::verify(&out, |_| {}).unwrap();
+        assert_eq!(res.len(), 2, "{kind:?}: {res:?}");
+        assert!(res.iter().all(|l| l.status == Status::Ok), "{kind:?}: {res:?}");
+        // A second batch keeps both entries.
+        let merged = checksum::merge_existing(kind, &out, &checksum::create(kind, &files[..1], &out, |_| {}).unwrap());
+        assert_eq!(checksum::parse(kind, &merged).len(), 2, "{kind:?}: {merged}");
+    }
+    let sfv = dir.path().join("show.sfv");
+    let text = checksum::create(ChecksumKind::Sfv, &files[..1], &sfv, |_| {}).unwrap();
+    std::fs::write(&sfv, text).unwrap();
+    let res = checksum::verify(&sfv, |_| {}).unwrap();
+    assert!(res.len() == 1 && res[0].status == Status::Ok, "{res:?}");
+    let e = checksum::create(ChecksumKind::Sfv, &files, &sfv, |_| {}).unwrap_err();
+    assert!(e.to_string().contains(";b.flac"), "{e}");
+    // A damaged track is caught.
+    let mut bytes = std::fs::read(&files[0]).unwrap();
+    let last = bytes.len() - 1;
+    bytes[last] ^= 0xff;
+    std::fs::write(&files[0], bytes).unwrap();
+    let res = checksum::verify(&dir.path().join("show.md5"), |_| {}).unwrap();
+    assert!(matches!(res[0].status, Status::Mismatch { .. }), "{res:?}");
+}
+
 #[test]
 fn join_split_cmp() {
     let dir = tempfile::tempdir().unwrap();

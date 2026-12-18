@@ -14,7 +14,7 @@
 //! Setlist › Search in your browser).
 
 use crate::error::{Error, Result};
-use crate::online::{agent, net_err, percent_encode, USER_AGENT_PRODUCT};
+use crate::online::{net_err, percent_encode, USER_AGENT_PRODUCT};
 
 /// The host of an `http(s)://` link, lower case, without a port (or the
 /// brackets around an IPv6 address).
@@ -63,26 +63,51 @@ fn origin(url: &str) -> Option<String> {
 /// Whether an address is this computer or a private network's rather than
 /// the internet's: loopback, private (10/8, 172.16/12, 192.168/16, IPv6
 /// fc00::/7), link-local (169.254/16, where cloud servers answer metadata
-/// requests, and fe80::/10), shared (100.64/10), unspecified or broadcast.
+/// requests, and fe80::/10), shared (100.64/10), IETF protocol assignments
+/// (192.0.0/24), benchmarking (198.18/15), multicast (224/4, ff00::/8),
+/// reserved (240/4), unspecified or broadcast. An IPv4 address carried
+/// inside an IPv6 one (`::ffff:a.b.c.d`, `::a.b.c.d`, NAT64 `64:ff9b::/96`,
+/// 6to4 `2002::/16`) is judged by the IPv4 address.
 fn local_ip(ip: std::net::IpAddr) -> bool {
-    use std::net::IpAddr;
+    use std::net::{IpAddr, Ipv4Addr};
     match ip {
         IpAddr::V4(v4) => {
-            let [a, b, ..] = v4.octets();
+            let [a, b, c, _] = v4.octets();
             v4.is_loopback()
                 || v4.is_private()
                 || v4.is_link_local()
                 || v4.is_unspecified()
                 || v4.is_broadcast()
+                || v4.is_multicast()
                 || (a == 100 && (64..128).contains(&b))
+                || (a == 192 && b == 0 && c == 0)
+                || (a == 198 && (b == 18 || b == 19))
                 || a == 0
+                || a >= 240
         }
         IpAddr::V6(v6) => {
             if let Some(v4) = v6.to_ipv4_mapped() {
                 return local_ip(IpAddr::V4(v4));
             }
-            let first = v6.segments()[0];
-            v6.is_loopback() || v6.is_unspecified() || (first & 0xfe00) == 0xfc00 || (first & 0xffc0) == 0xfe80
+            let s = v6.segments();
+            let v4 = |hi: u16, lo: u16| IpAddr::V4(Ipv4Addr::from((u32::from(hi) << 16) | u32::from(lo)));
+            // IPv4-compatible ::a.b.c.d (not :: or ::1, judged below).
+            if s[..6] == [0; 6] && !v6.is_loopback() && !v6.is_unspecified() {
+                return local_ip(v4(s[6], s[7]));
+            }
+            // NAT64 64:ff9b::a.b.c.d.
+            if s[..6] == [0x64, 0xff9b, 0, 0, 0, 0] {
+                return local_ip(v4(s[6], s[7]));
+            }
+            // 6to4 2002:aabb:ccdd::/48.
+            if s[0] == 0x2002 {
+                return local_ip(v4(s[1], s[2]));
+            }
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                || (s[0] & 0xfe00) == 0xfc00
+                || (s[0] & 0xffc0) == 0xfe80
         }
     }
 }
@@ -115,6 +140,55 @@ fn local_link(url: &str) -> bool {
 /// Why a link to this computer or the local network isn't read.
 fn local_err(host: &str) -> Error {
     Error::msg(format!("{host} {LOCAL_MARK}, not a public website, so TaperBench doesn't read it"))
+}
+
+/// The name lookup for setlist requests: [`local_link`] checks a link
+/// before it is asked, but the request looks the name up again, and a
+/// hostile name server can answer the second lookup with a local address
+/// (DNS rebinding). This lookup is the one the connection uses, so it
+/// refuses any answer with a local address in it. The user's own proxy
+/// (from `HTTPS_PROXY` and the like), which may well be on the local
+/// network, is looked up as usual: the proxy then looks up the site.
+#[derive(Debug, Default)]
+struct PublicOnly(ureq::unversioned::resolver::DefaultResolver);
+
+impl ureq::unversioned::resolver::Resolver for PublicOnly {
+    fn resolve(
+        &self,
+        uri: &ureq::http::Uri,
+        config: &ureq::config::Config,
+        timeout: ureq::unversioned::transport::NextTimeout,
+    ) -> std::result::Result<ureq::unversioned::resolver::ResolvedSocketAddrs, ureq::Error> {
+        let addrs = self.0.resolve(uri, config, timeout)?;
+        let host = uri.host().unwrap_or_default();
+        let port = uri.port_u16();
+        if let Some(p) = config.proxy() {
+            if p.host().eq_ignore_ascii_case(host) && port.is_none_or(|port| port == p.port()) {
+                return Ok(addrs);
+            }
+        }
+        #[cfg(test)]
+        if tests::LOCAL_OK.with(|ok| ok.borrow().iter().any(|o| origin(&uri.to_string()).as_ref() == Some(o))) {
+            return Ok(addrs);
+        }
+        if addrs.iter().any(|a| local_ip(a.ip())) {
+            let host = host.trim_start_matches('[').trim_end_matches(']');
+            return Err(ureq::Error::Io(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                local_err(host).to_string(),
+            )));
+        }
+        Ok(addrs)
+    }
+}
+
+/// An agent whose lookups refuse local addresses ([`PublicOnly`]).
+fn public_agent() -> ureq::Agent {
+    ureq::Agent::with_parts(
+        crate::online::agent().config().clone(),
+        ureq::unversioned::transport::DefaultConnector::default(),
+        PublicOnly::default(),
+    )
 }
 
 /// The path and query of a link (`/setlists/x.html?y`).
@@ -200,7 +274,7 @@ pub fn get(url: &str, headers: &[(&str, &str)]) -> Result<Answer> {
         if local_link(&url) {
             return Err(local_err(&site));
         }
-        let mut req = agent().get(&url);
+        let mut req = public_agent().get(&url);
         for (k, v) in headers {
             req = req.header(*k, *v);
         }
@@ -322,23 +396,31 @@ pub fn robots_allows(robots: &str, path: &str) -> bool {
     let token = |a: &str| a.split(['/', ' ']).next().unwrap_or("").to_string();
     let rules = pick(&|a| token(a) == ours).or_else(|| pick(&|a| a == "*")).unwrap_or_default();
     let matches = |pat: &str| -> bool {
-        // `*` matches anything, `$` anchors the end.
+        // `*` matches anything, `$` anchors the end. Each piece between
+        // `*`s is taken at its first match, which leaves the most room for
+        // the rest; with `$`, the last piece must end the path instead.
         let (pat, anchored) = pat.strip_suffix('$').map_or((pat, false), |p| (p, true));
         let parts: Vec<&str> = pat.split('*').collect();
-        let mut at = 0;
-        for (i, p) in parts.iter().enumerate() {
-            if i == 0 {
-                if !path.starts_with(p) {
-                    return false;
-                }
-                at = p.len();
-            } else if let Some(j) = path[at..].find(p) {
-                at += j + p.len();
-            } else {
-                return false;
+        let (first, rest) = parts.split_first().expect("split gives at least one piece");
+        if !path.starts_with(first) {
+            return false;
+        }
+        let mut at = first.len();
+        let Some((last, middle)) = rest.split_last() else {
+            // No `*`: a prefix, or the whole path when anchored.
+            return !anchored || at == path.len();
+        };
+        for p in middle {
+            match path[at..].find(p) {
+                Some(j) => at += j + p.len(),
+                None => return false,
             }
         }
-        !anchored || at == path.len() || parts.last().is_some_and(|p| p.is_empty())
+        if anchored {
+            path.len() >= at + last.len() && path.ends_with(last)
+        } else {
+            path[at..].contains(last)
+        }
     };
     rules.iter().filter(|(_, p)| matches(p)).max_by_key(|(allow, p)| (p.len(), *allow)).is_none_or(|(allow, _)| *allow)
 }
@@ -589,6 +671,18 @@ mod tests {
             "http://[fe80::1]/",
             "http://[fd00::1]/",
             "http://[::ffff:127.0.0.1]/",
+            // IPv4 inside IPv6: IPv4-compatible, NAT64 and 6to4.
+            "http://[::7f00:1]/",
+            "http://[64:ff9b::7f00:1]/",
+            "http://[64:ff9b::a00:1]/",
+            "http://[2002:7f00:1::]/",
+            "http://[2002:c0a8:101::]/",
+            // Multicast, reserved, IETF and benchmarking ranges.
+            "http://224.0.0.1/",
+            "http://240.0.0.1/",
+            "http://192.0.0.8/",
+            "http://198.18.0.1/",
+            "http://[ff02::1]/",
         ] {
             assert!(local_link(url), "{url}");
             // Refused before anything is sent, and not looked for on the
@@ -597,9 +691,44 @@ mod tests {
             assert!(e.to_string().contains(LOCAL_MARK) && refused(&e), "{url}: {e}");
             assert!(refused(&page_robots(url, true).err().unwrap()), "{url}");
         }
-        for url in ["https://elgoose.net/x", "http://8.8.8.8/", "http://172.32.0.1/", "http://[2001:db8::1]/"] {
+        for url in [
+            "https://elgoose.net/x",
+            "http://8.8.8.8/",
+            "http://172.32.0.1/",
+            "http://[2001:db8::1]/",
+            "http://[2001:4860:4860::8888]/",
+            "http://[64:ff9b::808:808]/",
+            "http://[2002:808:808::]/",
+            "http://198.20.0.1/",
+            "http://192.0.2.1/",
+        ] {
             assert!(!local_link(url), "{url}");
         }
+    }
+
+    /// The lookup the connection itself uses refuses local answers, so a
+    /// name that looks up to a public address for [`local_link`] and a
+    /// local one for the request (DNS rebinding) is still refused.
+    #[test]
+    fn the_connections_own_lookup_refuses_local_addresses() {
+        use ureq::unversioned::resolver::Resolver;
+        let config = crate::online::agent().config().clone();
+        let resolve = |url: &str, config: &ureq::config::Config| {
+            PublicOnly::default().resolve(&url.parse().unwrap(), config, Default::default())
+        };
+        for url in ["http://127.0.0.1:1/", "http://[64:ff9b::a00:1]/", "http://localhost:1/", "http://10.1.2.3/"] {
+            let e = resolve(url, &config).err().unwrap_or_else(|| panic!("{url} was let through"));
+            assert!(e.to_string().contains(LOCAL_MARK), "{url}: {e}");
+        }
+        assert!(resolve("http://8.8.8.8/", &config).is_ok());
+        // The user's own proxy may be on the local network.
+        let proxy = ureq::Proxy::new("http://10.0.0.2:3128").unwrap();
+        let with_proxy = ureq::Agent::config_builder().proxy(Some(proxy)).build();
+        assert!(resolve("http://10.0.0.2:3128", &with_proxy).is_ok());
+        assert!(resolve("http://10.0.0.3:3128", &with_proxy).is_err());
+        // And the agent [`get`] uses is built with it.
+        let e = public_agent().get("http://127.0.0.1:1/").call().err().unwrap();
+        assert!(e.to_string().contains(LOCAL_MARK), "{e}");
     }
 
     #[test]
@@ -654,8 +783,67 @@ mod tests {
         assert!(robots_allows("User-agent: taper\nDisallow: /\n\nUser-agent: bench\nDisallow: /\n", "/x"));
         assert!(!robots_allows("User-agent: *\nDisallow: /*.php$\n", "/concerts/1985-12-05.php"));
         assert!(robots_allows("User-agent: *\nDisallow: /*.php$\n", "/concerts/1985-12-05.php?x=1"));
+        // With `$`, the last piece ends the path, wherever it first appears.
+        let d = |pat: &str, path: &str| !robots_allows(&format!("User-agent: *\nDisallow: {pat}\n"), path);
+        for path in ["/axbxb", "/ab", "/axb"] {
+            assert!(d("/a*b$", path), "{path}");
+        }
+        assert!(!d("/a*b$", "/axbx"));
+        assert!(d("/*.php$", "/x.php") && d("/*.php$", "/a.php/b.php") && !d("/*.php$", "/x.php?y"));
+        assert!(d("/x*$", "/x") && d("/x*$", "/xyz"));
+        assert!(d("/a*b*c$", "/a1b2c3c") && !d("/a*b*c$", "/a1c2b"));
+        assert!(d("/exact$", "/exact") && !d("/exact$", "/exact/more"));
+        assert!(d("/setlists/*?print$", "/setlists/1?print=1?print") && !d("/setlists/*?print$", "/setlists/1?printx"));
         assert!(robots_allows("User-agent: *\nDisallow:\n", "/x"));
         assert!(robots_allows("", "/x"));
+    }
+
+    /// The matcher agrees with a plain backtracking one on every short
+    /// pattern and path over a small alphabet.
+    #[test]
+    fn robots_patterns_match_like_backtracking() {
+        fn naive(pat: &[u8], path: &[u8], anchored: bool) -> bool {
+            match pat.split_first() {
+                None => !anchored || path.is_empty(),
+                Some((b'*', rest)) => (0..=path.len()).any(|i| naive(rest, &path[i..], anchored)),
+                Some((c, rest)) => path.first() == Some(c) && naive(rest, &path[1..], anchored),
+            }
+        }
+        let alpha = *b"ab/*";
+        let words = |max: usize| {
+            let mut all = vec![Vec::new()];
+            let mut level = vec![Vec::new()];
+            for _ in 0..max {
+                level = level
+                    .iter()
+                    .flat_map(|w: &Vec<u8>| {
+                        alpha.iter().map(move |c| {
+                            let mut w = w.clone();
+                            w.push(*c);
+                            w
+                        })
+                    })
+                    .collect();
+                all.extend(level.clone());
+            }
+            all
+        };
+        let paths: Vec<String> = words(5)
+            .into_iter()
+            .filter(|w| !w.contains(&b'*'))
+            .map(|w| format!("/{}", String::from_utf8(w).unwrap()))
+            .collect();
+        for pat in words(4) {
+            let pat = format!("/{}", String::from_utf8(pat).unwrap());
+            for anchored in [false, true] {
+                let rule = if anchored { format!("{pat}$") } else { pat.clone() };
+                let robots = format!("User-agent: *\nDisallow: {rule}\n");
+                for path in &paths {
+                    let want = naive(pat.as_bytes(), path.as_bytes(), anchored);
+                    assert_eq!(!robots_allows(&robots, path), want, "{rule} on {path}");
+                }
+            }
+        }
     }
 
     #[test]

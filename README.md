@@ -103,6 +103,13 @@ system warns you once:
   `~/.local/share/applications/` and `taperbench.png` to
   `~/.local/share/icons/hicolor/256x256/apps/`.
 
+To check that a download is the one GitHub's CI built from this
+repository, download `SHA256SUMS.txt` from the same release and run
+`sha256sum -c --ignore-missing SHA256SUMS.txt` in that folder (on a Mac,
+compare `shasum -a 256 FILE` with the file's line), or, with the GitHub
+CLI, `gh attestation verify FILE --repo mblindsey/taperbench`, which
+checks GitHub's signed record of the build.
+
 ## Quick start
 
 **In the desktop app**, the tabs follow a taping session from left to right:
@@ -582,7 +589,8 @@ cargo build --release      # target/release/taper and target/release/taperbench
 cargo test
 ```
 
-1.95 is the oldest Rust that builds TaperBench. CI checks the code with
+1.95 is the oldest Rust that builds TaperBench (CI builds it with 1.95
+on every full run, as well as with the latest stable). CI checks the code with
 Clippy from the latest stable Rust (`cargo clippy --all-targets -- -D
 warnings`); an older Clippy may suggest changes that stable no longer
 does (or not know a lint `Cargo.toml` names), which doesn't mean
@@ -618,14 +626,17 @@ after a real failure, and at most 6 attempts in all), for pull requests,
 `main` and releases alike; see [TESTING.md](TESTING.md).
 
 To report a problem or send a change, see
-[CONTRIBUTING.md](CONTRIBUTING.md). Contributors (and Claude) should
+[CONTRIBUTING.md](CONTRIBUTING.md); to report a security problem
+privately, see [SECURITY.md](SECURITY.md). Contributors (and Claude) should
 follow the project rules in [CLAUDE.md](CLAUDE.md). [SPEC.md](SPEC.md) says what TaperBench does, what's
 out of scope and what 1.0 means; [STATUS.md](STATUS.md) says where things
 stand and what's next.
 
 Dependabot (`.github/dependabot.yml`) opens weekly PRs that update the
-GitHub Actions the workflows use and the Rust crates in `Cargo.lock`. CI
-runs on each one, license check included. Every action is pinned to a full
+GitHub Actions the workflows use and the Rust crates in `Cargo.lock`, and
+monthly ones for the hash-pinned Python packages CI installs (the demo
+videos' and the disc image test's). CI runs on each one, license check
+included. Every action is pinned to a full
 commit SHA, with its version in a comment beside it.
 `.github/workflows/advisories.yml` checks `Cargo.lock` against the RustSec
 advisory database (`cargo deny check advisories`) on every change to the

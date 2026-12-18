@@ -117,8 +117,10 @@ It goes online only when you ask it to:
   Live Music Archive;
 - to look up a band's abbreviation (**Look up online** in Show info), on
   the etree wiki and archive.org;
-- to find a band on archive.org or upload a show there
-  ([Upload](upload.md));
+- to find a band on archive.org, and other recordings of the same show
+  there, when you open Upload's archive.org section or click **Find the
+  band** (a band changed on Show info is looked up again the same way),
+  or to upload a show there ([Upload](upload.md));
 - to open a link (this guide, GitHub, a show's page at one of your own
   setlist sources) in your web browser.
 

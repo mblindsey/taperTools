@@ -1,5 +1,7 @@
 # Dependabot opens weekly PRs that update the GitHub Actions in
-# .github/workflows/ and the Rust crates in Cargo.lock. Each PR touches
+# .github/workflows/ and the Rust crates in Cargo.lock, and monthly ones for
+# the hash-pinned Python packages CI installs (docs/video for the demo
+# videos, ci/ for the disc image test). Each Actions or crates PR touches
 # Cargo.lock or .github/, so it runs the full CI (tests, clippy,
 # `cargo deny check licenses`, every build), and a new crate version whose
 # license isn't GPL-compatible fails before it can merge.
@@ -29,3 +31,17 @@ updates:
       # Minor and patch updates in one PR; a new major version gets its own.
       cargo-minor:
         update-types: [minor, patch]
+
+  # The demo videos' packages (docs/video/requirements.in and the hashed
+  # requirements.txt made from it) and the disc image test's
+  # (ci/requirements-disc-test.txt). Dependabot updates the versions and
+  # their hashes; if it can't update requirements.txt in step with
+  # requirements.in, make it again with the uv line at the top of
+  # requirements.in (docs/video/README.md).
+  - package-ecosystem: pip
+    directories: [/docs/video, /ci]
+    schedule:
+      interval: monthly
+    groups:
+      python:
+        patterns: ["*"]

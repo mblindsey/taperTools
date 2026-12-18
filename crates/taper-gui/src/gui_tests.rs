@@ -2643,6 +2643,28 @@ fn recordings_already_there_are_listed_and_confirmed() {
     assert!(update_enabled(&h));
 }
 
+/// The search for other recordings of the show follows a lookup of the
+/// band shown, for the Taper's Section as for the LMA: editing the band
+/// on Show info sends nothing until that band is looked up.
+#[test]
+fn recordings_are_searched_only_after_the_band_is_looked_up() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = app();
+    h.state_mut().store.upload_rules_read = taper_core::upload::policy::RULES_VERSION;
+    upload_show(&mut h, dir.path(), "hp2024-09-20.aud.rivers.flac16");
+    let s = h.state_mut();
+    s.upload.destination = Destination::TapersSection;
+    s.upload.lma_check = ("The Hollow Pines".into(), LmaCheck::NotOnLma);
+    assert!(h.state().same_show_key().is_some());
+    h.state_mut().show.artist = "The Hollow Pines Trio".into();
+    assert_eq!(h.state().same_show_key(), None, "searched for a band that wasn't looked up");
+    h.state_mut().upload.lma_check = ("The Hollow Pines Trio".into(), LmaCheck::NotOnLma);
+    assert!(h.state().same_show_key().is_some());
+    // Not looked up at all: nothing either.
+    h.state_mut().upload.lma_check = (String::new(), LmaCheck::NotChecked);
+    assert_eq!(h.state().same_show_key(), None);
+}
+
 /// A band look-up that answers after the artist changed is dropped: it
 /// says nothing about the band now on Show info (review TB-13).
 #[test]

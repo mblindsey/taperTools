@@ -75,6 +75,11 @@ pub fn windows_dir() -> PathBuf {
     root.map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from)
 }
 
+/// Windows' own reg.exe, by its full path (see [`windows_dir`]).
+pub fn reg_exe() -> PathBuf {
+    windows_dir().join("System32").join("reg.exe")
+}
+
 /// Sort paths in natural order (`t2` before `t10`), case-insensitively.
 pub fn natural_sort_paths(v: &mut [PathBuf]) {
     v.sort_by(|a, b| natural_cmp(&a.to_string_lossy(), &b.to_string_lossy()));
@@ -1372,6 +1377,46 @@ mod tests {
     use super::*;
     #[cfg(unix)]
     use std::io::Write;
+
+    #[test]
+    fn reg_exe_is_windows_own() {
+        let reg = reg_exe();
+        assert!(reg.starts_with(windows_dir()), "{}", reg.display());
+        assert!(reg.ends_with(Path::new("System32").join("reg.exe")), "{}", reg.display());
+    }
+
+    /// Programs are run by their full path: on Windows a program run by
+    /// name is looked for in TaperBench's own folder (often Downloads)
+    /// first. `xdg-open` is found on `PATH` by design on Linux; `ps` is
+    /// run only by a test.
+    #[test]
+    fn programs_are_never_run_by_bare_name() {
+        const ALLOWED: &[&str] = &["xdg-open", "ps"];
+        let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let mut files = Vec::new();
+        for krate in std::fs::read_dir(crates).unwrap() {
+            let src = krate.unwrap().path().join("src");
+            if src.is_dir() {
+                collect_dir(&src, &["rs"], true, &mut files).unwrap();
+            }
+        }
+        assert!(files.len() > 20, "found only {} source files", files.len());
+        let mut bad = Vec::new();
+        for f in &files {
+            let text = std::fs::read_to_string(f).unwrap();
+            for (n, line) in text.lines().enumerate() {
+                let mut rest = line;
+                while let Some(i) = rest.find("Command::new(\"") {
+                    rest = &rest[i + "Command::new(\"".len()..];
+                    let name = rest.split('"').next().unwrap_or_default();
+                    if !name.contains(['/', '\\']) && !ALLOWED.contains(&name) {
+                        bad.push(format!("{}:{}: {name}", f.display(), n + 1));
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "run these by full path:\n{}", bad.join("\n"));
+    }
 
     #[test]
     fn exclusive_files_are_new_and_private() {

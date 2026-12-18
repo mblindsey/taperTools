@@ -14,9 +14,9 @@ what kind of file it is (format, bit depth, sample rate, the recorder or
 program that made it); please don't attach recordings you don't have the
 right to share.
 
-For a security problem, open an issue that says only that you have found
-one, without the details, and the maintainer will arrange a private way to
-send them.
+For a security problem, don't open an issue: report it privately with
+GitHub's **Report a vulnerability** (on the repository's Security tab), as
+[SECURITY.md](SECURITY.md) explains.
 
 ## Before you start on a change
 

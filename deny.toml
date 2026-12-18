@@ -1,8 +1,11 @@
 # `cargo deny check licenses` (run in CI) fails if a dependency arrives under
-# a license that isn't on this list. Everything here can be combined with
-# TaperBench's GPL-3.0-or-later. Before adding a license, check that it is
-# GPL-3.0-compatible (https://www.gnu.org/licenses/license-list.html) and add
-# its notice to THIRD_PARTY_NOTICES.md if it needs one.
+# a license that isn't on this list. The code licenses here are
+# GPL-3.0-compatible. OFL-1.1 and Ubuntu-font-1.0 cover fonts, which are
+# embedded in the desktop app as data under their own licenses (see
+# THIRD_PARTY_NOTICES.md › Fonts), not combined with it as code. Before
+# adding a license, check that it is GPL-3.0-compatible
+# (https://www.gnu.org/licenses/license-list.html) and add its notice to
+# THIRD_PARTY_NOTICES.md if it needs one.
 [graph]
 all-features = false
 exclude-dev = true

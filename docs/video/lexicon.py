@@ -49,13 +49,19 @@ LEX = [
     (r"\betree\b", "e-tree"),
 ]
 
-_shn = itertools.cycle(["shin", "shorten"])
+def shn_cycle():
+    """"SHN" said in turn as "shin" and "shorten". make_video.py starts a
+    fresh one for each video, so how a script's SHNs are said depends only
+    on that script, never on which videos were narrated before it."""
+    return itertools.cycle(["shin", "shorten"])
 
 
-def speak(text: str) -> str:
-    """The line as the narrator should say it."""
+def speak(text: str, shn=None) -> str:
+    """The line as the narrator should say it. `shn` is the video's
+    shn_cycle(); without one, the line starts its own."""
+    shn = shn or shn_cycle()
     text = re.sub(r"\b([Aa])n (SHN)", r"\1 \2", text)
-    text = re.sub(r"\bSHNs?\b", lambda m: "shins" if m.group(0).endswith("s") else next(_shn), text)
+    text = re.sub(r"\bSHNs?\b", lambda m: "shins" if m.group(0).endswith("s") else next(shn), text)
     for pattern, said in LEX:
         text = re.sub(pattern, said, text)
     return text

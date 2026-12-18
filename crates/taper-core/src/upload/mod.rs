@@ -85,9 +85,10 @@ pub fn cloud_folders() -> Vec<CloudFolder> {
 
 /// The sync folders apps have registered with Windows (OneDrive, Dropbox,
 /// Google Drive, Box, iCloud, Proton Drive and any other app using
-/// Windows' Cloud Files API do), read from the registry with `reg query`.
+/// Windows' Cloud Files API do), read from the registry with `reg query`
+/// (Windows' own reg.exe by its full path, never one found by name).
 fn windows_sync_roots() -> Vec<(String, Option<String>, PathBuf)> {
-    let mut cmd = std::process::Command::new("reg");
+    let mut cmd = std::process::Command::new(crate::util::reg_exe());
     cmd.args(["query", SYNC_ROOT_MANAGER, "/s"]);
     #[cfg(windows)]
     {

@@ -196,6 +196,15 @@ buttons (`crates/taper-gui/assets/fonts/Ubuntu-Bold.ttf`, used by
 | --- | --- | --- |
 | Ubuntu Bold, © 2011 Canonical Ltd., by Dalton Maag; the file from Google Fonts' `ufl/ubuntu` folder (github.com/google/fonts), unchanged | Ubuntu Font Licence 1.0, the same licence as egui's Ubuntu Light | [licenses/egui-fonts-UFL.txt](licenses/egui-fonts-UFL.txt) |
 
+The fonts are embedded as data under their own licences, not combined with
+TaperBench's code. The Ubuntu Font Licence permits embedding them, but it
+isn't on the FSF's list of GPL-compatible licences, and some distributions
+(Debian, for one) treat the Ubuntu fonts as non-free. A packager who wants
+a build without them replaces egui's default fonts (its `default_fonts`
+feature, on in `crates/taper-gui/Cargo.toml`) and
+`crates/taper-gui/assets/fonts/Ubuntu-Bold.ttf` with free fonts of the same
+roles.
+
 ## Font metrics for printed inserts
 
 The PDFs of case inserts (Tools › Print case inserts, `taper insert`) name

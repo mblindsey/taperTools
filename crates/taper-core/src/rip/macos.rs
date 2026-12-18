@@ -180,9 +180,10 @@ impl MacDrive {
     }
 }
 
-/// The drive's vendor and model from `drutil info` (one drive assumed).
+/// The drive's vendor and model from `drutil info` (one drive assumed),
+/// run by its full path so no other program named `drutil` is picked up.
 fn drive_name() -> String {
-    let out = std::process::Command::new("drutil").arg("info").output();
+    let out = std::process::Command::new("/usr/bin/drutil").arg("info").output();
     let text = out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
     // "  Vendor   Product           Rev \n  PIONEER  BD-RW   BDR-XD07  1.00"
     let mut lines = text.lines().skip_while(|l| !l.contains("Vendor"));

@@ -1,0 +1,6 @@
+# For ci/disc-image-test.py (CI's Disc image test): pinned to one version
+# and its files' SHA-256 hashes, installed with --require-hashes, like every
+# other package CI installs. Dependabot (pip, /ci) proposes updates.
+pycdlib==1.23.0 \
+    --hash=sha256:c45d8b18b49a9845e1548c697441632dbd87b29f20ecee819837577f11724a77 \
+    --hash=sha256:b187faacc92b0f49af14c49a9bdd039f3195b9e79269850f0f990547e0a38c79

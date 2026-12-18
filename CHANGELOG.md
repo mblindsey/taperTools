@@ -108,6 +108,65 @@ Fixes from an independent code review of 0.1.28 (finding IDs in brackets).
   licenses` prints [DOC-03], and the README which Rust Clippy is checked
   with [TOOL-01].
 
+Fixes from a second independent review of 0.1.28 (its finding IDs in
+brackets, prefixed R2).
+
+### Second review: security
+- Windows' `reg.exe` and macOS' `drutil` are run by their full paths, so a
+  program of the same name left beside TaperBench (in Downloads, say) is
+  never run in their place; a test keeps every program run by its full
+  path. [R2 SEC-1]
+- Setlist lookups refuse local-network addresses in the lookup the
+  connection itself uses, so a name that looks up to a public address
+  when checked and a local one when asked (DNS rebinding) is refused too,
+  and more inward addresses are refused: IPv4 carried in IPv6 (NAT64,
+  6to4, IPv4-compatible), multicast, reserved and benchmarking ranges.
+  Your own proxy is unaffected. [R2 SEC-4]
+- Each release lists every download's SHA-256 in `SHA256SUMS.txt` and
+  carries GitHub's signed build provenance (`gh attestation verify`); the
+  README says how to check a download. [R2 SEC-2]
+- The demo-video workflow builds with a read-only token; only a separate
+  job that runs nothing but `gh` can attach files to the release.
+  [R2 SEC-3]
+- SECURITY.md: report a security problem privately with GitHub's Report a
+  vulnerability, not a public issue. [R2 SEC-5]
+- The disc image test's `pycdlib` is pinned by hash, and Dependabot now
+  proposes updates to the hash-pinned Python packages. [R2 SEC-6]
+
+### Second review: fixes
+- A `robots.txt` rule with both `*` and `$` (such as `Disallow:
+  /*.php$`) now matches every path it should; before, a path where the
+  last piece also appeared earlier slipped through. [R2 LOG-1]
+- Checksum files check tracks whose names start with `#` or `;` (`#1
+  Jam.flac` in an `.ffp`) instead of skipping them as comments; a `.sfv`,
+  where `;` always starts a comment, refuses to list such a name. [R2 LOG-2]
+- Upload looks for other recordings of the show only after the band shown
+  on Show info has been looked up, for the Taper's Section as for the LMA:
+  editing the band sends nothing until it is looked up again. The privacy
+  notes say when Upload goes online. [R2 LOG-3]
+
+### Second review: videos and docs
+- The install video gives the Mac steps that work since macOS 15 (Open
+  Anyway in Privacy & Security). [R2 VID-1]
+- Video scripts and the video tools are checked on every pull request
+  (`video_scripts_are_well_formed`, `docs/video/test_make_video.py`).
+  [R2 VID-2]
+- The video capture writes its made-up files under `taperbench-video` in
+  the temporary folder and clears only that, never another `Music` or
+  `Shows` folder there. [R2 VID-3]
+- Each video says "SHN" the same way whichever videos were narrated
+  before it, and spoken sentences are kept per voice model. [R2 VID-4]
+- A video that fails partway leaves none of its files behind, and only
+  whole videos are attached to a release. [R2 VID-5]
+- The guide and the Convert video say that a seek table leaves a `.st5`
+  matching but changes a whole-file `.md5`. [R2 VID-6]
+- SPEC.md lists VST2 among the plugin formats [R2 DOC-1]; full CI runs
+  build with the oldest Rust the README names, and the tests use
+  `--locked` [R2 DOC-2]; `deny.toml` and the notices say the fonts are
+  embedded as data under their own licences [R2 LIC-1].
+- Every video is made again at the next release (the video tools and the
+  on-screen file paths changed).
+
 ## 0.1.28
 
 ### Security
