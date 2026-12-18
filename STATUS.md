@@ -94,7 +94,6 @@ this with SPEC.md and CLAUDE.md. Details of each release are in CHANGELOG.md.
   from 0.1.26.
 
 ## In flight
-- None. Merged branches remain on the remote; delete them.
 - The full review Michael asked for after 0.1.23 began with #174; carry
   on with whatever it left open.
 
@@ -107,24 +106,25 @@ this with SPEC.md and CLAUDE.md. Details of each release are in CHANGELOG.md.
 ## Follow-ups from 0.1.10
 - Hand-test burning on each OS, and click repair on worn CD-Rs (Michael's
   friends with old drives).
-- Decide whether to remove the DAT lettering from the icon (possible
-  trademark; undecided).
 - From the naming work: a CLI batch rename, a check for archive.org
   identifier collisions, and BTAT taping policies.
 
 ## Next (in priority order)
 There are no GitHub issues yet; the IDs below are from the review triage.
-1. Network-share safety: fail closed on shares with no atomic no-replace
-   move (K-1); do checks, temp create and rename relative to one folder
-   handle (K-2).
-2. Plugin hosting: re-read latency after `restartComponent` (P14), Windows
-   mixed-DPI windows (P10), X11 resize read-back (P13).
-3. Shorten parity in CI: SPEC.md requires output byte-identical to the
-   original `shorten`; add it to `reference.rs`.
-4. Library diagnostics channel so `taper-core` stops using `eprintln!` (L3).
-5. Smaller deferred items: VST3 threading, symlink reads, project version,
-   MSRV, `cargo audit` (FU-3..5); path canonicalization on Windows/macOS
-   (L7); upload retry vs Stop (L9).
+1. Plugin hosting: Windows mixed-DPI windows (P10), X11 resize read-back
+   (P13).
+2. Network shares, what PR 187 left: on macOS, Windows and Linux without
+   /proc, encoders still write their temp file by path (a folder swapped
+   mid-write can redirect the write before publish refuses it); Windows
+   checks only the folder path and moves by path.
+3. Security leftovers (`/mnt/project-files/security-review/`):
+   archive.org downloads with no size and no MD5 have no size limit, and
+   files whose MD5 differs are replaced; Render always replaces its own
+   `.ttproj`; Windows DLL search order (`SetDefaultDllDirectories`).
+4. Smaller deferred items: VST3 threading, symlink reads, project version,
+   `cargo audit` (FU-3..5); path canonicalization on Windows/macOS (L7);
+   upload retry vs Stop (L9); recapture `plugin-window-linux.png` by hand
+   (no test makes it).
 
 ## Decisions
 - **Recorded tapes only**: no recording or input capture, to keep the tool

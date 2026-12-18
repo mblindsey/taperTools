@@ -93,6 +93,14 @@
   Vorbis, Opus, DSF and DSDIFF files and show photos (JPEG, PNG, GIF and
   HEIC): each must give a result or an error, never a crash or a hang.
 
+### Other
+- Dependencies updated to their latest compatible versions (egui 0.38.1
+  among them; mp3lame-sys stays at 0.2.0, whose next version breaks the
+  static Linux build); THIRD_PARTY_LICENSES.html regenerated.
+- Split by points: the warning about a split point that is not on a CD
+  sector boundary now also shows in the app's results, not only on the
+  command line's stderr.
+
 ## 0.1.27
 
 Fixes from a second code review: clearer license notices for the MP3

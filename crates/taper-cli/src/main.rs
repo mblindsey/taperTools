@@ -2412,8 +2412,11 @@ fn split_cmd(a: SplitArgs) -> Result<bool> {
         names.pattern = n;
     }
     let spec = a.out.spec(OutputFormat::Wav);
-    let written = ops::split(&a.file, &points, &names, &spec)?;
-    for w in &written {
+    let done = ops::split_checked(&a.file, &points, &names, &spec)?;
+    for w in &done.warnings {
+        eprintln!("{w}");
+    }
+    for w in &done.written {
         println!("{}", w.display());
     }
     Ok(true)

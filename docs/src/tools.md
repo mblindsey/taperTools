@@ -211,6 +211,9 @@ end by default; choose **beginning** or **don't pad** instead.
 Splits one file. Give the split times (`4:32`, `9:10.50` with CD frames,
 `15:02.250` with milliseconds, or byte offsets), or choose a cue sheet.
 **Names** can use `%n` (track number), `%t` (title) and `%p` (performer).
+On CD-quality files, a split time that is not on a CD sector boundary is
+reported as a warning (on stderr in `taper split`, in the results in the
+app); the file is still split there.
 
 To find the split times for you, `taper gaps FILE -o points.txt` suggests
 one in each gap between songs (the same as the editor's

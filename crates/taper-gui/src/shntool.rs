@@ -303,7 +303,7 @@ impl App {
                     (st.split_cue.clone(), st.split_points.clone(), st.split_names.trim().to_string());
                 self.start(ctx, &title, move |r| {
                     let f = &files[0];
-                    let res = (|| -> Result<Vec<PathBuf>, String> {
+                    let res = (|| -> Result<ops::SplitResult, String> {
                         let fmt = audio::info(f).map_err(s)?.format;
                         let mut names = SplitNames::default();
                         let at: Vec<u64> = match &cue_path {
@@ -330,11 +330,14 @@ impl App {
                         if !pattern.is_empty() {
                             names.pattern = pattern;
                         }
-                        ops::split(f, &at, &names, &spec(f)).map_err(s)
+                        ops::split_checked(f, &at, &names, &spec(f)).map_err(s)
                     })();
                     match res {
-                        Ok(written) => {
-                            for w in &written {
+                        Ok(done) => {
+                            for w in &done.warnings {
+                                r.line(format!("WARNING {}", w.trim_start_matches("warning: ")));
+                            }
+                            for w in &done.written {
                                 r.line(format!("OK      -> {}", w.display()));
                             }
                             true
