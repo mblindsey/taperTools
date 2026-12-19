@@ -3433,9 +3433,9 @@ checksum = "bf69b28bd4e6e5a1595c01caab3022cce43eee0f7d59e2b642a499cb6ba6d6ee"
 
 [[package]]
 name = "oxideav-tta"
-version = "0.0.4"
+version = "0.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f8319d48ca2eb5529ed2187b04ebfe09fabbd1850dbc9547c634225398cf43b5"
+checksum = "53f1ad1471184da0d286d749d99d3b96fdbe8db54aba5193ff9faab3f8c2bb9a"
 
 [[package]]
 name = "parking"
