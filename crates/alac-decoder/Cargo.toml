@@ -1,0 +1,12 @@
+# A copy of alac 0.5.0 (https://github.com/ebarnard/alac.rs), Edward
+# Barnard's ALAC decoder, with the fix TaperBench needs (see VENDORED.md).
+# Not published.
+[package]
+name = "alac"
+version = "0.5.0+taper.1"
+authors = ["Edward Barnard <eabarnard@gmail.com>"]
+description = "An ALAC decoder in Rust (TaperBench copy: packet decoder only, 32-bit read fix)"
+repository = "https://github.com/ebarnard/alac.rs"
+license = "MIT OR Apache-2.0"
+edition = "2015"
+publish = false

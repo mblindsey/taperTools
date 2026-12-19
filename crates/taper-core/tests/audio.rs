@@ -345,6 +345,44 @@ fn sbe_fix_never_in_place() {
     assert_eq!(read_all(&inputs[0]).len() as u64, SECTOR_BYTES * 10 + 4, "untouched");
 }
 
+/// Fixed FLAC tracks keep their tags; two inputs of the same
+/// name into one folder are refused instead of one replacing the other.
+#[test]
+fn sbe_fix_keeps_tags_and_refuses_name_clashes() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut inputs = vec![];
+    for (i, l) in [SECTOR_BYTES * 10 + 4, SECTOR_BYTES * 10 + 8].iter().enumerate() {
+        let wav = dir.path().join(format!("w{i}.wav"));
+        write_wav(&wav, PcmFormat::CD, &pcm(*l as usize, 40 + i as u32));
+        let folder = dir.path().join(format!("d{}", i + 1));
+        std::fs::create_dir(&folder).unwrap();
+        let flac = folder.join("t01.flac");
+        ops::convert(&wav, &flac, &OutputSpec { format: OutputFormat::Flac, ..Default::default() }).unwrap();
+        let t = taper_core::tags::TagSet {
+            title: Some(format!("Song {i}")),
+            extra: vec![("VENUE".into(), "The Hall".into())],
+            ..Default::default()
+        };
+        taper_core::tags::write(&flac, &t, taper_core::tags::WriteMode::Merge).unwrap();
+        inputs.push(flac);
+    }
+    let out = dir.path().join("out");
+    let e = ops::fix(&inputs, &FixOptions::default(), &spec(&out, OutputFormat::Flac)).unwrap_err();
+    assert!(e.to_string().contains("both be written to"), "{e}");
+    assert!(!out.join("t01.flac").exists());
+
+    let opts = FixOptions { suffix: "-fixed".into(), ..Default::default() };
+    let s = OutputSpec { format: OutputFormat::Flac, ..Default::default() };
+    let res = ops::fix(&inputs, &opts, &s).unwrap();
+    let fixed: Vec<PathBuf> = res.iter().map(|(_, w)| w.clone().unwrap()).collect();
+    for (i, f) in fixed.iter().enumerate() {
+        assert_eq!(audio::info(f).unwrap().data_len % SECTOR_BYTES, 0);
+        let t = taper_core::tags::read(f).unwrap();
+        assert_eq!(t.title, Some(format!("Song {i}")));
+        assert_eq!(t.extra, vec![("VENUE".to_string(), "The Hall".to_string())]);
+    }
+}
+
 #[test]
 fn trim_and_pad() {
     let dir = tempfile::tempdir().unwrap();

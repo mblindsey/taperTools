@@ -135,7 +135,10 @@ Now and then people trade a CD-R as an image instead of as files:
   starts past the end of the `.bin`, or before the track ahead of it) is
   refused, with the track named in the log, rather than written out as
   empty tracks: the image may be cut short, or the cue sheet may belong to
-  another copy. From the command line:
+  another copy. A cue sheet for a WAV or FLAC file (one big file with
+  track marks, as an image rip writes) isn't a CD image: it's refused
+  here, and **Split** in the shntool functions (or `taper split --cue`)
+  cuts it into tracks. From the command line:
   `taper import show.cue --to ~/Music/Shows -f flac`.
 - **A data disc image** (`.iso`): open it with your system first
   (double-click it on macOS or Windows; on Linux, open it with Disk Image

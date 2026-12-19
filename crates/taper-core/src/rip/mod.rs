@@ -984,6 +984,16 @@ fn settle(
     out
 }
 
+/// The disc sectors whose audio a piece of sectors `start..end` holds once
+/// shifted by the read offset correction (`offset` samples): a sector
+/// counts when any of its samples is one of the piece's.
+fn used_sectors(start: u32, end: u32, offset: i32) -> (u32, u32) {
+    let spc = SAMPLES_PER_SECTOR as i64;
+    let first = (start as i64 * spc + offset as i64).div_euclid(spc).max(0);
+    let last = (end as i64 * spc + offset as i64 + spc - 1).div_euclid(spc).max(0);
+    (first as u32, last as u32)
+}
+
 /// A sector's place on the disc as m:ss.ff.
 pub fn position(lba: u32) -> String {
     format!("{}:{:02}.{:02}", lba / 4500, lba / 75 % 60, lba % 75)
@@ -1336,6 +1346,11 @@ pub fn rip(
             files.push((folder.join(format!("{}.{ext}", crate::util::safe_file_name(&base, '_'))), pi..pi + 1));
         }
     }
+    // The de-emphasis filter runs on across tracks that follow each other
+    // on the disc (in one image or from file to file), as the audio does:
+    // starting it afresh at each track would tick there. Holds where the
+    // last piece ended.
+    let mut deemph: Option<(u32, crate::dsp::Deemphasis, crate::dsp::Quantizer)> = None;
     for (path, range) in &files {
         if cancel() {
             return Err(Error::msg("stopped"));
@@ -1353,17 +1368,23 @@ pub fn rip(
         crate::ops::write_audio(path, &spec, PcmFormat::CD, Some(total), |w| {
             for piece in &pieces[range.clone()] {
                 let bytes = bytes_of(piece);
-                let mut de =
-                    (opts.deemphasize && emphasized(piece)).then(|| crate::dsp::Deemphasis::new(PcmFormat::CD));
-                let mut q = crate::dsp::Quantizer::new(PcmFormat::CD);
+                if !(opts.deemphasize && emphasized(piece)) {
+                    deemph = None;
+                } else if deemph.as_ref().is_none_or(|d| d.0 != piece.start) {
+                    deemph = Some((
+                        piece.start,
+                        crate::dsp::Deemphasis::new(PcmFormat::CD),
+                        crate::dsp::Quantizer::new(PcmFormat::CD),
+                    ));
+                }
                 let (mut floats, mut out) = (Vec::new(), Vec::new());
                 let mut done = 0u64;
                 let mut block = vec![0u8; 1 << 20];
                 while done < bytes {
                     let n = (bytes - done).min(block.len() as u64) as usize;
                     fill(&mut tmp, raw_len, at(piece) + done as i64, &mut block[..n])?;
-                    match de.as_mut() {
-                        Some(de) => {
+                    match deemph.as_mut() {
+                        Some((_, de, q)) => {
                             floats.clear();
                             floats.extend(
                                 block[..n].chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0),
@@ -1378,6 +1399,9 @@ pub fn rip(
                     done += n as u64;
                     written_so_far += n as u64;
                     progress(Progress::Sectors(written_so_far / SECTOR as u64, total / SECTOR as u64));
+                }
+                if let Some(d) = deemph.as_mut() {
+                    d.0 = piece.end;
                 }
             }
             Ok(())
@@ -1411,8 +1435,15 @@ pub fn rip(
     for (pi, piece) in pieces.iter().enumerate() {
         let (s, e) = (piece.start, piece.end);
         let (crc, peak) = piece_stats(&mut tmp, raw_len, at(piece), bytes_of(piece))?;
-        let in_track =
-            |v: &[u32]| -> Vec<String> { v.iter().filter(|&&x| x >= s && x < e).map(|&x| position(x - s)).collect() };
+        // The sectors this piece's audio came from: with an offset
+        // correction its first or last samples come from the sector before
+        // or after it (or from the lead-out), so a problem there is its
+        // problem too, not no one's. Listed from the track's start (a
+        // sector before it as 0:00.00).
+        let (us, ue) = used_sectors(s, e, opts.offset);
+        let in_track = |v: &[u32]| -> Vec<String> {
+            v.iter().filter(|&&x| x >= us && x < ue).map(|&x| position(x.saturating_sub(s))).collect()
+        };
         let (suspicious, unreadable) = (in_track(&read.suspicious), in_track(&read.unreadable));
         let check = if !suspicious.is_empty() || !unreadable.is_empty() {
             Check::Problems
@@ -2355,6 +2386,52 @@ mod tests {
     }
 
     #[test]
+    fn a_problem_in_an_offset_correction_sector_is_the_tracks_problem() {
+        // Read offset +30: track 1's last 30 samples come from sector 100,
+        // track 2's first sector. Ripping track 1 alone, that sector lies
+        // outside it, yet its audio is in the track.
+        let mut d = SimDrive::new(&[100, 160, 90], 30);
+        d.dead = vec![100];
+        let dir = tempfile::tempdir().unwrap();
+        let mut o = opts(dir.path(), 30);
+        o.tracks = vec![1];
+        let rep = rip(&mut d, &o, &mut |_| {}, &|| false).unwrap();
+        assert!(!rep.ok, "{}", rep.log_text);
+        assert_eq!(rep.tracks[0].check, Check::Problems);
+        assert_eq!(rep.tracks[0].unreadable, vec![position(100)]);
+
+        // The same at the disc's end: the lead-out sector reads once (the
+        // overread probe) and then fails.
+        let mut d = SimDrive::new(&[100, 160, 90], 30);
+        d.fading = vec![350];
+        let dir = tempfile::tempdir().unwrap();
+        let rep = rip(&mut d, &opts(dir.path(), 30), &mut |_| {}, &|| false).unwrap();
+        assert!(!rep.ok, "{}", rep.log_text);
+        assert_eq!(rep.tracks[2].check, Check::Problems);
+        assert_eq!(rep.tracks[1].check, Check::Verified);
+
+        // A negative offset: the sector before a track feeds its start.
+        let mut d = SimDrive::new(&[100, 160, 90], -30);
+        d.dead = vec![99];
+        let dir = tempfile::tempdir().unwrap();
+        let mut o = opts(dir.path(), -30);
+        o.tracks = vec![2];
+        let rep = rip(&mut d, &o, &mut |_| {}, &|| false).unwrap();
+        assert!(!rep.ok, "{}", rep.log_text);
+        assert_eq!(rep.tracks[0].check, Check::Problems);
+    }
+
+    #[test]
+    fn used_sectors_follow_the_offset() {
+        assert_eq!(used_sectors(100, 260, 0), (100, 260));
+        assert_eq!(used_sectors(100, 260, 30), (100, 261));
+        assert_eq!(used_sectors(100, 260, -30), (99, 260));
+        assert_eq!(used_sectors(100, 260, 588), (101, 261));
+        assert_eq!(used_sectors(100, 260, 589), (101, 262));
+        assert_eq!(used_sectors(0, 10, -30), (0, 10));
+    }
+
+    #[test]
     fn rip_names_tracks_from_a_lookup_and_rips_a_choice_of_tracks() {
         let mut d = SimDrive::new(&[80, 80, 80], -12);
         let dir = tempfile::tempdir().unwrap();
@@ -2468,6 +2545,38 @@ mod tests {
         // The cue sheet reads back with its indexes.
         let back = crate::cue::parse(&cue).unwrap();
         assert_eq!(back.tracks.len(), 3);
+    }
+
+    #[test]
+    fn deemphasis_runs_on_across_tracks() {
+        // Tracks ripped one by one join up to exactly the disc image: the
+        // filter isn't started afresh at each track.
+        let rip_with = |image: bool| {
+            let mut d = SimDrive::new(&[100, 100, 100], 0);
+            d.audio = tones(300);
+            d.extras.control = vec![1, 1, 1];
+            let dir = tempfile::tempdir().unwrap();
+            let mut o = opts(dir.path(), 0);
+            o.read.secure = false;
+            o.deemphasize = true;
+            o.image = image;
+            let rep = rip(&mut d, &o, &mut |_| {}, &|| false).unwrap();
+            let mut all = Vec::new();
+            for t in if image { &rep.tracks[..1] } else { &rep.tracks[..] } {
+                all.extend(read_all(&t.path));
+            }
+            all
+        };
+        // The whole disc through one filter.
+        let src = tones(300);
+        let mut floats: Vec<f32> =
+            src.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0).collect();
+        crate::dsp::Deemphasis::new(PcmFormat::CD).process(&mut floats);
+        let mut whole = Vec::new();
+        crate::dsp::Quantizer::new(PcmFormat::CD).quantize(&floats, &mut whole);
+        assert!(whole != src);
+        assert!(rip_with(true) == whole, "the image differs from one continuous de-emphasis");
+        assert!(rip_with(false) == whole, "tracks ripped one by one differ from one continuous de-emphasis");
     }
 
     #[test]

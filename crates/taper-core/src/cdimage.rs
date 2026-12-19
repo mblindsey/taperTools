@@ -86,7 +86,22 @@ pub fn tracks(cue: &Path) -> Result<Vec<ImageTrack>> {
         let t: Vec<&str> = line.split_whitespace().collect();
         match t.first().map(|k| k.to_ascii_uppercase()).as_deref() {
             Some("FILE") => {
-                file_be = t.last().is_some_and(|k| k.eq_ignore_ascii_case("MOTOROLA"));
+                // The file's type is its last word, after the (maybe
+                // quoted) name. Only raw sectors (BINARY, or MOTOROLA for
+                // byte-swapped audio) are an image: a cue sheet for a WAV
+                // or FLAC (an image rip, say) would be cut as raw sectors,
+                // header and all.
+                let kind = t.last().filter(|k| t.len() >= 3 && !k.ends_with('"')).map(|k| k.to_ascii_uppercase());
+                if let Some(k) = kind.as_deref().filter(|k| !matches!(*k, "BINARY" | "MOTOROLA")) {
+                    return Err(Error::format(
+                        cue,
+                        format!(
+                            "the cue sheet's file is {k} audio, not a raw CD image (.bin): split it by the cue \
+                             sheet instead (Split in the shntool functions, or taper split --cue)"
+                        ),
+                    ));
+                }
+                file_be = kind.as_deref() == Some("MOTOROLA");
             }
             Some("TRACK") if t.len() >= 3 => {
                 let mode = t[2].to_ascii_uppercase();
@@ -433,6 +448,26 @@ mod tests {
         assert_eq!(read_pcm(&files[0]), [&a[..], &b[..gap]].concat());
         assert_eq!(read_pcm(&files[1]), b[gap..]);
         assert_eq!(read_pcm(&files[2]), c);
+    }
+
+    /// A cue sheet for a WAV (an image rip) or FLAC is refused: cutting it
+    /// as raw sectors would write its header as audio.
+    #[test]
+    fn refuses_a_cue_sheet_for_an_audio_file() {
+        let t = tempfile::tempdir().unwrap();
+        std::fs::write(t.path().join("show.wav"), music(100, 0.0)).unwrap();
+        for kind in ["WAVE", "FLAC", "MP3", "AIFF"] {
+            let cue = t.path().join("show.cue");
+            std::fs::write(&cue, format!("FILE \"show.wav\" {kind}\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n"))
+                .unwrap();
+            let e = tracks(&cue).unwrap_err().to_string();
+            assert!(e.contains("not a raw CD image") && e.contains(kind), "{e}");
+        }
+        // No type given: taken as raw sectors, as before.
+        std::fs::write(t.path().join("x.bin"), music(100, 0.0)).unwrap();
+        let cue = t.path().join("x.cue");
+        std::fs::write(&cue, "FILE \"x.bin\"\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n").unwrap();
+        assert_eq!(tracks(&cue).unwrap().len(), 1);
     }
 
     /// Writes `bin` and a cue sheet with `tracks` (INDEX 01 times) into a

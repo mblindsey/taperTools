@@ -579,7 +579,9 @@ pub fn run_scan_child() -> Option<i32> {
     let code = match list_bundle(&bundle) {
         Ok(list) => {
             let json = serde_json::to_string(&list).unwrap_or_else(|_| "[]".into());
-            println!("{SCAN_MARK}{json}");
+            // On a line of its own, even after output a plugin left
+            // without a line end.
+            println!("\n{SCAN_MARK}{json}");
             0
         }
         Err(e) => {
@@ -729,8 +731,9 @@ fn run_helper(exe: &Path, args: &[&std::ffi::OsStr], timeout: u64) -> std::resul
     let stdout = child.stdout.take().unwrap();
     let stderr = child.stderr.take().unwrap();
     // Each pipe is drained to the end (so the helper never blocks writing),
-    // but only the first `KEEP` bytes are kept: a plugin that floods its
-    // output can't use up TaperBench's memory.
+    // but only the last `KEEP` bytes are kept: a plugin that floods its
+    // output can't use up TaperBench's memory, and the result line the
+    // helper prints last is still there.
     const KEEP: usize = 4 << 20;
     type Kept = std::sync::Arc<std::sync::Mutex<(Vec<u8>, bool)>>;
     fn drain(mut r: impl Read + Send + 'static) -> Kept {
@@ -743,8 +746,13 @@ fn run_helper(exe: &Path, args: &[&std::ffi::OsStr], timeout: u64) -> std::resul
                     Ok(0) | Err(_) => break,
                     Ok(n) => {
                         let mut g = k.lock().unwrap_or_else(|e| e.into_inner());
-                        let room = KEEP.saturating_sub(g.0.len());
-                        g.0.extend_from_slice(&buf[..n.min(room)]);
+                        g.0.extend_from_slice(&buf[..n]);
+                        // Trimmed in batches, so a flood isn't copied over
+                        // and over; `text` below keeps the last `KEEP`.
+                        if g.0.len() > 2 * KEEP {
+                            let cut = g.0.len() - KEEP;
+                            g.0.drain(..cut);
+                        }
                     }
                 }
             }
@@ -785,7 +793,10 @@ fn run_helper(exe: &Path, args: &[&std::ffi::OsStr], timeout: u64) -> std::resul
     while !(done(&out_k) && done(&err_k)) && std::time::Instant::now() < until {
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
-    let text = |k: &Kept| String::from_utf8_lossy(&k.lock().unwrap_or_else(|e| e.into_inner()).0).into_owned();
+    let text = |k: &Kept| {
+        let g = k.lock().unwrap_or_else(|e| e.into_inner());
+        String::from_utf8_lossy(&g.0[g.0.len().saturating_sub(KEEP)..]).into_owned()
+    };
     let (out, err) = (text(&out_k), text(&err_k));
     Ok(HelperRun { status, out, err })
 }
@@ -908,6 +919,8 @@ static HELPERS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::n
 /// Plugins already tried in this run, and how it went.
 type Checked = std::collections::HashMap<(PathBuf, String), std::result::Result<(), String>>;
 static CHECKED: std::sync::Mutex<Option<Checked>> = std::sync::Mutex::new(None);
+/// Held while a helper tries a plugin.
+static TRYING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// Before a plugin is first loaded into TaperBench, try it in a separate
 /// copy of the program: load it, switch it on, run some silence through
@@ -922,14 +935,19 @@ pub fn check(info: &PluginInfo) -> Result<()> {
         return Ok(());
     }
     let key = (info.path.clone(), info.id.clone());
-    // Held while trying, so two threads don't try the same plugin at once.
-    let mut checked = CHECKED.lock().unwrap_or_else(|e| e.into_inner());
-    let checked = checked.get_or_insert_with(Default::default);
-    if let Some(r) = checked.get(&key) {
-        return r.clone().map_err(Error::msg);
+    let known = || CHECKED.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|c| c.get(&key).cloned());
+    // A plugin already tried answers at once, even while another is being
+    // tried (the main thread may be asking).
+    if let Some(r) = known() {
+        return r.map_err(Error::msg);
+    }
+    // One helper at a time, so two threads don't try the same plugin at once.
+    let _trying = TRYING.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(r) = known() {
+        return r.map_err(Error::msg);
     }
     let r = check_now(info);
-    checked.insert(key, r.clone());
+    CHECKED.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(Default::default).insert(key, r.clone());
     r.map_err(Error::msg)
 }
 
@@ -971,7 +989,7 @@ fn run_check_child(json: Option<std::ffi::OsString>) -> ! {
     };
     match try_plugin(&info) {
         Ok(()) => {
-            println!("{CHECK_MARK}");
+            println!("\n{CHECK_MARK}");
             exit_now(0)
         }
         Err(e) => {
@@ -1117,6 +1135,24 @@ fn trusted_path(path: &Path, format: Format) -> Option<PathBuf> {
 /// Load a plugin instance. Only VST3, CLAP and VST2 plugins in the plugin folders
 /// (see [`is_trusted_path`]) and installed Audio Units are loaded.
 pub fn load(info: &PluginInfo) -> Result<Box<dyn Plugin>> {
+    let info = trusted(info)?;
+    check(&info)?;
+    on_main_thread(move || create(&info))
+}
+
+/// Run [`check`] for a plugin about to be loaded with [`load`], so that a
+/// caller about to load it on the main thread can have the helper process
+/// run (and waited for) on its own thread instead. A plugin outside the
+/// plugin folders is left for [`load`] to refuse.
+fn precheck(info: &PluginInfo) -> Result<()> {
+    match trusted(info) {
+        Ok(info) => check(&info),
+        Err(_) => Ok(()),
+    }
+}
+
+/// `info` with its path resolved, when it may be loaded (see [`load`]).
+fn trusted(info: &PluginInfo) -> Result<PluginInfo> {
     let mut info = info.clone();
     // Audio Units are created by ID from macOS's list of installed
     // components, never from a path, so there is no path to check.
@@ -1133,8 +1169,7 @@ pub fn load(info: &PluginInfo) -> Result<Box<dyn Plugin>> {
             )));
         }
     }
-    check(&info)?;
-    on_main_thread(move || create(&info))
+    Ok(info)
 }
 
 /// Create an instance of the plugin, in whichever format it is.
@@ -1375,8 +1410,16 @@ struct LiveKey {
 }
 
 impl LiveKey {
+    /// Whether this instance can serve `slot`: the same plugin, loaded from
+    /// the same state, and every parameter it was sent also set by the slot
+    /// (a parameter the slot leaves alone must have its value from the
+    /// state, which only a fresh instance is sure to have).
     fn fits(&self, slot: &PluginSlot, rate: f64, channels: usize) -> bool {
-        self.plugin == slot.plugin && self.state == slot.state && self.rate == rate && self.channels == channels
+        self.plugin == slot.plugin
+            && self.state == slot.state
+            && self.rate == rate
+            && self.channels == channels
+            && self.params.iter().all(|(id, _)| slot.params.iter().any(|(i, _)| i == id))
     }
 }
 
@@ -1409,19 +1452,23 @@ impl PluginPool {
             .or_else(|| self.items.iter().position(|(k, _)| fits(k)));
         if let Some(i) = found {
             let (mut key, mut p) = self.items.remove(i);
-            let mut changed = false;
-            for &(id, v) in &slot.params {
-                if key.params.iter().find(|(i, _)| *i == id).map(|(_, old)| *old) != Some(v) {
-                    p.set_param(id, v);
-                    changed = true;
-                }
-            }
-            if changed || p.needs_settle() {
-                // A changed setting can change the plugin's latency, which
-                // the chain reads next, and the plugin may have reported a
-                // latency change since it was last used.
+            let changes: Vec<(u32, f64)> = slot
+                .params
+                .iter()
+                .copied()
+                .filter(|&(id, v)| key.params.iter().find(|(i, _)| *i == id).map(|(_, old)| *old) != Some(v))
+                .collect();
+            if !changes.is_empty() || p.needs_settle() {
+                // Parameters go to the plugin on the main thread: VST3 wants
+                // every controller call there. A changed setting can change
+                // the plugin's latency, which the chain reads next, and the
+                // plugin may have reported a latency change since it was
+                // last used.
                 let name = slot.plugin.name.clone();
                 p = on_main_thread(move || -> Result<Box<dyn Plugin>> {
+                    for (id, v) in changes {
+                        p.set_param(id, v);
+                    }
                     p.settle().map_err(|e| Error::msg(format!("{name}: {e}")))?;
                     Ok(p)
                 })?;
@@ -1430,6 +1477,9 @@ impl PluginPool {
             key.place = place;
             return Ok((key, p));
         }
+        // Try the plugin in a helper process first, here rather than on the
+        // main thread, which a plugin that hangs there would freeze.
+        precheck(&slot.plugin)?;
         let s = slot.clone();
         let p = on_main_thread(move || -> Result<Box<dyn Plugin>> {
             let mut p = s.instantiate()?;
@@ -1507,6 +1557,11 @@ impl Chain {
     pub fn new(slots: &[PluginSlot], rate: f64, channels: usize) -> Result<Chain> {
         let block = 2048;
         let slots: Vec<PluginSlot> = slots.iter().filter(|s| !s.bypass).cloned().collect();
+        // Try each plugin in a helper process here, not on the main thread
+        // (see `PluginPool::take`).
+        for s in &slots {
+            precheck(&s.plugin)?;
+        }
         let (plugins, latency) = on_main_thread(move || -> Result<(Vec<Box<dyn Plugin>>, u64)> {
             let mut plugins = Vec::new();
             let mut latency = 0u64;
@@ -1691,6 +1746,16 @@ mod tests {
         // A flood of output is drained but only partly kept.
         let r = run_helper(sh, &["-c".as_ref(), "head -c 30000000 /dev/zero | tr '\\0' x".as_ref()], 30).unwrap();
         assert!(r.out.len() <= 4 << 20, "{} bytes kept", r.out.len());
+        // The result line printed after a flood, and after output a plugin
+        // left without a line end, is still found.
+        let r = run_helper(
+            sh,
+            &["-c".as_ref(), "head -c 30000000 /dev/zero | tr '\\0' x; printf '\\nTAPERBENCH-CHECK:ok\\n'".as_ref()],
+            30,
+        )
+        .unwrap();
+        assert!(r.out.len() <= 4 << 20, "{} bytes kept", r.out.len());
+        assert!(r.marked(CHECK_MARK).is_some());
         // A process left behind holding the pipes is ended with the helper,
         // so it holds neither TaperBench nor a reader thread.
         let gone = |pid: &str| {

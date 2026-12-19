@@ -496,7 +496,11 @@ pub fn walk(
     let nwrap = NWRAP.max(maxnlpc as usize);
     // history[ch][..nwrap]: the samples before the block, most recent last.
     let mut history = vec![vec![0i32; nwrap]; nch];
-    let mut offset = vec![vec![0i32; nmean as usize]; nch];
+    // The running mean starts at the format's zero level: 0x80 for unsigned
+    // 8-bit audio (type 2), whose samples are the raw byte values, and 0
+    // otherwise. FFmpeg decodes 8-bit Shorten this way.
+    let zero_level = if filetype == 2 { 0x80 } else { 0 };
+    let mut offset = vec![vec![zero_level; nmean as usize]; nch];
     let mut chunk = Vec::new();
     let mut shifted = Vec::new();
     let mut bitshift: u32 = 0;

@@ -194,12 +194,12 @@ impl Envelope {
 }
 
 /// The source through the chain, handed out a piece at a time.
-struct Feed {
+pub(crate) struct Feed {
     src: Source,
     select: Option<Vec<usize>>,
     in_ch: usize,
     ch: usize,
-    stage: Stage,
+    pub(crate) stage: Stage,
     chunk: Vec<f32>,
     picked: Vec<f32>,
     work: Vec<f32>,
@@ -209,7 +209,7 @@ struct Feed {
 }
 
 impl Feed {
-    fn open(layout: &[Vec<PathBuf>], opts: &ProcessOptions) -> Result<(Feed, PcmFormat)> {
+    pub(crate) fn open(layout: &[Vec<PathBuf>], opts: &ProcessOptions) -> Result<(Feed, PcmFormat)> {
         let src = Source::open_layout(layout)?;
         let in_ch = src.fmt.channels as usize;
         let select = opts.channels.clone();
@@ -275,7 +275,7 @@ impl Feed {
     }
 
     /// Up to `max` frames of processed audio into `out`; 0 at the end.
-    fn take(&mut self, max: usize, out: &mut Vec<f32>) -> Result<usize> {
+    pub(crate) fn take(&mut self, max: usize, out: &mut Vec<f32>) -> Result<usize> {
         out.clear();
         while (self.pending.len() - self.head) / self.ch < max && !self.ended {
             self.fill()?;
@@ -312,24 +312,19 @@ fn render_copy(
 ) -> Result<Vec<RenderedTrack>> {
     let align = out.block_align() as u64;
     let total = *bounds.last().unwrap_or(&0);
-    let mut sources = files.iter();
-    let mut cur: Option<Box<dyn crate::audio::PcmRead>> = None;
+    // The files joined as the float path joins them: a part whose data
+    // ends partway through a frame (a recorder cut off mid-write) has that
+    // frame finished with silence, so the next part stays on its channels.
+    let mut src = crate::layout::open_parts(files, None)?;
     // Fill `buf` from the files in turn; fewer bytes only at the very end.
     let mut read = |buf: &mut [u8]| -> Result<usize> {
         let mut n = 0;
         while n < buf.len() {
-            if cur.is_none() {
-                match sources.next() {
-                    Some(f) => cur = Some(crate::audio::open(f)?),
-                    None => break,
-                }
-            }
-            let got = cur.as_mut().unwrap().read(&mut buf[n..])?;
+            let got = src.read(&mut buf[n..])?;
             if got == 0 {
-                cur = None;
-            } else {
-                n += got;
+                break;
             }
+            n += got;
         }
         Ok(n)
     };
@@ -812,6 +807,36 @@ mod tests {
 
     fn spec(dir: &Path, format: OutputFormat) -> OutputSpec {
         OutputSpec { format, dir: Some(dir.into()), ..Default::default() }
+    }
+
+    #[test]
+    fn cut_off_part_keeps_later_parts_on_their_channels() {
+        // A part that ends partway through a frame (a recorder cut off
+        // mid-write) is finished with silence before the next part, as the
+        // float path does; joining raw bytes would shift every later sample.
+        let dir = tempfile::tempdir().unwrap();
+        let f = PcmFormat { sample_rate: 48000, channels: 2, bits_per_sample: 24, float: false };
+        let mut parts = Vec::new();
+        let mut datas = Vec::new();
+        for k in 0..2u8 {
+            let p = dir.path().join(format!("part{k}.wav"));
+            let data: Vec<u8> = (0..6000u32).map(|i| (i as u8).wrapping_mul(13).wrapping_add(k * 101)).collect();
+            let mut w: Box<dyn PcmWrite> = Box::new(crate::wav::WavWriter::create(&p, f).unwrap());
+            w.write(&data).unwrap();
+            w.finish().unwrap();
+            parts.push(p);
+            datas.push(data);
+        }
+        // Lose the last 3 bytes of the first part (half a frame).
+        let len = std::fs::metadata(&parts[0]).unwrap().len();
+        std::fs::OpenOptions::new().write(true).open(&parts[0]).unwrap().set_len(len - 3).unwrap();
+        let out = dir.path().join("out.wav");
+        copy_pieces(&parts, &[0, 2000], true, &[Some(out.clone())], |_, _, _| Ok(())).unwrap();
+        let got = read(&out);
+        assert_eq!(got.len(), 12000);
+        assert_eq!(got[..5997], datas[0][..5997]);
+        assert_eq!(got[5997..6000], [0, 0, 0]);
+        assert_eq!(got[6000..], datas[1][..]);
     }
 
     #[test]

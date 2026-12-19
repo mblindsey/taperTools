@@ -309,6 +309,7 @@ impl App {
                         let at: Vec<u64> = match &cue_path {
                             Some(c) => {
                                 let sheet = cue::read(c).map_err(s)?;
+                                sheet.one_file()?;
                                 names.titles = sheet.tracks.iter().map(|t| t.title.clone()).collect();
                                 names.performers = sheet
                                     .tracks

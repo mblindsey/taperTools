@@ -414,6 +414,21 @@ fn damaged_dff() {
     fuzz_dsd(&sample_dff(), "dff", 0x4446_4601);
 }
 
+/// A trailing chunk claiming nearly 2^64 bytes once overflowed the chunk
+/// walk (a panic in debug builds; in release builds a seek to the end of
+/// the address space and a refused file). It is skipped like any chunk
+/// that runs past the end of the file.
+#[test]
+fn dff_chunk_size_near_u64_max() {
+    let mut bytes = sample_dff();
+    bytes.extend_from_slice(b"JUNK");
+    bytes.extend_from_slice(&0xFFFF_FFFF_FFFF_FFF0u64.to_be_bytes());
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("big-chunk.dff");
+    std::fs::write(&p, &bytes).unwrap();
+    taper_core::dsd::parse_layout(&p).expect("the audio before the bad chunk still reads");
+}
+
 /// Show photos and covers come from anyone's show folder too: damaged
 /// JPEG, PNG, GIF and HEIC files must give a photo or an error. Header
 /// fields set to extremes (a PNG claiming 65535 x 65535 pixels, say) must

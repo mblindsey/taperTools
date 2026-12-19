@@ -969,6 +969,11 @@ pub fn relocate(p: &Path, old: Option<&Path>, new: Option<&Path>, trusted: bool)
 /// its old path. A show folder copied with its project then uses its own
 /// recording, not the one it was copied from.
 fn relocate_as(p: &Path, old: Option<&Path>, new: Option<&Path>, trusted: bool, moved: bool) -> PathBuf {
+    // A project saved on Windows, opened on macOS or Linux: `C:\Shows\a.wav`
+    // has no root here and would be one odd file name. Read it as a rooted
+    // path, so it is found where it was under the old folder, or by name.
+    let (orig, p, old) = (p, windows_path(p), old.map(windows_path));
+    let (p, old) = (p.as_ref(), old.as_deref());
     let inside = |rest: &Path| rest.components().all(|c| matches!(c, Component::Normal(_) | Component::CurDir));
     // Relative: inside the project's folder. Rooted paths (`/x`, `C:\x`,
     // `\\server\x`, and `\x` on Windows) are followed below.
@@ -1004,7 +1009,26 @@ fn relocate_as(p: &Path, old: Option<&Path>, new: Option<&Path>, trusted: bool, 
     if p.exists() {
         return p.to_path_buf();
     }
-    local().unwrap_or_else(|| p.to_path_buf())
+    local().unwrap_or_else(|| orig.to_path_buf())
+}
+
+/// On macOS and Linux, a Windows path from a project saved there
+/// (`C:\x\y`, `\\server\x`) as a rooted path of the same parts
+/// (`/C:/x/y`, `//server/x`); any other path as it is.
+fn windows_path(p: &Path) -> std::borrow::Cow<'_, Path> {
+    if cfg!(windows) {
+        return p.into();
+    }
+    let Some(s) = p.to_str() else { return p.into() };
+    let b = s.as_bytes();
+    let drive = b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && b[2] == b'\\';
+    if drive {
+        PathBuf::from(format!("/{}", s.replace('\\', "/"))).into()
+    } else if s.starts_with("\\\\") {
+        PathBuf::from(s.replace('\\', "/")).into()
+    } else {
+        p.into()
+    }
 }
 
 /// A Windows path on a server (`\\server\share`, `\\?\UNC\...`) or
@@ -1249,10 +1273,16 @@ impl Project {
     }
 
     /// The project as text (pretty JSON), sealed (see [`Project::seal`]).
-    pub fn to_text(&self) -> String {
+    /// Fails, rather than giving an empty text that would be saved over the
+    /// project, when a file name isn't valid Unicode or a number isn't
+    /// finite (JSON can hold neither).
+    pub fn to_text(&self) -> std::result::Result<String, String> {
         let mut p = self.clone();
         p.seal = p.seal();
-        serde_json::to_string_pretty(&p).unwrap_or_default()
+        let text = serde_json::to_string_pretty(&p).map_err(|e| format!("can't save the project: {e}"))?;
+        // A NaN is written as null, which then doesn't read back.
+        Project::parse(&text).map_err(|e| format!("can't save the project: {e}"))?;
+        Ok(text)
     }
 
     /// A project's `base` comes from the file, so someone could send a
@@ -2006,7 +2036,11 @@ pub fn render_tracks(
         // replacing): it's how this render is done again.
         let mut saved = p.clone();
         saved.base = Some(std::path::absolute(&folder).unwrap_or_else(|_| folder.clone()));
-        match crate::util::write_file_replacing(&path, saved.to_text().as_bytes()) {
+        let written = saved
+            .to_text()
+            .map_err(|m| Error::format(&path, m))
+            .and_then(|text| crate::util::write_file_replacing(&path, text.as_bytes()));
+        match written {
             Ok(()) => note(Note::Done(format!("saved the project {}", path.display()))),
             Err(e) => failed(&mut note, format!("project: {e}")),
         }
@@ -2055,6 +2089,24 @@ mod tests {
         // A relative path is inside the project's folder, not the current one.
         assert_eq!(relocate(Path::new("a.wav"), None, Some(&show), false), show.join("a.wav"));
         assert_eq!(relocate(Path::new("../private.jpg"), None, Some(&show), false), show.join("private.jpg"));
+    }
+
+    /// A project saved on Windows and copied with its show to a Mac or
+    /// Linux computer finds its files there.
+    #[test]
+    #[cfg(not(windows))]
+    fn a_project_saved_on_windows_finds_its_files_here() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("d1")).unwrap();
+        std::fs::write(dir.path().join("d1/a.wav"), b"x").unwrap();
+        std::fs::write(dir.path().join("b.wav"), b"x").unwrap();
+        let old = Path::new(r"C:\Shows\show");
+        let here = Some(dir.path());
+        assert_eq!(relocate(Path::new(r"C:\Shows\show\d1\a.wav"), Some(old), here, false), dir.path().join("d1/a.wav"));
+        assert_eq!(relocate(Path::new(r"D:\elsewhere\b.wav"), Some(old), here, false), dir.path().join("b.wav"));
+        assert_eq!(relocate(Path::new(r"\\nas\music\b.wav"), Some(old), here, false), dir.path().join("b.wav"));
+        // Not found: kept as it was, to be found on Windows again.
+        assert_eq!(relocate(Path::new(r"C:\gone.wav"), Some(old), here, false), Path::new(r"C:\gone.wav"));
     }
 
     #[test]
@@ -2114,7 +2166,7 @@ mod tests {
         let mut saved = p.clone();
         saved.base = Some(dir.path().join("other"));
         let file = here.join("show.ttproj");
-        std::fs::write(&file, saved.to_text()).unwrap();
+        std::fs::write(&file, saved.to_text().unwrap()).unwrap();
         let opened = Project::open(&file).unwrap();
         assert_eq!((opened.render.out_dir, opened.render.overwrite), (None, false));
     }
@@ -2859,7 +2911,23 @@ mod tests {
         assert!(notes.iter().any(|n| matches!(n, Note::Failed(m) if m.contains("missing.jpg"))), "{notes:?}");
 
         // Old projects (album art only) load, and save no photos list.
-        let saved: serde_json::Value = serde_json::from_str(&p.to_text()).unwrap();
+        let saved: serde_json::Value = serde_json::from_str(&p.to_text().unwrap()).unwrap();
         assert!(saved["show"].get("photos").is_none(), "{saved}");
+    }
+
+    /// A file name that isn't Unicode can't go into the project's JSON: the
+    /// save must fail, not write an empty project over the good one.
+    #[cfg(unix)]
+    #[test]
+    fn a_project_that_cant_be_written_fails_instead_of_saving_nothing() {
+        use std::os::unix::ffi::OsStrExt;
+        let mut p = Project {
+            files: vec![PathBuf::from(std::ffi::OsStr::from_bytes(b"/shows/caf\xe9.wav"))],
+            ..Default::default()
+        };
+        assert!(p.to_text().is_err());
+        p.files = vec![PathBuf::from("/shows/cafe.wav")];
+        let text = p.to_text().unwrap();
+        assert_eq!(Project::parse(&text).unwrap().files, p.files);
     }
 }

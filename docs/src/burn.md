@@ -53,8 +53,8 @@ The audio must be CD quality: 16-bit, 44.1 kHz stereo. Convert a 24-bit
 or 48 kHz show first (in [Render](render.md) or [Convert](convert.md)).
 
 The disc's layout is shown before you burn: each track's start, length,
-gap and flags. A CD holds at most 99 tracks of at least 4 seconds each,
-and 79:57 on an 80-minute CD-R (as much as the disc itself says it
+gap and flags. A CD holds at most 99 tracks of at least 4 seconds each
+(counted both with and without the gap after a track), and 79:57 on an 80-minute CD-R (as much as the disc itself says it
 takes); TaperBench says what's wrong before it starts.
 
 ### Tracks that don't end on a sector boundary {#sector-boundaries}
@@ -99,7 +99,8 @@ CD-R. Not every drive can do it, and Windows can't.
 
 A CD-RW that has been written must be blanked first: choose **Blank
 quickly first** (only its table of contents, a minute or two) or **Blank
-fully first** (all of it, as long as a burn) under **Used CD-RW**. A CD-R
+fully first** (all of it, as long as a burn) under **Used CD-RW**. A show
+too long for the disc is refused before the disc is blanked. A CD-R
 can only be written once: use a blank one.
 
 ## Checking the disc {#checking-the-disc}

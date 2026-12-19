@@ -240,6 +240,23 @@ impl PcmWrite for Mp3Writer {
 
 // ---------------------------------------------------------------- Vorbis
 
+/// The WAV channel each Vorbis channel carries, for 3 to 8 channels. The
+/// Vorbis I specification fixes its own order (section 4.3.9): 3 channels
+/// are L C R, 5.1 is FL C FR RL RR LFE, 7.1 is FL C FR SL SR RL RR LFE,
+/// while WAV puts the centre third and the LFE fourth. Other counts are
+/// kept in WAV order (1, 2 and 4 are the same in both; above 8, Vorbis
+/// leaves the order to the application).
+fn wav_for_vorbis(channels: usize) -> Option<&'static [usize]> {
+    match channels {
+        3 => Some(&[0, 2, 1]),
+        5 => Some(&[0, 2, 1, 3, 4]),
+        6 => Some(&[0, 2, 1, 4, 5, 3]),
+        7 => Some(&[0, 2, 1, 5, 6, 4, 3]),
+        8 => Some(&[0, 2, 1, 6, 7, 4, 5, 3]),
+        _ => None,
+    }
+}
+
 /// Encodes PCM to Ogg Vorbis with the aoTuV-tuned libvorbis.
 pub struct VorbisWriter {
     path: PathBuf,
@@ -282,9 +299,20 @@ impl PcmWrite for VorbisWriter {
         for p in &mut self.planar {
             p.clear();
         }
-        for frame in self.samples.floats.chunks_exact(self.channels) {
-            for (p, &v) in self.planar.iter_mut().zip(frame) {
-                p.push(v);
+        match wav_for_vorbis(self.channels) {
+            Some(map) => {
+                for frame in self.samples.floats.chunks_exact(self.channels) {
+                    for (p, &from) in self.planar.iter_mut().zip(map) {
+                        p.push(frame[from]);
+                    }
+                }
+            }
+            None => {
+                for frame in self.samples.floats.chunks_exact(self.channels) {
+                    for (p, &v) in self.planar.iter_mut().zip(frame) {
+                        p.push(v);
+                    }
+                }
             }
         }
         if self.planar[0].is_empty() {

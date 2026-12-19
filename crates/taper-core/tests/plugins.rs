@@ -327,6 +327,19 @@ fn live_preview_keeps_plugins_loaded_between_changes() {
         assert!((x - y).abs() < 1e-6, "{x} {y}");
     }
     p.release(&mut pool);
+    // A slot that leaves the gain alone doesn't get an instance whose gain
+    // was set: it sounds as a freshly loaded one does (as a render would).
+    let mut left = Track::new(0);
+    let mut plain = slot.clone();
+    plain.params.clear();
+    left.plugins.push(plain.clone());
+    let mut fresh_pool = PluginPool::default();
+    let mut fresh = Preview::new_live(fmt, &opts(&left, &plain), 48_000, &mut fresh_pool).unwrap();
+    let want = run(&mut fresh);
+    fresh.release(&mut fresh_pool);
+    let mut p = Preview::new_live(fmt, &opts(&left, &plain), 48_000, &mut pool).unwrap();
+    assert_eq!(run(&mut p), want);
+    p.release(&mut pool);
 }
 
 #[test]

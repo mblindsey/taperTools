@@ -461,10 +461,15 @@ impl Native {
                     _ => None,
                 })
                 .collect(),
+            // lofty's generic tag keeps some fields (ReplayGain, say) in
+            // TXXX frames too: those aren't free-form, or a merge would put
+            // the old values back over the new ones.
             Native::Id3(t) => t
                 .iter()
                 .filter_map(|fr| match fr {
-                    Frame::UserText(x) => Some((x.description.to_ascii_uppercase(), x.content.to_string())),
+                    Frame::UserText(x) if ItemKey::from_key(TagType::Id3v2, &x.description).is_none() => {
+                        Some((x.description.to_ascii_uppercase(), x.content.to_string()))
+                    }
                     _ => None,
                 })
                 .collect(),
@@ -578,38 +583,65 @@ fn cover_picture(c: &Cover) -> Picture {
 /// Copy all recognised tags and pictures from `src` to `dst` (e.g. after a
 /// conversion). Does nothing when either side cannot hold tags.
 pub fn copy(src: &Path, dst: &Path) -> Result<()> {
-    if !supported(src) || !supported(dst) {
-        return Ok(());
+    match Saved::read(src)? {
+        Some(saved) => saved.write(dst),
+        None => Ok(()),
     }
-    let src_set = read(src)?;
-    let from = lofty::read_from_path(src).map_err(|e| lofty_err(src, e))?;
-    if let Some(src_tag) = from.primary_tag().or_else(|| from.first_tag()) {
-        let mut to = lofty::read_from_path(dst).map_err(|e| lofty_err(dst, e))?;
-        let mut tag = Tag::new(to.primary_tag_type());
-        for item in src_tag.items() {
-            // The new file was not made by the source's encoder.
-            // Push, not insert: insert would keep only the last of a
-            // repeated field (two ARTIST lines, say).
-            if !matches!(item.key(), ItemKey::EncoderSoftware | ItemKey::EncoderSettings) {
-                tag.push(item.clone());
+}
+
+/// A file's tags held in memory, to put on another file later: for a file
+/// that replaces its source (`taper fix --force`), whose tags are gone by
+/// the time the new file is in place.
+pub struct Saved {
+    tag: Option<Tag>,
+    set: TagSet,
+}
+
+impl Saved {
+    /// `src`'s tags, or `None` when its format holds none TaperBench reads.
+    pub fn read(src: &Path) -> Result<Option<Saved>> {
+        if !supported(src) {
+            return Ok(None);
+        }
+        let set = read(src)?;
+        let from = lofty::read_from_path(src).map_err(|e| lofty_err(src, e))?;
+        let tag = from.primary_tag().or_else(|| from.first_tag()).cloned();
+        Ok(Some(Saved { tag, set }))
+    }
+
+    /// Put the tags on `dst`. Does nothing when it cannot hold tags.
+    pub fn write(&self, dst: &Path) -> Result<()> {
+        if !supported(dst) {
+            return Ok(());
+        }
+        if let Some(src_tag) = &self.tag {
+            let mut to = lofty::read_from_path(dst).map_err(|e| lofty_err(dst, e))?;
+            let mut tag = Tag::new(to.primary_tag_type());
+            for item in src_tag.items() {
+                // The new file was not made by the source's encoder.
+                // Push, not insert: insert would keep only the last of a
+                // repeated field (two ARTIST lines, say).
+                if !matches!(item.key(), ItemKey::EncoderSoftware | ItemKey::EncoderSettings) {
+                    tag.push(item.clone());
+                }
+            }
+            for p in src_tag.pictures() {
+                tag.push_picture(p.clone());
+            }
+            // APE cover art lives outside the generic tag.
+            if tag.pictures().is_empty() {
+                if let Some(c) = &self.set.cover {
+                    tag.push_picture(cover_picture(c));
+                }
+            }
+            if !tag.is_empty() {
+                to.insert_tag(tag);
+                to.save_to_path(dst, WriteOptions::default()).map_err(|e| lofty_err(dst, e))?;
             }
         }
-        for p in src_tag.pictures() {
-            tag.push_picture(p.clone());
-        }
-        // APE cover art lives outside the generic tag.
-        if tag.pictures().is_empty() {
-            if let Some(c) = &src_set.cover {
-                tag.push_picture(cover_picture(c));
-            }
-        }
-        if !tag.is_empty() {
-            to.insert_tag(tag);
-            to.save_to_path(dst, WriteOptions::default()).map_err(|e| lofty_err(dst, e))?;
-        }
+        let native_part = TagSet { extra: self.set.extra.clone(), cover: self.set.cover.clone(), ..Default::default() };
+        write_native(dst, &native_part, WriteMode::Merge)
     }
-    let native_part = TagSet { extra: src_set.extra, cover: src_set.cover, ..Default::default() };
-    write_native(dst, &native_part, WriteMode::Merge)
 }
 
 /// Tags for a numbered track from a cue sheet.

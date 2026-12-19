@@ -161,7 +161,8 @@ Make a `.torrent` file for a show folder to share it on a tracker.
 
 **Create torrent of a folder…** asks for the show folder and saves
 `foldername.torrent` next to it. Make the torrent last, after every other
-change: changing any file afterwards breaks it.
+change: changing any file afterwards breaks it (a file that changes size
+while the torrent is made stops it, so try again).
 
 A TaperBench project (`.ttproj`) in the folder is left out of the torrent:
 it holds this computer's folder paths, which are no use to anyone else. So
@@ -212,7 +213,9 @@ files.
 ### split {#shntool-split}
 
 Splits one file. Give the split times (`4:32`, `9:10.50` with CD frames,
-`15:02.250` with milliseconds, or byte offsets), or choose a cue sheet.
+`15:02.250` with milliseconds, or byte offsets), or choose a cue sheet
+for that one file (a cue sheet naming several files is refused: its times
+start again at each file).
 **Names** can use `%n` (track number), `%t` (title) and `%p` (performer).
 On CD-quality files, a split time that is not on a CD sector boundary is
 reported as a warning (on stderr in `taper split`, in the results in the

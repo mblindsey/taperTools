@@ -183,13 +183,16 @@ impl Resampler {
 }
 
 /// Convert PCM bytes in WAV layout to interleaved `f32` in [-1, 1)
-/// (float input is passed through and may exceed that range).
+/// (float input is passed through and may exceed that range, but a NaN or
+/// infinite sample, or one too large for `f32`, becomes 0: one would
+/// otherwise stay in every filter's state and silence the rest of the file).
 /// `data.len()` must be a whole number of samples.
 pub fn pcm_to_f32(fmt: &crate::format::PcmFormat, data: &[u8], out: &mut Vec<f32>) {
     if fmt.float {
+        let finite = |v: f32| if v.is_finite() { v } else { 0.0 };
         match fmt.bits_per_sample {
-            32 => out.extend(data.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))),
-            _ => out.extend(data.chunks_exact(8).map(|c| f64::from_le_bytes(c.try_into().unwrap()) as f32)),
+            32 => out.extend(data.chunks_exact(4).map(|c| finite(f32::from_le_bytes([c[0], c[1], c[2], c[3]])))),
+            _ => out.extend(data.chunks_exact(8).map(|c| finite(f64::from_le_bytes(c.try_into().unwrap()) as f32))),
         }
         return;
     }
@@ -249,5 +252,14 @@ mod tests {
         r.finish(&mut out);
         let peak = out[2000..out.len() - 2000].iter().fold(0f32, |m, v| m.max(v.abs()));
         assert!(peak < 1e-3, "30 kHz leaked through at {peak}");
+    }
+
+    #[test]
+    fn non_finite_float_samples_become_silence() {
+        let fmt = crate::format::PcmFormat { sample_rate: 48000, channels: 1, bits_per_sample: 32, float: true };
+        let data: Vec<u8> = [0.5f32, f32::NAN, f32::INFINITY, -2.0].iter().flat_map(|v| v.to_le_bytes()).collect();
+        let mut out = Vec::new();
+        pcm_to_f32(&fmt, &data, &mut out);
+        assert_eq!(out, [0.5, 0.0, 0.0, -2.0]);
     }
 }

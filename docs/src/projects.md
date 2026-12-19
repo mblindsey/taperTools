@@ -66,7 +66,8 @@ recording is never touched, so you can do this as often as you like.
 
 If the show's folder has moved (to another disk, or another computer),
 TaperBench looks for the files in the same place relative to the project
-file, then next to it. A copy found there comes first even when the file
+file, then next to it. That works between systems too: a project saved on
+Windows finds its `C:\...` files on a Mac or Linux computer this way. A copy found there comes first even when the file
 is still at its old place, so a show folder copied with its project uses
 its own recording, not the one it was copied from. If the recording comes
 from outside the project's folder all the same, `taper render` names the
