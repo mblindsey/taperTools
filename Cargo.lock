@@ -3421,9 +3421,9 @@ dependencies = [
 
 [[package]]
 name = "oxideav-ape"
-version = "0.0.5"
+version = "0.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aef80c61f11680a0381b05fea01df41088f31b7c6d490408e729e5092ce91c91"
+checksum = "31838b15e94d1ff02366b4a907eb3d1d39ceb8a811ca965e6d1e06f5bd182969"
 
 [[package]]
 name = "oxideav-shorten"
