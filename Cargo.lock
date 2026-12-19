@@ -3427,9 +3427,9 @@ checksum = "aef80c61f11680a0381b05fea01df41088f31b7c6d490408e729e5092ce91c91"
 
 [[package]]
 name = "oxideav-shorten"
-version = "0.0.4"
+version = "0.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bf69b28bd4e6e5a1595c01caab3022cce43eee0f7d59e2b642a499cb6ba6d6ee"
+checksum = "7777ff3dab165196111f085f6f2677a9ed57e6b14aae12676fb418061d70d564"
 
 [[package]]
 name = "oxideav-tta"
