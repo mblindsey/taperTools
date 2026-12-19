@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.1.29
 
 Fixes from an independent code review of 0.1.28 (finding IDs in brackets).
 
