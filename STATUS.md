@@ -1,6 +1,6 @@
 # TaperBench status
 
-Updated for the 0.1.28 release (December 2026); the sections below 0.1.11
+Updated for the 0.1.29 release (December 2026); the sections below 0.1.11
 were not rewritten in between. The next coordinator reads
 this with SPEC.md and CLAUDE.md. Details of each release are in CHANGELOG.md.
 
@@ -99,10 +99,18 @@ this with SPEC.md and CLAUDE.md. Details of each release are in CHANGELOG.md.
   network-share safety (K-1, K-2, reviewed twice); split warnings back to
   callers (L3); dependency update with mp3lame-sys held at 0.2.0 (0.2.1
   doesn't link in the musl build).
+- **0.1.29** (pre-release): four independent reviews of 0.1.28 and
+  their fixes: #191 (file safety, checks, privacy), #192 (source
+  archive, GPL versions, setlist.fm credit), #193 (security, CI
+  hardening, release attestations, videos), #198 (from running the
+  commands), #199 (code no earlier review had read: codecs, DSP and
+  render, plugin hosts, CD rip/burn/import, projects, tags, cue,
+  torrents; IDs `R4 ...`). The ALAC decoder is now a fixed copy in
+  `crates/alac-decoder`.
 
 ## In flight
-- The full review Michael asked for after 0.1.23 began with #174; carry
-  on with whatever it left open.
+- Dependabot PRs #194-#197 (oxideav-shorten/ape/tta, actions) are open;
+  check Shorten byte parity before merging #194.
 
 ## Follow-ups from 0.1.11
 - Hand-test on real hardware: macOS burn capacity units (BR-37, kept
